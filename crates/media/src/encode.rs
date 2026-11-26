@@ -843,7 +843,7 @@ fn drain_video(
         packet
             .write_interleaved(output)
             .map_err(MediaError::decode)?;
-        packet = ff::Packet::empty(); // un paquet neuf à chaque fois (voir CLAUDE.md)
+        packet = ff::Packet::empty(); // neuf : `Packet::read` ne libère pas l'ancien
     }
     Ok(())
 }

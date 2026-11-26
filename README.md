@@ -13,7 +13,7 @@ Tauri 2 · Rust · wgpu · FFmpeg LGPL · React
 ![UI](https://img.shields.io/badge/UI-React%20%C2%B7%20TS%20strict%20%C2%B7%20Tailwind%204-1f1f1f?style=flat-square&logo=react)
 ![OS](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-1f1f1f?style=flat-square)
 
-[Télécharger](https://genez.app/bobine) · [Versions publiées](https://github.com/evanosm/bobine/releases) · [SDK des plugins](https://github.com/evanosm/bobine-plugin-sdk) · [Briefs](knowledge/00-README.md)
+[Télécharger](https://genez.app/bobine) · [Versions publiées](https://github.com/evanosm/bobine/releases) · [SDK des plugins](https://github.com/evanosm/bobine-plugin-sdk)
 
 </div>
 
@@ -108,7 +108,6 @@ dans [`extensions/`](extensions).
 | [`crates/mcp-bridge`](crates/mcp-bridge) | Binaire `bobine-mcp`, passerelle stdio vers le serveur MCP local |
 | [`crates/app`](crates/app) | Tauri : IPC, lecteur, tâches de fond, bench |
 | [`ui/`](ui) | React, TS strict, Tailwind 4, i18next, tokens de la DA |
-| [`knowledge/`](knowledge/00-README.md) · [`docs/`](docs) | Briefs produit et techniques, journal des milestones |
 
 Chaque crate a son `README.md` : rôle, entrées et sorties, ce qu'elle ne doit pas faire.
 

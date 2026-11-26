@@ -1,8 +1,7 @@
 # Extensions maison
 
 Thèmes et skills de Bob faits par Genez, distribués comme n'importe quelle extension : un dossier par extension
-avec son `bobine.json`, installé dans Bobine par « Installer depuis un fichier… » ou la marketplace
-(plan : [docs/plugins/plan-v1.md](../docs/plugins/plan-v1.md)). Rien d'ici n'est compilé dans l'app.
+avec son `bobine.json`, installé dans Bobine par « Installer depuis un fichier… » ou la marketplace. Rien d'ici n'est compilé dans l'app.
 
 | Dossier | Contenu |
 | --- | --- |

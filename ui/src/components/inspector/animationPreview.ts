@@ -14,7 +14,7 @@ import { pref } from "../../settings/prefs";
 /** Plage animée en secondes de séquence. */
 export type PreviewWindow = { start: number; end: number };
 
-/** Un seek toutes les 160 ms au plus : plus serré, chacun est dépassé par le suivant (CLAUDE.md). */
+/** Un seek toutes les 160 ms au plus : plus serré, chacun est dépassé par le suivant. */
 const STEP_MS = 160;
 
 let timer: ReturnType<typeof setInterval> | null = null;

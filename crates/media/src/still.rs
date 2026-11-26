@@ -55,7 +55,7 @@ pub fn decode_still_rgba(path: &Path) -> Result<RgbaImage, MediaError> {
     let mut decoded = ff::frame::Video::empty();
     let mut got_frame = false;
     loop {
-        // Un paquet NEUF à chaque lecture (voir le piège `Packet::read` dans CLAUDE.md).
+        // Un paquet NEUF à chaque lecture : `Packet::read` ne libère pas l'ancien contenu.
         let mut packet = ff::Packet::empty();
         match packet.read(&mut input) {
             Ok(()) if packet.stream() == stream_index => {
