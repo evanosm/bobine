@@ -453,7 +453,7 @@ impl VideoDecoder {
                 .map_or(Flicks::ZERO, |p| p + self.frame_duration),
         };
         self.last_pts = Some(pts);
-        let color = ColorInfo::from_ffmpeg(
+        let mut color = ColorInfo::from_ffmpeg(
             decoded.color_space(),
             decoded.color_transfer_characteristic(),
             decoded.color_range(),
@@ -497,6 +497,13 @@ impl VideoDecoder {
         };
 
         let (width, height) = (source.width(), source.height());
+        // Un format YUVJ (MJPEG : proxys sous Windows et Linux, webcams) est en plage complète,
+        // et swscale le RAMÈNE en plage limitée en écrivant NV12 / P010 : l'image convertie est
+        // donc limitée. Sans ça, le rendu l'étirait une seconde fois (image délavée, écart
+        // moyen de 7/255 du proxy MJPEG au reference_render).
+        if is_full_range_format(source.format()) {
+            color.full_range = false;
+        }
         let (wanted, layout) = if self.keep_10bit && is_high_bit_depth(source.format()) {
             (ff::format::Pixel::P010LE, PixelLayout::P010)
         } else {
@@ -585,6 +592,15 @@ impl VideoDecoder {
 }
 
 /// Source en 10 bits ou plus (HEVC 10 bits, ProRes…) ?
+/// Formats « J » de FFmpeg : plage complète implicite, jamais rendus tels quels (pas NV12 / P010).
+fn is_full_range_format(format: ff::format::Pixel) -> bool {
+    use ff::format::Pixel;
+    matches!(
+        format,
+        Pixel::YUVJ420P | Pixel::YUVJ422P | Pixel::YUVJ444P | Pixel::YUVJ440P | Pixel::YUVJ411P
+    )
+}
+
 fn is_high_bit_depth(format: ff::format::Pixel) -> bool {
     let name = format!("{format:?}");
     ["P10", "P12", "P16", "P010", "P016", "P210", "P410"]

@@ -87,7 +87,8 @@ struct VideoFile {
     path: PathBuf,
     is_proxy: bool,
     /// Proxy : couleur (matrice, courbe HDR) et rotation de l'original, que le proxy ne
-    /// porte pas. La plage (complète en MJPEG, limitée en ProRes) reste celle du proxy.
+    /// porte pas. La plage reste celle que le décodeur donne au proxy (limitée : ProRes, et
+    /// MJPEG ramené en plage limitée par swscale).
     original_color: Option<ColorInfo>,
     original_rotation: i32,
     /// Tenter le décodage matériel : l'original, ou un proxy ProRes (VideoToolbox, 0.3).

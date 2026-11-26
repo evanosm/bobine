@@ -17,8 +17,10 @@
 //!   Linux ne sont pas encore mesurés ; un cas qui dépasse là-bas s'y documente ici.
 //! - entre chemins de la même machine : moyenne ≤ 0,5 et maximum ≤ 16 (export CPU contre
 //!   zéro-copie, lecteur, cache). Le maximum vient du HDR : le lecteur garde les 10 bits, l'export
-//!   8 bits les arrondit avant le tone mapping. Proxy : moyenne ≤ 4 (image réduite à 360 lignes
-//!   puis ré-agrandie, contours adoucis), maximum non borné.
+//!   8 bits les arrondit avant le tone mapping ; HDR décodé en logiciel (Windows, Linux) :
+//!   maximum ≤ 48 (`HDR_SOFTWARE_PATH_TOLERANCE`). Proxy (ProRes et MJPEG sous macOS, MJPEG
+//!   ailleurs) : moyenne ≤ 4 (image réduite à 360 lignes puis ré-agrandie, contours adoucis),
+//!   maximum non borné.
 //!
 //! Une image entièrement noire (ou nulle, piège de `render.md`) échoue toujours.
 //! Régénérer les références après un changement VOULU du rendu :
@@ -63,13 +65,30 @@ struct Tolerance {
 /// Mesuré sous macOS (Apple M1 Pro, Metal, 2026-11-25) : export CPU contre référence = 0 sur
 /// les dix cas (rendu déterministe). Entre chemins : 0 partout (zéro-copie, lecteur, cache),
 /// sauf le HDR au lecteur et au cache (moyenne 0,022, maximum 15) ; proxy ProRes de la vidéo
-/// 1080p : moyenne 0,89, maximum 126 (contours de la mire).
+/// 1080p : moyenne 0,89, maximum 126 (contours de la mire) ; proxy MJPEG : moyenne 0,62,
+/// maximum 102 (2026-11-26, 7,3 avant que le décodeur dise la plage limitée des images YUVJ).
 const REFERENCE_TOLERANCE: Tolerance = Tolerance { mean: 1.5, max: 64 };
 const PATH_TOLERANCE: Tolerance = Tolerance { mean: 0.5, max: 16 };
 const PROXY_TOLERANCE: Tolerance = Tolerance {
     mean: 4.0,
     max: 255,
 };
+/// HDR lu par un décodeur LOGICIEL (Windows, Linux) : l'export ramène les 10 bits en 8 par
+/// swscale (avec tramage) avant le tone mapping HLG, dont la pente en haut de courbe grossit
+/// un pas de 8 bits environ cinq fois ; VideoToolbox (macOS) rend une image 8 bits plus proche.
+/// Mesuré : maximum 21 sous macOS en décodage logiciel forcé, 39 sous Linux (lavapipe, CI du
+/// 2026-11-26) ; la moyenne reste 0,022 (quelques pixels des hautes lumières).
+const HDR_SOFTWARE_PATH_TOLERANCE: Tolerance = Tolerance { mean: 0.5, max: 48 };
+const HDR_CASE: &str = "03-hdr-hlg-10bit";
+
+/// Tolérance entre le lecteur (ou son cache) et l'export pour ce cas sur cette machine.
+fn path_tolerance(case: &Case) -> Tolerance {
+    if case.name == HDR_CASE && !cfg!(target_os = "macos") {
+        HDR_SOFTWARE_PATH_TOLERANCE
+    } else {
+        PATH_TOLERANCE
+    }
+}
 
 fn fixture(name: &str) -> Option<PathBuf> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -238,7 +257,7 @@ fn vertical_in_horizontal() -> Option<Case> {
 }
 
 fn hdr_hlg() -> Option<Case> {
-    single_video("03-hdr-hlg-10bit", "hdr-hevc10-hlg-vertical.mov")
+    single_video(HDR_CASE, "hdr-hevc10-hlg-vertical.mov")
 }
 
 fn png_over_video() -> Option<Case> {
@@ -511,12 +530,21 @@ fn new_pool() -> VideoPool {
     pool
 }
 
-/// Le chemin du proxy : même montage, média lu depuis un proxy généré pour l'occasion
-/// (ProRes sous macOS, MJPEG ailleurs, comme l'app).
-fn proxy_frame(case: &Case) -> Vec<u8> {
+/// Les proxys que l'app lit sur cette machine : ceux qu'elle génère (ProRes sous macOS, MJPEG
+/// ailleurs) et, sous macOS, les MJPEG restés en cache d'une version précédente.
+fn proxy_codecs() -> Vec<editor_media::ProxyCodec> {
+    use editor_media::ProxyCodec;
+    let mut codecs = vec![ProxyCodec::for_this_platform()];
+    if !codecs.contains(&ProxyCodec::Mjpeg) {
+        codecs.push(ProxyCodec::Mjpeg);
+    }
+    codecs
+}
+
+/// Le chemin du proxy : même montage, média lu depuis un proxy généré pour l'occasion.
+fn proxy_frame(case: &Case, codec: editor_media::ProxyCodec) -> Vec<u8> {
     let media = MediaId::new("m");
     let original = &case.timeline.source(&media).unwrap().path;
-    let codec = editor_media::ProxyCodec::for_this_platform();
     let path = std::env::temp_dir().join(format!(
         "editor-app-reference-{}.{}",
         case.name,
@@ -688,7 +716,7 @@ fn check(case: &Case, with_proxy: bool) -> String {
         "lecteur contre export",
         &played,
         &exported,
-        PATH_TOLERANCE,
+        path_tolerance(case),
     );
     if has_video {
         // Second seek au même instant : l'image provisoire vient du cache du lecteur.
@@ -698,21 +726,18 @@ fn check(case: &Case, with_proxy: bool) -> String {
             "cache du lecteur contre export",
             &cached,
             &exported,
-            PATH_TOLERANCE,
+            path_tolerance(case),
         );
     }
     drop(pool);
 
     if with_proxy {
-        let proxied = proxy_frame(case);
-        assert_not_black(case.name, "proxy", &proxied);
-        failures += &compare(
-            case.name,
-            "proxy contre export",
-            &proxied,
-            &exported,
-            PROXY_TOLERANCE,
-        );
+        for codec in proxy_codecs() {
+            let proxied = proxy_frame(case, codec);
+            let what = format!("proxy {codec:?} contre export");
+            assert_not_black(case.name, &what, &proxied);
+            failures += &compare(case.name, &what, &proxied, &exported, PROXY_TOLERANCE);
+        }
     }
     failures
 }

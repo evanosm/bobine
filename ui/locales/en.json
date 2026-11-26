@@ -994,6 +994,12 @@
     "mono": "Mono",
     "stereo": "Stereo",
     "loudnessSummary": "normalized to {{lufs}} LUFS",
+    "adapted": {
+      "summary": "Adjusted for {{encoder}}: {{changes}}",
+      "video.b_frames": "no B-frames",
+      "video.rate_control": "a rate control mode it supports",
+      "video.profile": "its default profile"
+    },
     "fileName": "File name",
     "fileNameHint": "Variables: {projet}, {sequence}, {preset}, {date}. The folder is the one of the last export.",
     "units": {

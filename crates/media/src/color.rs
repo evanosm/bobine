@@ -42,7 +42,8 @@ impl Transfer {
 pub struct ColorInfo {
     pub matrix: ColorMatrix,
     pub transfer: Transfer,
-    /// `true` = plage complète 0-255 (JPEG, MJPEG), sinon plage limitée 16-235.
+    /// `true` = plage complète 0-255 des plans de l'image (vidéo marquée « pc »), sinon limitée
+    /// 16-235. Un MJPEG (yuvj420p) est ramené en plage limitée par la conversion en NV12.
     pub full_range: bool,
 }
 

@@ -290,16 +290,110 @@ pub struct Resolved {
     /// Taille estimée en octets, `None` = variable (qualité constante, ProRes).
     pub estimated_bytes: Option<u64>,
     pub duration_seconds: f64,
+    /// Champs changés pour l'encodeur Auto (`video.b_frames`…), voir `adapt_to_auto_encoder`.
+    pub adapted: Vec<String>,
 }
 
-/// Résout les « celle de la séquence », le plafond de cadence et l'encodeur Auto, et estime
-/// la taille : (débit vidéo + débit audio) × durée (knowledge/05).
+/// En mode Auto, l'encodeur retenu dépend de la machine (sans encodeur matériel : OpenH264
+/// sous Linux, Media Foundation sous Windows) : les réglages qu'il ne prend pas sont remplacés
+/// par des valeurs qu'il prend (pas d'images B, un mode de débit qu'il connaît, son profil par
+/// défaut), et la liste des champs changés est rendue pour être montrée. Un encodeur choisi
+/// par l'utilisateur n'est jamais adapté : `issues` refuse alors ces réglages.
+pub fn adapt_to_auto_encoder(
+    settings: &ExportSettings,
+    sequence: &Sequence,
+    encoders: &[EncoderInfo],
+) -> (ExportSettings, Vec<String>) {
+    let mut adapted = settings.clone();
+    let mut fields = Vec::new();
+    let has_video = settings.container.has_video();
+    let Some(v) = adapted
+        .video
+        .as_mut()
+        .filter(|v| has_video && v.encoder.is_none())
+    else {
+        return (adapted, fields);
+    };
+    let Some(encoder) = pick_encoder(v, encoders) else {
+        return (adapted, fields);
+    };
+    if v.b_frames > 0 && !encoder.b_frames {
+        v.b_frames = 0;
+        fields.push("video.b_frames".to_owned());
+    }
+    if let Some(rate_control) = supported_rate_control(v.rate_control, &encoder.rate_controls) {
+        if v.rate_control == RateControl::Quality {
+            // Plus de qualité constante : un débit qui la vise, pour la taille de sortie.
+            let (width, height, fps) = output_frame(v, sequence);
+            v.bitrate_kbps = bitrate_for_quality(v.quality, width, height, fps);
+            v.bitrate_kbps_high_fps = None;
+            v.max_bitrate_kbps = None;
+        }
+        v.rate_control = rate_control;
+        fields.push("video.rate_control".to_owned());
+    }
+    if v.profile
+        .as_ref()
+        .is_some_and(|p| !encoder.profiles.contains(p))
+    {
+        v.profile = None;
+        fields.push("video.profile".to_owned());
+    }
+    (adapted, fields)
+}
+
+/// Le mode de débit à prendre à la place de `wanted` si l'encodeur ne le connaît pas, `None`
+/// s'il le connaît (ou s'il n'a pas de débit réglable, comme ProRes). VBR et CBR se remplacent
+/// l'un l'autre au même débit cible ; la qualité constante passe par un débit en dernier.
+fn supported_rate_control(wanted: RateControl, supported: &[RateControl]) -> Option<RateControl> {
+    use RateControl::*;
+    if supported.is_empty() || supported.contains(&wanted) {
+        return None;
+    }
+    let order: &[RateControl] = match wanted {
+        Vbr => &[Cbr, Quality],
+        Cbr => &[Vbr, Quality],
+        Quality => &[Vbr, Cbr],
+    };
+    order.iter().copied().find(|r| supported.contains(r))
+}
+
+/// Débit (kb/s) qui vise une qualité constante (échelle CRF) : 0,13 bit par pixel à 23, soit
+/// 8 Mb/s en 1080p à 30 i/s comme le préréglage YouTube, et deux fois plus tous les 6 crans
+/// de qualité en moins (règle usuelle de x264 / x265).
+fn bitrate_for_quality(quality: u8, width: u32, height: u32, fps: Rational) -> u32 {
+    let bits_per_pixel = 0.13 * 2f64.powf((23.0 - f64::from(quality.min(51))) / 6.0);
+    let pixels_per_second =
+        f64::from(width) * f64::from(height) * f64::from(fps.num) / f64::from(fps.den.max(1));
+    ((pixels_per_second * bits_per_pixel / 1000.0).round() as u32).max(100)
+}
+
+/// Taille (paire) et cadence de sortie : celles des réglages, sinon de la séquence, cadence
+/// plafonnée par `max_fps`.
+fn output_frame(v: &VideoSettings, sequence: &Sequence) -> (u32, u32, Rational) {
+    // Résolution paire : les encodeurs 4:2:0 l'exigent.
+    let even = |x: u32| (x / 2 * 2).max(2);
+    let width = even(v.width.unwrap_or(sequence.width));
+    let height = even(v.height.unwrap_or(sequence.height));
+    let mut fps = v.fps.unwrap_or(sequence.fps);
+    if let Some(max) = v.max_fps
+        && f64::from(fps.num) / f64::from(fps.den) > f64::from(max) + 0.01
+    {
+        fps = Rational::new_unchecked(max, 1);
+    }
+    (width, height, fps)
+}
+
+/// Résout les « celle de la séquence », le plafond de cadence et l'encodeur Auto (réglages
+/// adaptés à l'encodeur retenu), et estime la taille : (débit vidéo + débit audio) × durée
+/// (knowledge/05).
 pub fn resolve(
     settings: &ExportSettings,
     sequence: &Sequence,
     duration_seconds: f64,
     encoders: &[EncoderInfo],
 ) -> Resolved {
+    let (settings, adapted) = adapt_to_auto_encoder(settings, sequence, encoders);
     let audio_kbps = match settings.audio.codec {
         // PCM 24 bits : fréquence × canaux × 24 bits.
         AudioCodec::Pcm => {
@@ -321,18 +415,10 @@ pub fn resolve(
             encoder: None,
             estimated_bytes: Some(bytes(audio_kbps, duration_seconds)),
             duration_seconds,
+            adapted,
         };
     };
-    // Résolution paire : les encodeurs 4:2:0 l'exigent.
-    let even = |x: u32| (x / 2 * 2).max(2);
-    let width = even(v.width.unwrap_or(sequence.width));
-    let height = even(v.height.unwrap_or(sequence.height));
-    let mut fps = v.fps.unwrap_or(sequence.fps);
-    if let Some(max) = v.max_fps
-        && f64::from(fps.num) / f64::from(fps.den) > f64::from(max) + 0.01
-    {
-        fps = Rational::new_unchecked(max, 1);
-    }
+    let (width, height, fps) = output_frame(v, sequence);
     let high_fps = f64::from(fps.num) / f64::from(fps.den) > 31.0;
     let video_kbps = match (v.rate_control, v.codec) {
         (_, VideoCodec::Prores) | (RateControl::Quality, _) => 0,
@@ -349,6 +435,7 @@ pub fn resolve(
         encoder: pick_encoder(v, encoders).map(|e| e.name.clone()),
         estimated_bytes: (!variable).then(|| bytes(video_kbps + audio_kbps, duration_seconds)),
         duration_seconds,
+        adapted,
     }
 }
 
@@ -378,11 +465,14 @@ pub struct SettingIssue {
     pub code: String,
 }
 
+/// Les réglages impossibles. En mode Auto, ce qui est adapté à l'encodeur retenu
+/// (`adapt_to_auto_encoder`) n'en fait plus partie.
 pub fn issues(
     settings: &ExportSettings,
     sequence: &Sequence,
     encoders: &[EncoderInfo],
 ) -> Vec<SettingIssue> {
+    let (settings, _) = adapt_to_auto_encoder(settings, sequence, encoders);
     let mut list = Vec::new();
     let mut add = |field: &str, code: &str| {
         list.push(SettingIssue {
@@ -522,6 +612,21 @@ mod tests {
             .collect()
     }
 
+    /// Les encodeurs d'une machine qui n'a que ceux-là (simulée : `known_encoders` vaut partout).
+    fn only(names: &[&str]) -> Vec<EncoderInfo> {
+        editor_media::known_encoders()
+            .into_iter()
+            .filter(|e| names.contains(&e.name.as_str()))
+            .collect()
+    }
+
+    fn video_of(settings: &ExportSettings) -> &VideoSettings {
+        settings
+            .video
+            .as_ref()
+            .unwrap_or_else(|| panic!("pas de vidéo"))
+    }
+
     fn preset(id: &str) -> ExportSettings {
         builtin_presets()
             .into_iter()
@@ -615,6 +720,128 @@ mod tests {
                 "{}",
                 p.id
             );
+        }
+    }
+
+    #[test]
+    fn auto_youtube_export_adapts_to_openh264_alone_without_b_frames_at_a_constant_bitrate() {
+        // Linux sans encodeur matériel : OpenH264 seul (CBR, pas d'images B).
+        let encoders = only(&["libopenh264"]);
+        let youtube = preset("youtube-1080p");
+        let sequence = sequence(1920, 1080, 30);
+        assert_eq!(issues(&youtube, &sequence, &encoders), vec![]);
+
+        let r = resolve(&youtube, &sequence, 60.0, &encoders);
+        assert_eq!(r.encoder.as_deref(), Some("libopenh264"));
+        assert_eq!(r.adapted, vec!["video.b_frames", "video.rate_control"]);
+        // Le débit cible du préréglage reste celui du CBR.
+        assert_eq!(r.video_kbps, 8_000);
+
+        let (adapted, _) = adapt_to_auto_encoder(&youtube, &sequence, &encoders);
+        let v = video_of(&adapted);
+        assert_eq!(v.b_frames, 0);
+        assert_eq!(v.rate_control, RateControl::Cbr);
+        assert_eq!(v.profile.as_deref(), Some("high"));
+    }
+
+    #[test]
+    fn auto_youtube_export_adapts_to_media_foundation_alone_with_its_own_profile() {
+        // Windows sans GPU : Media Foundation (VBR pris, pas d'images B, profil non réglable).
+        let encoders = only(&["h264_mf"]);
+        let youtube = preset("youtube-1080p");
+        let sequence = sequence(1920, 1080, 30);
+        assert_eq!(issues(&youtube, &sequence, &encoders), vec![]);
+
+        let r = resolve(&youtube, &sequence, 60.0, &encoders);
+        assert_eq!(r.encoder.as_deref(), Some("h264_mf"));
+        assert_eq!(r.adapted, vec!["video.b_frames", "video.profile"]);
+        assert_eq!(r.video_kbps, 8_000);
+
+        let (adapted, _) = adapt_to_auto_encoder(&youtube, &sequence, &encoders);
+        let v = video_of(&adapted);
+        assert_eq!(v.b_frames, 0);
+        assert_eq!(v.rate_control, RateControl::Vbr);
+        assert_eq!(v.profile, None);
+    }
+
+    #[test]
+    fn auto_export_keeps_the_preset_untouched_with_a_hardware_encoder() {
+        let youtube = preset("youtube-1080p");
+        let sequence = sequence(1920, 1080, 30);
+        let (adapted, fields) = adapt_to_auto_encoder(&youtube, &sequence, &nvenc());
+        assert_eq!(adapted, youtube);
+        assert!(fields.is_empty());
+        assert!(
+            resolve(&youtube, &sequence, 1.0, &nvenc())
+                .adapted
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_chosen_encoder_is_never_adapted_and_its_limits_are_refused() {
+        let mut youtube = preset("youtube-1080p");
+        if let Some(v) = youtube.video.as_mut() {
+            v.encoder = Some("libopenh264".into());
+        }
+        let sequence = sequence(1920, 1080, 30);
+        let encoders = only(&["libopenh264"]);
+        let fields: Vec<String> = issues(&youtube, &sequence, &encoders)
+            .into_iter()
+            .filter(|i| i.code == "unsupported_by_encoder")
+            .map(|i| i.field)
+            .collect();
+        assert_eq!(fields, vec!["video.b_frames", "video.rate_control"]);
+        assert!(
+            resolve(&youtube, &sequence, 1.0, &encoders)
+                .adapted
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn constant_quality_becomes_a_bitrate_aiming_at_that_quality_on_openh264() {
+        let encoders = only(&["libopenh264"]);
+        let sequence = sequence(1920, 1080, 30);
+        let with_quality = |quality: u8| {
+            let mut settings = preset("youtube-1080p");
+            if let Some(v) = settings.video.as_mut() {
+                v.rate_control = RateControl::Quality;
+                v.quality = quality;
+            }
+            resolve(&settings, &sequence, 1.0, &encoders)
+        };
+        let default = with_quality(23);
+        assert!(default.adapted.contains(&"video.rate_control".to_owned()));
+        // 23 en 1080p30 ≈ le débit du préréglage YouTube ; 6 crans de mieux, le double.
+        assert_eq!(default.video_kbps, 8_087);
+        assert_eq!(with_quality(17).video_kbps, 16_174);
+        // CBR : la taille redevient estimable.
+        assert!(default.estimated_bytes.is_some());
+    }
+
+    #[test]
+    fn every_builtin_preset_is_valid_with_software_encoders_only() {
+        // Linux (OpenH264, Kvazaar) et Windows sans GPU (Media Foundation), ProRes partout.
+        for machine in [
+            only(&["libopenh264", "libkvazaar", "prores_ks"]),
+            only(&["h264_mf", "hevc_mf", "prores_ks"]),
+        ] {
+            for p in builtin_presets() {
+                let (w, h) = p
+                    .settings
+                    .video
+                    .as_ref()
+                    .and_then(|v| v.width.zip(v.height))
+                    .unwrap_or((1920, 1080));
+                assert_eq!(
+                    issues(&p.settings, &sequence(w, h, 30), &machine),
+                    vec![],
+                    "{} avec {:?}",
+                    p.id,
+                    machine.iter().map(|e| &e.name).collect::<Vec<_>>()
+                );
+            }
         }
     }
 

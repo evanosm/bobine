@@ -69,9 +69,11 @@ pub fn freeze(
     let timeline = Timeline::from_project(project, &HashMap::new()).ok_or("no active sequence")?;
     let resolved =
         export_settings::resolve(settings, sequence, (end - start).as_seconds_f64(), encoders);
+    // L'export encode les réglages adaptés à l'encodeur Auto, ceux que `resolve` a chiffrés.
+    let (settings, _) = export_settings::adapt_to_auto_encoder(settings, sequence, encoders);
     Ok(FrozenExport {
         timeline,
-        settings: settings.clone(),
+        settings,
         resolved,
         range: (start, end),
     })
@@ -889,6 +891,31 @@ mod freeze_tests {
         assert_eq!(frozen.timeline.sequence.duration(), Flicks::from_seconds(3));
         assert_ne!(frozen.timeline.sequence.name, "Autre nom");
         assert_eq!(frozen.range.1, Flicks::from_seconds(3));
+    }
+
+    #[test]
+    fn un_export_youtube_fige_avec_openh264_seul_encode_les_reglages_adaptes() {
+        let mut editor = Editor::new(Project::new(ProjectId::new("p"), SequenceId::new("s")));
+        let add = import_and_append(editor.project(), "/a.mp4", "fa", clip(3));
+        editor.dispatch(&add).unwrap();
+        let youtube = builtin_presets()
+            .into_iter()
+            .find(|p| p.id == "builtin:youtube-1080p")
+            .unwrap()
+            .settings;
+        let openh264: Vec<EncoderInfo> = editor_media::known_encoders()
+            .into_iter()
+            .filter(|e| e.name == "libopenh264")
+            .collect();
+        let frozen = freeze(editor.project(), &youtube, None, &openh264).unwrap();
+        let video = frozen.settings.video.unwrap();
+        assert_eq!(video.b_frames, 0);
+        assert_eq!(video.rate_control, editor_media::RateControl::Cbr);
+        assert_eq!(frozen.resolved.encoder.as_deref(), Some("libopenh264"));
+        assert_eq!(
+            frozen.resolved.adapted,
+            vec!["video.b_frames", "video.rate_control"]
+        );
     }
 
     #[test]

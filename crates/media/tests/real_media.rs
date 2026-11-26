@@ -256,6 +256,36 @@ fn a_proxy_is_intra_frame_constant_rate_and_as_long_as_its_source() {
 }
 
 #[test]
+fn a_mjpeg_proxy_frame_says_limited_range_and_keeps_the_levels_of_its_source() {
+    // Le MJPEG est en plage complète (yuvj420p) ; swscale le ramène en plage limitée en NV12.
+    // L'image doit le dire, sinon le rendu l'étire une seconde fois (proxy délavé).
+    let source = media("camera-1080p-h264-aac.mp4");
+    let dest = std::env::temp_dir().join("editor-media-proxy-mjpeg-range.mov");
+    let _ = std::fs::remove_file(&dest);
+    editor_media::generate_proxy(&source, &dest, 360, ProxyCodec::Mjpeg, &mut |_| {}, &|| {
+        false
+    })
+    .unwrap();
+    let first_frame = |path: &std::path::Path| {
+        VideoDecoder::open(path, DecoderOptions::default())
+            .unwrap()
+            .next_frame()
+            .unwrap()
+            .unwrap()
+    };
+    let proxied = first_frame(&dest);
+    let original = first_frame(&source);
+    let _ = std::fs::remove_file(&dest);
+    assert!(!proxied.color.full_range, "plans NV12 en plage limitée");
+    let mean = |y: &[u8]| y.iter().map(|&v| f64::from(v)).sum::<f64>() / y.len() as f64;
+    let (proxy_luma, source_luma) = (mean(&proxied.y), mean(&original.y));
+    assert!(
+        (proxy_luma - source_luma).abs() < 2.0,
+        "luminance moyenne : proxy {proxy_luma:.1} / source {source_luma:.1}"
+    );
+}
+
+#[test]
 fn a_prores_proxy_keeps_every_frame_in_limited_range() {
     let source = media("camera-1080p-h264-aac.mp4");
     let dest = std::env::temp_dir().join("editor-media-proxy-prores-test.mov");

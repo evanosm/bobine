@@ -1276,7 +1276,10 @@ export type Clip_Serialize = {
 export type ColorInfo = {
 	matrix: ColorMatrix,
 	transfer: Transfer,
-	/**  `true` = plage complète 0-255 (JPEG, MJPEG), sinon plage limitée 16-235. */
+	/**
+	 *  `true` = plage complète 0-255 des plans de l'image (vidéo marquée « pc »), sinon limitée
+	 *  16-235. Un MJPEG (yuvj420p) est ramené en plage limitée par la conversion en NV12.
+	 */
 	full_range: boolean,
 };
 
@@ -3807,6 +3810,8 @@ export type Resolved_Deserialize = {
 	/**  Taille estimée en octets, `None` = variable (qualité constante, ProRes). */
 	estimated_bytes?: number | null,
 	duration_seconds: number | null,
+	/**  Champs changés pour l'encodeur Auto (`video.b_frames`…), voir `adapt_to_auto_encoder`. */
+	adapted: string[],
 };
 
 /**  Les valeurs réelles de l'export pour une séquence donnée. */
@@ -3822,6 +3827,8 @@ export type Resolved_Serialize = {
 	/**  Taille estimée en octets, `None` = variable (qualité constante, ProRes). */
 	estimated_bytes: number | null,
 	duration_seconds: number | null,
+	/**  Champs changés pour l'encodeur Auto (`video.b_frames`…), voir `adapt_to_auto_encoder`. */
+	adapted: string[],
 };
 
 export type RevealEffect = 

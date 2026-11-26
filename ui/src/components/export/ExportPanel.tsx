@@ -256,6 +256,16 @@ export function ExportPanel() {
                     .filter(Boolean)
                     .join(" · ")}
                 </p>
+                {resolved && resolved.adapted.length > 0 && (
+                  <p className="text-2xs text-fg-muted">
+                    {t("export.adapted.summary", {
+                      encoder: encoderName,
+                      changes: resolved.adapted
+                        .map((field) => tk(`export.adapted.${field}`))
+                        .join(", "),
+                    })}
+                  </p>
+                )}
               </div>
               <p className="film-figure tabular shrink-0 text-2xl">
                 {resolved?.estimated_bytes != null

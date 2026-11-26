@@ -187,7 +187,12 @@ jobs:
             fi
             printf '%s%s' "$SATOSHI_1" "$SATOSHI_2" | base64 -d > "$font"
           fi
-          sum="$(shasum -a 256 "$font" | cut -d' ' -f1)"
+          # Git Bash (Windows) n'a pas `shasum`, macOS n'a pas toujours `sha256sum` : le premier qui existe.
+          if command -v sha256sum >/dev/null 2>&1; then
+            sum="$(sha256sum "$font" | cut -d' ' -f1)"
+          else
+            sum="$(shasum -a 256 "$font" | cut -d' ' -f1)"
+          fi
           if [ "$sum" != "$SATOSHI_SHA256" ]; then
             echo "::error::Empreinte de $font inattendue ($sum)"
             exit 1
