@@ -479,6 +479,27 @@ pub struct Marker {
     pub color: MarkerColor,
     pub author: Option<String>,
     pub resolved: bool,
+    /// What the marker belongs to (2026-11-26). `time` stays the absolute sequence time for every
+    /// anchor: the core recomputes it after each transaction for a clip marker.
+    #[serde(default, skip_serializing_if = "MarkerAnchor::is_sequence")]
+    pub anchor: MarkerAnchor,
+}
+
+/// Where a marker lives: the ruler (whole sequence) or a clip whose content it follows.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum MarkerAnchor {
+    #[default]
+    Sequence,
+    /// Follows the clip (moves, trims, splits) on the frame of its media at `source_time`,
+    /// filled by the core from `time` when the marker is added or moved. Removed with the clip.
+    Clip { clip: ClipId, source_time: Flicks },
+}
+
+impl MarkerAnchor {
+    pub fn is_sequence(&self) -> bool {
+        matches!(self, MarkerAnchor::Sequence)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, Type)]

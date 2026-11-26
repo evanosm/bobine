@@ -211,6 +211,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             marketplace::marketplace_install,
             marketplace::marketplace_updates,
             native_worker::extension_native_call,
+            native_worker::extension_native_stop,
             plugin_frames::extension_media_frames,
             plugin_encode::extension_encode_begin,
             plugin_encode::extension_encode_append,

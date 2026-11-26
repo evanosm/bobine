@@ -1086,6 +1086,7 @@ fn marker(id: &str, seconds: i64) -> Marker {
         color: MarkerColor::Blue,
         author: None,
         resolved: false,
+        anchor: Default::default(),
     }
 }
 
@@ -1134,6 +1135,160 @@ fn a_marker_can_be_resolved_then_removed() {
     })]))
     .unwrap();
     assert!(e.project().active().unwrap().markers.is_empty());
+}
+
+fn clip_marker(id: &str, seconds: i64, clip: &str) -> Marker {
+    Marker {
+        anchor: MarkerAnchor::Clip {
+            clip: ClipId::new(clip),
+            source_time: Flicks::ZERO,
+        },
+        ..marker(id, seconds)
+    }
+}
+
+fn marker_at(e: &editor_core::Editor, id: &str) -> Marker {
+    e.project()
+        .active()
+        .unwrap()
+        .markers
+        .iter()
+        .find(|m| m.id.0 == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("marqueur {id} introuvable"))
+}
+
+fn add(marker: Marker) -> Command {
+    Command::AddMarker(AddMarker { marker })
+}
+
+#[test]
+fn a_clip_marker_follows_its_clip_when_the_clip_moves() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add(clip_marker("m", 4, "c1"))]))
+        .unwrap();
+    e.dispatch(&tx(vec![Command::MoveClip(MoveClip {
+        clip: ClipId::new("c1"),
+        track: None,
+        at: s(3),
+    })]))
+    .unwrap();
+    assert_eq!(marker_at(&e, "m").time, s(7));
+}
+
+#[test]
+fn a_clip_marker_stays_on_its_media_frame_when_the_head_is_trimmed() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add(clip_marker("m", 4, "c1"))]))
+        .unwrap();
+    // Début rogné d'1 s sans ripple : le clip commence à 1 s, l'image du marqueur aussi.
+    e.dispatch(&tx(vec![trim("c1", Edge::Start, s(1), false)]))
+        .unwrap();
+    assert_eq!(marker_at(&e, "m").time, s(4));
+    // Avec ripple, le clip recule à 0 : l'image (4 s du média) est maintenant à 3 s.
+    e.dispatch(&tx(vec![trim("c1", Edge::Start, s(1), true)]))
+        .unwrap();
+    assert_eq!(marker_at(&e, "m").time, s(3));
+}
+
+#[test]
+fn a_clip_marker_moves_to_the_right_half_when_its_clip_is_split_before_it() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        add(clip_marker("before", 2, "c1")),
+        add(clip_marker("after", 7, "c1")),
+    ]))
+    .unwrap();
+    e.dispatch(&tx(vec![split("c1", s(5), "c2")])).unwrap();
+    let anchor_of = |id: &str| match marker_at(&e, id).anchor {
+        MarkerAnchor::Clip { clip, .. } => clip.0,
+        other => panic!("ancrage inattendu : {other:?}"),
+    };
+    assert_eq!(anchor_of("before"), "c1");
+    assert_eq!(anchor_of("after"), "c2");
+    assert_eq!(marker_at(&e, "after").time, s(7));
+}
+
+#[test]
+fn a_clip_marker_is_kept_inside_its_clip_when_added_or_moved_outside() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add(clip_marker("m", 30, "c1"))]))
+        .unwrap();
+    assert_eq!(marker_at(&e, "m").time, s(10));
+    e.dispatch(&tx(vec![Command::UpdateMarker(UpdateMarker {
+        id: MarkerId::new("m"),
+        time: Some(s(2)),
+        duration: None,
+        label: None,
+        color: None,
+        resolved: None,
+    })]))
+    .unwrap();
+    assert_eq!(
+        marker_at(&e, "m").anchor,
+        MarkerAnchor::Clip {
+            clip: ClipId::new("c1"),
+            source_time: s(2),
+        }
+    );
+}
+
+#[test]
+fn deleting_a_clip_removes_its_markers_but_not_the_others() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        add(clip_marker("on-clip", 4, "c1")),
+        add(marker("on-ruler", 4)),
+    ]))
+    .unwrap();
+    e.dispatch(&tx(vec![Command::DeleteClips(DeleteClips {
+        clips: vec![ClipId::new("c1")],
+        ripple: false,
+    })]))
+    .unwrap();
+    let ids: Vec<_> = e
+        .project()
+        .active()
+        .unwrap()
+        .markers
+        .iter()
+        .map(|m| m.id.0.clone())
+        .collect();
+    assert_eq!(ids, vec!["on-ruler"]);
+    // Annuler rend le clip ET son marqueur.
+    e.undo().unwrap();
+    assert_eq!(marker_at(&e, "on-clip").time, s(4));
+}
+
+#[test]
+fn a_clip_marker_follows_its_clip_onto_another_track() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        Command::AddTrack(AddTrack {
+            id: TrackId::new("v2"),
+            kind: TrackKind::Video,
+            index: None,
+            name: None,
+        }),
+        add(clip_marker("m", 4, "c1")),
+    ]))
+    .unwrap();
+    e.dispatch(&tx(vec![Command::MoveClip(MoveClip {
+        clip: ClipId::new("c1"),
+        track: Some(TrackId::new("v2")),
+        at: s(2),
+    })]))
+    .unwrap();
+    let m = marker_at(&e, "m");
+    assert_eq!(m.time, s(6));
+    assert!(matches!(m.anchor, MarkerAnchor::Clip { clip, .. } if clip.0 == "c1"));
+}
+
+#[test]
+fn a_marker_attached_to_an_unknown_clip_is_refused() {
+    let mut e = editor_with_interview();
+    let error = err(&mut e, vec![add(clip_marker("m", 1, "nope"))]);
+    assert!(matches!(error, CommandError::ClipNotFound { .. }));
 }
 
 #[test]

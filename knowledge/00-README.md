@@ -39,6 +39,7 @@ Le POC de l'éditeur passe avant tout le reste, y compris l'offre Studio (`09-st
 | `12-milestones-v1.md` | Milestones V0 à V10 : refonte UI et vues, accueil et dérush, agent au premier plan (sidebar, sélection, voix, curseur), texte et sous-titres, fondus et transitions, keyframes, effets, couleur et audio, caméra 3D, abonnement et crédits, onboarding, early access | Après le POC, avant le reste de `07` |
 | `13-business.md` | Modèle économique (gratuit en local, IA et cloud payants), offres et prix, coûts unitaires, scénarios sur 3 ans, risque solo, API Bobine, mesure, site et tableau de bord | Avant V8 et le site |
 | `14-plugins-et-marketplace.md` | Version 0.3 : skills de Bob, post-traitement (agrandissement, ralenti, débruitage), import de plugins (VST3, CLAP, OpenFX, ISF), isolation, ordre de travail | Avant toute la 0.3 |
+| `15-open-source-et-licence.md` | Code public en AGPL (expliqué pas à pas), exception des plugins, CLA, marque, revenus (cloud, commission, dons), liste avant publication | Avant le lancement public |
 
 ## Hors périmètre du POC
 

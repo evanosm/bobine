@@ -8,7 +8,8 @@ import type { Command_Deserialize, Permission } from "../bindings";
  *
  * Message reçu d'un plugin : `{ bobine: 1, kind: "call", id, method, params }`.
  * Réponse : `{ bobine: 1, kind: "result", id, ok, value | error }`.
- * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`).
+ * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`,
+ * `settings`, `theme`, `message`, `progress`).
  */
 export const PROTOCOL = 1;
 
@@ -31,7 +32,13 @@ export const METHODS = {
   "settings.get": [],
   "theme.get": [],
   "native.call": ["native_worker"],
+  // Annuler : tue le programme natif du plugin (appel en cours en `stopped`, rendu ouvert annulé).
+  "native.stop": ["native_worker"],
   "media.frames": ["media_frames"],
+  // Vignette d'un média (celles de l'app) pour le panneau d'un plugin.
+  "media.thumbnail": ["media_frames"],
+  // Message d'une iframe du plugin à ses autres iframes (panneau ↔ logique) : rien ne sort du plugin.
+  "plugin.post": [],
   // Lot P5 (Scaline) : l'app encode les images du worker puis importe le fichier.
   "media.encode.begin": ENCODE,
   "media.encode.append": ENCODE,
@@ -322,6 +329,42 @@ export function checkEncodeAppend(params: unknown): { session: string; raw: stri
     throw new CallError("invalid_params", "raw is a path relative to the work folder");
   }
   return { session, raw };
+}
+
+/** `media.thumbnail` : hauteur d'une vignette (celle des vignettes de l'app, mises en cache). */
+export const THUMBNAIL_MIN_HEIGHT = 16;
+export const THUMBNAIL_MAX_HEIGHT = 256;
+
+/** `media.thumbnail` : un média, un instant du média (secondes), une hauteur bornée. */
+export function checkThumbnail(params: unknown): { media: string; time: number; height: number } {
+  const p = record(params);
+  if (typeof p.media !== "string" || p.media.length === 0 || p.media.length > 200) {
+    throw new CallError("invalid_params", "media is the id of a media of the project");
+  }
+  if (typeof p.time !== "number" || !Number.isFinite(p.time) || p.time < 0) {
+    throw new CallError("invalid_params", "time must be a positive number of seconds");
+  }
+  if (typeof p.height !== "number" || !Number.isInteger(p.height) || p.height < 1) {
+    throw new CallError("invalid_params", "height must be a positive integer");
+  }
+  const height = Math.min(Math.max(p.height, THUMBNAIL_MIN_HEIGHT), THUMBNAIL_MAX_HEIGHT);
+  return { media: p.media, time: p.time, height };
+}
+
+/** `plugin.post` : message d'une iframe d'un plugin à ses autres iframes (JSON, 64 Ko au plus). */
+export const MAX_POST_BYTES = 64 * 1024;
+
+export function checkPost(params: unknown): unknown {
+  let text: string | undefined;
+  try {
+    text = JSON.stringify(params);
+  } catch {
+    text = undefined;
+  }
+  if (text === undefined || text.length > MAX_POST_BYTES) {
+    throw new CallError("invalid_params", "the message must be JSON, 64 KB at most");
+  }
+  return JSON.parse(text) as unknown;
 }
 
 function record(value: unknown): Record<string, unknown> {

@@ -16,7 +16,8 @@ import { importPaths } from "../project/importFiles";
 import { activeSequence, projectStore } from "../project/useProject";
 import { mediaDragStore } from "../state/mediaDrag";
 import { whenMediaReady } from "../state/osDrop";
-import { selectClips } from "../state/selection";
+import { selectClips, selectMarker } from "../state/selection";
+import { flicksToSeconds } from "../time";
 
 /**
  * Développement seulement : `VITE_CAPTURE_MEDIA="a.mp4,b.wav" pnpm tauri dev` ouvre un montage
@@ -103,6 +104,16 @@ async function captureOpen(open: string): Promise<void> {
       .querySelector(`[role="radiogroup"][aria-label="${easing}"]`)
       ?.scrollIntoView({ block: "center" });
   }
+  // `markers` : un marqueur sur le clip vidéo, un sur le son (sélectionné), un sur la règle.
+  if (open === "markers") await captureMarkers();
+  // `select` : (re)sélectionne le premier clip après les autres directives (panneau de plugin qui suit
+  // la sélection).
+  if (open === "select") {
+    await nextFrames(30);
+    const first = activeSequence(projectStore.get().project)?.tracks.find((t) => t.clips.length > 0)
+      ?.clips[0];
+    if (first) selectClips([first.id]);
+  }
   // `voice:clean` : nettoie la voix du clip sélectionné ; `voice:hold` : tient l'avant / après.
   if (open.startsWith("voice:")) {
     const { cleanVoice, holdRawVoice } = await import("../project/audioClean");
@@ -121,6 +132,33 @@ async function captureOpen(open: string): Promise<void> {
   // `viewer:back` : puis rattache au bout de 3 s, en pleine lecture.
   if (open === "viewer:play" || open === "viewer:back") runAction("playback.toggle");
   if (open === "viewer:back") setTimeout(attachViewer, 3000);
+}
+
+async function captureMarkers(): Promise<void> {
+  const { addMarker } = await import("../project/editing");
+  const { seekTo } = await import("../project/playhead");
+  const seq = () => activeSequence(projectStore.get().project);
+  const place = async (seconds: number, label: string) => {
+    seekTo(seconds);
+    await nextFrames(10);
+    addMarker(label);
+    await nextFrames(20);
+  };
+  const clip = seq()?.tracks.find((t) => t.clips.length > 0)?.clips[0];
+  if (!clip) return;
+  await place(1, "Clip");
+  const audio = seq()
+    ?.tracks.filter((t) => t.kind === "audio")
+    .flatMap((t) => t.clips)[0];
+  if (audio) selectClips([audio.id]);
+  await place(3, "Son");
+  selectClips([]);
+  // Après la fin du clip : sans clip sous la tête, le marqueur va sur la règle.
+  await place(flicksToSeconds(clip.timeline_start + clip.duration) + 2, "Règle");
+  // Le marqueur « Son » sélectionné : son nom s'affiche en étiquette.
+  const son = seq()?.markers.find((m) => m.label === "Son");
+  if (son) selectMarker(son.id);
+  seekTo(0.5);
 }
 
 /**

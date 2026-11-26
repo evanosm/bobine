@@ -6,7 +6,15 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
-import type { Clip, ContextRef, KeyframeRef, MediaKind, Rational, Sequence } from "../../bindings";
+import type {
+  Clip,
+  ContextRef,
+  KeyframeRef,
+  Marker,
+  MediaKind,
+  Rational,
+  Sequence,
+} from "../../bindings";
 import { snapFeedback } from "../../lib/haptics";
 import { newId } from "../../lib/store";
 import { animatedProps, keysOf } from "../../project/animation";
@@ -53,6 +61,8 @@ import {
   hitVolumeLine,
   type KeyAt,
   LANE_HEIGHT,
+  laneMarkerAt,
+  markerAnchor,
   ROLL_GRAB,
   type Row,
   RULER_HEIGHT,
@@ -155,9 +165,17 @@ export function useTimelineGestures(ctx: GestureContext) {
     const l = latest.current;
     return (
       l.sequence?.markers.find(
-        (m) => Math.abs(timeToX(flicksToSeconds(m.time), l.view) - x) <= 6,
+        (m) =>
+          markerAnchor(m).kind === "sequence" &&
+          Math.abs(timeToX(flicksToSeconds(m.time), l.view) - x) <= 6,
       ) ?? null
     );
+  };
+
+  const startMarkerDrag = (marker: Marker, x: number) => {
+    selectMarker(marker.id);
+    const origin = flicksToSeconds(marker.time);
+    drag.current = { kind: "marker", id: marker.id, startX: x, origin, time: origin, moved: false };
   };
 
   const groupOf = (clipId: string) => {
@@ -177,16 +195,7 @@ export function useTimelineGestures(ctx: GestureContext) {
     if (y < RULER_HEIGHT) {
       const marker = markerAt(x);
       if (marker) {
-        selectMarker(marker.id);
-        const origin = flicksToSeconds(marker.time);
-        drag.current = {
-          kind: "marker",
-          id: marker.id,
-          startX: x,
-          origin,
-          time: origin,
-          moved: false,
-        };
+        startMarkerDrag(marker, x);
         return;
       }
       drag.current = { kind: "scrub" };
@@ -195,6 +204,12 @@ export function useTimelineGestures(ctx: GestureContext) {
     }
 
     const ty = trackY(y);
+    // Fanion d'un marqueur de piste ou de clip, en haut de la piste : avant le clip dessous.
+    const laneMarker = l.tool === "select" ? laneMarkerAt(l.sequence, l.rows, l.view, x, ty) : null;
+    if (laneMarker) {
+      startMarkerDrag(laneMarker, x);
+      return;
+    }
     const hit = hitClip(l.rows, l.view, x, ty);
 
     // V5 : chevron d'un clip animé, puis les lignes de propriétés dépliées.
@@ -582,6 +597,8 @@ export function useTimelineGestures(ctx: GestureContext) {
     let hoverTransition: string | null = null;
     if (y < RULER_HEIGHT) {
       cursor = markerAt(x) ? "grab" : "text";
+    } else if (l.tool === "select" && laneMarkerAt(l.sequence, l.rows, l.view, x, trackY(y))) {
+      cursor = "grab";
     } else {
       const ty = trackY(y);
       const hit = hitClip(l.rows, l.view, x, ty);
@@ -793,10 +810,9 @@ export function useTimelineGestures(ctx: GestureContext) {
 
   const onDoubleClick = (e: MouseEvent<HTMLCanvasElement>) => {
     const { x, y } = point(e);
-    if (y >= RULER_HEIGHT) {
-      return;
-    }
-    const marker = markerAt(x);
+    const l = latest.current;
+    const marker =
+      y < RULER_HEIGHT ? markerAt(x) : laneMarkerAt(l.sequence, l.rows, l.view, x, trackY(y));
     if (marker)
       setRenaming({
         id: marker.id,

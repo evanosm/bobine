@@ -392,6 +392,15 @@ fn timeout_of(seconds: Option<u32>) -> Duration {
     ))
 }
 
+/// Arrête le programme natif d'un plugin à sa demande (`native.stop` du pont, bouton Annuler d'un
+/// panneau) : l'appel en cours finit en `stopped`, le rendu ouvert (`media.encode`) est annulé et
+/// son fichier partiel supprimé. Le prochain appel relance le programme.
+#[tauri::command]
+#[specta::specta]
+pub fn extension_native_stop(id: String, app: AppHandle) {
+    stop(&app, &id);
+}
+
 /// Appelle le programme natif d'un plugin (`native.call` du pont). `params` et la réponse sont du
 /// JSON en texte (l'UI fait `JSON.stringify` / `JSON.parse`).
 #[tauri::command]

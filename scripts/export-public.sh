@@ -26,6 +26,7 @@ EXCLUDES=(
   .github/dependabot.yml          # le dépôt public n'accepte aucune branche : Dependabot y échouerait
   knowledge/13-business.md        # coûts, marges, scénarios de revenus
   knowledge/09-studio-cloud.md    # repère de rentabilité et revenu personnel visé
+  knowledge/15-open-source-et-licence.md # stratégie de revenus (ce qui reste fermé, commission, dons) : à publier sur décision
   docs/ia                         # perception et styles de Bob : restent côté serveur (knowledge/15 §3)
   docs/audit                      # audits internes (sécurité, UX) et leurs captures
   docs/audit-final.md             # audit interne du POC

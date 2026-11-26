@@ -15,6 +15,8 @@ export type PluginPanel = {
   extension: string;
   panel: string;
   title: string;
+  /** Icône du manifeste (chemin dans le paquet), `null` = icône générique. */
+  icon: string | null;
   /** Page d'interface du plugin (chemin dans son paquet). */
   ui: string;
 };
@@ -29,6 +31,7 @@ export function pluginPanels(list: ExtensionView[]): PluginPanel[] {
       extension: e.id,
       panel: p.id,
       title: localizedName(p.title) || localizedName(e.name),
+      icon: view.icon ?? null,
       ui,
     }));
   });
@@ -38,14 +41,30 @@ export function isPluginTab(tab: string): boolean {
   return tab.startsWith(PLUGIN_TAB_PREFIX);
 }
 
+/** Les commandes d'un plugin dans un menu contextuel. Ids du registre : `plugin.<id>.<cmd>`. */
+export type PluginMenuGroup = {
+  extension: string;
+  name: string;
+  /** Icône du manifeste (chemin dans le paquet), `null` = icône générique. */
+  icon: string | null;
+  actions: string[];
+};
+
 /**
- * Actions de plugin à montrer dans un menu contextuel (`contributes.menus`) : `clip` (clic droit
- * sur un clip) ou `timeline` (clic droit sur la timeline). Ids du registre : `plugin.<id>.<cmd>`.
+ * Commandes de plugin (`contributes.menus`) rangées par plugin, un sous-menu chacun sous « Plugins » :
+ * `clip` (clic droit sur un clip), `timeline` (partout sur la timeline). Ordre des menus, sans
+ * doublon ; un plugin sans commande ici n'apparaît pas.
  */
-export function pluginMenuActions(list: ExtensionView[], menu: "clip" | "timeline"): string[] {
+export function pluginMenuGroups(
+  list: ExtensionView[],
+  menus: ("clip" | "timeline")[],
+): PluginMenuGroup[] {
   return list.flatMap((view) => {
     const e = view.extension;
     if (e.kind !== "plugin" || !e.enabled || !view.supported) return [];
-    return (view.contributes.menus?.[menu] ?? []).map((cmd) => actionId(e.id, cmd));
+    const commands = menus.flatMap((menu) => view.contributes.menus?.[menu] ?? []);
+    const actions = [...new Set(commands.map((cmd) => actionId(e.id, cmd)))];
+    if (actions.length === 0) return [];
+    return [{ extension: e.id, name: localizedName(e.name), icon: view.icon ?? null, actions }];
   });
 }

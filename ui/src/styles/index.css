@@ -780,15 +780,13 @@ input[type="number"]::-webkit-outer-spin-button {
 
 /*
  * Cadre de l'image du viewer (ambiance du 2026-11-24), posé PAR-DESSUS la surface wgpu au
- * rectangle de `frameRect` : un liseré et l'ombre chaude, angles droits (décision de
- * l'utilisateur : pas d'arrondi sur l'image). Rien n'est peint sous l'image : l'intérieur du
- * cadre reste transparent.
+ * rectangle de `frameRect` : un liseré seul, angles droits (décisions de l'utilisateur : pas
+ * d'arrondi sur l'image, plus d'ombre chaude depuis le 2026-11-26). Rien n'est peint sous
+ * l'image : l'intérieur du cadre reste transparent.
  */
 @layer components {
   .viewer-frame {
-    box-shadow:
-      0 0 0 1px var(--color-border-strong),
-      var(--shadow-frame);
+    box-shadow: 0 0 0 1px var(--color-border-strong);
   }
 }
 

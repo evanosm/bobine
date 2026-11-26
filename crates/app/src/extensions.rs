@@ -83,6 +83,8 @@ pub struct ExtensionView {
     pub has_main: bool,
     /// Plugin : sa page d'interface (chemin dans le paquet), affichée dans ses panneaux.
     pub ui: Option<String>,
+    /// Icône du manifeste (chemin dans le paquet, servi par `bobine-ext`), montrée dans les menus.
+    pub icon: Option<String>,
     /// Plugin : commandes, panneaux, menus et réglages qu'il ajoute.
     pub contributes: editor_extensions::manifest::Contributions,
 }
@@ -155,6 +157,7 @@ pub async fn list_extensions(
                     supported: manifest.as_ref().is_some_and(|m| m.supports(&version)),
                     has_main: manifest.as_ref().is_some_and(|m| m.main.is_some()),
                     ui: manifest.as_ref().and_then(|m| m.ui.clone()),
+                    icon: manifest.as_ref().and_then(|m| m.icon.clone()),
                     contributes: manifest.map(|m| m.contributes).unwrap_or_default(),
                 }
             })
@@ -259,6 +262,7 @@ pub(crate) fn install_package(
         supported,
         has_main: package.manifest.main.is_some(),
         ui: package.manifest.ui.clone(),
+        icon: package.manifest.icon.clone(),
         contributes: package.manifest.contributes.clone(),
     })
 }

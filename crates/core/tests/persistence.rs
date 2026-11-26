@@ -71,6 +71,7 @@ fn session() -> Vec<JournalAction> {
                     color: MarkerColor::Green,
                     author: Some("Evan".into()),
                     resolved: false,
+                    anchor: Default::default(),
                 },
             }),
         ]),

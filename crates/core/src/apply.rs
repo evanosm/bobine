@@ -46,6 +46,8 @@ pub fn apply_transaction(project: &Project, tx: &Transaction) -> Result<Applied,
     }
     // Transitions dont la coupe a disparu ou trop longues après un rognage (V4).
     transitions::normalize(&mut next);
+    // Marqueurs de clip qui suivent leur clip, marqueurs dont la piste ou le clip a disparu.
+    crate::markers::normalize(project, &mut next);
     invariants::check(project, &next)?;
     Ok(Applied {
         project: next,
@@ -1447,17 +1449,21 @@ fn add_marker(project: &mut Project, c: &AddMarker) -> Result<(), CommandError> 
             id: c.marker.id.0.clone(),
         });
     }
-    validate_marker(&c.marker)?;
-    seq.markers.push(c.marker.clone());
+    let mut marker = c.marker.clone();
+    crate::markers::anchor_at_time(seq, &mut marker)?;
+    validate_marker(&marker)?;
+    seq.markers.push(marker);
     sort_markers(seq);
     Ok(())
 }
 
 fn update_marker(project: &mut Project, c: &UpdateMarker) -> Result<(), CommandError> {
     let seq = active_mut(project)?;
-    let marker = marker_mut(seq, &c.id)?;
+    let mut marker = marker_mut(seq, &c.id)?.clone();
     if let Some(time) = c.time {
         marker.time = time;
+        // Un marqueur de clip déplacé reste dans son clip, sur un autre instant du média.
+        crate::markers::anchor_at_time(seq, &mut marker)?;
     }
     if let Some(duration) = c.duration {
         marker.duration = duration;
@@ -1471,7 +1477,8 @@ fn update_marker(project: &mut Project, c: &UpdateMarker) -> Result<(), CommandE
     if let Some(resolved) = c.resolved {
         marker.resolved = resolved;
     }
-    validate_marker(marker)?;
+    validate_marker(&marker)?;
+    *marker_mut(seq, &c.id)? = marker;
     sort_markers(seq);
     Ok(())
 }

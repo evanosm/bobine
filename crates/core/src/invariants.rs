@@ -229,6 +229,22 @@ fn markers_sorted(seq: &Sequence) -> Result<(), CommandError> {
     if !sorted {
         return Err(invariant("markers are not sorted by time".into()));
     }
+    // Un marqueur de clip tient à un clip de cette séquence (projet reçu compris).
+    for marker in &seq.markers {
+        let attached = match &marker.anchor {
+            MarkerAnchor::Sequence => true,
+            MarkerAnchor::Clip { clip, .. } => seq
+                .tracks
+                .iter()
+                .any(|t| t.clips.iter().any(|c| &c.id == clip)),
+        };
+        if !attached {
+            return Err(invariant(format!(
+                "marker {} is attached to nothing in its sequence",
+                marker.id
+            )));
+        }
+    }
     Ok(())
 }
 

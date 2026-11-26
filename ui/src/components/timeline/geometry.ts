@@ -1,4 +1,12 @@
-import type { Clip, PropPath, Rational, Sequence, Track } from "../../bindings";
+import type {
+  Clip,
+  Marker,
+  MarkerAnchor,
+  PropPath,
+  Rational,
+  Sequence,
+  Track,
+} from "../../bindings";
 import { ANIMATABLE, animatedProps, keysOf } from "../../project/animation";
 import { flicksToSeconds } from "../../time";
 
@@ -188,7 +196,61 @@ export function editPoints(sequence: Sequence | null): number[] {
   return [...points].sort((a, b) => a - b);
 }
 
-/** Cibles du magnétisme : début, tête de lecture, bords des clips, marqueurs. */
+/** À quoi tient un marqueur : la règle (par défaut) ou un clip. */
+export function markerAnchor(marker: Marker): MarkerAnchor {
+  return marker.anchor ?? { kind: "sequence" };
+}
+
+/** Le clip auquel tient un marqueur, `null` pour un marqueur de règle. */
+export function markerClip(marker: Marker): string | null {
+  const anchor = markerAnchor(marker);
+  return anchor.kind === "clip" ? anchor.clip : null;
+}
+
+/** Instants (s) des marqueurs attachés à ces clips : ils bougent avec eux pendant un glisser. */
+export function clipMarkerTimes(sequence: Sequence, clips: ReadonlySet<string>): number[] {
+  return sequence.markers.flatMap((m) => {
+    const clip = markerClip(m);
+    return clip && clips.has(clip) ? [flicksToSeconds(m.time)] : [];
+  });
+}
+
+/** Centre de la pastille d'un marqueur de clip, à tant de px du bas du clip (loin du nom et des fondus). */
+export const CUE_INSET = 8;
+/** Hauteur de la zone de saisie d'un marqueur de clip, en bas de la piste. */
+export const LANE_MARKER_GRAB = 14;
+
+/**
+ * Marqueur de clip sous le point, saisi par sa pastille en bas de la piste (`y` dans l'espace
+ * des pistes, comme `hitClip`).
+ */
+export function laneMarkerAt(
+  sequence: Sequence | null,
+  rows: Row[],
+  view: View,
+  x: number,
+  y: number,
+): Marker | null {
+  if (!sequence) return null;
+  const row = rowAt(rows, y);
+  if (!row || row.top + row.height - y > LANE_MARKER_GRAB) return null;
+  const clips = new Set(row.track.clips.map((c) => c.id));
+  return (
+    sequence.markers.find((m) => {
+      const clip = markerClip(m);
+      return (
+        clip !== null &&
+        clips.has(clip) &&
+        Math.abs(timeToX(flicksToSeconds(m.time), view) - x) <= 6
+      );
+    }) ?? null
+  );
+}
+
+/**
+ * Cibles du magnétisme : début, tête de lecture, bords des clips, marqueurs (de règle
+ * et de clip). `exclude` retire des clips (et les marqueurs qu'ils portent) ou des marqueurs.
+ */
 export function snapTargets(
   sequence: Sequence | null,
   playhead: number,
@@ -203,6 +265,8 @@ export function snapTargets(
     }
   }
   for (const marker of sequence.markers) {
+    const clip = markerClip(marker);
+    if (exclude.has(marker.id) || (clip && exclude.has(clip))) continue;
     targets.push(flicksToSeconds(marker.time));
     if (marker.duration > 0) targets.push(flicksToSeconds(marker.time + marker.duration));
   }

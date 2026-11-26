@@ -17,6 +17,7 @@ pub mod graphics;
 pub mod ids;
 mod invariants;
 pub mod keyframes;
+mod markers;
 pub mod model;
 pub mod persist;
 pub mod playback;

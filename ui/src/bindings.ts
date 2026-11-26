@@ -405,6 +405,12 @@ export const commands = {
 	 *  JSON en texte (l'UI fait `JSON.stringify` / `JSON.parse`).
 	 */
 	extensionNativeCall: (id: string, method: string, params: string, timeoutS: number | null, options?: InvokeOptions) => __TAURI_INVOKE<string>("extension_native_call", { id, method, params, timeoutS }, options),
+	/**
+	 *  Arrête le programme natif d'un plugin à sa demande (`native.stop` du pont, bouton Annuler d'un
+	 *  panneau) : l'appel en cours finit en `stopped`, le rendu ouvert (`media.encode`) est annulé et
+	 *  son fichier partiel supprimé. Le prochain appel relance le programme.
+	 */
+	extensionNativeStop: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("extension_native_stop", { id }, options),
 	/**  Décode des images d'un média ou d'un clip pour le programme natif d'un plugin (`media.frames`). */
 	extensionMediaFrames: (id: string, request: FramesRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<FramesResult>("extension_media_frames", { id, request }, options),
 	/**  `media.encode.begin` : ouvre un rendu ProRes pour le plugin `id`. */
@@ -2131,6 +2137,8 @@ export type ExtensionView_Deserialize = {
 	has_main: boolean,
 	/**  Plugin : sa page d'interface (chemin dans le paquet), affichée dans ses panneaux. */
 	ui?: string | null,
+	/**  Icône du manifeste (chemin dans le paquet, servi par `bobine-ext`), montrée dans les menus. */
+	icon?: string | null,
 	/**  Plugin : commandes, panneaux, menus et réglages qu'il ajoute. */
 	contributes: Contributions_Deserialize,
 };
@@ -2144,6 +2152,8 @@ export type ExtensionView_Serialize = {
 	has_main: boolean,
 	/**  Plugin : sa page d'interface (chemin dans le paquet), affichée dans ses panneaux. */
 	ui: string | null,
+	/**  Icône du manifeste (chemin dans le paquet, servi par `bobine-ext`), montrée dans les menus. */
+	icon: string | null,
 	/**  Plugin : commandes, panneaux, menus et réglages qu'il ajoute. */
 	contributes: Contributions_Serialize,
 };
@@ -2577,6 +2587,14 @@ export type Loudness_Serialize = {
  */
 export type Marker = Marker_Serialize | Marker_Deserialize;
 
+/**  Where a marker lives: the ruler (whole sequence) or a clip whose content it follows. */
+export type MarkerAnchor = { kind: "sequence" } | 
+/**
+ *  Follows the clip (moves, trims, splits) on the frame of its media at `source_time`,
+ *  filled by the core from `time` when the marker is added or moved. Removed with the clip.
+ */
+{ kind: "clip"; clip: ClipId; source_time: Flicks };
+
 export type MarkerColor = "blue" | "green" | "yellow" | "orange" | "red" | "purple";
 
 /**  Marker id. */
@@ -2595,6 +2613,11 @@ export type Marker_Deserialize = {
 	color: MarkerColor,
 	author?: string | null,
 	resolved: boolean,
+	/**
+	 *  What the marker belongs to (2026-11-26). `time` stays the absolute sequence time for every
+	 *  anchor: the core recomputes it after each transaction for a clip marker.
+	 */
+	anchor?: MarkerAnchor,
 };
 
 /**
@@ -2610,6 +2633,11 @@ export type Marker_Serialize = {
 	color: MarkerColor,
 	author: string | null,
 	resolved: boolean,
+	/**
+	 *  What the marker belongs to (2026-11-26). `time` stays the absolute sequence time for every
+	 *  anchor: the core recomputes it after each transaction for a clip marker.
+	 */
+	anchor?: MarkerAnchor,
 };
 
 /**

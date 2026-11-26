@@ -9,6 +9,7 @@ import { playheadStore } from "../project/playhead";
 import { projectStore } from "../project/useProject";
 import { selectionStore } from "../state/selection";
 import { resolvedThemeStore } from "../styles/theme";
+import { FLICKS_PER_SECOND } from "../time";
 import { extensionsStore, localizedName } from "./extensions";
 import { beginPluginTask, setPluginTaskProgress } from "./pluginTasks";
 import {
@@ -23,6 +24,8 @@ import {
   checkNativeCall,
   checkNotify,
   checkPermission,
+  checkPost,
+  checkThumbnail,
   checkTransaction,
   event,
   failure,
@@ -66,11 +69,15 @@ export function startPluginHost(): void {
   window.addEventListener("message", onMessage);
   extensionsStore.subscribe(sync);
   projectStore.subscribe(onProjectChanged);
+  selectionStore.subscribe(onSelectionChanged);
+  playheadStore.subscribe(onSelectionChanged);
   settingsVersion.subscribe(onSettingsChanged);
   resolvedThemeStore.subscribe(() => broadcast(() => event("theme", themeTokens())));
-  void events.extensionNativeProgress.listen((e) =>
-    setPluginTaskProgress(e.payload.extension, e.payload.value),
-  );
+  // Progression du programme natif : la barre des tâches de fond ET le plugin (son panneau la montre).
+  void events.extensionNativeProgress.listen((e) => {
+    setPluginTaskProgress(e.payload.extension, e.payload.value);
+    sendAll(e.payload.extension, event("progress", { value: e.payload.value }));
+  });
   sync();
 }
 
@@ -194,13 +201,18 @@ function onMessage(e: MessageEvent): void {
     post(source, failure(call.id, new CallError("rate_limited", "too many calls")));
     return;
   }
-  void handle(plugin, call.method, call.params).then(
+  void handle(plugin, call.method, call.params, source).then(
     (value) => post(source, reply(call.id, value)),
     (error: unknown) => post(source, failure(call.id, error)),
   );
 }
 
-async function handle(plugin: Plugin, method: string, params: unknown): Promise<unknown> {
+async function handle(
+  plugin: Plugin,
+  method: string,
+  params: unknown,
+  source: Window,
+): Promise<unknown> {
   const view = plugin.view;
   const name = localizedName(view.extension.name);
   switch (checkPermission(method, view.extension.permissions)) {
@@ -242,6 +254,27 @@ async function handle(plugin: Plugin, method: string, params: unknown): Promise<
       return effectiveSettings(view.extension.id, view.contributes.settings ?? []);
     case "theme.get":
       return themeTokens();
+    case "plugin.post": {
+      // Aux AUTRES iframes du même plugin (panneau → logique, logique → panneaux).
+      const message = event("message", checkPost(params));
+      if (plugin.logic && plugin.logic.contentWindow !== source) post(plugin.logic, message);
+      for (const frame of plugin.panels) if (frame.contentWindow !== source) post(frame, message);
+      return null;
+    }
+    case "native.stop":
+      await commands.extensionNativeStop(view.extension.id);
+      return null;
+    case "media.thumbnail": {
+      const t = checkThumbnail(params);
+      // Les vignettes de l'app (cache partagé), sans tâche de fond : une image est rapide.
+      const thumbnail = await commands
+        .getThumbnail(t.media, Math.round(t.time * FLICKS_PER_SECOND), t.height)
+        .catch((error: unknown) => {
+          throw asCallError(error);
+        });
+      if (!thumbnail) throw new CallError("no_video", "this media has no image");
+      return thumbnail;
+    }
     case "native.call": {
       const call = checkNativeCall(params);
       // Calcul long : montré comme une tâche de fond (barre du haut) jusqu'à la réponse.
@@ -361,6 +394,24 @@ function onSettingsChanged(): void {
   });
 }
 
+function readsProject(plugin: Plugin): boolean {
+  return plugin.view.extension.permissions.some((p) => p.type === "project_read");
+}
+
+/**
+ * Sélection ou tête de lecture changée : les plugins qui lisent le projet reçoivent la sélection
+ * (comme `selection.get`), au plus une fois par 150 ms (la tête de lecture bouge à chaque image).
+ */
+let selectionTimer: ReturnType<typeof setTimeout> | undefined;
+function onSelectionChanged(): void {
+  if (selectionTimer !== undefined) return;
+  selectionTimer = setTimeout(() => {
+    selectionTimer = undefined;
+    const data = { clips: selectionStore.get().clips, playhead: playheadStore.get().seconds };
+    broadcast((plugin) => (readsProject(plugin) ? event("selection", data) : null));
+  }, 150);
+}
+
 /**
  * Le projet a changé : les plugins qui le lisent sont prévenus, sans le contenu (ils le demandent
  * s'il les intéresse), et au plus une fois par 200 ms pendant un geste.
@@ -370,10 +421,6 @@ function onProjectChanged(): void {
   if (projectTimer !== undefined) return;
   projectTimer = setTimeout(() => {
     projectTimer = undefined;
-    broadcast((plugin) =>
-      plugin.view.extension.permissions.some((p) => p.type === "project_read")
-        ? event("project", null)
-        : null,
-    );
+    broadcast((plugin) => (readsProject(plugin) ? event("project", null) : null));
   }, 200);
 }

@@ -394,6 +394,7 @@ fn a_transaction_of_200_commands_is_undone_and_redone_in_one_step() {
                     color: MarkerColor::Blue,
                     author: None,
                     resolved: false,
+                    anchor: Default::default(),
                 },
             })
         })

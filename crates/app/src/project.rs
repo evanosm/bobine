@@ -749,6 +749,7 @@ mod tests {
                     color: MarkerColor::Blue,
                     author: None,
                     resolved: false,
+                    anchor: Default::default(),
                 },
             })],
         }

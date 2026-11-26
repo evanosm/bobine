@@ -6,7 +6,8 @@
 //!
 //! URL : `bobine-ext://<id>/<chemin>` sous macOS et Linux, `http://bobine-ext.localhost/<id>/<chemin>`
 //! sous Windows (Tauri y sert les protocoles personnalisés en `http://<schéma>.localhost`).
-//! `<id>/__bobine/host.html` est la page qui charge le script `main` du manifeste.
+//! `<id>/__bobine/host.html` est la page qui charge le script `main` du manifeste ; `<id>/__bobine/font.woff2`
+//! la police de l'interface, pour les panneaux.
 
 use crate::extensions::Extensions;
 use editor_extensions::manifest::is_safe_path;
@@ -17,6 +18,15 @@ use tauri::{AppHandle, Manager};
 pub const SCHEME: &str = "bobine-ext";
 /// Page qui charge la logique d'un plugin (chemin réservé, jamais un fichier du paquet).
 const HOST_PAGE: &str = "__bobine/host.html";
+/// Police de l'interface, servie sous l'origine du plugin (sa CSP n'autorise que ses fichiers) :
+/// ses panneaux ont ainsi la typographie de l'app (`@font-face { src: url(../__bobine/font.woff2) }`).
+const FONT_PATH: &str = "__bobine/font.woff2";
+#[cfg(ui_font)]
+const UI_FONT: Option<&[u8]> = Some(include_bytes!(
+    "../../../ui/src/assets/fonts/Satoshi-Variable.woff2"
+));
+#[cfg(not(ui_font))]
+const UI_FONT: Option<&[u8]> = None;
 /// Plafond d'un fichier servi à une iframe (les programmes natifs ne passent pas par ici).
 const MAX_SERVED_BYTES: u64 = 32 * 1024 * 1024;
 
@@ -99,6 +109,12 @@ pub fn respond(app: &AppHandle, uri: &Uri) -> Response<Vec<u8>> {
             return refused(StatusCode::NOT_FOUND);
         };
         return ok(&id, HOST_PAGE, host_page(main).into_bytes());
+    }
+    if path == FONT_PATH {
+        return match UI_FONT {
+            Some(font) => ok(&id, FONT_PATH, font.to_vec()),
+            None => refused(StatusCode::NOT_FOUND),
+        };
     }
     // Les programmes natifs ne se servent jamais à une page (lot P4 : processus à part).
     if !is_safe_path(&path) || manifest.native.values().any(|p| *p == path) {
@@ -215,6 +231,13 @@ mod tests {
         let page = host_page("dist/main \"x\".js");
         assert!(page.contains("src=\"../dist/main%20%22x%22.js\""));
         assert_eq!(page.matches("<script").count(), 1);
+    }
+
+    #[cfg(ui_font)]
+    #[test]
+    fn the_interface_font_served_to_panels_is_a_woff2() {
+        assert!(UI_FONT.is_some_and(|font| font.starts_with(b"wOF2")));
+        assert_eq!(content_type(FONT_PATH), "font/woff2");
     }
 
     #[test]

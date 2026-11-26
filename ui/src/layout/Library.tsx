@@ -1,6 +1,7 @@
 import { AnimatePresence, m } from "motion/react";
-import { type KeyboardEvent, useId } from "react";
+import { Fragment, type KeyboardEvent, useId } from "react";
 import { useTranslation } from "react-i18next";
+import { PluginGlyph } from "../components/plugins/PluginGlyph";
 import { PluginPanelView } from "../components/plugins/PluginPanelView";
 import {
   FilmIcon,
@@ -36,6 +37,8 @@ type LibraryTab = {
   /** Nom déjà dans la langue de l'interface (panneau de plugin, nommé par son manifeste). */
   label?: string;
   icon: Icon;
+  /** Panneau de plugin : son icône de manifeste remplace `icon`. */
+  plugin?: { extension: string; icon: string | null };
 };
 
 /** Un onglet par panneau de `LIBRARY_PANELS`, dans le même ordre. */
@@ -74,10 +77,14 @@ export function Library() {
   // Panneaux des plugins activés : des onglets de plus, après ceux de Bobine.
   const panels = pluginPanels(useStore(extensionsStore));
   const plugin = panels.find((p) => p.tab === tab) ?? null;
-  const tabs: LibraryTab[] = [
-    ...LIBRARY_TABS,
-    ...panels.map((p) => ({ panel: p.tab, labelKey: "", label: p.title, icon: PluginIcon })),
-  ];
+  const pluginTabs: LibraryTab[] = panels.map((p) => ({
+    panel: p.tab,
+    labelKey: "",
+    label: p.title,
+    icon: PluginIcon,
+    plugin: { extension: p.extension, icon: p.icon },
+  }));
+  const tabs: LibraryTab[] = [...LIBRARY_TABS, ...pluginTabs];
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -113,15 +120,24 @@ export function Library() {
           onKeyDown={onKeyDown}
           className="flex min-h-0 flex-1 flex-col items-stretch gap-1 overflow-y-auto px-1.5 pt-3"
         >
-          {tabs.map((entry) => (
-            <TabButton
-              key={entry.panel}
-              entry={entry}
-              selected={open && entry.panel === tab}
-              focusable={entry.panel === tab}
-              listId={listId}
-              onChoose={choose}
-            />
+          {tabs.map((entry, index) => (
+            <Fragment key={entry.panel}>
+              {/* Les plugins après un trait : on voit ce qui est Bobine et ce qui est ajouté. */}
+              {index === LIBRARY_TABS.length && (
+                <span
+                  aria-hidden
+                  data-plugin-divider
+                  className="mx-2 my-1.5 h-px shrink-0 bg-border"
+                />
+              )}
+              <TabButton
+                entry={entry}
+                selected={open && entry.panel === tab}
+                focusable={entry.panel === tab}
+                listId={listId}
+                onChoose={choose}
+              />
+            </Fragment>
           ))}
           {/* Marge du bas DANS la zone qui défile (WebKit ignore le padding de fin d’un conteneur
             flex qui défile) : le dernier onglet n’est jamais rogné par l’angle de la carte. */}
@@ -193,7 +209,11 @@ function TabButton({
           selected ? "bg-pressed text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
         }`}
       >
-        <Glyph size={20} aria-hidden />
+        {entry.plugin ? (
+          <PluginGlyph extension={entry.plugin.extension} icon={entry.plugin.icon} size={20} />
+        ) : (
+          <Glyph size={20} aria-hidden />
+        )}
       </button>
     </Tooltip>
   );

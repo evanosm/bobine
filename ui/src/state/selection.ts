@@ -43,7 +43,13 @@ export function useSelection(): Selection {
 }
 
 export function selectClips(clips: string[]): void {
-  selectionStore.set((s) => ({ ...s, clips, marker: null, transition: null, gap: null }));
+  selectionStore.set((s) => ({
+    ...s,
+    clips,
+    marker: null,
+    transition: null,
+    gap: null,
+  }));
 }
 
 export function selectMarker(marker: string | null): void {

@@ -322,6 +322,10 @@ pub(crate) fn duplicate_sequence(
     }
     for marker in copy.markers.iter_mut() {
         marker.id = crate::ids::MarkerId::new(prefix.derive(&marker.id).0);
+        // Un marqueur de clip suit la copie de son clip.
+        if let MarkerAnchor::Clip { clip, .. } = &mut marker.anchor {
+            *clip = crate::ids::ClipId::new(prefix.derive(&*clip).0);
+        }
     }
     project.sequences.insert(index + 1, copy);
     project.active_sequence = prefix;

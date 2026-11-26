@@ -435,3 +435,27 @@ Windows (WARP) et Linux (lavapipe) seulement en CI. Trackine 1.0.0 publié aussi
 (organisation `bobine` à créer). Trackine 1.0.1 (`engines.bobine >=0.4.0`, plus d'adaptateur local : SDK pris en
 `file:` en local et au commit fixé en CI) : release verte, pas encore publiée sur la marketplace, pas chargée dans l'app.
 Scaline garde son adaptateur local.
+
+## 14. Panneaux qui suivent le clip (2026-11-26, demande de l'utilisateur, non publié)
+
+Panneau de Scaline : il agit sur le clip sélectionné (image, nom, préréglages, tous les réglages). L'hôte gagne trois
+choses, ouvertes à tous les plugins :
+
+- événement `selection` (`{ clips, playhead }`, comme `selection.get`), à chaque changement de sélection ou de tête de
+  lecture, au plus une fois par 150 ms, seulement avec `project:read` ;
+- `media.thumbnail` `{ media, time, height }` → `{ width, height, rgba_base64 }` (permission `media:frames`) : les
+  vignettes de l'app (`get_thumbnail`, cache partagé, 16 à 256 px de haut), sans tâche de fond ni programme natif ;
+- `plugin.post` (aucune permission) : message JSON (64 Ko au plus) aux AUTRES iframes du même plugin, reçu en événement
+  `message`. Un panneau demande un rendu à la logique, qui le mène même si le panneau se ferme ;
+- `native.stop` (permission `native:worker`, commande `extension_native_stop`) : `native_worker::stop` à la demande du
+  plugin (bouton Annuler) ; l'appel en cours finit en `stopped`, le rendu `media.encode` ouvert est annulé ;
+- événement `progress` (`{ value }`) : la progression du programme natif, celle de la barre des tâches de fond.
+
+Et la police de l'interface, servie à `<id>/__bobine/font.woff2` sous l'origine du plugin (sa CSP n'autorise que ses
+fichiers) : un panneau a la typographie de l'app. Absente d'un build du dépôt public (Satoshi), elle répond 404 et le
+panneau retombe sur la police du système (drapeau `ui_font` posé par `crates/app/build.rs`).
+
+SDK : `bobine.media.thumbnail`, `bobine.post`, `bobine.native.stop`, événements `selection`, `message` et `progress`. Scaline exigera `engines.bobine
+>=0.4.2` à sa publication (resté à `>=0.4.0` pour l'essai dans l'app de développement en 0.4.1).
+
+Colonne de la bibliothèque : les onglets de plugin viennent après un trait (`data-plugin-divider`) et montrent l'icône du manifeste (`PluginGlyph`, commun avec le clic droit), sinon la pièce de puzzle.

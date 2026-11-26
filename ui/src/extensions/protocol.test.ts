@@ -11,6 +11,8 @@ import {
   checkNativeCall,
   checkNotify,
   checkPermission,
+  checkPost,
+  checkThumbnail,
   checkTransaction,
   failure,
   rateLimiter,
@@ -85,6 +87,32 @@ describe("protocole des plugins", () => {
       /media_frames/,
     );
     expect(checkPermission("media.frames", [{ type: "media_frames" }])).toBe("media.frames");
+  });
+
+  it("donne la vignette d'un média avec media:frames, hauteur bornée à celle de l'app", () => {
+    expect(() => checkPermission("media.thumbnail", [{ type: "project_read" }])).toThrow(
+      /media_frames/,
+    );
+    expect(checkThumbnail({ media: "m1", time: 1.5, height: 900 })).toEqual({
+      media: "m1",
+      time: 1.5,
+      height: 256,
+    });
+    expect(checkThumbnail({ media: "m1", time: 0, height: 4 }).height).toBe(16);
+    for (const bad of [
+      { time: 1, height: 90 },
+      { media: "m1", time: -1, height: 90 },
+      { media: "m1", time: 1, height: 1.5 },
+    ]) {
+      expect(() => checkThumbnail(bad)).toThrow(CallError);
+    }
+  });
+
+  it("laisse un plugin parler à ses propres iframes sans permission, en JSON borné", () => {
+    expect(checkPermission("plugin.post", [])).toBe("plugin.post");
+    expect(checkPost({ type: "run", fps: 60 })).toEqual({ type: "run", fps: 60 });
+    expect(() => checkPost({ text: "x".repeat(70_000) })).toThrow(CallError);
+    expect(() => checkPost(undefined)).toThrow(CallError);
   });
 
   it("borne le délai d'un appel natif et refuse un nom de méthode étrange", () => {

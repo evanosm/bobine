@@ -1,4 +1,12 @@
-import type { Clip, Command_Deserialize, EditMode, Sequence, Track, TrackKind } from "../bindings";
+import type {
+  Clip,
+  Command_Deserialize,
+  EditMode,
+  MarkerAnchor,
+  Sequence,
+  Track,
+  TrackKind,
+} from "../bindings";
 import i18n from "../i18n";
 import { notify } from "../lib/notifications";
 import { newId } from "../lib/store";
@@ -7,6 +15,7 @@ import {
   type ClipboardGroup,
   clipboardStore,
   type Gap,
+  type Selection,
   selectClips,
   selectGap,
   selectionStore,
@@ -482,26 +491,59 @@ export function toggleLink(): void {
   }
 }
 
-/** M : marqueur à la tête de lecture. */
+/**
+ * À quel clip s'attache un marqueur posé à `at` (pur, testé), jamais à une piste : le clip
+ * sélectionné (vidéo ou son ; sous la tête de lecture s'il y en a plusieurs, un par groupe lié),
+ * sinon le clip sous la tête de lecture (vidéo d'abord), sinon la règle. Le core retient
+ * l'instant du média d'un marqueur de clip (`source_time`).
+ */
+export function markerAnchorFor(
+  seq: Sequence,
+  selection: Pick<Selection, "clips">,
+  at: number,
+): MarkerAnchor {
+  const clips = allClips(seq);
+  const candidates = onePerLinkGroup(seq, selection.clips).flatMap((id) => {
+    const clip = clips.find((c) => c.id === id);
+    return clip ? [clip] : [];
+  });
+  const under = candidates.find(
+    (c) => at >= c.timeline_start && at <= c.timeline_start + c.duration,
+  );
+  const tracks = [...seq.tracks].sort(
+    (a, b) => Number(a.kind !== "video") - Number(b.kind !== "video"),
+  );
+  const atPlayhead = tracks
+    .flatMap((t) => t.clips)
+    .find((c) => at >= c.timeline_start && at < c.timeline_start + c.duration);
+  const clip = under ?? candidates[0] ?? atPlayhead;
+  return clip ? { kind: "clip", clip: clip.id, source_time: 0 } : { kind: "sequence" };
+}
+
+/** M : marqueur à la tête de lecture, sur le clip sélectionné ou sous la tête, sinon sur la règle. */
 export function addMarker(label: string): void {
   const seq = sequence();
   if (!seq) return;
   const id = newId();
+  const time = playheadFlicks(seq);
+  const selection = selectionStore.get();
   void run("history.addMarker", [
     {
       type: "AddMarker",
       marker: {
         id,
-        time: playheadFlicks(seq),
+        time,
         duration: 0,
         label,
         color: "yellow",
         author: null,
         resolved: false,
+        anchor: markerAnchorFor(seq, selection, time),
       },
     },
   ]).then((ok) => {
-    if (ok) selectionStore.set((s) => ({ ...s, marker: id, clips: [] }));
+    // La sélection du clip reste : M plusieurs fois pose plusieurs marqueurs dessus.
+    if (ok) selectionStore.set((s) => ({ ...s, marker: id, gap: null }));
   });
 }
 

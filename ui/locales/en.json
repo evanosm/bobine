@@ -441,6 +441,7 @@
     "trimTip": "Duration {{duration}} · {{delta}}",
     "slipTip": "Source {{delta}}",
     "splitHere": "Split here",
+    "pluginsMenu": "Plugins",
     "scrollVertical": "Track scrolling",
     "normalHeight": "Normal height",
     "resizeTrack": "Track height (double-click: normal height)",

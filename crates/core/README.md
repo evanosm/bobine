@@ -29,6 +29,7 @@
 | `fades.rs` | V4 : `Fade`, `FadeCurve` (linéaire, puissance constante, S, exponentielle, ease out), `Clip::fade_factor`, raccourcissement des fondus d'un clip rogné |
 | `speed.rs` | V4 : `Speed` (constante), `Clip::source_time_at` / `local_at_source` / `source_span`, `source_in` après un rognage |
 | `transitions.rs` | V4 : `Transition` sur une coupe, matière avant / après un clip, durée maximale, nettoyage en fin de transaction (`normalize`), invariants, ce que joue une piste à t (`moment_at`, `play_span`), gains du fondu enchaîné |
+| `markers.rs` | Marqueurs attachés (2026-11-26) : ancrage règle ou clip (`MarkerAnchor`), instant du média retenu à la pose (`anchor_at_time`), `time` recalculé en fin de transaction (`normalize` : suit le clip, passe sur la moitié droite d'une coupe, part avec son clip) |
 | `crop.rs` | V4 : `Crop` (fractions + coins arrondis), patch et validation |
 | `clip_commands.rs` | V4 : les commandes de fondus, transitions, vitesse, recadrage et nettoyage de la voix ; `ReplaceClipMedia` (lot P5 des plugins : le clip vidéo lit un autre média à la même place, tout le reste gardé, son lié inchangé) |
 | `keyframes.rs` | V5 : les 6 commandes de keyframes (easing de plusieurs points, déplacer, étirer autour d'un pivot en temps de séquence, coller, inverser, effacer une animation), easing par défaut d'une nouvelle keyframe |

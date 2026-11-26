@@ -24,6 +24,7 @@ function view(
     supported,
     has_main: false,
     ui: null,
+    icon: null,
     contributes: {},
   };
 }

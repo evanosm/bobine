@@ -26,8 +26,12 @@ import {
   CHEVRON_MIN_WIDTH,
   CHEVRON_SIZE,
   type ClipDetail,
+  CUE_INSET,
   clipDetail,
+  clipStart,
   LANE_HEIGHT,
+  markerAnchor,
+  markerClip,
   type Row,
   RULER_HEIGHT,
   rowSpan,
@@ -290,6 +294,7 @@ export function drawTimeline(
       }
     }
     drawTransitions(ctx, scene, row, width);
+    drawRowMarkers(ctx, scene, row, y, width);
     drawLanes(ctx, scene, row, width);
     if (row.track.locked) lockedHatch(ctx, p, y, width, row.height - 1);
   }
@@ -320,6 +325,21 @@ export function drawTimeline(
       true,
     );
     ctx.globalAlpha = 1;
+    // Les marqueurs du clip voyagent avec son fantôme (décalés du rognage du début).
+    if (scene.sequence) {
+      const shift =
+        clipStart(ghost.clip) -
+        ghost.start +
+        (ghost.sourceIn - flicksToSeconds(ghost.clip.source_in));
+      for (const marker of scene.sequence.markers) {
+        if (markerClip(marker) !== ghost.clip.id) continue;
+        const t = flicksToSeconds(marker.time) - shift;
+        if (t >= ghost.start && t <= ghost.end) {
+          const limit = timeToX(ghost.end, view);
+          drawClipMarker(ctx, scene, marker, timeToX(t, view), gy, ghost.row.height, limit);
+        }
+      }
+    }
     ctx.strokeStyle = p.accent;
     ctx.lineWidth = 2;
     roundRect(ctx, gx0, gy + 1, gx1 - gx0, ghost.row.height - 3, CLIP_RADIUS);
@@ -328,13 +348,14 @@ export function drawTimeline(
     ctx.fillStyle = p.accent;
     ctx.fillRect(Math.round(gx0) - 1, gy, 2, ghost.row.height - 1);
   }
-  // Marqueurs : un trait discret à travers les pistes.
+  // Marqueurs de la règle : un filet très discret à travers les pistes (plus net sélectionné).
   if (scene.sequence) {
     ctx.strokeStyle = p.marker;
-    ctx.globalAlpha = 0.35;
     for (const marker of scene.sequence.markers) {
+      if (markerAnchor(marker).kind !== "sequence") continue;
       const x = Math.round(timeToX(markerTime(marker, scene), view)) + 0.5;
       if (x < 0 || x > width) continue;
+      ctx.globalAlpha = marker.id === scene.selectedMarker ? 0.45 : 0.18;
       ctx.beginPath();
       ctx.moveTo(x, RULER_HEIGHT);
       ctx.lineTo(x, height);
@@ -684,6 +705,91 @@ function markerTime(marker: Marker, scene: Scene): number {
   return drag && drag.id === marker.id ? drag.time : flicksToSeconds(marker.time);
 }
 
+/**
+ * Marqueurs des clips d'une piste : ils suivent le clip affiché (glissement des silences compris).
+ * Une pastille en bas du clip (`drawClipMarker`).
+ */
+function drawRowMarkers(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  row: Row,
+  y: number,
+  width: number,
+): void {
+  if (!scene.sequence) return;
+  for (const marker of scene.sequence.markers) {
+    const id = markerClip(marker);
+    const clip = id ? row.track.clips.find((c) => c.id === id) : undefined;
+    if (!clip || scene.overlay.dimmed.has(clip.id)) continue;
+    const start = shownStart(scene, clip, row.track.id);
+    const end = start + flicksToSeconds(clip.duration);
+    // Glissé, le marqueur reste dans son clip (le core le ramène au bord, comme ici).
+    const t = Math.min(end, Math.max(start, start + markerTime(marker, scene) - clipStart(clip)));
+    const x = timeToX(t, scene.view);
+    if (x < -40 || x > width + 4) continue;
+    drawClipMarker(ctx, scene, marker, x, y, row.height, timeToX(end, scene.view));
+  }
+}
+
+/** Rayon de la pastille d'un marqueur (repère de changement de bobine, comme sur la pellicule). */
+const CUE_RADIUS = 3.5;
+
+/** Pastille de repère : disque couleur marqueur cerclé de sombre (lisible sur toutes les images). */
+function cueDot(
+  ctx: CanvasRenderingContext2D,
+  p: Palette,
+  x: number,
+  y: number,
+  selected: boolean,
+) {
+  ctx.beginPath();
+  ctx.arc(x, y, CUE_RADIUS + 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = selected ? p.fg : p.bg;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, CUE_RADIUS, 0, Math.PI * 2);
+  ctx.fillStyle = p.marker;
+  ctx.fill();
+}
+
+/**
+ * Marqueur de clip : une pastille en bas du clip, sans trait. Sélectionné, un filet relie la
+ * pastille au haut du clip et son nom s'affiche en étiquette sombre, jusqu'au bord `limitX`.
+ */
+function drawClipMarker(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  marker: Marker,
+  rawX: number,
+  y: number,
+  height: number,
+  limitX: number,
+): void {
+  const p = scene.palette;
+  const x = Math.round(rawX) + 0.5;
+  const cy = y + height - CUE_INSET;
+  const selected = marker.id === scene.selectedMarker;
+  if (selected) {
+    ctx.fillStyle = p.fg;
+    ctx.globalAlpha = 0.5;
+    ctx.fillRect(x - 0.5, y + 2, 1, cy - y - 2);
+    ctx.globalAlpha = 1;
+  }
+  cueDot(ctx, p, x, cy, selected);
+  if (!selected || !marker.label) return;
+  ctx.font = BADGE_FONT;
+  ctx.textBaseline = "middle";
+  const left = x + CUE_RADIUS + 5;
+  const text = fitLabel(ctx, marker.label, limitX - left - 10);
+  if (!text) return;
+  const w = measure(ctx, BADGE_FONT, text) + 10;
+  ctx.fillStyle = p.labelBand;
+  roundRect(ctx, left, cy - BADGE_HEIGHT / 2, w, BADGE_HEIGHT, BADGE_HEIGHT / 2);
+  ctx.fill();
+  ctx.fillStyle = p.clipLabel;
+  ctx.fillText(text, left + 5, cy + 0.5);
+}
+
 function drawRuler(ctx: CanvasRenderingContext2D, width: number, scene: Scene): void {
   const { palette: p, view } = scene;
   ctx.fillStyle = p.surface;
@@ -734,6 +840,7 @@ function drawRuler(ctx: CanvasRenderingContext2D, width: number, scene: Scene): 
   // Marqueurs (ambre, pour ne pas les confondre avec la tête de lecture).
   if (!scene.sequence) return;
   for (const marker of scene.sequence.markers) {
+    if (markerAnchor(marker).kind !== "sequence") continue;
     const t = markerTime(marker, scene);
     const x = Math.round(timeToX(t, view));
     const selected = marker.id === scene.selectedMarker;
@@ -745,24 +852,17 @@ function drawRuler(ctx: CanvasRenderingContext2D, width: number, scene: Scene): 
       ctx.globalAlpha = 1;
     }
     if (x < -40 || x > width + 4) continue;
-    ctx.fillStyle = p.marker;
-    ctx.beginPath();
-    ctx.moveTo(x, RULER_HEIGHT - 2);
-    ctx.lineTo(x - 5, RULER_HEIGHT - 9);
-    ctx.lineTo(x - 5, RULER_HEIGHT - 16);
-    ctx.lineTo(x + 5, RULER_HEIGHT - 16);
-    ctx.lineTo(x + 5, RULER_HEIGHT - 9);
-    ctx.closePath();
-    ctx.fill();
-    if (selected) {
-      ctx.strokeStyle = p.fg;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.lineWidth = 1;
-    }
+    // Même pastille que sur les clips ; le nom en gris sur le fond de la règle, pas en couleur.
+    const cy = RULER_HEIGHT - CUE_INSET;
+    cueDot(ctx, p, x + 0.5, cy, selected);
     if (marker.label) {
-      ctx.fillStyle = p.marker;
-      ctx.fillText(marker.label, x + 8, RULER_HEIGHT - 17);
+      ctx.font = BADGE_FONT;
+      ctx.textBaseline = "middle";
+      const w = measure(ctx, BADGE_FONT, marker.label);
+      ctx.fillStyle = p.surface;
+      ctx.fillRect(x + CUE_RADIUS + 3, cy - 6, w + 6, 12);
+      ctx.fillStyle = selected ? p.fg : p.fgMuted;
+      ctx.fillText(marker.label, x + CUE_RADIUS + 6, cy + 0.5);
     }
   }
 }
@@ -876,23 +976,44 @@ function drawClip(
     if (peaks) {
       const mid = y + h / 2 + 6;
       const amp = (h - 14) / 2;
-      ctx.fillStyle = p.waveform;
-      for (let px = Math.floor(visibleStart); px < visibleEnd; px++) {
+      // Une forme pleine (contour du haut, puis du bas à rebours) plutôt qu'une barre par pixel :
+      // zoomé au-delà d'un seau par pixel, les seaux sont interpolés, sans marches d'escalier.
+      const pick = (index: number, side: 0 | 1) => peaks.peaks[index * 2 + side] ?? 0;
+      const tops: number[] = [];
+      const bottoms: number[] = [];
+      const first = Math.floor(visibleStart);
+      for (let px = first; px <= Math.ceil(visibleEnd); px++) {
         const local = (px - x) / view.pxPerSecond;
-        const ta = mediaAt(local);
-        const tb = mediaAt(local + 1 / view.pxPerSecond);
-        const b0 = Math.floor(Math.min(ta, tb) * peaks.bucketsPerSecond);
-        const b1 = Math.max(b0 + 1, Math.floor(Math.max(ta, tb) * peaks.bucketsPerSecond));
+        const fa = mediaAt(local) * peaks.bucketsPerSecond;
+        const fb = mediaAt(local + 1 / view.pxPerSecond) * peaks.bucketsPerSecond;
         let lo = 0;
         let hi = 0;
-        for (let b = b0; b < b1; b++) {
-          lo = Math.min(lo, peaks.peaks[b * 2] ?? 0);
-          hi = Math.max(hi, peaks.peaks[b * 2 + 1] ?? 0);
+        if (Math.abs(fb - fa) < 1) {
+          // Moins d'un seau dans la colonne : valeur lue entre les centres des deux seaux voisins.
+          const f = (fa + fb) / 2 - 0.5;
+          const i = Math.floor(f);
+          const k = f - i;
+          lo = pick(i, 0) * (1 - k) + pick(i + 1, 0) * k;
+          hi = pick(i, 1) * (1 - k) + pick(i + 1, 1) * k;
+        } else {
+          const b0 = Math.floor(Math.min(fa, fb));
+          const b1 = Math.floor(Math.max(fa, fb));
+          for (let b = b0; b < b1; b++) {
+            lo = Math.min(lo, pick(b, 0));
+            hi = Math.max(hi, pick(b, 1));
+          }
         }
-        const top = mid - (hi / 127) * amp;
-        const bottom = mid - (lo / 127) * amp;
-        ctx.fillRect(px, top, 1, Math.max(1, bottom - top));
+        // Un trait d'un demi-pixel de part et d'autre reste visible sur le silence.
+        tops.push(Math.min(mid - 0.5, mid - (hi / 127) * amp));
+        bottoms.push(Math.max(mid + 0.5, mid - (lo / 127) * amp));
       }
+      ctx.beginPath();
+      ctx.moveTo(first, tops[0] ?? mid);
+      for (let i = 1; i < tops.length; i++) ctx.lineTo(first + i, tops[i] ?? mid);
+      for (let i = bottoms.length - 1; i >= 0; i--) ctx.lineTo(first + i, bottoms[i] ?? mid);
+      ctx.closePath();
+      ctx.fillStyle = p.waveform;
+      ctx.fill();
     }
   }
 

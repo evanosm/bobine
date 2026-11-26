@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { Clip, Sequence, Track } from "../../bindings";
+import type { Clip, Marker, MarkerAnchor, Sequence, Track } from "../../bindings";
 import { FLICKS_PER_SECOND } from "../../time";
 import {
+  CUE_INSET,
   clipDetail,
+  clipMarkerTimes,
   DEFAULT_TRACK_HEIGHT,
   editPointAt,
   fitView,
@@ -12,11 +14,14 @@ import {
   hitVolumeLine,
   keysInRect,
   LANE_HEIGHT,
+  LANE_MARKER_GRAB,
+  laneMarkerAt,
   layoutRows,
   MIN_TRACK_HEIGHT,
   rowsHeight,
   rulerStep,
   snapOffset,
+  snapTargets,
   TALL_TRACK_HEIGHT,
   timeToX,
   type View,
@@ -135,6 +140,51 @@ describe("géométrie de la timeline", () => {
     expect(snap?.target).toBe(1);
     expect(snap?.offset).toBeCloseTo(-0.05);
     expect(snapOffset([1.2], [1], view)).toBeNull();
+  });
+
+  it("un clip glissé s'aimante aux marqueurs des autres, jamais aux siens (2026-11-26)", () => {
+    const seq = sequence([track("v1", "video", [clip("a", 0, 2), clip("b", 4, 2)])]);
+    const mark = (id: string, at: number, anchor: MarkerAnchor): Marker => ({
+      id,
+      time: s(at),
+      duration: 0,
+      label: "",
+      color: "yellow",
+      author: null,
+      resolved: false,
+      anchor,
+    });
+    seq.markers = [
+      mark("on-a", 1, { kind: "clip", clip: "a", source_time: s(1) }),
+      mark("on-b", 5, { kind: "clip", clip: "b", source_time: s(1) }),
+      mark("ruler", 3, { kind: "sequence" }),
+    ];
+    const targets = snapTargets(seq, 9, new Set(["a"]));
+    expect(targets).toContain(5);
+    expect(targets).toContain(3);
+    expect(targets).not.toContain(1);
+    expect(clipMarkerTimes(seq, new Set(["a"]))).toEqual([1]);
+  });
+
+  it("la pastille d'un marqueur de clip se saisit en bas de sa piste seulement", () => {
+    const seq = sequence([track("v1", "video", [clip("a", 0, 2)])]);
+    seq.markers = [
+      {
+        id: "m",
+        time: s(1),
+        duration: 0,
+        label: "",
+        color: "yellow",
+        author: null,
+        resolved: false,
+        anchor: { kind: "clip", clip: "a", source_time: s(1) },
+      },
+    ];
+    const rows = layoutRows(seq, {});
+    const bottom = rows[0] ? rows[0].top + rows[0].height : 0;
+    expect(laneMarkerAt(seq, rows, view, 101, bottom - CUE_INSET)?.id).toBe("m");
+    expect(laneMarkerAt(seq, rows, view, 101, bottom - LANE_MARKER_GRAB - 4)).toBeNull();
+    expect(laneMarkerAt(seq, rows, view, 150, bottom - CUE_INSET)).toBeNull();
   });
 
   it("zoomer garde le temps sous le pointeur au même endroit", () => {

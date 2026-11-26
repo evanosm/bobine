@@ -17,6 +17,8 @@ Lu à la demande (lien dans CLAUDE.md) : lancer l'app pour une capture, sans cli
 - Aperçu d'un geste de la timeline sans clic : une directive pose l'overlay par `dev/captureOverlay.ts` (écouté par
   `TimelinePanel` en développement seulement), calculé par les fonctions pures du vrai geste. Exemple :
   `VITE_CAPTURE_OPEN=transition` avec deux vidéos (fondu sélectionné, bord glissé, relâché ; titres `capture:<n>-<nom>`).
+- Panneau de plugin qui suit la sélection : `VITE_CAPTURE_OPEN=tab:plugin:<id>:<panneau>,select[,run:plugin.<id>.<commande>]`
+  (`select` resélectionne le premier clip après les autres directives : la sélection de la mise en place se perd).
 - Skills de Bob sans clic : `VITE_CAPTURE_OPEN=agent:skills` ouvre la conversation puis le menu des skills (25 s après la
   mise en place : la mise au point du champ et le passage au premier plan le refermaient) ; `skills:find` ouvre Parcourir
   filtré sur les skills. Le choix se pose dans `<EDITOR_CONFIG_DIR>/config/ai_settings.json` (`skills`).

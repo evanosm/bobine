@@ -201,10 +201,9 @@
   --shadow-primary:
     inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 0 0 1px rgb(255 255 255 / 0.08),
     0 1px 2px oklch(25% 0.1 22 / 0.6);
-  /* Ombres CHAUDES (ambiance personnelle) : couverture du projet et image du viewer. Teintées
-   * braise, jamais noires. Celle de l'image vit sur le fond peint par wgpu, jamais dessous. */
+  /* Ombre CHAUDE (ambiance personnelle) de la couverture du projet. Teintée
+   * braise, jamais noire. */
   --shadow-cover: 0 4px 14px -2px oklch(45% 0.14 30 / 0.45);
-  --shadow-frame: 0 22px 56px -18px oklch(48% 0.14 32 / 0.5);
 
   /* Bob (suggestion dans l'Inspector) : un voile du dégradé du logo, discret. */
   --color-bob-subtle: color-mix(in oklch, var(--color-ai-via) 11%, var(--color-surface));
@@ -420,7 +419,6 @@
     inset 0 1px 0 oklch(100% 0 0 / 0.22), inset 0 0 0 1px oklch(30% 0.1 22 / 0.2),
     0 1px 2px oklch(45% 0.12 22 / 0.3);
   --shadow-cover: 0 4px 14px -2px oklch(55% 0.13 35 / 0.35);
-  --shadow-frame: 0 22px 56px -18px oklch(52% 0.13 35 / 0.35);
 }
 
 /*

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ExtensionView } from "../bindings";
-import { pluginMenuActions, pluginPanels } from "./panels";
+import { localizedName } from "./extensions";
+import { pluginMenuGroups, pluginPanels } from "./panels";
 
 function view(enabled: boolean, ui: string | null): ExtensionView {
   return {
@@ -16,18 +17,20 @@ function view(enabled: boolean, ui: string | null): ExtensionView {
     supported: true,
     has_main: true,
     ui,
+    icon: null,
     contributes: { panels: [{ id: "list", title: { en: "Markers" }, where: "library" }] },
   };
 }
 
 describe("panneaux de plugin", () => {
-  it("donnent un onglet par panneau d'un plugin activé qui a une page d'interface", () => {
-    expect(pluginPanels([view(true, "dist/panel.html")])).toEqual([
+  it("donnent un onglet par panneau d'un plugin activé qui a une page d'interface, avec son icône", () => {
+    expect(pluginPanels([{ ...view(true, "dist/panel.html"), icon: "assets/icon.svg" }])).toEqual([
       {
         tab: "plugin:genez.repere:list",
         extension: "genez.repere",
         panel: "list",
         title: "Markers",
+        icon: "assets/icon.svg",
         ui: "dist/panel.html",
       },
     ]);
@@ -40,13 +43,27 @@ describe("panneaux de plugin", () => {
 });
 
 describe("menus contextuels des plugins", () => {
-  it("listent les commandes déclarées pour ce menu, seulement si le plugin est activé", () => {
+  it("rangent les commandes déclarées pour ces menus sous leur plugin, avec son icône", () => {
     const on = view(true, null);
-    on.contributes = { menus: { clip: ["mark"], timeline: ["other"] } };
-    expect(pluginMenuActions([on], "clip")).toEqual(["plugin.genez.repere.mark"]);
-    expect(pluginMenuActions([on], "timeline")).toEqual(["plugin.genez.repere.other"]);
+    on.icon = "icon.svg";
+    on.contributes = { menus: { clip: ["mark", "other"], timeline: ["other"] } };
+    expect(pluginMenuGroups([on], ["clip", "timeline"])).toEqual([
+      {
+        extension: "genez.repere",
+        name: localizedName(on.extension.name),
+        icon: "icon.svg",
+        actions: ["plugin.genez.repere.mark", "plugin.genez.repere.other"],
+      },
+    ]);
+    expect(pluginMenuGroups([on], ["timeline"])[0]?.actions).toEqual(["plugin.genez.repere.other"]);
+  });
+
+  it("ignorent un plugin désactivé ou sans commande pour ces menus", () => {
     const off = view(false, null);
     off.contributes = { menus: { clip: ["mark"] } };
-    expect(pluginMenuActions([off], "clip")).toEqual([]);
+    expect(pluginMenuGroups([off], ["clip"])).toEqual([]);
+    const elsewhere = view(true, null);
+    elsewhere.contributes = { menus: { clip: ["mark"] } };
+    expect(pluginMenuGroups([elsewhere], ["timeline"])).toEqual([]);
   });
 });

@@ -2018,6 +2018,10 @@
       "description": "A marker on the timeline ruler. `author` and `resolved` prepare review comments\n(knowledge/09).",
       "type": "object",
       "properties": {
+        "anchor": {
+          "description": "What the marker belongs to (2026-11-26). `time` stays the absolute sequence time for every\nanchor: the core recomputes it after each transaction for a clip marker.",
+          "$ref": "#/$defs/MarkerAnchor"
+        },
         "author": {
           "type": [
             "string",
@@ -2051,6 +2055,44 @@
         "label",
         "color",
         "resolved"
+      ]
+    },
+    "MarkerAnchor": {
+      "description": "Where a marker lives: the ruler (whole sequence) or a clip whose content it follows.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sequence"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Follows the clip (moves, trims, splits) on the frame of its media at `source_time`,\nfilled by the core from `time` when the marker is added or moved. Removed with the clip.",
+          "type": "object",
+          "properties": {
+            "clip": {
+              "$ref": "#/$defs/ClipId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "clip"
+            },
+            "source_time": {
+              "$ref": "#/$defs/Flicks"
+            }
+          },
+          "required": [
+            "kind",
+            "clip",
+            "source_time"
+          ]
+        }
       ]
     },
     "MarkerColor": {

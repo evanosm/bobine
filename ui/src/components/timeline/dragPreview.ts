@@ -11,7 +11,16 @@ import { projectStore } from "../../project/useProject";
 import { selectClips } from "../../state/selection";
 import { flicksToSeconds, formatTimecode, frameSeconds, snapToFrame } from "../../time";
 import { EMPTY_OVERLAY, type Ghost, type Overlay } from "./draw";
-import { clipEnd, clipStart, dbPerPixel, keysInRect, type Row, rowAt, xToTime } from "./geometry";
+import {
+  clipEnd,
+  clipMarkerTimes,
+  clipStart,
+  dbPerPixel,
+  keysInRect,
+  type Row,
+  rowAt,
+  xToTime,
+} from "./geometry";
 import {
   clampMove,
   clampRoll,
@@ -72,7 +81,7 @@ export function previewDrag(
     case "marker": {
       d.moved = d.moved || Math.abs(x - d.startX) > 2;
       let time = Math.max(0, d.origin + dt);
-      const s = snap([time], new Set());
+      const s = snap([time], new Set([d.id]));
       if (s) time += s.offset;
       d.time = time;
       overlay.current = {
@@ -89,9 +98,13 @@ export function previewDrag(
       const clips = seq.tracks.flatMap((tr) => tr.clips).filter((c) => d.ids.includes(c.id));
       const earliest = Math.min(...clips.map(clipStart));
       let delta = Math.max(dt, -earliest);
+      // Les bords ET les marqueurs des clips glissés s'aimantent aux autres repères.
+      const dragged = new Set(d.ids);
       const s = snap(
-        clips.flatMap((c) => [clipStart(c) + delta, clipEnd(c) + delta]),
-        new Set(d.ids),
+        [...clips.flatMap((c) => [clipStart(c), clipEnd(c)]), ...clipMarkerTimes(seq, dragged)].map(
+          (t) => t + delta,
+        ),
+        dragged,
       );
       if (s) delta = Math.max(delta + s.offset, -earliest);
       // Changement de piste : un seul groupe, vers une piste du même type.

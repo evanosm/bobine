@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AddClip, Sequence } from "../bindings";
-import { adjacentMarker, extendEditCommand } from "./editing";
+import { adjacentMarker, extendEditCommand, markerAnchorFor } from "./editing";
 import { clip, project, s, track } from "./fixtures.test-utils";
 import { placeMediaEdit } from "./placement";
 import { targetCut } from "./retouch";
@@ -30,6 +30,35 @@ describe("marqueurs (audit P2-5)", () => {
   it("Ctrl/Cmd+Maj+M revient au précédent", () => {
     expect(adjacentMarker(seq, 6, -1)?.seconds).toBe(5);
     expect(adjacentMarker(seq, 2, -1)).toBeNull();
+  });
+});
+
+describe("M : à quoi s'attache le marqueur (2026-11-26)", () => {
+  const linked = (c: ReturnType<typeof clip>, link: string) => ({ ...c, link });
+  const seq = project([
+    track("v1", "video", [linked(clip("v", "m", 0, 4), "l"), clip("w", "m", 6, 2)]),
+    track("a1", "audio", [linked(clip("v.a1", "m", 0, 4), "l")]),
+  ]).sequences[0] as Sequence;
+
+  it("au clip sélectionné, un seul pour un groupe lié (vidéo et son)", () => {
+    expect(markerAnchorFor(seq, { clips: ["v", "v.a1"] }, s(1))).toEqual({
+      kind: "clip",
+      clip: "v",
+      source_time: 0,
+    });
+  });
+  it("au son seul s'il est seul sélectionné", () => {
+    expect(markerAnchorFor(seq, { clips: ["v.a1"] }, s(1))).toMatchObject({ clip: "v.a1" });
+  });
+  it("au clip sélectionné sous la tête de lecture quand il y en a plusieurs", () => {
+    expect(markerAnchorFor(seq, { clips: ["v", "v.a1", "w"] }, s(7))).toMatchObject({
+      clip: "w",
+    });
+  });
+  it("sans sélection, au clip sous la tête de lecture (vidéo d'abord), sinon à la règle", () => {
+    expect(markerAnchorFor(seq, { clips: [] }, s(1))).toMatchObject({ clip: "v" });
+    expect(markerAnchorFor(seq, { clips: [] }, s(7))).toMatchObject({ clip: "w" });
+    expect(markerAnchorFor(seq, { clips: [] }, s(5))).toEqual({ kind: "sequence" });
   });
 });
 

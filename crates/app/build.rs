@@ -30,6 +30,13 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags,-rpath,$ORIGIN/../lib/Bobine");
     }
+    // Police de l'interface servie aux panneaux de plugin (`extension_protocol.rs`) : absente d'un
+    // build depuis le dépôt public (licence de Satoshi), le panneau retombe alors sur le système.
+    println!("cargo::rustc-check-cfg=cfg(ui_font)");
+    println!("cargo:rerun-if-changed=../../ui/src/assets/fonts/Satoshi-Variable.woff2");
+    if std::path::Path::new("../../ui/src/assets/fonts/Satoshi-Variable.woff2").is_file() {
+        println!("cargo:rustc-cfg=ui_font");
+    }
     if let Err(e) = tauri_build::try_build(attributes) {
         panic!("tauri-build : {e:#}");
     }

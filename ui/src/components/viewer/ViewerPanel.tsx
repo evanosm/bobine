@@ -192,8 +192,8 @@ export function ViewerPanel() {
       )}
       <div className="group/viewer relative flex min-h-0 flex-1 flex-col">
         {/* Scène (ambiance aérée) : une marge autour de l'image, peinte par wgpu dans la couleur
-          `viewer-surround` (aucun fond CSS ici). Le cadre arrondi et son ombre chaude sont posés
-          par-dessus, dans cette marge. `overflow-hidden` : rien ne déborde sur les panneaux voisins. */}
+          `viewer-surround` (aucun fond CSS ici). Le liseré du cadre est posé par-dessus, dans
+          cette marge. `overflow-hidden` : rien ne déborde sur les panneaux voisins. */}
         <div className="relative min-h-0 flex-1 overflow-hidden p-(--spacing-viewer-inset)">
           {hasContent && canvas && !detached && <FrameDecor hole={holeRef} canvas={canvas} />}
           {/* `overflow-hidden` : image zoomée, poignées et repères sont découpés au bord du trou,

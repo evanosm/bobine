@@ -635,6 +635,7 @@ fn five_clips() -> Project {
             color: MarkerColor::Blue,
             author: None,
             resolved: false,
+            anchor: Default::default(),
         },
     }));
     let tx = Transaction {
