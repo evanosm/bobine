@@ -1,0 +1,7 @@
+# Exceptions de gitleaks pour l'export public (scripts/export-public.sh). Une ligne = une empreinte
+# `fichier:règle:ligne` ; si le fichier change, l'empreinte ne correspond plus et l'export s'arrête : relire.
+#
+# Jeton de droits de référence des tests (copie de test/api/fixtures/ de genez-suite-web) : clé Ed25519 de TEST,
+# jamais utilisée ailleurs (la clé publique de production est différente : variable BOBINE_ENTITLEMENT_PUBLIC_KEY).
+crates/account/tests/fixtures/entitlement.json:generic-api-key:3
+crates/account/tests/fixtures/entitlement.json:jwt:20

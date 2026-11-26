@@ -1,0 +1,69 @@
+{
+  "id": "genez.repere",
+  "kind": "plugin",
+  "name": {
+    "fr": "Repère",
+    "en": "Marker"
+  },
+  "description": {
+    "fr": "Exemple de plugin : pose un marqueur à la tête de lecture, de la couleur choisie.",
+    "en": "Example plugin: puts a marker at the playhead, in the chosen color."
+  },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "permissions": [
+    "project:read",
+    "project:write"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "mark",
+        "title": {
+          "fr": "Poser un repère ici",
+          "en": "Put a marker here"
+        }
+      }
+    ],
+    "menus": {
+      "plugins": [
+        "mark"
+      ],
+      "timeline": [
+        "mark"
+      ]
+    },
+    "settings": [
+      {
+        "type": "choice",
+        "id": "color",
+        "label": {
+          "fr": "Couleur",
+          "en": "Color"
+        },
+        "default": "orange",
+        "choices": [
+          "blue",
+          "green",
+          "yellow",
+          "orange",
+          "red",
+          "purple"
+        ]
+      }
+    ],
+    "panels": [
+      {
+        "id": "list",
+        "title": {
+          "fr": "Repères",
+          "en": "Markers"
+        },
+        "where": "library"
+      }
+    ]
+  },
+  "main": "dist/main.js",
+  "ui": "dist/panel.html"
+}

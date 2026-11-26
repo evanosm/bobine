@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+  Visuels des installeurs (rendus par render.mjs, jamais affichés tels quels).
+  Chaque cadre a la taille LOGIQUE attendue ; render.mjs les capture en 2x.
+  #sidebar   : NSIS, bandeau gauche des pages Bienvenue et Fin (164 × 314)
+  #header    : NSIS, image à droite de l'en-tête des autres pages (150 × 57, fond blanc)
+  #dmg       : macOS, fond de la fenêtre du .dmg (660 × 400), icônes posées par tauri.macos.conf.json
+-->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face {
+    font-family: "Satoshi";
+    src: url("../../ui/src/assets/fonts/Satoshi-Variable.woff2") format("woff2");
+    font-weight: 300 900;
+  }
+  :root {
+    --ink: #0f0e0e;
+    --ink-2: #1b1817;
+    --paper: #f7f2ef;
+    --paper-2: #efe7e2;
+    --line: #e2d7d1;
+    --red: #ff2e48;
+    --ember: #ff6a3d;
+    --muted: #8a7f7a;
+    --fg-dark: #f4eeea;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #777; font-family: "Satoshi", sans-serif; padding: 20px; display: grid; gap: 20px; justify-items: start; }
+  .frame { position: relative; overflow: hidden; }
+
+  /* ---------- Bandeau NSIS ---------- */
+  #sidebar {
+    width: 164px; height: 314px; background: var(--ink); color: var(--fg-dark);
+  }
+  #sidebar .aura {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(120px 120px at 82px 118px, rgb(255 46 72 / .30), transparent 70%),
+      radial-gradient(220px 160px at 82px 340px, rgb(255 106 61 / .22), transparent 70%);
+  }
+  /* Pellicule perforée sur le bord gauche : le thème « table de montage » du site. */
+  .film {
+    position: absolute; top: 0; bottom: 0; width: 14px; left: 0;
+    background: var(--ink-2);
+    border-right: 1px solid rgb(255 255 255 / .05);
+  }
+  .film::before {
+    content: ""; position: absolute; left: 4px; top: -3px; bottom: 0; width: 6px;
+    background: repeating-linear-gradient(to bottom, rgb(255 255 255 / .1) 0 5px, transparent 5px 12px);
+    border-radius: 1.5px;
+  }
+  #sidebar .mark {
+    position: absolute; left: 50%; top: 82px; width: 72px; height: 72px; translate: -43% 0;
+    filter: drop-shadow(0 6px 18px rgb(255 46 72 / .35));
+  }
+  #sidebar .word {
+    position: absolute; left: 14px; right: 0; top: 168px; text-align: center;
+    font-weight: 700; font-size: 26px; letter-spacing: -.02em;
+  }
+  #sidebar .tag {
+    position: absolute; left: 14px; right: 0; top: 202px; text-align: center;
+    font-size: 10.5px; font-weight: 500; color: rgb(244 238 234 / .55); letter-spacing: .01em;
+  }
+  /* Tête de lecture : un trait rouge qui traverse le bas, comme sur la timeline. */
+  #sidebar .track {
+    position: absolute; left: 28px; right: 14px; bottom: 34px; height: 18px;
+    display: flex; gap: 3px;
+  }
+  #sidebar .track i { display: block; height: 100%; border-radius: 3px; background: rgb(255 255 255 / .09); }
+  #sidebar .track i:nth-child(2) { background: rgb(255 106 61 / .35); }
+  #sidebar .head {
+    position: absolute; left: 92px; bottom: 26px; width: 2px; height: 34px; background: var(--red); border-radius: 1px;
+  }
+  #sidebar .head::before {
+    content: ""; position: absolute; left: -3px; top: -4px; width: 8px; height: 8px; border-radius: 2px; background: var(--red);
+  }
+
+  /* ---------- En-tête NSIS ---------- */
+  #header {
+    width: 150px; height: 57px; background: #fff;
+    display: flex; align-items: center; justify-content: flex-end; gap: 7px; padding-right: 10px;
+  }
+  #header img { width: 30px; height: 30px; }
+  #header span { font-weight: 700; font-size: 19px; letter-spacing: -.02em; color: var(--ink); }
+
+  /* ---------- Fond du .dmg ---------- */
+  #dmg {
+    width: 660px; height: 400px; color: var(--ink);
+    background:
+      radial-gradient(420px 260px at 330px 230px, rgb(255 106 61 / .10), transparent 70%),
+      var(--paper);
+  }
+  #dmg .brand {
+    position: absolute; left: 28px; top: 26px; display: flex; align-items: center; gap: 8px;
+    font-weight: 700; font-size: 17px; letter-spacing: -.02em;
+  }
+  #dmg .brand img { width: 24px; height: 24px; }
+  #dmg h1 {
+    position: absolute; left: 0; right: 0; top: 74px; text-align: center;
+    font-size: 24px; font-weight: 700; letter-spacing: -.02em;
+  }
+  #dmg p {
+    position: absolute; left: 0; right: 0; top: 108px; text-align: center;
+    font-size: 13px; font-weight: 500; color: var(--muted);
+  }
+  /* Socles sous les deux icônes (centres en 180,215 et 480,215 : tauri.macos.conf.json). */
+  #dmg .slot {
+    position: absolute; top: 132px; width: 150px; height: 184px; border-radius: 28px;
+    background: rgb(255 255 255 / .55); border: 1px solid var(--line);
+  }
+  #dmg .slot.app { left: 105px; }
+  #dmg .slot.apps { left: 405px; border-style: dashed; border-color: #d6c8c1; background: transparent; }
+  #dmg svg.arrow { position: absolute; left: 266px; top: 180px; width: 128px; height: 52px; }
+  #dmg .film {
+    top: auto; bottom: 0; left: 0; right: 0; width: auto; height: 20px;
+    background: var(--ink); border: 0;
+  }
+  #dmg .film::before {
+    left: -2px; right: 0; top: 7px; bottom: auto; width: auto; height: 6px;
+    background: repeating-linear-gradient(to right, rgb(255 255 255 / .16) 0 8px, transparent 8px 18px);
+  }
+</style>
+</head>
+<body>
+  <section id="sidebar" class="frame">
+    <div class="aura"></div>
+    <div class="film"></div>
+    <img class="mark" src="../icons/bobine-logo-gradient.svg" alt="">
+    <div class="word">Bobine</div>
+    <div class="tag">Montage vidéo, sur ton ordinateur</div>
+    <div class="track"><i style="flex:3"></i><i style="flex:2"></i><i style="flex:4"></i></div>
+    <div class="head"></div>
+  </section>
+
+  <section id="header" class="frame">
+    <img src="../icons/bobine-logo-gradient.svg" alt="">
+    <span>Bobine</span>
+  </section>
+
+  <section id="dmg" class="frame">
+    <div class="brand"><img src="../icons/bobine-logo-gradient.svg" alt="">Bobine</div>
+    <h1>Glisse Bobine dans Applications</h1>
+    <p>Drag Bobine to Applications</p>
+    <div class="slot app"></div>
+    <div class="slot apps"></div>
+    <svg class="arrow" viewBox="0 0 128 52" fill="none">
+      <path d="M6 34 C 40 6, 84 6, 114 28" stroke="#ff2e48" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 9"/>
+      <path d="M109 17 L114 28 L102 27" stroke="#ff2e48" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="film"></div>
+  </section>
+</body>
+</html>

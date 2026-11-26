@@ -1,0 +1,16 @@
+{
+  "id": "genez.minuit",
+  "kind": "theme",
+  "name": {
+    "fr": "Minuit",
+    "en": "Midnight"
+  },
+  "description": {
+    "fr": "Bleu indigo et gris froids : une nuit profonde en sombre, un ciel pâle en clair.",
+    "en": "Indigo blue and cool grays: deep night in dark, pale sky in light."
+  },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "theme": "theme.json"
+}

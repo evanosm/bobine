@@ -1,0 +1,3 @@
+# Programme compilé par `just native-demo` (jamais commité) et sorties de cargo.
+/bin/
+/worker/target/

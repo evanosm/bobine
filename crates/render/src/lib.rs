@@ -1,0 +1,21 @@
+//! Rendu GPU (wgpu) du viewer et de l'export. Voir `README.md`.
+
+mod blur;
+mod compositor;
+mod gpu;
+mod layout;
+#[cfg(target_os = "macos")]
+mod macos_surface;
+mod offscreen;
+mod viewer;
+
+pub use compositor::{
+    Compositor, Frame, LayerDraw, LayerLook, Matrix, TransferFn, YuvColor, YuvFrame,
+};
+pub use gpu::RenderError;
+pub use layout::{
+    Placement, ScaleMode, ViewportRect, compose_size, fit_inside, layer_matrix,
+    layer_matrix_pixels, output_frame_scale, scale_frame,
+};
+pub use offscreen::OffscreenRenderer;
+pub use viewer::{FrameTiming, SurfaceMaker, Viewer, ViewerSurface};

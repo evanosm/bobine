@@ -1,0 +1,16 @@
+{
+  "id": "genez.rose",
+  "kind": "theme",
+  "name": {
+    "fr": "Rose",
+    "en": "Rose"
+  },
+  "description": {
+    "fr": "Accent rose et gris rosés, en clair comme en sombre.",
+    "en": "Pink accent and rosy grays, light and dark."
+  },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "theme": "theme.json"
+}

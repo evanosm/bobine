@@ -1,0 +1,14 @@
+{
+  "recommendations": [
+    "rust-lang.rust-analyzer",
+    "tauri-apps.tauri-vscode",
+    "biomejs.biome",
+    "bradlc.vscode-tailwindcss",
+    "tamasfe.even-better-toml",
+    "nefrob.vscode-just-syntax",
+    "vadimcn.vscode-lldb",
+    "wgsl-analyzer.wgsl-analyzer",
+    "editorconfig.editorconfig",
+    "usernamehw.errorlens"
+  ]
+}

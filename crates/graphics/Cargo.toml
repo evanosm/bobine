@@ -1,0 +1,20 @@
+[package]
+name = "editor-graphics"
+description = "Dessin vectoriel sur le CPU : texte (Parley + Vello CPU). Mêmes pixels au viewer et à l'export."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+editor-core.workspace = true
+parley.workspace = true
+vello_cpu.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+png = "0.18.1"

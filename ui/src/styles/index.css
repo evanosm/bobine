@@ -1,0 +1,1125 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+/* Variante `mac:` (V0) : `<html data-platform="mac">` est posé au démarrage (`main.tsx`). Sert à
+ * laisser la place des boutons de fenêtre natifs, en superposition sous macOS. */
+@custom-variant mac (&:where([data-platform="mac"], [data-platform="mac"] *));
+/* Variante `win:` : sous Windows, la fenêtre n'a pas de barre native (`tauri.windows.conf.json`) ;
+ * la barre du haut laisse la place des boutons de fenêtre de l'UI (`WindowControls`). */
+@custom-variant win (&:where([data-platform="windows"], [data-platform="windows"] *));
+
+/* Police de l'interface (licence : `assets/fonts/Satoshi-FFL.txt`). Fichier variable 300-900. */
+@font-face {
+  font-family: "Satoshi";
+  src: url("../assets/fonts/Satoshi-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: block;
+}
+
+/*
+ * La page est TRANSPARENTE : la vidéo est dessinée par wgpu sous la webview (spike M0,
+ * option A). Chaque panneau a son propre fond opaque ; seule la zone d'image du viewer
+ * reste vide. Les séparateurs entre panneaux sont des éléments opaques (couleur `bg`).
+ */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  /* Réflexe web retiré (V0) : pas de rebond ni de « pull to refresh » en bout de défilement. */
+  overscroll-behavior: none;
+}
+
+/* Tout conteneur qui défile garde son défilement pour lui (pas de chaînage vers la page). */
+* {
+  overscroll-behavior: contain;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-fg);
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  /* Réflexe web retiré (V0) : on ne sélectionne pas l'UI comme du texte, sauf les champs et le
+   * transcript (`.selectable`). */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  /* Graisse 460 : sur fond sombre, un texte clair « bave » moins qu'il ne s'affine ; 400 paraît
+   * maigre en 13 px, 500 trop lourd pour du texte courant. */
+  font-weight: 460;
+  /* Pas de ligature contextuelle « -> » dans les libellés techniques. */
+  font-feature-settings: "calt" 0;
+  /* Curseur des apps natives : une flèche partout, la main n'est pas un signal d'interface. */
+  cursor: default;
+}
+
+/* Couche `base` : les utilitaires (`cursor-*`, `tracking-*`) gardent le dernier mot. */
+@layer base {
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  summary,
+  label {
+    cursor: default;
+  }
+
+  /* Titres : approche resserrée, comme les titres « Display » natifs. */
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.01em;
+  }
+}
+
+/* Sélection de texte (champs, transcript) : teinte de marque discrète. */
+::selection {
+  background-color: oklch(64.8% 0.238 21.6 / 0.35);
+}
+
+/* Barres de défilement fines en superposition, visibles au survol (macOS, Fluent). */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: transparent;
+}
+*:hover::-webkit-scrollbar-thumb {
+  background-color: var(--veil-scroll);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--veil-scroll-hover);
+}
+
+/*
+ * Cartes de panneau : le fond de fenêtre (`bg`) dessine les gouttières, et ce masque dessine
+ * les angles arrondis PAR-DESSUS le contenu (son ombre déborde vers l'extérieur, l'intérieur
+ * reste vide et ne capte aucun clic). Il marche aussi sur le viewer, dont la zone est
+ * transparente (image wgpu dessous) : aucun fond ne peut y être posé.
+ */
+.panel-card {
+  position: relative;
+  overflow: hidden;
+  border: var(--spacing-gutter) solid var(--color-bg);
+  border-width: calc(var(--spacing-gutter) / 2);
+}
+.panel-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  border-radius: var(--radius-panel);
+  box-shadow:
+    0 0 0 calc(var(--radius-panel) * 2) var(--color-bg),
+    var(--shadow-inset);
+}
+input,
+textarea,
+select,
+[contenteditable]:not([contenteditable="false"]),
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/*
+ * Réflexes natifs macOS (refonte UI, docs/ux-refonte/direction.md § 4). En couche `base` : un
+ * utilitaire (`cursor-*`, `scale-*`, `select-*`) garde toujours le dernier mot.
+ */
+@layer base {
+  /* Curseurs (demande de l'utilisateur, 2026-11-24) : le curseur natif de WebKit (gros bouton blanc
+   * façon interrupteur) est remplacé par un rail fin et une petite pastille, comme dans Final Cut.
+   * Le fader vertical de la table de mixage garde son rendu natif. */
+  input[type="range"]:not(.mixer-fader) {
+    appearance: none;
+    height: 16px;
+    background: transparent;
+    cursor: default;
+  }
+  input[type="range"]:not(.mixer-fader)::-webkit-slider-runnable-track {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+  }
+  input[type="range"]:not(.mixer-fader)::-webkit-slider-thumb {
+    appearance: none;
+    width: 11px;
+    height: 11px;
+    margin-top: -4px;
+    border-radius: 50%;
+    background: var(--color-fg);
+    box-shadow: 0 1px 2px color-mix(in oklch, var(--color-bg) 70%, transparent);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  input[type="range"]:not(.mixer-fader):hover::-webkit-slider-thumb {
+    transform: scale(1.2);
+  }
+  input[type="range"]:not(.mixer-fader):active::-webkit-slider-thumb {
+    transform: scale(1.35);
+  }
+  input[type="range"]:not(.mixer-fader):focus-visible {
+    outline: none;
+  }
+  input[type="range"]:not(.mixer-fader):focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--color-accent) 45%, transparent);
+  }
+  input[type="range"]:not(.mixer-fader):disabled {
+    opacity: 0.4;
+  }
+  input[type="range"]:not(.mixer-fader)::-moz-range-track {
+    height: 3px;
+    border-radius: 999px;
+    background: var(--color-border-strong);
+  }
+  input[type="range"]:not(.mixer-fader)::-moz-range-thumb {
+    width: 11px;
+    height: 11px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-fg);
+  }
+
+  /* Listes natives des `<select>` : WebView2 (Windows) les dessine selon `color-scheme` et y
+   * gardait le texte clair du thème sombre sur un fond blanc. Thème déclaré (tokens.css) + couleurs
+   * explicites des options : lisibles dans les deux thèmes et sous les trois moteurs. */
+  option,
+  optgroup {
+    background-color: var(--color-overlay);
+    color: var(--color-fg);
+  }
+
+  /* Texte éditable : seul endroit où le curseur n'est pas la flèche. */
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"]),
+  textarea,
+  [contenteditable]:not([contenteditable="false"]) {
+    cursor: text;
+  }
+
+  /* Une image de l'interface ne se glisse pas comme dans une page web. */
+  img,
+  svg,
+  a {
+    -webkit-user-drag: none;
+  }
+
+  /* Valeurs numériques saisies : les chiffres ne bougent pas pendant un glisser. */
+  input[type="number"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /*
+   * Clic : enfoncement léger de tous les boutons, `scale(0.97)` en 100 ms. La propriété `scale`
+   * (et non `transform`) se combine aux translations et rotations déjà posées. Pas sur les
+   * onglets, choix de segmenté, entrées de menu ni interrupteurs (leur retour est la sélection),
+   * ni sur une ligne entière (`no-press`).
+   */
+  button {
+    transition-property: scale, background-color, color, opacity;
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-out);
+  }
+  button:not(
+    .no-press,
+    [role="tab"],
+    [role="radio"],
+    [role="menuitem"],
+    [role="option"],
+    [role="switch"]
+  ):active:not(:disabled) {
+    scale: 0.97;
+  }
+}
+
+/* Même enfoncement pour un élément cliquable qui n'est pas un `button` (carte, ligne). */
+.press {
+  transition-property: scale, background-color, color, opacity;
+  transition-duration: var(--dur-press);
+  transition-timing-function: var(--ease-out);
+}
+.press:active:not(:disabled) {
+  scale: 0.97;
+}
+
+/* Section qui se déplie : le contenu apparaît en fondu (aucune hauteur animée). */
+.fade-in {
+  animation: scrim-in var(--dur-fast) var(--ease-out);
+}
+
+/* Changer de composition : voile du fond qui s'efface, le repère reste (opacité seule).
+   Transparent hors animation : `body.playing` coupe les animations, et un voile opaque au repos
+   recouvrait alors toute la timeline pendant la lecture (0.3.0). */
+.composition-veil {
+  opacity: 0;
+  animation: composition-veil var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes composition-veil {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * Dialogs (refonte UI) : entrée depuis `scale(0.96)` + opacité, sortie plus courte. Radix attend
+ * la fin de l'animation posée sur `data-state="closed"` avant de démonter.
+ */
+.dialog-in {
+  animation: dialog-in var(--dur-base) var(--ease-out);
+}
+.dialog-in[data-state="closed"] {
+  animation: dialog-out var(--dur-fast) var(--ease-out) forwards;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+/* Menus, popovers, infobulles (V0) : `--dur-base`, ease-out, opacité et léger déplacement. */
+.float-in {
+  animation: float-in var(--dur-base) var(--ease-out);
+}
+
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.98);
+  }
+}
+
+/* Sortie (refonte des animations) : Radix attend la fin d'une animation posée sur
+ * `data-state="closed"` avant de démonter. Plus courte que l'entrée : on ne fait pas attendre. */
+.float-in[data-state="closed"] {
+  animation: float-out var(--dur-fast) var(--ease-out) forwards;
+}
+
+@keyframes float-out {
+  to {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.98);
+  }
+}
+
+/* Fond des dialogues : fondu à l'ouverture et à la fermeture. */
+.scrim-fade {
+  animation: scrim-in var(--dur-base) var(--ease-out);
+}
+.scrim-fade[data-state="closed"] {
+  animation: scrim-out var(--dur-fast) var(--ease-out) forwards;
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes scrim-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* Coche d'un menu qui apparaît : petit rebond d'échelle, retour immédiat du choix. */
+.check-pop {
+  animation: check-pop var(--dur-base) var(--ease-out);
+}
+
+@keyframes check-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
+/* Moniteur source (2026-11-24, « pas de sauts ») : la barre du média apparaît en glissant, une
+ * plage I/O posée ou déplacée s'épaissit puis se pose : le résultat se voit là où l'œil regarde. */
+.src-enter {
+  animation: src-enter var(--dur-base) var(--ease-out);
+}
+
+@keyframes src-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.range-flash {
+  animation: range-flash var(--dur-base) var(--ease-out);
+}
+
+@keyframes range-flash {
+  from {
+    opacity: 0.4;
+    transform: scaleY(3);
+  }
+}
+
+/* Icônes de la navigation (colonne d'icônes) animées au survol, 150 ms au plus (moment n° 5).
+ * Jamais dans la timeline. */
+.rail-item .rail-icon {
+  transition: transform 120ms var(--ease-out);
+}
+.rail-item:not([aria-disabled="true"]):hover .rail-icon {
+  transform: translateY(-1px) scale(1.06);
+}
+
+/* Squelette de chargement (moment n° 4) : surface claire qui respire en opacité, pas de
+ * spinner. Coupé pendant la lecture et avec prefers-reduced-motion (règles de tokens.css). */
+.skeleton {
+  background-color: var(--color-surface-raised);
+  animation: skeleton-breathe 1.4s var(--ease-out) infinite alternate;
+}
+
+@keyframes skeleton-breathe {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Focus clavier : anneau de 2 px `accent` décalé de 2 px, toujours visible au clavier. En couche
+ * `base` : hors couche, il battait tous les `outline-none` (champs de saisie entourés de rouge). */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Les valeurs qui changent pendant la lecture ne doivent pas « danser ». */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dégradé IA (bordure ou fond de petits éléments seulement). */
+.ai-gradient {
+  background-image: var(--gradient-ai);
+}
+
+/* L'IA travaille : le dégradé défile (knowledge/11). Immobile si l'utilisateur réduit les animations. */
+.ai-gradient-running {
+  background-image: var(--gradient-ai);
+  background-size: 200% 100%;
+  animation: ai-gradient-slide 1.6s linear infinite;
+}
+
+@keyframes ai-gradient-slide {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* Bouton agent (V2) : légère lueur, immobile au repos (coût CPU nul). */
+.ai-glow {
+  box-shadow: 0 0 10px -2px rgb(255 46 72 / 0.55);
+}
+
+/* Bob (avatar de l'agent, `AgentButton.tsx`) : chaque trait tourne autour de son propre centre. */
+.bob,
+.bob-eyes,
+.bob-mouth {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform var(--dur-base) var(--ease-out);
+}
+/* Au repos, il cligne des yeux de temps en temps. */
+.bob-head[data-state="idle"] .bob-eyes {
+  animation: bob-blink 5.4s var(--ease-out) 1.2s infinite;
+}
+/* Il réfléchit : les yeux vont d'un côté à l'autre. */
+.bob-head[data-state="thinking"] .bob-eyes {
+  animation: bob-glance 1.8s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+}
+/* Une proposition attend : il sourit, la tête un peu penchée. */
+.bob-head[data-state="ready"] .bob {
+  transform: rotate(-6deg);
+}
+/* Survol de la pastille ou du bouton (le bouton porte la tête) : il lève les yeux vers toi. */
+@media (hover: hover) and (pointer: fine) {
+  button:hover > .bob-head[data-state="idle"] .bob-eyes {
+    animation: none;
+    transform: translateY(-1px) scale(1.08);
+  }
+}
+
+@keyframes bob-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.12);
+  }
+}
+
+@keyframes bob-glance {
+  from {
+    transform: translateX(-1.4px);
+  }
+  to {
+    transform: translateX(1.4px);
+  }
+}
+
+/* L'agent réfléchit : balayage lent du dégradé, seulement pendant l'attente du modèle. */
+.ai-gradient-sweep {
+  background-image: var(--gradient-ai);
+  background-size: 300% 100%;
+  animation: ai-gradient-slide 3.2s linear infinite alternate;
+}
+
+/* Curseur « Bobine » au repos (V2) : il flotte doucement autour de sa pointe, pour montrer
+ * que le client est là. Transform seulement ; coupé par reduced-motion et pendant la lecture
+ * (règles globales). Courbe sinusoïdale symétrique, pour une boucle sans à-coup. */
+.agent-cursor-idle {
+  transform-origin: 2px 2px;
+  animation: agent-cursor-idle 2.8s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+@keyframes agent-cursor-idle {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(1.5px, -2.5px) rotate(-6deg);
+  }
+}
+
+/* Contour au dégradé IA (mode sélection, survol d'une puce, cible du curseur). */
+.ai-outline {
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background:
+    linear-gradient(transparent, transparent) padding-box,
+    var(--gradient-ai) border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-gradient-running,
+  .ai-gradient-sweep {
+    animation: none;
+  }
+}
+
+/* Vignettes du panneau Transitions (V4) : deux plans A et B, animés en boucle. Coupées
+ * pendant la lecture et avec prefers-reduced-motion (règles globales de tokens.css). */
+.transition-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-neutral-900);
+}
+.transition-thumb > span {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.transition-a {
+  background: var(--color-clip-video);
+}
+.transition-b {
+  background: var(--color-accent);
+  opacity: 0;
+}
+.transition-veil {
+  opacity: 0;
+}
+.transition-crossfade .transition-b {
+  animation: tr-fade 2.4s linear infinite;
+}
+.transition-dip_to_black .transition-veil,
+.transition-dip_to_white .transition-veil {
+  background: #000000;
+  animation: tr-dip 2.4s linear infinite;
+}
+.transition-dip_to_white .transition-veil {
+  background: #ffffff;
+}
+.transition-dip_to_black .transition-b,
+.transition-dip_to_white .transition-b {
+  animation: tr-cut 2.4s linear infinite;
+}
+.transition-push .transition-a {
+  animation: tr-push-out 2.4s var(--ease-out) infinite;
+}
+.transition-push .transition-b,
+.transition-slide .transition-b {
+  opacity: 1;
+  animation: tr-slide-in 2.4s var(--ease-out) infinite;
+}
+.transition-zoom .transition-a {
+  animation: tr-zoom-out 2.4s var(--ease-out) infinite;
+}
+.transition-zoom .transition-b {
+  animation: tr-zoom-in 2.4s var(--ease-out) infinite;
+}
+.transition-wipe .transition-b {
+  opacity: 1;
+  animation: tr-wipe 2.4s linear infinite;
+}
+@keyframes tr-fade {
+  0%,
+  20% {
+    opacity: 0;
+  }
+  60%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tr-dip {
+  0%,
+  15% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  65%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes tr-cut {
+  0%,
+  39% {
+    opacity: 0;
+  }
+  40%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes tr-push-out {
+  0%,
+  20% {
+    transform: translateX(0);
+  }
+  60%,
+  100% {
+    transform: translateX(-100%);
+  }
+}
+@keyframes tr-slide-in {
+  0%,
+  20% {
+    transform: translateX(100%);
+  }
+  60%,
+  100% {
+    transform: translateX(0);
+  }
+}
+@keyframes tr-zoom-out {
+  0%,
+  20% {
+    transform: scale(1);
+  }
+  60%,
+  100% {
+    transform: scale(2);
+  }
+}
+@keyframes tr-zoom-in {
+  0%,
+  20% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  60%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes tr-wipe {
+  0%,
+  20% {
+    clip-path: inset(0 0 0 100%);
+  }
+  60%,
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Barres de défilement discrètes, dans les neutres. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-neutral-700) transparent;
+}
+
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Un client MCP travaille (`McpGlow`) : un liseré au dégradé IA court autour de toute la fenêtre
+ * et une lueur intérieure respire. Le dégradé tourne par `transform` (pas de repeinture du
+ * fond) ; la lueur varie par `opacity`. Immobiles avec reduced-motion et pendant la lecture
+ * (règles globales). */
+[data-platform="mac"] {
+  --radius-window: 16px;
+}
+
+.mcp-glow-ring {
+  position: absolute;
+  inset: 0;
+  padding: 3px;
+  border-radius: var(--radius-window);
+  overflow: hidden;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.mcp-glow-spin {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(200vw, 200vh);
+  aspect-ratio: 1;
+  background: conic-gradient(
+    var(--color-ai-from),
+    var(--color-ai-via),
+    var(--color-ai-to),
+    transparent 30%,
+    transparent 45%,
+    var(--color-ai-from) 60%,
+    var(--color-ai-via),
+    transparent 85%,
+    var(--color-ai-from)
+  );
+  transform: translate(-50%, -50%);
+  animation: mcp-glow-spin 4s linear infinite;
+}
+
+@keyframes mcp-glow-spin {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.mcp-glow-inner {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-window);
+  box-shadow: inset 0 0 48px 6px color-mix(in srgb, var(--color-ai-via) 30%, transparent);
+  animation: mcp-glow-breathe 2.4s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+}
+
+@keyframes mcp-glow-breathe {
+  from {
+    opacity: 0.4;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Table de mixage (V6) : fader de volume vertical. */
+.mixer-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 20px;
+}
+
+/* Transition Flou (V6) : A se brouille, B apparaît net. */
+.transition-blur .transition-a {
+  filter: blur(1.5px);
+}
+.transition-blur .transition-b {
+  animation: tr-fade 2.4s linear infinite;
+}
+
+/*
+ * Cadre de l'image du viewer (ambiance du 2026-11-24), posé PAR-DESSUS la surface wgpu au
+ * rectangle de `frameRect` : un liseré et l'ombre chaude, angles droits (décision de
+ * l'utilisateur : pas d'arrondi sur l'image). Rien n'est peint sous l'image : l'intérieur du
+ * cadre reste transparent.
+ */
+@layer components {
+  .viewer-frame {
+    box-shadow:
+      0 0 0 1px var(--color-border-strong),
+      var(--shadow-frame);
+  }
+}
+
+/* Touche de raccourci (infobulles, menus, palette, recherche) : petite pastille, chiffres fixes. */
+@layer components {
+  .kbd {
+    display: inline-flex;
+    height: 18px;
+    min-width: 18px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    border-radius: var(--radius-sm);
+    background-color: var(--veil-kbd);
+    padding-inline: 4px;
+    font-family: var(--font-sans);
+    font-size: var(--text-2xs);
+    font-weight: 500;
+    color: var(--color-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Champ de saisie (texte, nombre, recherche, select) : rempli, sans bordure au repos, liseré
+ * d'accent au focus. Même recette que les champs de NumberField. */
+@utility field {
+  border-radius: var(--radius-md);
+  background-color: var(--color-field);
+  box-shadow: inset 0 0 0 1px var(--veil-field-edge);
+  outline: none;
+  transition: background-color var(--dur-fast) var(--ease-out);
+  &:hover {
+    background-color: var(--color-field-hover);
+  }
+  &:focus,
+  &:focus-within {
+    background-color: var(--color-field-hover);
+    box-shadow: inset 0 0 0 1px var(--color-accent);
+  }
+}
+
+/*
+ * Compte (pastille de la barre du haut, menu, connexion) : vocabulaire du billet de pellicule du
+ * site (encart Fondateur) : surface sombre dans les deux thèmes, lueurs rouge et braise,
+ * perforations, numéros de bord. Mouvement en transform et opacity seulement.
+ */
+@layer components {
+  /* Avatar : initiale blanche sur le dégradé du logo, anneau qui tourne au survol de la pastille. */
+  .avatar {
+    position: relative;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    background-image: var(--gradient-avatar);
+    color: #fff;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 0 0 1px rgb(255 255 255 / 0.12) inset;
+  }
+  .avatar::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    background: conic-gradient(
+      from 0deg,
+      var(--color-ai-from),
+      transparent 28%,
+      var(--color-ai-via) 52%,
+      transparent 78%,
+      var(--color-ai-from)
+    );
+    mask: radial-gradient(farthest-side, transparent calc(100% - 1.5px), #000 calc(100% - 1px));
+    opacity: 0;
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      transform 700ms var(--ease-out);
+  }
+  .account-pill:hover .avatar::after,
+  .account-pill[data-state="open"] .avatar::after {
+    opacity: 1;
+    transform: rotate(160deg);
+  }
+
+  .account-pill {
+    display: flex;
+    height: 28px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    border-radius: 9999px;
+    padding: 0 2px 0 10px;
+    background-color: var(--color-field);
+    box-shadow: inset 0 0 0 1px var(--veil-field-edge);
+    color: var(--color-fg);
+    font-size: var(--text-2xs);
+    transition: background-color var(--dur-fast) var(--ease-out);
+  }
+  .account-pill:hover {
+    background-color: var(--color-field-hover);
+  }
+  .account-pill[data-state="open"] {
+    background-color: var(--color-pressed);
+  }
+
+  /* Offre : neutre en gratuit, rouge sur une offre payante, ambre pendant l'essai. */
+  .plan-chip {
+    display: inline-flex;
+    height: 18px;
+    align-items: center;
+    gap: 4px;
+    border-radius: 9999px;
+    padding-inline: 7px;
+    font-size: var(--text-2xs);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    background-color: var(--color-hover);
+    color: var(--color-fg-muted);
+  }
+  .plan-chip[data-tone="paid"] {
+    background-color: var(--color-accent-subtle);
+    color: var(--color-accent);
+  }
+  .plan-chip[data-tone="trial"] {
+    background-color: color-mix(in oklab, var(--color-warning) 16%, transparent);
+    color: var(--color-warning);
+  }
+  .ticket .plan-chip {
+    background-color: rgb(255 255 255 / 0.08);
+    color: var(--ticket-muted);
+  }
+  .ticket .plan-chip[data-tone="paid"] {
+    background-color: var(--color-accent-solid);
+    color: #fff;
+  }
+
+  /* Billet : surface sombre, lueurs, rangées de perforations en haut et en bas. */
+  .ticket {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    padding: 20px 14px;
+    background:
+      radial-gradient(120% 90% at 100% 0%, var(--ticket-glow), transparent 58%),
+      radial-gradient(90% 80% at 0% 100%, var(--ticket-ember), transparent 62%), var(--ticket-bg);
+    box-shadow:
+      inset 0 0 0 1px var(--ticket-edge),
+      var(--shadow-ticket);
+    color: var(--ticket-fg);
+  }
+  .ticket::before,
+  .ticket::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 5px;
+    border-radius: 1px;
+    background: repeating-linear-gradient(90deg, var(--ticket-perf) 0 7px, transparent 7px 13px);
+    pointer-events: none;
+  }
+  .ticket::before {
+    top: 6px;
+  }
+  .ticket::after {
+    bottom: 6px;
+  }
+  /* Numéros de bord, comme sur une vraie pellicule. */
+  .ticket-edge {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--ticket-muted);
+    opacity: 0.7;
+  }
+  .ticket-muted {
+    color: var(--ticket-muted);
+  }
+  /* Reflet qui traverse le billet en boucle (coupé en mouvement réduit et pendant la lecture). */
+  .ticket-shine {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+      105deg,
+      transparent 38%,
+      rgb(255 255 255 / 0.07) 50%,
+      transparent 62%
+    );
+    transform: translateX(-100%);
+    animation: ticket-shine 5.2s cubic-bezier(0.37, 0, 0.63, 1) 600ms infinite;
+  }
+  /* Point rouge qui pulse (offre active, attente du code). */
+  .live-dot {
+    position: relative;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background-color: var(--color-accent);
+  }
+  .live-dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--color-accent);
+    animation: live-dot 1.8s var(--ease-out) infinite;
+  }
+  /* Étapes de la connexion : trois traits, le courant s'allonge. */
+  .steps {
+    display: flex;
+    gap: 4px;
+  }
+  .steps > span {
+    height: 3px;
+    width: 14px;
+    border-radius: 9999px;
+    background-color: rgb(255 255 255 / 0.16);
+    transform-origin: left;
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      transform var(--dur-slow) var(--ease-out);
+  }
+  .steps > span[data-on] {
+    background-color: var(--color-accent);
+  }
+  .steps > span[data-current] {
+    transform: scaleX(1.8);
+    margin-right: 12px;
+  }
+
+  /* Sur un billet, les couleurs de base deviennent celles du billet (boutons d'icône, textes). */
+  .ticket-scope {
+    --color-fg: var(--ticket-fg);
+    --color-fg-muted: var(--ticket-muted);
+    --color-fg-subtle: color-mix(in oklab, var(--ticket-muted) 70%, transparent);
+    --color-hover: rgb(255 255 255 / 0.08);
+    --color-pressed: rgb(255 255 255 / 0.14);
+    --color-surface-raised: rgb(255 255 255 / 0.08);
+  }
+  /* Numéro de bord hors billet (surface du thème). */
+  .edge-label {
+    font-family: var(--font-mono);
+    font-size: 9px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--color-fg-subtle);
+  }
+
+  /* Agent : en-tête en bande de pellicule, collée au haut de la conversation. */
+  .agent-head {
+    border-radius: 0;
+    padding: 17px 10px 17px 12px;
+    box-shadow: inset 0 -1px 0 var(--ticket-edge);
+  }
+  /* Pastille « Bobine » : un petit bout de la même bande. */
+  .agent-pill {
+    height: 38px;
+    border-radius: 9999px;
+    padding: 0 16px 0 7px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .agent-pill::before,
+  .agent-pill::after {
+    left: 34px;
+    right: 14px;
+    height: 3px;
+  }
+  .agent-pill::before {
+    top: 3px;
+  }
+  .agent-pill::after {
+    bottom: 3px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .agent-pill:hover {
+      transform: translateY(-1px);
+    }
+  }
+  /* L'agent réfléchit : un segment du dégradé IA balaie une piste courte. */
+  .agent-thinking {
+    position: relative;
+    width: 44px;
+    height: 3px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 9999px;
+    background-color: var(--color-hover);
+  }
+  .agent-thinking::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image: var(--gradient-ai);
+    transform: translateX(-100%);
+    animation: agent-sweep 1.1s var(--ease-out) infinite;
+  }
+}
+
+@keyframes agent-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ticket-shine {
+  0% {
+    transform: translateX(-100%);
+  }
+  45%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes live-dot {
+  from {
+    opacity: 0.6;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}

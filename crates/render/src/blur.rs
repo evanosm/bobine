@@ -1,0 +1,506 @@
+//! Flou gaussien d'un calque (transition Flou) : le calque est aplati dans une texture, floué
+//! en deux passes 1D (horizontale puis verticale), puis placé dans la composition.
+//!
+//! Rien n'est créé tant qu'aucun calque n'est flouté : shaders, pipelines et textures sont
+//! construits au premier besoin (la RAM au repos ne bouge pas).
+
+use std::collections::HashMap;
+
+/// Géométrie de la texture d'un calque, pour convertir les distances.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct LayerGeo {
+    pub size: (u32, u32),
+    /// Pixels de texture par pixel de séquence.
+    pub ratio: f32,
+}
+
+/// Une passe GPU : direction, écart type et prises (distances en pixels de texture).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PassSpec {
+    pub direction: (f32, f32),
+    pub sigma: f32,
+    pub step: f32,
+    pub half_taps: f32,
+}
+
+/// Étalement du flou autour du calque, en pixels de séquence (marge des calques graphiques).
+pub(crate) fn spread(radius: f32) -> f32 {
+    (radius * 1.5).max(0.0)
+}
+
+/// Les deux passes d'un flou de `radius` pixels de séquence (vide s'il ne change rien).
+pub(crate) fn plan(radius: f32, geo: &LayerGeo) -> Vec<PassSpec> {
+    let radius_px = radius * geo.ratio;
+    if radius_px < 0.05 {
+        return vec![];
+    }
+    // Sigma = demi-rayon ; on lit jusqu'à 3 sigma, avec au plus 16 prises par côté.
+    let sigma = (radius_px * 0.5).max(0.2);
+    let extent = (sigma * 3.0).ceil().max(1.0);
+    let half = extent.min(16.0);
+    let step = extent / half;
+    [(1.0, 0.0), (0.0, 1.0)]
+        .iter()
+        .map(|&direction| PassSpec {
+            direction,
+            sigma,
+            step,
+            half_taps: half,
+        })
+        .collect()
+}
+
+/// Taille du bloc `Params` de blur.wgsl : un vec4 puis deux vec4.
+const PARAMS_SIZE: u64 = 48;
+/// Taille du bloc `Place` de blur_place.wgsl : mat4x4 + deux vec4.
+const PLACE_SIZE: u64 = 96;
+
+struct Shaders {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+struct PlaceGpu {
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+/// Textures d'un calque flouté, réutilisées d'une image à l'autre.
+struct Targets {
+    size: (u32, u32),
+    textures: Vec<(wgpu::Texture, wgpu::TextureView)>,
+    /// Un tampon de paramètres par passe : les écritures ne sont appliquées qu'au `submit`,
+    /// deux passes ne peuvent donc pas partager le même.
+    uniforms: Vec<wgpu::Buffer>,
+    place_uniform: wgpu::Buffer,
+}
+
+pub(crate) struct BlurEngine {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    format: wgpu::TextureFormat,
+    sampler: wgpu::Sampler,
+    shaders: Option<Shaders>,
+    place: Option<PlaceGpu>,
+    targets: HashMap<String, Targets>,
+}
+
+fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+fn sampler_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+        count: None,
+    }
+}
+
+fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+/// Octets d'une liste de flottants (copiés tels quels dans le tampon du GPU).
+fn float_bytes(floats: &[f32]) -> Vec<u8> {
+    floats.iter().flat_map(|f| f.to_ne_bytes()).collect()
+}
+
+/// Le bloc `Params` de blur.wgsl pour une passe.
+fn pass_params(geo: &LayerGeo, p: &PassSpec) -> Vec<u8> {
+    float_bytes(&[
+        geo.size.0 as f32,
+        geo.size.1 as f32,
+        1.0 / geo.size.0 as f32,
+        1.0 / geo.size.1 as f32,
+        p.direction.0,
+        p.direction.1,
+        p.sigma,
+        p.step,
+        p.half_taps,
+        0.0,
+        0.0,
+        0.0,
+    ])
+}
+
+impl BlurEngine {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("blur"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        BlurEngine {
+            device: device.clone(),
+            queue: queue.clone(),
+            format,
+            sampler,
+            shaders: None,
+            place: None,
+            targets: HashMap::new(),
+        }
+    }
+
+    /// Libère les textures des calques qui ne sont plus floutés.
+    pub fn retain_targets(&mut self, keep: impl Fn(&str) -> bool) {
+        self.targets.retain(|key, _| keep(key));
+    }
+
+    // --- Création paresseuse ---
+
+    fn shaders(&mut self) -> &Shaders {
+        if self.shaders.is_none() {
+            let device = &self.device;
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("blur"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("blur.wgsl").into()),
+            });
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("blur"),
+                entries: &[
+                    texture_entry(0),
+                    sampler_entry(1),
+                    uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+                ],
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("blur"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("blur"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_fullscreen"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_blur"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+            self.shaders = Some(Shaders { layout, pipeline });
+        }
+        self.shaders.as_ref().expect("shaders were just created")
+    }
+
+    /// Prépare le pipeline qui place le résultat dans la composition.
+    pub fn ensure_place(&mut self) {
+        if self.place.is_some() {
+            return;
+        }
+        let module = self
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("blur place"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("blur_place.wgsl").into()),
+            });
+        let layout = self
+            .device
+            .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("blur place"),
+                entries: &[
+                    texture_entry(0),
+                    sampler_entry(1),
+                    uniform_entry(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
+                ],
+            });
+        let pipeline_layout = self
+            .device
+            .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("blur place"),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+        let pipeline = self
+            .device
+            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("blur place"),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_place"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_place"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: self.format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            });
+        self.place = Some(PlaceGpu { layout, pipeline });
+    }
+
+    /// Pipeline de placement (après `ensure_place`).
+    pub fn place_pipeline(&self) -> Option<&wgpu::RenderPipeline> {
+        self.place.as_ref().map(|p| &p.pipeline)
+    }
+
+    // --- Textures d'un calque ---
+
+    /// S'assure que le calque a deux textures de travail de cette taille (recréées si la taille
+    /// change).
+    pub fn ensure_targets(&mut self, key: &str, size: (u32, u32)) {
+        let stale = self.targets.get(key).is_none_or(|t| t.size != size);
+        if stale {
+            let place_uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("blur place"),
+                size: PLACE_SIZE,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.targets.insert(
+                key.to_owned(),
+                Targets {
+                    size,
+                    textures: Vec::new(),
+                    uniforms: Vec::new(),
+                    place_uniform,
+                },
+            );
+        }
+        let device = &self.device;
+        let format = self.format;
+        if let Some(targets) = self.targets.get_mut(key) {
+            while targets.textures.len() < 2 {
+                let texture = device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("blur"),
+                    size: wgpu::Extent3d {
+                        width: size.0,
+                        height: size.1,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                });
+                let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+                targets.textures.push((texture, view));
+            }
+        }
+    }
+
+    /// Vue d'une texture de travail du calque (la 0 reçoit le calque aplati).
+    pub fn view(&self, key: &str, index: usize) -> Option<&wgpu::TextureView> {
+        self.targets.get(key)?.textures.get(index).map(|t| &t.1)
+    }
+
+    /// Exécute les passes à la suite, à partir de la texture 0. Renvoie l'index de la texture
+    /// qui contient le résultat.
+    pub fn run_passes(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        key: &str,
+        geo: &LayerGeo,
+        passes: &[PassSpec],
+    ) -> usize {
+        self.shaders();
+        let device = &self.device;
+        let Some(targets) = self.targets.get_mut(key) else {
+            return 0;
+        };
+        while targets.uniforms.len() < passes.len() {
+            targets
+                .uniforms
+                .push(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("blur params"),
+                    size: PARAMS_SIZE,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                }));
+        }
+        let Some(shaders) = self.shaders.as_ref() else {
+            return 0;
+        };
+        // Une passe de rendu par étape, en alternant les deux textures.
+        let mut current = 0;
+        for (i, p) in passes.iter().enumerate() {
+            let target = 1 - current;
+            let (Some(src), Some(dst)) =
+                (targets.textures.get(current), targets.textures.get(target))
+            else {
+                break;
+            };
+            self.queue
+                .write_buffer(&targets.uniforms[i], 0, &pass_params(geo, p));
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("blur"),
+                layout: &shaders.layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&src.1),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: targets.uniforms[i].as_entire_binding(),
+                    },
+                ],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("blur"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &dst.1,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&shaders.pipeline);
+            pass.set_bind_group(0, &bind_group, &[]);
+            pass.draw(0..3, 0..1);
+            drop(pass);
+            current = target;
+        }
+        current
+    }
+
+    /// Écrit les paramètres de placement et renvoie le groupe de liaison qui lit la texture
+    /// `index` du calque. `matrix` : colonnes ; `margin` : marge du quad (fractions du calque).
+    pub fn place_bind_group(
+        &self,
+        key: &str,
+        index: usize,
+        matrix: &[f32],
+        tint: [f32; 4],
+        opacity: f32,
+        margin: [f32; 2],
+    ) -> Option<wgpu::BindGroup> {
+        let place = self.place.as_ref()?;
+        let targets = self.targets.get(key)?;
+        let view = &targets.textures.get(index)?.1;
+        let mut floats = matrix.to_vec();
+        floats.extend(tint);
+        floats.extend([opacity, margin[0], margin[1], 0.0]);
+        self.queue
+            .write_buffer(&targets.place_uniform, 0, &float_bytes(&floats));
+        Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blur place"),
+            layout: &place.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: targets.place_uniform.as_entire_binding(),
+                },
+            ],
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn validate(source: &str) {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("shader invalide : {e:?}"));
+    }
+
+    #[test]
+    fn the_blur_shader_is_valid_wgsl() {
+        validate(include_str!("blur.wgsl"));
+    }
+
+    #[test]
+    fn the_blur_place_shader_is_valid_wgsl() {
+        validate(include_str!("blur_place.wgsl"));
+    }
+
+    #[test]
+    fn a_blur_is_two_passes_and_a_zero_radius_is_none() {
+        let geo = LayerGeo {
+            size: (64, 36),
+            ratio: 1.0,
+        };
+        let passes = plan(20.0, &geo);
+        assert_eq!(passes.len(), 2);
+        assert_eq!(passes[0].direction, (1.0, 0.0));
+        assert_eq!(passes[1].direction, (0.0, 1.0));
+        assert!(plan(0.0, &geo).is_empty());
+    }
+
+    #[test]
+    fn the_params_block_matches_the_shader_size() {
+        let geo = LayerGeo {
+            size: (64, 36),
+            ratio: 1.0,
+        };
+        let passes = plan(20.0, &geo);
+        assert_eq!(pass_params(&geo, &passes[0]).len() as u64, PARAMS_SIZE);
+    }
+}

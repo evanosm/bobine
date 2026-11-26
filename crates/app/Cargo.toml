@@ -1,0 +1,66 @@
+[package]
+name = "editor-app"
+description = "Binaire Tauri : fenêtre, commandes IPC, orchestration des tâches de fond."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+default-run = "editor-app"
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+editor-core.workspace = true
+editor-media.workspace = true
+editor-render.workspace = true
+editor-audio.workspace = true
+editor-ai.workspace = true
+editor-graphics.workspace = true
+editor-account.workspace = true
+editor-telemetry.workspace = true
+editor-extensions.workspace = true
+# Marketplace des extensions (lot P3) : versions et requêtes de recherche.
+semver.workspace = true
+form_urlencoded.workspace = true
+tiny_http.workspace = true
+ureq.workspace = true
+tauri = { workspace = true, features = ["macos-private-api"] }
+tauri-plugin-dialog.workspace = true
+tauri-plugin-notification.workspace = true
+tauri-plugin-updater.workspace = true
+tauri-plugin-prevent-default.workspace = true
+tauri-specta.workspace = true
+specta.workspace = true
+specta-typescript.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+imbl.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tracing-appender.workspace = true
+tracing-tracy = { workspace = true, optional = true }
+anyhow.workspace = true
+sysinfo = { version = "0.40.4", default-features = false, features = ["system", "disk"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Retour haptique du trackpad (NSHapticFeedbackManager, refonte UI lot 6) et fréquence de
+# l'écran (NSScreen, ProMotion, 0.3). Déjà tirés par Tauri.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSHapticFeedback", "NSScreen"] }
+objc2.workspace = true
+
+[dev-dependencies]
+# Runtime simulé de Tauri : teste le plugin de mise à jour sans fenêtre.
+tauri = { workspace = true, features = ["test"] }
+# Images de référence du rendu (T4) : même version que `editor-graphics`.
+png = "0.18.1"
+# Paquets d'extension forgés dans les tests de la marketplace.
+zip.workspace = true
+
+[features]
+# `just profile` : spans des chemins chauds envoyés à Tracy (désactivé par défaut, aucun coût).
+profiling = ["dep:tracing-tracy"]
+
+[lints]
+workspace = true

@@ -1,0 +1,343 @@
+import type { Command_Deserialize, Permission } from "../bindings";
+
+/**
+ * Protocole entre un plugin (dans son iframe isolée, `bobine-ext://`) et Bobine (lot P2,
+ * `docs/plugins/plan-v1.md`). Le plugin n'a ni Tauri, ni réseau, ni DOM de l'app : il envoie des
+ * messages `call` et reçoit des `result` et des `event`. Tout ce qui suit est PUR (testé) ; le
+ * branchement aux iframes est dans `pluginHost.ts`.
+ *
+ * Message reçu d'un plugin : `{ bobine: 1, kind: "call", id, method, params }`.
+ * Réponse : `{ bobine: 1, kind: "result", id, ok, value | error }`.
+ * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`).
+ */
+export const PROTOCOL = 1;
+
+export type PluginCall = { bobine: 1; kind: "call"; id: number; method: string; params: unknown };
+
+export type PluginReply =
+  | { bobine: 1; kind: "result"; id: number; ok: true; value: unknown }
+  | { bobine: 1; kind: "result"; id: number; ok: false; error: { code: string; message: string } };
+
+export type PluginEvent = { bobine: 1; kind: "event"; name: string; data: unknown };
+
+/** Méthodes ouvertes aux plugins, et les permissions que chacune demande, TOUTES accordées. */
+const ENCODE = ["media_frames", "project_write"] as const;
+export const METHODS = {
+  "project.get": ["project_read"],
+  "selection.get": ["project_read"],
+  "project.propose": ["project_write"],
+  "project.dispatch": ["project_write"],
+  "ui.notify": [],
+  "settings.get": [],
+  "theme.get": [],
+  "native.call": ["native_worker"],
+  "media.frames": ["media_frames"],
+  // Lot P5 (Scaline) : l'app encode les images du worker puis importe le fichier.
+  "media.encode.begin": ENCODE,
+  "media.encode.append": ENCODE,
+  "media.encode.finish": ENCODE,
+  "media.encode.cancel": ENCODE,
+} as const satisfies Record<string, readonly Permission["type"][]>;
+
+export type Method = keyof typeof METHODS;
+
+/** Commandes qu'aucun plugin ne peut envoyer : comme Bob, il n'importe ni fichier ni police. */
+export const FORBIDDEN_COMMANDS = ["ImportMedia", "SetMediaInfo", "ImportFonts"] as const;
+
+/** Plafonds : un plugin qui boucle ne noie ni l'historique ni l'interface. */
+export const MAX_CALLS_PER_SECOND = 40;
+export const MAX_COMMANDS = 500;
+export const MAX_TEXT = 200;
+
+export class CallError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Le message est-il un appel bien formé ? (un plugin peut envoyer n'importe quoi) */
+export function asCall(data: unknown): PluginCall | null {
+  if (typeof data !== "object" || data === null) return null;
+  const m = data as Record<string, unknown>;
+  if (m.bobine !== PROTOCOL || m.kind !== "call") return null;
+  if (typeof m.id !== "number" || !Number.isInteger(m.id) || typeof m.method !== "string")
+    return null;
+  return { bobine: 1, kind: "call", id: m.id, method: m.method, params: m.params };
+}
+
+/** Vérifie que la méthode existe et que le plugin a TOUTES les permissions qu'elle demande. */
+export function checkPermission(method: string, granted: Permission[]): Method {
+  if (!Object.hasOwn(METHODS, method)) {
+    throw new CallError("unknown_method", `unknown method ${method}`);
+  }
+  const needed: readonly Permission["type"][] = METHODS[method as Method];
+  const missing = needed.filter((type) => !granted.some((p) => p.type === type));
+  if (missing.length > 0) {
+    throw new CallError(
+      "permission_denied",
+      `${method} needs the ${missing.join(" and ")} permission${missing.length > 1 ? "s" : ""}`,
+    );
+  }
+  return method as Method;
+}
+
+/** Transaction demandée par un plugin : libellé court, commandes connues et permises. */
+export function checkTransaction(params: unknown): {
+  label: string;
+  commands: Command_Deserialize[];
+} {
+  if (typeof params !== "object" || params === null) {
+    throw new CallError("invalid_params", "expected { label, commands }");
+  }
+  const p = params as Record<string, unknown>;
+  const label = typeof p.label === "string" ? p.label.trim().slice(0, MAX_TEXT) : "";
+  if (!label) throw new CallError("invalid_params", "a non-empty label is required");
+  if (!Array.isArray(p.commands) || p.commands.length === 0) {
+    throw new CallError("invalid_params", "commands must be a non-empty array");
+  }
+  if (p.commands.length > MAX_COMMANDS) {
+    throw new CallError("invalid_params", `at most ${MAX_COMMANDS} commands`);
+  }
+  for (const command of p.commands) {
+    const type =
+      typeof command === "object" && command !== null
+        ? (command as Record<string, unknown>).type
+        : undefined;
+    if (typeof type !== "string")
+      throw new CallError("invalid_params", "every command needs a type");
+    if ((FORBIDDEN_COMMANDS as readonly string[]).includes(type)) {
+      throw new CallError("forbidden_command", `${type} is not available to plugins`);
+    }
+  }
+  // La Command API de Rust valide chaque commande en détail (dry-run) : un refus revient au plugin.
+  return { label, commands: p.commands as Command_Deserialize[] };
+}
+
+/** Notification demandée par un plugin : un type connu, un texte court. */
+export function checkNotify(params: unknown): { kind: "info" | "ok" | "error"; text: string } {
+  const p = (typeof params === "object" && params !== null ? params : {}) as Record<
+    string,
+    unknown
+  >;
+  const kind = p.kind === "ok" || p.kind === "error" ? p.kind : "info";
+  const text = typeof p.text === "string" ? p.text.trim().slice(0, MAX_TEXT) : "";
+  if (!text) throw new CallError("invalid_params", "a non-empty text is required");
+  return { kind, text };
+}
+
+/** Compteur d'appels par seconde, un par plugin. */
+export function rateLimiter(max = MAX_CALLS_PER_SECOND, now: () => number = Date.now) {
+  let windowStart = 0;
+  let count = 0;
+  return (): boolean => {
+    const t = now();
+    if (t - windowStart >= 1000) {
+      windowStart = t;
+      count = 0;
+    }
+    count += 1;
+    return count <= max;
+  };
+}
+
+export function reply(id: number, value: unknown): PluginReply {
+  return { bobine: 1, kind: "result", id, ok: true, value };
+}
+
+export function failure(id: number, error: unknown): PluginReply {
+  const code = error instanceof CallError ? error.code : "failed";
+  const message = error instanceof Error ? error.message : String(error);
+  return { bobine: 1, kind: "result", id, ok: false, error: { code, message } };
+}
+
+export function event(name: string, data: unknown): PluginEvent {
+  return { bobine: 1, kind: "event", name, data };
+}
+
+/** Id d'action d'une commande de plugin (palette, menus) : `plugin.<extension>.<commande>`. */
+export function actionId(extension: string, command: string): string {
+  return `plugin.${extension}.${command}`;
+}
+
+/** Délai d'un appel natif : 60 s par défaut, 10 min au plus (l'app borne aussi). */
+export const NATIVE_DEFAULT_TIMEOUT_S = 60;
+export const NATIVE_MAX_TIMEOUT_S = 600;
+/** Paramètres d'un appel natif, en JSON : 1 Mo au plus. */
+export const NATIVE_MAX_PARAMS = 1024 * 1024;
+
+/** `native.call` : `{ method, params?, timeout? }` (méthode du worker, délai en secondes). */
+export function checkNativeCall(params: unknown): {
+  method: string;
+  params: string;
+  timeout: number;
+} {
+  const p = (typeof params === "object" && params !== null ? params : {}) as Record<
+    string,
+    unknown
+  >;
+  const method = typeof p.method === "string" ? p.method : "";
+  if (!/^[A-Za-z0-9_.-]{1,64}$/.test(method)) {
+    throw new CallError("invalid_params", "method: letters, digits, _ . - (64 at most)");
+  }
+  const json = JSON.stringify(p.params ?? null);
+  if (json.length > NATIVE_MAX_PARAMS) throw new CallError("invalid_params", "params are too big");
+  const asked = typeof p.timeout === "number" && Number.isFinite(p.timeout) ? p.timeout : null;
+  const timeout = Math.round(
+    Math.min(Math.max(asked ?? NATIVE_DEFAULT_TIMEOUT_S, 1), NATIVE_MAX_TIMEOUT_S),
+  );
+  return { method, params: json, timeout };
+}
+
+/** Images demandées par `media.frames` (l'app les décode, son worker natif les lit). */
+export type FramesParams = {
+  media: string | null;
+  clip: string | null;
+  from: number | null;
+  to: number | null;
+  width: number;
+  height: number;
+  format: "gray" | "rgba";
+  fps: number | null;
+  /** Chaque image du média dans `[from, to)`, `fps` ignoré (avec `media` seulement). */
+  every_frame: boolean;
+};
+
+export const FRAMES_MAX_SIDE = 1920;
+export const FRAMES_MAX_FPS = 30;
+
+/** `media.frames` : un média OU un clip, une taille bornée, un format connu. */
+export function checkFrames(params: unknown): FramesParams {
+  const p = (typeof params === "object" && params !== null ? params : {}) as Record<
+    string,
+    unknown
+  >;
+  const id = (v: unknown) => (typeof v === "string" && v.length > 0 && v.length <= 200 ? v : null);
+  const media = id(p.media);
+  const clip = id(p.clip);
+  if ((media === null) === (clip === null)) {
+    throw new CallError("invalid_params", "give either media or clip");
+  }
+  const time = (v: unknown, name: string): number | null => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) {
+      throw new CallError("invalid_params", `${name} must be a positive number of seconds`);
+    }
+    return v;
+  };
+  const side = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1) {
+      throw new CallError("invalid_params", `${name} must be a positive integer`);
+    }
+    return Math.min(v, FRAMES_MAX_SIDE);
+  };
+  if (p.format !== "gray" && p.format !== "rgba") {
+    throw new CallError("invalid_params", 'format is "gray" or "rgba"');
+  }
+  if (p.every_frame !== undefined && typeof p.every_frame !== "boolean") {
+    throw new CallError("invalid_params", "every_frame is true or false");
+  }
+  const everyFrame = p.every_frame === true;
+  if (everyFrame && media === null) {
+    throw new CallError("invalid_params", "every_frame works with media, not clip");
+  }
+  let fps: number | null = null;
+  if (!everyFrame && p.fps !== undefined && p.fps !== null) {
+    if (typeof p.fps !== "number" || !Number.isInteger(p.fps) || p.fps < 1) {
+      throw new CallError("invalid_params", "fps must be a positive integer");
+    }
+    fps = Math.min(p.fps, FRAMES_MAX_FPS);
+  }
+  return {
+    media,
+    clip,
+    from: time(p.from, "from"),
+    to: time(p.to, "to"),
+    width: side(p.width, "width"),
+    height: side(p.height, "height"),
+    format: p.format,
+    fps,
+    every_frame: everyFrame,
+  };
+}
+
+/** Bornes d'un rendu (`media.encode.begin`), les mêmes que l'app (`plugin_encode.rs`). */
+export const ENCODE_MAX_SIDE = 8192;
+export const ENCODE_MAX_AREA = 8192 * 4320;
+export const ENCODE_MAX_FPS = 240;
+
+export type EncodeBeginParams = {
+  width: number;
+  height: number;
+  fps: { num: number; den: number };
+  name: string;
+};
+
+/** `media.encode.begin` : côtés pairs, ≤ 8192, aire ≤ 8192 × 4320, cadence ≤ 240, un nom. */
+export function checkEncodeBegin(params: unknown): EncodeBeginParams {
+  const p = record(params);
+  const side = (v: unknown, name: string): number => {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 2 || v > ENCODE_MAX_SIDE || v % 2) {
+      throw new CallError("invalid_params", `${name} must be even, between 2 and 8192`);
+    }
+    return v;
+  };
+  const width = side(p.width, "width");
+  const height = side(p.height, "height");
+  if (width * height > ENCODE_MAX_AREA) {
+    throw new CallError("invalid_params", "at most 8192 x 4320 pixels");
+  }
+  const fps = record(p.fps);
+  const whole = (v: unknown) =>
+    typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 0xffff_ffff;
+  if (!whole(fps.num) || !whole(fps.den)) {
+    throw new CallError("invalid_params", "fps is { num, den }, two positive integers");
+  }
+  const num = fps.num as number;
+  const den = fps.den as number;
+  if (num > ENCODE_MAX_FPS * den) {
+    throw new CallError("invalid_params", `fps must be ${ENCODE_MAX_FPS} at most`);
+  }
+  const name = typeof p.name === "string" ? p.name.trim().slice(0, MAX_TEXT) : "";
+  if (!name) throw new CallError("invalid_params", "a non-empty name is required");
+  return { width, height, fps: { num, den }, name };
+}
+
+/** `media.encode.append` / `finish` / `cancel` : la session, et le fichier brut pour `append`. */
+export function checkEncodeSession(params: unknown): { session: string } {
+  const p = record(params);
+  if (typeof p.session !== "string" || !/^[A-Za-z0-9]{1,64}$/.test(p.session)) {
+    throw new CallError("invalid_params", "session is the value returned by media.encode.begin");
+  }
+  return { session: p.session };
+}
+
+export function checkEncodeAppend(params: unknown): { session: string; raw: string } {
+  const { session } = checkEncodeSession(params);
+  const raw = record(params).raw;
+  // Chemin relatif au dossier de travail ; l'app le revérifie (ni `..`, ni lien, ni absolu).
+  if (typeof raw !== "string" || raw.length === 0 || raw.length > 200) {
+    throw new CallError("invalid_params", "raw is a path relative to the work folder");
+  }
+  return { session, raw };
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+}
+
+/**
+ * Erreur renvoyée par une commande de l'app (`{ code, message }`, comme `NativeError`) : le plugin
+ * reçoit le même code. Toute autre forme devient `failed`.
+ */
+export function asCallError(error: unknown): CallError {
+  if (typeof error === "object" && error !== null) {
+    const e = error as Record<string, unknown>;
+    if (typeof e.code === "string" && /^[a-z0-9_]{1,40}$/.test(e.code)) {
+      return new CallError(e.code, typeof e.message === "string" ? e.message.slice(0, 500) : "");
+    }
+  }
+  return new CallError("failed", error instanceof Error ? error.message : String(error));
+}

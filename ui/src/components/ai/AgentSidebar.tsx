@@ -1,0 +1,835 @@
+import { AnimatePresence, m } from "motion/react";
+import { type KeyboardEvent, memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useSlideMotion } from "../../layout/panelMotion";
+import { setAgentCollapsed, useLayout } from "../../layout/store";
+import { useStore } from "../../lib/store";
+import { projectStore } from "../../project/useProject";
+import { openPricing } from "../account/account";
+import { Button, IconButton } from "../ui/Button";
+import {
+  AttachIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CrosshairIcon,
+  MicIcon,
+  MoreIcon,
+  NewChatIcon,
+  SparklesIcon,
+  StopIcon,
+} from "../ui/icons";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
+import { AgentButton, AgentGlyph, agentButtonState } from "./AgentButton";
+import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
+import { type Chip, mentionCandidates } from "./context";
+import type { ChatMessage } from "./conversation";
+import { ProposalCommands } from "./ProposalCommands";
+import { tapAgent } from "./useAgentActions";
+
+/**
+ * Agent appelé à la demande (refonte du 2026-11-19, plus de colonne permanente) : une pastille
+ * « Bobine » flottante en bas à droite ; un clic, `Ctrl+<` ou « Demander à Bobine » dans ⌘K
+ * ouvrent la conversation en panneau flottant à droite (ressort `panel`, sortie plus courte).
+ * Le fil est celui du projet : rangé dans la pastille, il garde son historique. La fenêtre
+ * détachée (`AgentWindowApp`) reste possible : la pastille la ramène alors au premier plan.
+ *
+ * De haut en bas, la conversation (`AgentPanel`) : fil, proposition en cours (commandes
+ * cochables), puis la saisie avec ses puces de contexte, le micro et le bouton de sélection.
+ * Le même composant sert dans la fenêtre principale et dans la fenêtre détachée : il lit une
+ * `AgentView` et envoie des `AgentAction` (exécutées dans la fenêtre principale).
+ */
+export function AgentDock() {
+  const { agentCollapsed } = useLayout();
+  const view = useStore(agentViewStore);
+  const open = !view.detached && !agentCollapsed;
+  const panelMotion = useSlideMotion({ x: 24, scale: 0.98 });
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Une proposition en attente : Échap la refuse (raccourci global), le panneau reste.
+    if (e.key !== "Escape" || e.defaultPrevented || view.proposal !== null) return;
+    if (document.querySelector("[role=menu], [role=dialog]")) return;
+    e.preventDefault();
+    setAgentCollapsed(true);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-agent-pill]")?.focus());
+  };
+
+  return (
+    <>
+      <AnimatePresence initial={false}>
+        {open && (
+          <m.div
+            key="agent-panel"
+            onKeyDown={onKeyDown}
+            {...panelMotion}
+            // Il sort de la pastille, en bas à droite.
+            style={{ transformOrigin: "bottom right" }}
+            className="absolute top-2 right-2 bottom-2 z-40 flex w-sidebar max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-(--radius-panel) bg-surface shadow-[var(--shadow-float)]"
+          >
+            <AgentPanel view={view} act={runAgentAction} />
+          </m.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>{!open && <AgentPill view={view} />}</AnimatePresence>
+    </>
+  );
+}
+
+/**
+ * Pastille « Bobine » : l'état de l'agent (écoute, réflexion, proposition prête) reste visible
+ * quand la conversation est rangée. Ancrage `agent-button` de la découverte (V9).
+ */
+function AgentPill({ view }: { view: AgentView }) {
+  const { t } = useTranslation();
+  const label = view.detached ? t("agentSidebar.detachedHint") : t("agentSidebar.expand");
+  const motion = useSlideMotion({ scale: 0.96, spring: "snappy" });
+  return (
+    <m.div
+      key="agent-pill"
+      {...motion}
+      style={{ transformOrigin: "bottom right" }}
+      className="absolute right-3 bottom-3 z-40 flex items-center gap-1"
+    >
+      {view.detached && (
+        <IconButton
+          icon={AttachIcon}
+          label={t("agentSidebar.attach")}
+          actionId="ai.detach"
+          onClick={() => runAgentAction({ type: "attach" })}
+        />
+      )}
+      <Tooltip label={label} actionId="ai.agent">
+        <button
+          type="button"
+          data-agent-pill
+          data-tour="agent-button"
+          data-state={buttonStateOf(view)}
+          aria-label={label}
+          onClick={tapAgent}
+          className="ticket agent-pill press flex items-center gap-2"
+        >
+          {view.running && <span className="ticket-shine" aria-hidden />}
+          <AgentGlyph state={buttonStateOf(view)} size="sm" />
+          {t("agentSidebar.pill")}
+        </button>
+      </Tooltip>
+    </m.div>
+  );
+}
+
+export function buttonStateOf(view: AgentView) {
+  return agentButtonState({
+    listening: view.voice.status === "listening",
+    running: view.running || view.voice.status === "transcribing",
+    proposalReady: view.proposal !== null,
+  });
+}
+
+/** Donne le focus au champ de l'agent (`Ctrl+<`, bouton agent). */
+export function focusAgentInput(): boolean {
+  const input = document.querySelector<HTMLTextAreaElement>("[data-agent-input]");
+  input?.focus();
+  return input !== null;
+}
+
+/** Une étape de lecture, dépliable (« lit le transcript de interview.mp4 »). */
+function Step({ step }: { step: { tool: string; input: string; result: string; ok: boolean } }) {
+  const { t, i18n } = useTranslation();
+  const key = `agentSteps.${step.tool}`;
+  const label = i18n.exists(key) ? t(key as "agentSteps.other") : t("agentSteps.other");
+  return (
+    <details className="group rounded-sm text-2xs text-fg-muted">
+      <summary className="flex list-none items-center gap-1 hover:text-fg">
+        <ChevronRightIcon
+          size={12}
+          aria-hidden
+          className="transition-transform group-open:rotate-90"
+        />
+        <span className={step.ok ? "" : "text-danger"}>{label}</span>
+      </summary>
+      <pre className="selectable mt-1 max-h-40 overflow-auto rounded-sm bg-bg p-1.5 text-2xs whitespace-pre-wrap break-all text-fg-subtle">
+        {`${step.tool}(${step.input})\n→ ${step.result}`}
+      </pre>
+    </details>
+  );
+}
+
+/** Mémoïsé : la vue de l'agent se reconstruit souvent, un message déjà reçu ne change pas. */
+const Message = memo(function Message({
+  message,
+  onRetry,
+  canBuyPack,
+  winback,
+  onUndo,
+}: {
+  message: ChatMessage;
+  /** « Annuler » sous la dernière proposition appliquée (même geste que Ctrl+Z). */
+  onUndo?: (() => void) | undefined;
+  /** Quota vide : un pack (offre payante) ou les offres. */
+  canBuyPack: boolean;
+  /** Remise de retour offerte par le site : une ligne de plus sous le quota vide. */
+  winback: boolean;
+  /** « Réessayer » sous la dernière erreur, quand l'agent est libre. */
+  onRetry?: ((prompt: string) => void) | undefined;
+}) {
+  const { t } = useTranslation();
+  if (message.role === "user") {
+    return (
+      <div className="float-in ml-6 flex flex-col items-end gap-1">
+        {message.chips.length > 0 && (
+          <div className="flex flex-wrap justify-end gap-1">
+            {message.chips.map((label) => (
+              <span
+                key={label}
+                className="max-w-56 truncate rounded-sm bg-surface-raised px-1.5 text-2xs text-fg-muted"
+              >
+                {label}
+              </span>
+            ))}
+          </div>
+        )}
+        <p className="selectable rounded-md bg-surface-raised px-2.5 py-1.5 text-sm whitespace-pre-wrap text-fg">
+          {message.text}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="float-in mr-4 flex flex-col gap-1">
+      {message.steps.map((step, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: les étapes ne font que s'ajouter
+        <Step key={i} step={step} />
+      ))}
+      {message.streaming && !message.text && (
+        <p className="flex items-center gap-2.5 text-sm text-fg-subtle">
+          <span className="agent-thinking" aria-hidden />
+          {t("agentCursor.thinking")}
+        </p>
+      )}
+      {message.text && (
+        <p
+          className={`selectable text-sm whitespace-pre-wrap ${message.error ? "text-danger" : "text-fg"}`}
+        >
+          {message.text}
+        </p>
+      )}
+      {message.detail && (
+        <details className="text-2xs text-fg-subtle">
+          <summary className="cursor-default">{t("agentSidebar.errorDetail")}</summary>
+          <p className="selectable mt-1 break-words">{message.detail}</p>
+        </details>
+      )}
+      {message.quota && winback && <p className="text-sm text-fg-muted">{t("account.winback")}</p>}
+      {message.quota && (
+        <div className="flex flex-wrap gap-2">
+          {canBuyPack && (
+            <Button variant="secondary" onClick={() => void openPricing("agent", "packs")}>
+              {t("account.buyPackWeb")}
+            </Button>
+          )}
+          <Button
+            variant={canBuyPack ? "ghost" : "secondary"}
+            onClick={() => void openPricing("agent")}
+          >
+            {t("account.seePlansWeb")}
+          </Button>
+        </div>
+      )}
+      {message.retry && onRetry && (
+        <div>
+          <Button variant="secondary" onClick={() => onRetry(message.retry ?? "")}>
+            {t("agentSidebar.retry")}
+          </Button>
+        </div>
+      )}
+      {message.proposal && (
+        <p className="flex items-center gap-1 text-2xs text-fg-muted">
+          <SparklesIcon size={11} aria-hidden />
+          <span className="truncate">{message.proposal.label}</span>
+          <span>· {t(`agentSidebar.proposalStatus.${message.proposal.status}`)}</span>
+          {onUndo && message.proposal.status === "applied" && (
+            <Button variant="ghost" onClick={onUndo}>
+              {t("proposal.undo")}
+            </Button>
+          )}
+        </p>
+      )}
+      {message.cost && <p className="tabular text-2xs text-fg-subtle">{message.cost}</p>}
+    </div>
+  );
+});
+
+function ChipView({
+  chip,
+  suggested,
+  act,
+}: {
+  chip: Chip;
+  suggested: boolean;
+  act: (a: AgentAction) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span
+      className={`flex max-w-full items-center gap-1 rounded-sm px-1.5 py-0.5 text-2xs ${
+        suggested
+          ? "border border-dashed border-border-strong text-fg-muted"
+          : "bg-accent-subtle text-fg"
+      }`}
+      onPointerEnter={() => act({ type: "hoverChip", key: chip.key })}
+      onPointerLeave={() => act({ type: "hoverChip", key: null })}
+    >
+      <span className="truncate">{chip.label}</span>
+      <button
+        type="button"
+        aria-label={t("agentSidebar.removeChip", { chip: chip.label })}
+        className="text-fg-subtle hover:text-fg"
+        onClick={() =>
+          act(suggested ? { type: "dismissSelection" } : { type: "removeChip", key: chip.key })
+        }
+      >
+        <CloseIcon size={12} aria-hidden />
+      </button>
+    </span>
+  );
+}
+
+/** « 14 décembre » : jour de remise à zéro du quota, vide si inconnu. */
+function resetDate(iso: string | null, language: string): string {
+  const date = iso ? new Date(iso) : null;
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString(language, { day: "numeric", month: "long" });
+}
+
+/** La mention `@` en cours de saisie (texte après le dernier `@` du mot courant), ou `null`. */
+export function mentionQuery(textBeforeCaret: string): string | null {
+  const match = /(?:^|\s)@([^\s@]*)$/.exec(textBeforeCaret);
+  return match ? (match[1] ?? "") : null;
+}
+
+export function AgentPanel({
+  view,
+  act,
+  detached = false,
+}: {
+  view: AgentView;
+  act: (a: AgentAction) => void;
+  detached?: boolean;
+}) {
+  const { t, i18n } = useTranslation();
+  // Pas de compte dans ce build : rien ne part. Pas connecté : la demande est gardée, la connexion s'ouvre.
+  const canAsk = view.access !== "none";
+  const signedOut = view.access === "signIn";
+  const showButtons = detached || !view.barShown;
+  const [text, setText] = useState(view.input);
+  const [mention, setMention] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+
+  // La dictée (ou l'autre fenêtre) remplit le champ : on reprend sa valeur.
+  useEffect(() => setText(view.input), [view.input]);
+  // Le fil suit le dernier message, seulement si l'utilisateur était déjà en bas : remonter
+  // relire une réponse n'est pas interrompu, une pastille signale la suite.
+  const count = view.conversation.messages.length;
+  const last = view.conversation.messages.at(-1);
+  const lastSize = last ? last.text.length + (last.role === "agent" ? last.steps.length : 0) : 0;
+  const atBottom = useRef(true);
+  // Défilement doux en cours : ses événements de scroll ne veulent pas dire « l'utilisateur remonte ».
+  const autoScrolling = useRef(false);
+  const [unread, setUnread] = useState(false);
+  const toBottom = (smooth: boolean) => {
+    const thread = threadRef.current;
+    if (!thread) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    autoScrolling.current = smooth && !reduced;
+    thread.scrollTo({
+      top: thread.scrollHeight,
+      behavior: autoScrolling.current ? "smooth" : "auto",
+    });
+    atBottom.current = true;
+    setUnread(false);
+  };
+  const lastCount = useRef(count);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: on défile quand le fil grandit
+  useEffect(() => {
+    const newMessage = count !== lastCount.current;
+    lastCount.current = count;
+    if (atBottom.current) toBottom(newMessage);
+    else setUnread(true);
+  }, [count, lastSize]);
+  const onThreadScroll = () => {
+    const thread = threadRef.current;
+    if (!thread) return;
+    const near = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+    if (autoScrolling.current) {
+      if (near) autoScrolling.current = false;
+      return;
+    }
+    atBottom.current = near;
+    if (near) setUnread(false);
+  };
+  const undoLast = useCallback(() => act({ type: "undo" }), [act]);
+  const retry = useCallback((prompt: string) => act({ type: "send", text: prompt }), [act]);
+
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const change = (value: string) => {
+    setText(value);
+    if (!detached) act({ type: "input", text: value });
+    const caret = inputRef.current?.selectionStart ?? value.length;
+    setMention(detached ? null : mentionQuery(value.slice(0, caret)));
+    setMentionIndex(0);
+  };
+  const send = (value = text) => {
+    // Agent absent de ce build : rien ne part, la note du bas explique.
+    if (!value.trim() || view.running || !canAsk) return;
+    act({ type: "send", text: value });
+    if (!signedOut) setText("");
+    setSuggestions([]);
+  };
+  const candidates = mention === null ? [] : mentionCandidates(mention, projectStore.get().project);
+  const activeMention = Math.min(mentionIndex, Math.max(0, candidates.length - 1));
+  const mentionListId = useId();
+  const pickMention = (chip: Chip) => {
+    act({ type: "addChip", chip });
+    // Retire « @texte » du champ : la puce le remplace.
+    const caret = inputRef.current?.selectionStart ?? text.length;
+    const before = text.slice(0, caret).replace(/@([^\s@]*)$/, "");
+    change(before + text.slice(caret));
+    setMention(null);
+    inputRef.current?.focus();
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (mention !== null && candidates.length > 0) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setMentionIndex((i) => (i + step + candidates.length) % candidates.length);
+        return;
+      }
+      const chosen = candidates[activeMention];
+      if (chosen && (e.key === "Enter" || e.key === "Tab")) {
+        e.preventDefault();
+        pickMention(chosen);
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      if (view.voice.status !== "idle") {
+        e.preventDefault();
+        act({ type: "voiceCancel" });
+      } else if (mention !== null) {
+        // Échap a fermé la liste des mentions : pas aussi le panneau flottant.
+        e.preventDefault();
+        setMention(null);
+      }
+      return;
+    }
+    // Entrée envoie, Maj+Entrée va à la ligne (comme une messagerie).
+    // ⌘↵ est le raccourci d'Appliquer (registre) : il ne doit pas envoyer le message.
+    if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault();
+      send();
+    }
+  };
+  const allChips = [...view.chips];
+  const hasContext = allChips.length > 0 || view.selection !== null;
+  const quick = (key: "explain" | "edit" | "animate") => {
+    const prompt = t(`agentSidebar.quick.${key}Text`);
+    if (key === "explain") {
+      send(prompt);
+      return;
+    }
+    change(prompt);
+    setSuggestions(
+      key === "animate"
+        ? [
+            t("agentSidebar.animate.fadeIn"),
+            t("agentSidebar.animate.zoom"),
+            t("agentSidebar.animate.slide"),
+            t("agentSidebar.animate.cascade"),
+          ]
+        : [],
+    );
+    inputRef.current?.focus();
+  };
+  const listening = view.voice.status === "listening";
+
+  return (
+    <aside aria-label={t("agentSidebar.title")} className="flex h-full w-full flex-col bg-surface">
+      <header className="ticket ticket-scope agent-head flex shrink-0 items-center gap-1">
+        {/* Le reflet traverse la bande seulement pendant que l'agent travaille. */}
+        {view.running && <span className="ticket-shine" aria-hidden />}
+        <AgentButton
+          state={buttonStateOf(view)}
+          label={t("agentSidebar.focus")}
+          onClick={() => inputRef.current?.focus()}
+          // Conversation ouverte, la pastille est cachée : la découverte s'ancre ici.
+          tour={detached ? undefined : "agent-button"}
+        />
+        <div className="ml-1.5 flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="ticket-edge flex items-center gap-1.5 truncate">
+            {view.running && <span className="live-dot shrink-0" aria-hidden />}
+            <span className="tabular truncate">
+              {view.running
+                ? t("agentCursor.thinking")
+                : view.access === "credits" && view.credits !== null
+                  ? t("agentSidebar.creditsLeft", { count: view.credits })
+                  : t("app.name")}
+            </span>
+          </span>
+          <h2 className="truncate text-md leading-tight font-semibold">
+            {t("agentSidebar.title")}
+          </h2>
+        </div>
+        <IconButton
+          icon={NewChatIcon}
+          label={t("actions.ai.newConversation")}
+          actionId="ai.newConversation"
+          disabled={view.conversation.messages.length === 0 || view.running}
+          onClick={() => act({ type: "newConversation" })}
+        />
+        <Menu>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("agentSidebar.more")}
+              title={t("agentSidebar.more")}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-surface-raised hover:text-fg"
+            >
+              <MoreIcon size={16} aria-hidden />
+            </button>
+          </MenuTrigger>
+          <MenuContent align="end">
+            <MenuItem onSelect={() => act({ type: detached ? "attach" : "detach" })}>
+              {detached ? t("agentSidebar.attach") : t("actions.ai.detach")}
+            </MenuItem>
+            <MenuItem onSelect={() => act({ type: "settings" })}>
+              {t("actions.ai.settings")}
+            </MenuItem>
+            {view.history.length > 0 && (
+              <>
+                <MenuSeparator />
+                <MenuLabel>{t("agentSidebar.history")}</MenuLabel>
+                {view.history.map((c) => (
+                  <MenuItem key={c.id} onSelect={() => act({ type: "openConversation", id: c.id })}>
+                    <span className="max-w-64 truncate">{c.title}</span>
+                  </MenuItem>
+                ))}
+              </>
+            )}
+          </MenuContent>
+        </Menu>
+        {!detached && (
+          <IconButton
+            icon={CloseIcon}
+            label={t("agentSidebar.collapse")}
+            actionId="ai.toggleSidebar"
+            onClick={() => act({ type: "collapse" })}
+          />
+        )}
+      </header>
+
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={threadRef}
+          role="log"
+          aria-live="polite"
+          aria-label={t("agentSidebar.thread")}
+          onScroll={onThreadScroll}
+          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
+        >
+          {view.conversation.messages.length === 0 ? (
+            <>
+              <div className="flex flex-col gap-1.5 pt-1">
+                <h3 className="text-xl font-semibold tracking-tight text-fg">
+                  {t("agentSidebar.greeting")}
+                </h3>
+                <p className="text-sm text-fg-muted">{t("agentSidebar.intro")}</p>
+              </div>
+              {canAsk && (
+                <span className="edge-label mt-2">
+                  {signedOut ? t("agentSidebar.examplesSignIn") : t("agentSidebar.examplesTitle")}
+                </span>
+              )}
+              <ol className="-mt-1 flex flex-col">
+                {(canAsk ? (["silences", "cut", "question"] as const) : []).map((key, i) => (
+                  <li key={key} className="border-t border-border first:border-t-0">
+                    <button
+                      type="button"
+                      disabled={view.running}
+                      onClick={() => {
+                        change(t(`agentSidebar.examples.${key}`));
+                        inputRef.current?.focus();
+                      }}
+                      className="press group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left text-sm text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover disabled:opacity-40"
+                    >
+                      <span className="edge-label tabular group-hover:text-accent">
+                        {String(i + 1).padStart(2, "0")}
+                      </span>
+                      <span className="flex-1">{t(`agentSidebar.examples.${key}`)}</span>
+                      <ChevronRightIcon
+                        size={14}
+                        className="text-fg-subtle transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:translate-x-0.5 group-hover:text-fg-muted"
+                        aria-hidden
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </>
+          ) : (
+            view.conversation.messages.map((m) => (
+              <Message
+                key={m.id}
+                message={m}
+                onRetry={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
+                canBuyPack={view.canBuyPack}
+                winback={view.winback}
+                onUndo={m === last && view.canUndo ? undoLast : undefined}
+              />
+            ))
+          )}
+          {view.mcpClient && (
+            <p className="text-2xs text-fg-subtle">
+              {t("aiSettings.mcpConnected", { client: view.mcpClient })}
+            </p>
+          )}
+        </div>
+        {unread && (
+          <button
+            type="button"
+            onClick={() => toBottom(true)}
+            className="float-in press absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-full bg-overlay px-3 py-1 text-2xs text-fg shadow-[var(--shadow-float)]"
+          >
+            {t("agentSidebar.newMessage")}
+            <ChevronDownIcon size={12} aria-hidden />
+          </button>
+        )}
+      </div>
+
+      {view.proposal && (
+        <section
+          aria-label={t("agentSidebar.proposal")}
+          className="float-in ai-gradient shrink-0 p-px"
+        >
+          <div className="flex max-h-72 flex-col gap-1.5 overflow-y-auto bg-surface p-3">
+            <span className="edge-label flex items-center gap-1.5" aria-hidden>
+              <span className="live-dot shrink-0" />
+              {t("agentSidebar.proposalWaiting")}
+            </span>
+            <span className="truncate text-sm font-semibold text-fg">{view.proposal.label}</span>
+            <ProposalCommands
+              lines={view.proposal.lines}
+              unchecked={view.proposal.unchecked}
+              activeStep={view.cursorStep}
+              onToggle={(index) => act({ type: "toggle", index })}
+              onFocus={(index) => act({ type: "focusCommand", index })}
+            />
+            {view.proposal.error && <p className="text-2xs text-danger">{view.proposal.error}</p>}
+            {/* Une seule barre d'Appliquer : celle de la timeline. Ici seulement sans timeline
+                visible (autre layout) ou dans la fenêtre détachée. */}
+            {showButtons ? (
+              <div className="flex items-center justify-end gap-2">
+                {view.replaying && (
+                  <Button variant="ghost" onClick={() => act({ type: "skipReplay" })}>
+                    {t("agentCursor.skip")}
+                  </Button>
+                )}
+                <Tooltip label={t("actions.ai.rejectProposal")} actionId="ai.rejectProposal">
+                  <Button variant="secondary" onClick={() => act({ type: "cancelProposal" })}>
+                    {t("proposal.cancel")}
+                  </Button>
+                </Tooltip>
+                <Tooltip label={t("actions.ai.applyProposal")} actionId="ai.applyProposal">
+                  <Button
+                    variant="primary"
+                    disabled={!view.proposal.canApply}
+                    data-tour="proposal-apply"
+                    onClick={() => act({ type: "apply" })}
+                  >
+                    {t("proposal.apply")}
+                  </Button>
+                </Tooltip>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-2xs text-fg-muted">{t("agentSidebar.applyOnTimeline")}</p>
+                {view.replaying && (
+                  <Button variant="ghost" onClick={() => act({ type: "skipReplay" })}>
+                    {t("agentCursor.skip")}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
+
+      <div className="relative flex shrink-0 flex-col gap-2 border-t border-border p-3">
+        {view.access === "none" && (
+          <p className="rounded-md bg-surface-raised p-2 text-2xs text-fg-muted">
+            {t("agentSidebar.unavailable")}
+          </p>
+        )}
+        {view.access === "signIn" && (
+          <div className="flex items-center gap-2 rounded-md bg-surface-raised p-2">
+            <p className="min-w-0 flex-1 text-2xs text-fg-muted">{t("agentSidebar.signIn")}</p>
+            <Button variant="primary" onClick={() => act({ type: "signIn" })}>
+              {t("agentSidebar.signInAction")}
+            </Button>
+          </div>
+        )}
+        {view.access === "credits" && view.credits !== null && view.quota !== null && (
+          <div className="flex items-center gap-2 rounded-md bg-surface-raised p-2">
+            <p role="status" className="min-w-0 flex-1 text-2xs text-fg-muted">
+              {view.credits === 0
+                ? resetDate(view.resetsAt, i18n.language)
+                  ? t("agentSidebar.creditsOutOn", {
+                      date: resetDate(view.resetsAt, i18n.language),
+                    })
+                  : t("agentSidebar.creditsOut")
+                : t("agentSidebar.creditsLow", { count: view.credits })}{" "}
+              {t("agentSidebar.quotaUnit")}
+            </p>
+            <Button variant="secondary" onClick={() => act({ type: "buyCredits" })}>
+              {view.canBuyPack ? t("account.buyPackWeb") : t("account.seePlansWeb")}
+            </Button>
+          </div>
+        )}
+        {hasContext && (
+          <div className="flex items-center gap-1">
+            {(["explain", "edit", "animate"] as const).map((key) => (
+              <button
+                key={key}
+                type="button"
+                disabled={view.running}
+                onClick={() => quick(key)}
+                className="press rounded-sm px-1.5 py-0.5 text-2xs text-fg-muted hover:bg-surface-raised hover:text-fg disabled:opacity-40"
+              >
+                {t(`agentSidebar.quick.${key}`)}
+              </button>
+            ))}
+          </div>
+        )}
+        {suggestions.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {suggestions.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => change(`${text.trim()} ${s}`.trim())}
+                className="press rounded-sm border border-border-strong px-1.5 py-0.5 text-2xs text-fg-muted hover:text-fg"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+        {hasContext && (
+          <div className="flex flex-wrap gap-1">
+            {view.selection && <ChipView chip={view.selection} suggested act={act} />}
+            {allChips.map((chip) => (
+              <ChipView key={chip.key} chip={chip} suggested={false} act={act} />
+            ))}
+          </div>
+        )}
+        {candidates.length > 0 && (
+          <div
+            id={mentionListId}
+            role="listbox"
+            aria-label={t("agentSidebar.mentions")}
+            className="float-in absolute right-3 bottom-full left-3 mb-1 max-h-56 overflow-y-auto rounded-lg bg-overlay/95 p-1 shadow-[var(--shadow-float)] backdrop-blur-xl"
+          >
+            {candidates.map((chip, i) => (
+              // Le champ garde le focus (combobox) : ↑ ↓ choisissent, Entrée ou Tab valident.
+              // biome-ignore lint/a11y/useKeyWithClickEvents: le clavier passe par le champ
+              <div
+                key={chip.key}
+                id={`${mentionListId}-${i}`}
+                role="option"
+                aria-selected={i === activeMention}
+                tabIndex={-1}
+                ref={
+                  i === activeMention ? (el) => el?.scrollIntoView({ block: "nearest" }) : undefined
+                }
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => pickMention(chip)}
+                className={`w-full cursor-default truncate rounded-md px-2 py-1 text-left text-sm text-fg hover:bg-pressed ${
+                  i === activeMention ? "bg-pressed" : ""
+                }`}
+              >
+                {chip.label}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="field flex flex-col gap-1 p-1">
+          <textarea
+            ref={inputRef}
+            data-agent-input
+            data-agent-anchor
+            aria-label={t("palette.aiPlaceholder")}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={candidates.length > 0}
+            aria-controls={candidates.length > 0 ? mentionListId : undefined}
+            aria-activedescendant={
+              candidates.length > 0 ? `${mentionListId}-${activeMention}` : undefined
+            }
+            placeholder={
+              listening
+                ? t("voice.listening")
+                : view.voice.status === "transcribing"
+                  ? t("voice.transcribing")
+                  : t("agentSidebar.placeholder")
+            }
+            readOnly={view.running}
+            rows={3}
+            value={text}
+            onChange={(e) => change(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="min-h-16 w-full resize-none bg-transparent px-2.5 pt-2 text-sm text-fg outline-none placeholder:text-fg-subtle"
+          />
+          <div className="flex items-center gap-1">
+            <IconButton
+              icon={listening ? StopIcon : MicIcon}
+              label={listening ? t("voice.stop") : t("voice.start")}
+              pressed={listening}
+              disabled={view.voice.status === "transcribing" || view.running}
+              onClick={() =>
+                act(listening ? { type: "voiceStop" } : { type: "voiceStart", handsFree: true })
+              }
+            />
+            <IconButton
+              icon={CrosshairIcon}
+              label={t("actions.ai.pick")}
+              actionId="ai.pick"
+              pressed={view.picking}
+              onClick={() => act({ type: "picker" })}
+            />
+            <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">
+              {/* Le compteur de demandes est sur la bande du haut. */}
+              {listening ? t("voice.micOpen") : t("agentSidebar.hint")}
+            </span>
+            {view.running ? (
+              <Button variant="ghost" onClick={() => act({ type: "cancel" })}>
+                {t("dialogs.cancel")}
+              </Button>
+            ) : (
+              <Button
+                variant={text.trim() && canAsk ? "primary" : "secondary"}
+                icon={SparklesIcon}
+                disabled={!text.trim() || !canAsk}
+                onClick={() => send()}
+              >
+                {t("agentSidebar.send")}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
+    </aside>
+  );
+}

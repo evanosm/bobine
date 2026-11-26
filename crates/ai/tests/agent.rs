@@ -1,0 +1,1069 @@
+//! Agent et serveur MCP avec un LLM simulé (réponses enregistrées) : aucun appel réseau
+//! (knowledge/06 : « tests d'intégration en CI avec un LLM simulé »).
+#![allow(clippy::unwrap_used)] // code de test : un unwrap qui échoue fait échouer le test, c'est voulu
+
+use editor_ai::agent::{self, AgentError, AgentHost, AgentRequest, UiContext, ValidProposal};
+use editor_ai::llm::{HttpRequest, LlmConfig, LlmError, ProviderKind, Transport};
+use editor_ai::mcp::{self, TransactionSink, TransactionStatus};
+use editor_ai::silences::{SilenceParams, SilencePlan};
+use editor_ai::transcript::Transcript;
+use editor_core::command::{AddClip, Command, ImportMedia, ImportedAsset, SetMediaInfo};
+use editor_core::ids::{ClipId, MediaId, ProjectId, SequenceId, TrackId};
+use editor_core::model::{MediaInfo, MediaKind, Project};
+use editor_core::{Flicks, Origin, Rational, Transaction, apply_transaction};
+use serde_json::{Value, json};
+use std::cell::RefCell;
+
+/// Projet de test : une musique de 60 s posée à 0 sur la piste A1.
+fn project() -> Project {
+    let p = Project::new(ProjectId("p".into()), SequenceId("s".into()));
+    let tx = Transaction {
+        label: "setup".into(),
+        origin: Origin::User,
+        commands: vec![
+            Command::ImportMedia(ImportMedia {
+                assets: vec![ImportedAsset {
+                    id: MediaId("music".into()),
+                    path: "C:/sons/Musique.mp3".into(),
+                    fingerprint: "f".into(),
+                }],
+            }),
+            Command::SetMediaInfo(SetMediaInfo {
+                media: MediaId("music".into()),
+                info: MediaInfo {
+                    kind: MediaKind::Audio,
+                    duration: Flicks::from_seconds(60),
+                    width: 0,
+                    height: 0,
+                    fps: Rational::new_unchecked(25, 1),
+                    audio_streams: 1,
+                },
+            }),
+            Command::AddClip(AddClip {
+                id: ClipId("m1".into()),
+                media: MediaId("music".into()),
+                track: TrackId("s.a1".into()),
+                at: Flicks::ZERO,
+                source_in: None,
+                duration: None,
+                mode: None,
+            }),
+        ],
+    };
+    apply_transaction(&p, &tx).unwrap().project
+}
+
+struct Host {
+    project: Project,
+}
+
+impl AgentHost for Host {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        None
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+/// Transport simulé : renvoie les réponses enregistrées dans l'ordre et garde les requêtes.
+struct Recorded {
+    replies: RefCell<Vec<Value>>,
+    requests: RefCell<Vec<HttpRequest>>,
+}
+
+impl Recorded {
+    fn new(replies: Vec<Value>) -> Recorded {
+        Recorded {
+            replies: RefCell::new(replies.into_iter().rev().collect()),
+            requests: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl Transport for Recorded {
+    fn send(&self, request: &HttpRequest) -> Result<Value, LlmError> {
+        self.requests.borrow_mut().push(request.clone());
+        self.replies
+            .borrow_mut()
+            .pop()
+            .ok_or_else(|| LlmError::Network("no more recorded replies".into()))
+    }
+}
+
+fn anthropic() -> LlmConfig {
+    LlmConfig {
+        provider: ProviderKind::Anthropic,
+        model: "claude-opus-5-5".into(),
+        base_url: String::new(),
+        api_key: Some("sk-test".into()),
+    }
+}
+
+fn openai_local() -> LlmConfig {
+    LlmConfig {
+        provider: ProviderKind::OpenAiCompatible,
+        model: "llama".into(),
+        base_url: "http://localhost:11434/v1".into(),
+        api_key: None,
+    }
+}
+
+fn request(prompt: &str) -> AgentRequest {
+    AgentRequest {
+        prompt: prompt.into(),
+        language: "fr".into(),
+        max_context_clips: 100,
+        id_prefix: "ai-1".into(),
+        ..AgentRequest::default()
+    }
+}
+
+/// Réponse Anthropic qui appelle un outil.
+fn anthropic_tool(id: &str, name: &str, input: Value) -> Value {
+    json!({
+        "content": [
+            {"type": "thinking", "thinking": "", "signature": "sig"},
+            {"type": "tool_use", "id": id, "name": name, "input": input}
+        ],
+        "stop_reason": "tool_use",
+        "usage": {"input_tokens": 1000, "output_tokens": 100, "cache_read_input_tokens": 6000}
+    })
+}
+
+fn anthropic_text(text: &str) -> Value {
+    json!({
+        "content": [{"type": "text", "text": text}],
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": 500, "output_tokens": 20}
+    })
+}
+
+fn volume(db: f64) -> Value {
+    json!({
+        "label": "Musique à −18 dB",
+        "commands": [{"type": "SetClipProp", "clip": "m1", "prop": "volume_db", "value": db}]
+    })
+}
+
+fn run(
+    config: &LlmConfig,
+    transport: &Recorded,
+) -> (Result<agent::AgentOutcome, AgentError>, Vec<String>) {
+    let host = Host { project: project() };
+    let mut journal = Vec::new();
+    let outcome = agent::run(
+        config,
+        &request("Mets la musique à −18 dB"),
+        &host,
+        transport,
+        &mut |kind, _| journal.push(kind.to_string()),
+        &mut |_| {},
+        &|| false,
+    );
+    (outcome, journal)
+}
+
+#[test]
+fn anthropic_agent_queries_then_proposes_a_valid_transaction() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "find_clips", json!({"name": "musique"})),
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, journal) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    let proposal = outcome.proposal.unwrap();
+    assert_eq!(proposal.transaction.origin, Origin::Ai);
+    assert_eq!(proposal.diff.modified, vec![ClipId("m1".into())]);
+    assert_eq!(outcome.usage.input_tokens, 2000);
+    assert_eq!(outcome.usage.cache_read_tokens, 12000);
+    assert!(outcome.cost_eur.unwrap() > 0.0);
+    assert_eq!(journal, ["request", "response", "request", "response"]);
+
+    // Le 2e appel renvoie le message du modèle intact (bloc de réflexion compris) et le
+    // résultat de la requête, qui contient le clip trouvé.
+    let requests = transport.requests.borrow();
+    let messages = requests[1].body["messages"].as_array().unwrap().clone();
+    assert_eq!(messages[1]["content"][0]["type"], "thinking");
+    let result = &messages[2]["content"][0];
+    assert_eq!(result["type"], "tool_result");
+    assert!(result["content"].as_str().unwrap().contains("\"m1\""));
+}
+
+#[test]
+fn first_message_carries_the_sequence_summary_but_not_the_transcript() {
+    let transport = Recorded::new(vec![anthropic_text("De quelle musique parles-tu ?")]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert!(outcome.proposal.is_none());
+    assert_eq!(outcome.message, "De quelle musique parles-tu ?");
+    let first = transport.requests.borrow()[0].body["messages"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(first.contains("Musique.mp3"));
+    assert!(first.contains("Request: Mets la musique"));
+    assert!(!first.contains("transcript"));
+}
+
+#[test]
+fn invalid_proposal_error_is_sent_back_and_the_fix_is_accepted() {
+    let wrong = json!({
+        "label": "x",
+        "commands": [{"type": "SetClipProp", "clip": "nope", "prop": "volume_db", "value": -18}]
+    });
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", wrong),
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.failed_attempts, 1);
+    assert!(outcome.proposal.is_some());
+    let requests = transport.requests.borrow();
+    let result = &requests[1].body["messages"][2]["content"][0];
+    assert_eq!(result["is_error"], true);
+    assert!(result["content"].as_str().unwrap().contains("rejected"));
+}
+
+#[test]
+fn agent_gives_up_after_three_invalid_proposals() {
+    let wrong = json!({"label": "x", "commands": []});
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", wrong.clone()),
+        anthropic_tool("t2", "propose_transaction", wrong.clone()),
+        anthropic_tool("t3", "propose_transaction", wrong),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    assert!(matches!(
+        outcome,
+        Err(AgentError::InvalidProposals { attempts: 3, .. })
+    ));
+}
+
+#[test]
+fn agent_cannot_import_files() {
+    let import = json!({
+        "label": "x",
+        "commands": [{"type": "ImportMedia", "assets": [{"id": "a", "path": "C:/x", "fingerprint": "f"}]}]
+    });
+    let project = project();
+    assert!(agent::validate_proposal(&project, &import).is_err());
+    let schema = agent::proposal_schema().to_string();
+    assert!(!schema.contains("ImportMedia"));
+    assert!(!schema.contains("\"origin\""));
+    assert!(schema.contains("RippleDeleteRange"));
+}
+
+#[test]
+fn agent_cannot_import_fonts() {
+    let fonts = json!({
+        "label": "x",
+        "commands": [{"type": "ImportFonts", "paths": ["/etc/passwd"]}]
+    });
+    assert!(agent::validate_proposal(&project(), &fonts).is_err());
+    assert!(!agent::proposal_schema().to_string().contains("ImportFonts"));
+}
+
+#[test]
+fn refusal_stops_the_agent() {
+    let transport = Recorded::new(vec![
+        json!({"content": [], "stop_reason": "refusal", "usage": {}}),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    assert_eq!(outcome.unwrap_err(), AgentError::Refused);
+}
+
+#[test]
+fn openai_compatible_agent_proposes_a_valid_transaction() {
+    let call = |id: &str, name: &str, args: Value| {
+        json!({
+            "choices": [{
+                "message": {
+                    "role": "assistant",
+                    "content": null,
+                    "tool_calls": [{"id": id, "type": "function",
+                        "function": {"name": name, "arguments": args.to_string()}}]
+                },
+                "finish_reason": "tool_calls"
+            }],
+            "usage": {"prompt_tokens": 800, "completion_tokens": 40}
+        })
+    };
+    let transport = Recorded::new(vec![
+        call("c1", "get_sequence_summary", json!({})),
+        call("c2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, _) = run(&openai_local(), &transport);
+    let outcome = outcome.unwrap();
+    assert!(outcome.proposal.is_some());
+    // Modèle local : gratuit.
+    assert_eq!(outcome.cost_eur, Some(0.0));
+    let requests = transport.requests.borrow();
+    assert_eq!(
+        requests[0].url,
+        "http://localhost:11434/v1/chat/completions"
+    );
+    let messages = requests[1].body["messages"].as_array().unwrap().clone();
+    assert_eq!(messages[0]["role"], "system");
+    assert_eq!(messages[3]["role"], "tool");
+    assert_eq!(messages[3]["tool_call_id"], "c1");
+}
+
+#[test]
+fn cancellation_is_checked_before_each_call() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    let host = Host { project: project() };
+    let outcome = agent::run(
+        &anthropic(),
+        &request("x"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| true,
+    );
+    assert_eq!(outcome.unwrap_err(), AgentError::Cancelled);
+    assert!(transport.requests.borrow().is_empty());
+}
+
+// --- MCP ------------------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Sink {
+    applied: RefCell<Vec<ValidProposal>>,
+}
+
+impl TransactionSink for Sink {
+    fn apply(&self, proposal: ValidProposal) -> Result<String, String> {
+        self.applied.borrow_mut().push(proposal);
+        Ok(format!("t{}", self.applied.borrow().len()))
+    }
+    fn status(&self, id: &str) -> Option<TransactionStatus> {
+        (id == "t1").then_some(TransactionStatus::Applied)
+    }
+}
+
+fn rpc(method: &str, params: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": 7, "method": method, "params": params})
+}
+
+#[test]
+fn mcp_initialize_announces_tools() {
+    let host = Host { project: project() };
+    let sink = Sink::default();
+    let reply = mcp::handle(
+        &host,
+        &sink,
+        &rpc(
+            "initialize",
+            json!({"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-ai"}}),
+        ),
+    )
+    .unwrap();
+    assert_eq!(reply["id"], 7);
+    assert_eq!(reply["result"]["protocolVersion"], "2025-06-18");
+    assert!(reply["result"]["capabilities"]["tools"].is_object());
+    // Une notification n'a pas de réponse.
+    let notification = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    assert!(mcp::handle(&host, &sink, &notification).is_none());
+}
+
+#[test]
+fn mcp_exposes_the_agent_queries_plus_apply_and_status() {
+    let host = Host { project: project() };
+    let reply = mcp::handle(&host, &Sink::default(), &rpc("tools/list", json!({}))).unwrap();
+    let names: Vec<String> = reply["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    let mut expected: Vec<String> = agent::tool_definitions()
+        .into_iter()
+        .map(|t| {
+            if t.name == agent::PROPOSE {
+                mcp::APPLY.to_string()
+            } else {
+                t.name
+            }
+        })
+        .collect();
+    expected.push("get_transaction_status".into());
+    assert_eq!(names, expected);
+}
+
+#[test]
+fn mcp_transaction_is_validated_then_applied() {
+    let host = Host { project: project() };
+    let sink = Sink::default();
+    let invalid = rpc(
+        "tools/call",
+        json!({"name": "apply_transaction", "arguments": {"label": "x", "commands": []}}),
+    );
+    let reply = mcp::handle(&host, &sink, &invalid).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    // Invalide : rien n'est appliqué.
+    assert!(sink.applied.borrow().is_empty());
+
+    let valid = rpc(
+        "tools/call",
+        json!({"name": "apply_transaction", "arguments": volume(-18.0)}),
+    );
+    let reply = mcp::handle(&host, &sink, &valid).unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"transaction_id\":\"t1\""));
+    assert_eq!(sink.applied.borrow()[0].transaction.origin, Origin::Ai);
+
+    let status = rpc(
+        "tools/call",
+        json!({"name": "get_transaction_status", "arguments": {"transaction_id": "t1"}}),
+    );
+    let reply = mcp::handle(&host, &sink, &status).unwrap();
+    assert!(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("applied")
+    );
+}
+
+#[test]
+fn mcp_clients_cannot_call_the_preview_only_agent_tool() {
+    let host = Host { project: project() };
+    let sink = Sink::default();
+    let call = rpc(
+        "tools/call",
+        json!({"name": "propose_transaction", "arguments": volume(-18.0)}),
+    );
+    let reply = mcp::handle(&host, &sink, &call).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    assert!(sink.applied.borrow().is_empty());
+}
+
+#[test]
+fn mcp_read_only_tools_answer_with_project_data() {
+    let host = Host { project: project() };
+    let call = rpc(
+        "tools/call",
+        json!({"name": "find_clips", "arguments": {"name": "musique"}}),
+    );
+    let reply = mcp::handle(&host, &Sink::default(), &call).unwrap();
+    assert!(
+        reply["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("\"m1\"")
+    );
+    let unknown = mcp::handle(&host, &Sink::default(), &rpc("nope", json!({}))).unwrap();
+    assert_eq!(unknown["error"]["code"], -32601);
+}
+
+#[test]
+fn cancelling_during_a_call_discards_its_answer() {
+    let transport = Recorded::new(vec![anthropic_tool(
+        "t1",
+        "propose_transaction",
+        volume(-18.0),
+    )]);
+    let host = Host { project: project() };
+    // Annulé dès qu'une requête est partie (l'utilisateur ferme la palette pendant l'appel).
+    let outcome = agent::run(
+        &anthropic(),
+        &request("x"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| !transport.requests.borrow().is_empty(),
+    );
+    assert_eq!(outcome.unwrap_err(), AgentError::Cancelled);
+}
+
+#[test]
+fn several_invalid_proposals_in_one_turn_count_as_one_attempt() {
+    let wrong = json!({"label": "x", "commands": []});
+    let two_wrong = json!({
+        "content": [
+            {"type": "tool_use", "id": "a", "name": "propose_transaction", "input": wrong},
+            {"type": "tool_use", "id": "b", "name": "propose_transaction", "input": wrong}
+        ],
+        "stop_reason": "tool_use",
+        "usage": {"input_tokens": 10, "output_tokens": 10}
+    });
+    let transport = Recorded::new(vec![
+        two_wrong,
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.failed_attempts, 1);
+    // Les deux appels ont reçu leur résultat d'erreur, dans un seul message.
+    let requests = transport.requests.borrow();
+    assert_eq!(
+        requests[1].body["messages"][2]["content"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+/// Hôte avec un transcript pour la musique (le dérush ne dépend pas du type de média).
+struct RushHost {
+    project: Project,
+}
+
+impl AgentHost for RushHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, media: &str) -> Option<Transcript> {
+        use editor_ai::transcript::{Segment, Word};
+        (media == "music").then(|| Transcript {
+            language: "fr".into(),
+            model: "base".into(),
+            segments: vec![Segment {
+                text: " Et maintenant, le prix.".into(),
+                start: 5.0,
+                end: 8.0,
+                words: vec![Word {
+                    text: "prix.".into(),
+                    start: 7.0,
+                    end: 7.5,
+                    probability: 1.0,
+                }],
+            }],
+        })
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+#[test]
+fn finding_where_i_talk_about_the_price_proposes_favorites() {
+    let seven = Flicks::from_seconds(7).0;
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "search_transcripts", json!({"query": "prix"})),
+        anthropic_tool(
+            "t2",
+            "propose_transaction",
+            json!({
+                "label": "Favoris : le prix",
+                "commands": [{"type": "SetMediaRange", "media": "music", "id": "ai-1-r1",
+                    "kind": "favorite", "start": seven, "end": seven + 352_800_000,
+                    "label": "prix"}]
+            }),
+        ),
+    ]);
+    let host = RushHost { project: project() };
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Trouve les passages où je parle du prix"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    // Une PROPOSITION (jamais appliquée par l'agent) qui ajoute un favori.
+    let proposal = outcome.proposal.unwrap();
+    assert_eq!(proposal.diff.ranges_changed, 1);
+    let requests = transport.requests.borrow();
+    let result = &requests[1].body["messages"][2]["content"][0]["content"];
+    assert!(result.as_str().unwrap().contains("\"start_s\":7.0"));
+}
+
+// --- V2 : puces de contexte, questions, conversation suivie -----------------------------------
+
+use editor_ai::agent::{AgentProgress, ChatTurn};
+use editor_ai::context::ContextRef;
+use editor_core::command::{AddMarker, DeleteClips, SetKeyframe};
+use editor_core::ids::MarkerId;
+use editor_core::model::{Marker, MarkerColor, PropPath, PropValue};
+
+/// Projet de test V2 : cinq extraits de la musique (c1 à c5, 4 s chacun, tous les 10 s) sur
+/// A1, un keyframe de volume sur c1 et un marqueur « Intro » de 0 à 8 s.
+fn five_clips() -> Project {
+    let base = project();
+    let mut commands = vec![Command::DeleteClips(DeleteClips {
+        clips: vec![ClipId("m1".into())],
+        ripple: false,
+    })];
+    for i in 1..=5 {
+        commands.push(Command::AddClip(AddClip {
+            id: ClipId(format!("c{i}")),
+            media: MediaId("music".into()),
+            track: TrackId("s.a1".into()),
+            at: Flicks::from_seconds(i64::from(i - 1) * 10),
+            source_in: None,
+            duration: Some(Flicks::from_seconds(4)),
+            mode: None,
+        }));
+    }
+    commands.push(Command::SetKeyframe(SetKeyframe {
+        clip: ClipId("c1".into()),
+        prop: PropPath::VolumeDb,
+        time: Flicks::from_seconds(1),
+        value: PropValue::Number(-6.0),
+        easing: None,
+    }));
+    commands.push(Command::AddMarker(AddMarker {
+        marker: Marker {
+            id: MarkerId("intro".into()),
+            time: Flicks::ZERO,
+            duration: Flicks::from_seconds(8),
+            label: "Intro".into(),
+            color: MarkerColor::Blue,
+            author: None,
+            resolved: false,
+        },
+    }));
+    let tx = Transaction {
+        label: "setup".into(),
+        origin: Origin::User,
+        commands,
+    };
+    apply_transaction(&base, &tx).unwrap().project
+}
+
+/// Le dernier message envoyé au modèle (état de l'éditeur + demande).
+fn last_message(transport: &Recorded) -> String {
+    transport.requests.borrow()[0].body["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+/// La partie `references` de l'état envoyé avec la demande.
+fn sent_references(transport: &Recorded) -> Value {
+    let message = last_message(transport);
+    let state = message
+        .strip_prefix("Editor state:\n")
+        .and_then(|rest| rest.split("\n\nRequest:").next())
+        .unwrap();
+    serde_json::from_str::<Value>(state).unwrap()["references"].clone()
+}
+
+fn ask_with(
+    prompt: &str,
+    references: Vec<ContextRef>,
+    transport: &Recorded,
+    progress: &mut dyn FnMut(AgentProgress),
+) -> agent::AgentOutcome {
+    let host = Host {
+        project: five_clips(),
+    };
+    let request = AgentRequest {
+        references,
+        ..request(prompt)
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        &host,
+        transport,
+        &mut |_, _| {},
+        progress,
+        &|| false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn each_pointed_element_kind_becomes_a_typed_reference_in_the_agent_context() {
+    let clip = |id: &str| ClipId(id.into());
+    // Un cas par type d'élément pointable, avec ce que sa description doit contenir.
+    let cases: Vec<(ContextRef, &str, Value)> = vec![
+        (
+            ContextRef::Clip { clip: clip("c2") },
+            "/description/clip/id",
+            json!("c2"),
+        ),
+        (
+            ContextRef::Track {
+                track: TrackId("s.a1".into()),
+            },
+            "/description/track/clips",
+            json!(["c1", "c2", "c3", "c4", "c5"]),
+        ),
+        (
+            ContextRef::Keyframe {
+                clip: clip("c1"),
+                prop: PropPath::VolumeDb,
+                time: Flicks::from_seconds(1),
+            },
+            "/description/time_s",
+            json!(1.0),
+        ),
+        (
+            ContextRef::Marker {
+                marker: MarkerId("intro".into()),
+            },
+            "/description/marker/label",
+            json!("Intro"),
+        ),
+        (
+            ContextRef::Range {
+                start: Flicks::from_seconds(9),
+                end: Flicks::from_seconds(21),
+            },
+            "/description/clips/1/id",
+            json!("c3"),
+        ),
+        (
+            ContextRef::Layer { clip: clip("c4") },
+            "/description/clip/id",
+            json!("c4"),
+        ),
+        (
+            ContextRef::Property {
+                clip: clip("c1"),
+                prop: PropPath::VolumeDb,
+            },
+            "/description/value/type",
+            json!("keyframed"),
+        ),
+        (
+            ContextRef::Media {
+                media: MediaId("music".into()),
+            },
+            "/description/name",
+            json!("Musique.mp3"),
+        ),
+    ];
+    for (reference, pointer, expected) in cases {
+        let transport = Recorded::new(vec![anthropic_text("ok")]);
+        ask_with("explique", vec![reference.clone()], &transport, &mut |_| {});
+        let sent = sent_references(&transport);
+        // La référence typée arrive telle quelle (même JSON que côté UI)…
+        assert_eq!(
+            sent[0]["ref"],
+            serde_json::to_value(&reference).unwrap(),
+            "{reference:?}"
+        );
+        // … et décrite par les requêtes en lecture seule.
+        assert_eq!(
+            sent[0].pointer(pointer),
+            Some(&expected),
+            "{reference:?} : {sent}"
+        );
+    }
+}
+
+#[test]
+fn a_reference_to_a_deleted_element_is_reported_not_invented() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    ask_with(
+        "explique",
+        vec![ContextRef::Clip {
+            clip: ClipId("gone".into()),
+        }],
+        &transport,
+        &mut |_| {},
+    );
+    let sent = sent_references(&transport);
+    assert!(
+        sent[0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("no longer exists")
+    );
+}
+
+#[test]
+fn a_question_gets_an_answer_without_any_transaction() {
+    let transport = Recorded::new(vec![
+        anthropic_tool(
+            "t1",
+            "get_clips_in_range",
+            json!({"start_s": 0.0, "end_s": 8.0}),
+        ),
+        anthropic_text("L'intro dure 8 secondes (marqueur « Intro »)."),
+    ]);
+    let mut steps = Vec::new();
+    let outcome = ask_with(
+        "Combien de temps dure l'intro ?",
+        Vec::new(),
+        &transport,
+        &mut |p| steps.push(p),
+    );
+    assert!(outcome.proposal.is_none());
+    assert!(outcome.message.contains("8 secondes"));
+    // L'étape de lecture est montrée au fil de l'eau, avec ce qu'elle regarde (curseur).
+    let AgentProgress::Step {
+        tool, ok, targets, ..
+    } = &steps[0]
+    else {
+        panic!("étape attendue : {steps:?}");
+    };
+    assert_eq!(tool, "get_clips_in_range");
+    assert!(ok);
+    assert_eq!(
+        targets,
+        &vec![ContextRef::Range {
+            start: Flicks::ZERO,
+            end: Flicks::from_seconds(8)
+        }]
+    );
+}
+
+#[test]
+fn three_pointed_clips_animated_in_cascade_touch_those_three_only() {
+    let pointed = ["c2", "c3", "c5"];
+    // Le modèle simulé anime les clips décrits dans `references` : décalage de 0,2 s par clip.
+    let keyframes: Vec<Value> = pointed
+        .iter()
+        .enumerate()
+        .flat_map(|(i, id)| {
+            let start = (i as i64) * 141_120_000;
+            [
+                json!({"type": "SetKeyframe", "clip": id, "prop": "opacity", "time": start,
+                    "value": 0.0, "easing": {"type": "ease_out"}}),
+                json!({"type": "SetKeyframe", "clip": id, "prop": "opacity",
+                    "time": start + 352_800_000, "value": 1.0, "easing": null}),
+            ]
+        })
+        .collect();
+    let transport = Recorded::new(vec![anthropic_tool(
+        "t1",
+        "propose_transaction",
+        json!({"label": "Apparition en cascade", "commands": keyframes}),
+    )]);
+    let references: Vec<ContextRef> = pointed
+        .iter()
+        .map(|id| ContextRef::Clip {
+            clip: ClipId((*id).into()),
+        })
+        .collect();
+    let outcome = ask_with("Anime-les en cascade", references, &transport, &mut |_| {});
+    // Les trois puces sont dans le contexte, et seulement elles.
+    let sent = sent_references(&transport);
+    let sent_ids: Vec<&str> = sent
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["ref"]["clip"].as_str().unwrap())
+        .collect();
+    assert_eq!(sent_ids, pointed);
+    // La transaction ne modifie que ces trois clips.
+    let proposal = outcome.proposal.unwrap();
+    let mut modified: Vec<String> = proposal.diff.modified.iter().map(|c| c.0.clone()).collect();
+    modified.sort();
+    assert_eq!(modified, pointed);
+    assert!(proposal.diff.added.is_empty() && proposal.diff.removed.is_empty());
+}
+
+#[test]
+fn a_follow_up_sends_the_conversation_and_the_pending_proposal() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    let host = Host {
+        project: five_clips(),
+    };
+    let pending = Transaction {
+        label: "Musique à −18 dB".into(),
+        origin: Origin::Ai,
+        commands: vec![],
+    };
+    let request = AgentRequest {
+        history: vec![ChatTurn {
+            user: "Mets la musique à −18 dB".into(),
+            assistant: "Proposé : Musique à −18 dB (en attente)".into(),
+        }],
+        pending: Some(pending),
+        ..request("et baisse aussi la voix")
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let requests = transport.requests.borrow();
+    let messages = requests[0].body["messages"].as_array().unwrap();
+    // Échange précédent (texte simple), puis la relance avec l'état et la proposition en cours.
+    assert_eq!(messages.len(), 3);
+    assert_eq!(messages[0]["content"], "Mets la musique à −18 dB");
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(
+        messages[1]["content"][0]["text"],
+        "Proposé : Musique à −18 dB (en attente)"
+    );
+    let last = messages[2]["content"].as_str().unwrap();
+    assert!(last.contains("pending_proposal"));
+    assert!(last.contains("Request: et baisse aussi la voix"));
+}
+
+/// V4, demande de knowledge/06 : « Fais un fondu de 1 s à la fin de la musique » devient UNE
+/// seule commande (`SetClipFade`), sans keyframes de volume.
+#[test]
+fn a_one_second_fade_at_the_end_of_the_music_is_a_single_command() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "find_clips", json!({"name": "musique"})),
+        anthropic_tool(
+            "t2",
+            "propose_transaction",
+            json!({
+                "label": "Fondu de fin sur la musique",
+                "commands": [{"type": "SetClipFade", "clips": ["m1"],
+                              "fade_out": {"duration": 705600000}}]
+            }),
+        ),
+    ]);
+    let host = Host { project: project() };
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Fais un fondu de 1 s à la fin de la musique"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let proposal = outcome.proposal.unwrap();
+    assert_eq!(proposal.transaction.commands.len(), 1);
+    assert_eq!(proposal.diff.modified, vec![ClipId("m1".into())]);
+    // Le modèle sait que ça existe : le prompt système et le schéma décrivent `SetClipFade`.
+    let requests = transport.requests.borrow();
+    let body = requests[0].body.to_string();
+    assert!(
+        body.contains("SetClipFade"),
+        "SetClipFade absent du premier appel"
+    );
+}
+
+/// Hôte dont le média « music » a un transcript avec un faux départ (US-4.4).
+struct SpokenHost {
+    project: Project,
+}
+
+impl AgentHost for SpokenHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        let word = |text: &str, start: f64| editor_ai::transcript::Word {
+            text: text.into(),
+            start,
+            end: start + 0.3,
+            probability: 0.9,
+        };
+        let words = vec![
+            word("On", 2.0),
+            word("va", 2.4),
+            word("On", 3.5),
+            word("va", 3.9),
+            word("commencer.", 4.3),
+        ];
+        Some(Transcript {
+            language: "fr".into(),
+            model: "test".into(),
+            segments: vec![editor_ai::transcript::Segment {
+                text: "On va On va commencer.".into(),
+                start: 2.0,
+                end: 4.6,
+                words,
+            }],
+        })
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+#[test]
+fn bob_finds_a_failed_take_and_gets_the_commands_that_remove_it() {
+    let host = SpokenHost { project: project() };
+    let result = agent::run_query(&host, "get_retakes", &json!({"clips": ["m1"]})).unwrap();
+    let retakes = result["retakes"].as_array().unwrap();
+    assert_eq!(retakes.len(), 1);
+    assert_eq!(retakes[0]["removed_text"], "On va");
+    assert_eq!(retakes[0]["kept_text"], "On va commencer.");
+    let commands: Vec<Command> = serde_json::from_value(result["commands"].clone()).unwrap();
+    assert_eq!(commands.len(), 1);
+    // Les commandes proposées s'appliquent au projet tel quel.
+    let tx = Transaction {
+        label: "ratés".into(),
+        origin: Origin::Ai,
+        commands,
+    };
+    let after = apply_transaction(&host.project, &tx).unwrap().project;
+    let length = |p: &Project| p.active().unwrap().duration().as_seconds_f64();
+    assert!((length(&host.project) - length(&after) - 1.5).abs() < 0.05);
+}
+
+#[test]
+fn bob_cannot_look_for_failed_takes_without_a_transcript() {
+    let host = Host { project: project() };
+    let error = agent::run_query(&host, "get_retakes", &json!({"clips": ["m1"]})).unwrap_err();
+    assert!(error.contains("transcribe"));
+}
+
+#[test]
+fn active_skills_are_given_to_bob_after_the_rules() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    let host = Host { project: project() };
+    let request = AgentRequest {
+        skills: vec![agent::SkillPrompt {
+            name: "Podcast".into(),
+            instructions: "Coupe les blancs au-delà de 0,8 s.".into(),
+        }],
+        ..request("enlève les blancs")
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let body = transport.requests.borrow()[0].body.to_string();
+    let rules = body.find("You are the editing assistant").unwrap();
+    let skill = body.find("### Skill: Podcast").unwrap();
+    assert!(
+        skill > rules,
+        "the skill comes after the rules, it never replaces them"
+    );
+    assert!(body.contains("au-delà de 0,8 s"));
+}
+
+#[test]
+fn without_skills_the_prompt_is_unchanged() {
+    assert_eq!(agent::skills_section(&[]), "");
+}

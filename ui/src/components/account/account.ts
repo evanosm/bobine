@@ -1,0 +1,203 @@
+import {
+  type AccountFailure,
+  type AccountView_Serialize as AccountView,
+  commands,
+  type Plan,
+  type PricingTarget,
+  type MonthlyUsage_Serialize as Usage,
+} from "../../bindings";
+import i18n, { tk } from "../../i18n";
+import { notify } from "../../lib/notifications";
+import { createStore } from "../../lib/store";
+import { track } from "../../lib/track";
+
+/**
+ * Compte Bobine côté UI (V8) : état du compte lu dans Rust (`account_status`, sans réseau),
+ * consommation du mois (`get_usage`), consentement de mesure. Rien ici n'est nécessaire au
+ * montage : sans service de compte, la zone l'explique et le reste de l'app ne change pas.
+ */
+export const accountDialogOpen = createStore(false);
+export const accountStore = createStore<AccountView | null>(null);
+export const usageStore = createStore<
+  { state: "idle" } | { state: "loading" } | { state: "error" } | { state: "ready"; usage: Usage }
+>({ state: "idle" });
+/** `undefined` avant la lecture, `null` tant que la question n'a pas reçu de réponse. */
+export const consentStore = createStore<boolean | null | undefined>(undefined);
+
+export function isAccountFailure(error: unknown): error is AccountFailure {
+  return typeof error === "object" && error !== null && "code" in error && "detail" in error;
+}
+
+/** Message traduit d'un échec du compte (`account.errors.<code>`). */
+export function accountErrorText(error: unknown): string {
+  return isAccountFailure(error) ? tk(`account.errors.${error.code}`) : tk("account.errors.server");
+}
+
+export function openAccount(): void {
+  accountDialogOpen.set(true);
+}
+
+/** Relit l'état local ; avec `network`, renouvelle session et droits sur le serveur. */
+export async function loadAccount(network = false): Promise<void> {
+  accountStore.set(await commands.accountStatus());
+  if (!network || !accountStore.get()?.configured) return;
+  try {
+    accountStore.set(await commands.refreshAccount());
+  } catch {
+    // Hors ligne : l'état local (jeton gardé, période de grâce) reste affiché.
+  }
+}
+
+export async function loadUsage(): Promise<void> {
+  if (!accountStore.get()?.signed_in) {
+    usageStore.set({ state: "idle" });
+    return;
+  }
+  usageStore.set({ state: "loading" });
+  try {
+    usageStore.set({ state: "ready", usage: await commands.getUsage() });
+  } catch {
+    usageStore.set({ state: "error" });
+  }
+}
+
+export async function loadConsent(): Promise<void> {
+  consentStore.set(await commands.getTelemetryConsent().catch(() => true));
+}
+
+export async function setConsent(consent: boolean): Promise<void> {
+  consentStore.set(consent);
+  await commands.setTelemetryConsent(consent).catch(() => undefined);
+}
+
+/**
+ * Ouvre les offres du site (ou la section des packs) ; `source` nourrit l'entonnoir
+ * (`checkout_started`). Au retour dans l'app, le focus de la fenêtre relit droits et compteurs.
+ */
+export async function openPricing(source: string, target: PricingTarget = "plans"): Promise<void> {
+  track("checkout_started", { source, target });
+  try {
+    await commands.openPricing(target);
+  } catch (error) {
+    notify("error", accountErrorText(error));
+  }
+}
+
+/** Relit droits et compteurs (retour d'un achat, fin d'une demande à l'agent). */
+export async function refreshCredits(): Promise<void> {
+  await loadAccount(true);
+  await loadUsage();
+}
+
+/** Heures de rushes à partir de secondes, une décimale. */
+export function hoursOf(seconds: number): number {
+  return Math.round((seconds / 3600) * 10) / 10;
+}
+
+/** Part du quota consommée, entre 0 et 1 (limite nulle : tout est consommé). */
+export function usedShare(counter: { used: number; limit: number }): number {
+  if (counter.limit <= 0) return 1;
+  return Math.min(1, counter.used / counter.limit);
+}
+
+/** Ouvre la page du compte (carte bancaire, abonnement) ou le parrainage sur le site. */
+export async function openSitePage(target: "account" | "referral"): Promise<void> {
+  try {
+    await commands.openPricing(target);
+  } catch (error) {
+    notify("error", accountErrorText(error));
+  }
+}
+
+/** Offre effective (gratuite tant que les droits ne sont pas lus). */
+export function planOf(account: AccountView): Plan {
+  return account.access.status === "free" ? "free" : account.access.claims.plan;
+}
+
+/** Lettre de l'avatar : première lettre du prénom, sinon de l'adresse, en capitale. */
+export function initialOf(name: string | null): string {
+  const first = name?.trim().charAt(0) ?? "";
+  return first ? first.toLocaleUpperCase() : "?";
+}
+
+/**
+ * Prénom probable lu dans l'adresse (`evan.osmont@…` → « Evan ») : proposé à la connexion et
+ * affiché tant que l'utilisateur n'en a pas donné. Rien si la partie avant `@` n'a pas l'air
+ * d'un prénom (chiffres, une seule lettre, mot trop long).
+ */
+export function guessFirstName(email: string | null): string | null {
+  const local = email?.split("@")[0] ?? "";
+  const word = local.split(/[._+-]/)[0] ?? "";
+  if (!/^\p{L}{2,20}$/u.test(word)) return null;
+  return word.charAt(0).toLocaleUpperCase() + word.slice(1).toLocaleLowerCase();
+}
+
+/** Prénom à afficher : celui donné par l'utilisateur, sinon celui lu dans l'adresse. */
+export function firstNameOf(account: AccountView | null): string | null {
+  if (!account?.signed_in) return null;
+  return account.first_name ?? guessFirstName(account.email);
+}
+
+/** « Bonjour Evan », « Bonsoir » après 18 h ; sans prénom, la salutation seule. */
+export function greetingOf(name: string | null, now: Date = new Date()): string {
+  const evening = now.getHours() >= 18 || now.getHours() < 4;
+  if (!name) return evening ? i18n.t("greeting.evening") : i18n.t("greeting.day");
+  return evening ? i18n.t("greeting.eveningName", { name }) : i18n.t("greeting.dayName", { name });
+}
+
+/** Enregistre le prénom dans le compte (vide : l'efface). */
+export async function saveFirstName(name: string): Promise<boolean> {
+  try {
+    accountStore.set(await commands.setFirstName(name));
+    return true;
+  } catch (error) {
+    notify("error", accountErrorText(error));
+    return false;
+  }
+}
+
+/**
+ * Rappel du compte sur le logo de lancement (`public/splash-account.js`, lu avant React) : le
+ * prénom, l'initiale et l'offre du dernier lancement. Rien n'est gardé sans connexion.
+ */
+export const SPLASH_ACCOUNT_KEY = "bobine.splash.account";
+
+export function rememberForSplash(account: AccountView | null): void {
+  if (!account) return;
+  try {
+    if (!account.signed_in) {
+      localStorage.removeItem(SPLASH_ACCOUNT_KEY);
+      return;
+    }
+    const name = firstNameOf(account);
+    const plan = planOf(account);
+    localStorage.setItem(
+      SPLASH_ACCOUNT_KEY,
+      JSON.stringify({
+        name,
+        lead: i18n.t("splash.welcome"),
+        plan: plan === "free" ? null : tk(`account.plans.${plan}`),
+      }),
+    );
+  } catch {
+    // Stockage indisponible : le lancement se passe du rappel.
+  }
+}
+
+/** Garde les chiffres d'une saisie de code (collé avec espaces ou tirets), 10 au plus. */
+export function cleanCode(input: string): string {
+  return input.replace(/\D/g, "").slice(0, 10);
+}
+
+/** Supabase envoie 6 à 10 chiffres selon le réglage du projet : le serveur tranche le reste. */
+export function isCompleteCode(code: string): boolean {
+  return /^\d{6,10}$/.test(code);
+}
+
+export async function signOut(): Promise<void> {
+  accountStore.set(await commands.signOut());
+  usageStore.set({ state: "idle" });
+}
+
+/** Bandeau « paiement refusé » fermé pour cette session (il revient au prochain lancement). */
+export const pastDueDismissed = createStore(false);

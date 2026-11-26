@@ -1,0 +1,21 @@
+{
+  "comment": "Jeton de droits produit par api/src/entitlement.ts avec une clé de TEST (jamais utilisée ailleurs). Vérifié par api/test/entitlement.test.ts (même jeton, octet pour octet) et par crates/account/tests/api_entitlement_token.rs (accepté par editor_account::verify).",
+  "private_key_pkcs8_base64": "MC4CAQAwBQYDK2VwBCIEIKSoXfy7cuRbzCoGrR5GV94VML0ltGCeI8Cqt1miUaKD",
+  "public_key": "tic_-1JU0l3sYqkurxryzXnCqnINrRyPqCdS3B_qWNo",
+  "claims": {
+    "sub": "11111111-1111-4111-8111-111111111111",
+    "plan": "team",
+    "seats": 4,
+    "quota": {
+      "requests": 1200,
+      "edit_hours": 48,
+      "storage_gb": 2000
+    },
+    "period_end": 1796860800,
+    "mcp": false,
+    "plugins": true,
+    "iat": 1795089600,
+    "exp": 1795694400
+  },
+  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJwbGFuIjoidGVhbSIsInNlYXRzIjo0LCJxdW90YSI6eyJyZXF1ZXN0cyI6MTIwMCwiZWRpdF9ob3VycyI6NDgsInN0b3JhZ2VfZ2IiOjIwMDB9LCJwZXJpb2RfZW5kIjoxNzk2ODYwODAwLCJtY3AiOmZhbHNlLCJwbHVnaW5zIjp0cnVlLCJpYXQiOjE3OTUwODk2MDAsImV4cCI6MTc5NTY5NDQwMH0.eYFcYqqGOheaBhWmW6tiWlnL5-ApxuzWWDUB8m-epdgyA7hq4mPxx-ANdfkLT0RLYIzJFxvYUH9yvaOudMT9BQ"
+}

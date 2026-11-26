@@ -1,0 +1,30 @@
+[package]
+name = "editor-ai"
+description = "Transcription locale, VAD, détection des silences, agent LLM BYOK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+editor-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+specta.workspace = true
+whisper-rs.workspace = true
+ureq.workspace = true
+ring.workspace = true
+
+# Accélération Metal sur macOS (knowledge/06) ; CPU ailleurs pour le POC.
+[target.'cfg(target_os = "macos")'.dependencies]
+whisper-rs = { workspace = true, features = ["metal"] }
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+imbl.workspace = true
+
+[lints]
+workspace = true

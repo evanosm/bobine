@@ -1,0 +1,160 @@
+import {
+  type AiMediaStatus,
+  commands,
+  events,
+  type ModelId,
+  type ModelInfo,
+  type TaskState,
+} from "../../bindings";
+import i18n from "../../i18n";
+import { tellWhenAway } from "../../lib/attention";
+import { reportIpcError } from "../../lib/ipc";
+import { notify } from "../../lib/notifications";
+import { createStore } from "../../lib/store";
+import { projectStore } from "../../project/useProject";
+import { baseName } from "../search/searchIndex";
+
+/**
+ * Modèles locaux et état de l'IA par média. Un modèle Whisper n'est téléchargé qu'après
+ * confirmation, avec sa taille affichée (knowledge/06).
+ */
+export const WHISPER_MODELS: ModelId[] = [
+  "whisper_tiny",
+  "whisper_base",
+  "whisper_small",
+  "whisper_medium",
+  "whisper_large_turbo",
+];
+
+/** Demande de transcription en cours : la fenêtre « Transcrire » (modèle, puis langue). */
+export const transcribePrompt = createStore<{ media: string } | null>(null);
+
+const MODEL_KEY = "bobine.transcription.model";
+
+function readPreferredModel(): ModelId | null {
+  try {
+    const saved = localStorage.getItem(MODEL_KEY);
+    return WHISPER_MODELS.find((m) => m === saved) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Dernier modèle choisi pour transcrire (`null` : jamais choisi). Réglage de cette machine. */
+export const preferredModel = createStore<ModelId | null>(readPreferredModel());
+
+export function setPreferredModel(model: ModelId): void {
+  preferredModel.set(model);
+  try {
+    localStorage.setItem(MODEL_KEY, model);
+  } catch {
+    // stockage indisponible : le choix vaut pour la session
+  }
+}
+
+export const modelPrompt = createStore<{
+  models: ModelInfo[];
+  resolve: (model: ModelId | null) => void;
+} | null>(null);
+export const downloadsStore = createStore<Partial<Record<ModelId, TaskState>>>({});
+export const aiStatusesStore = createStore<Record<string, TaskState>>({});
+
+/** Nom de fichier d'un média du projet ouvert (texte d'une notification). */
+function mediaName(id: string): string {
+  const path = projectStore.get().project?.media.find((m) => m.id === id)?.path ?? id;
+  return baseName(path);
+}
+
+let started = false;
+export function startAiSync(): void {
+  if (started) return;
+  started = true;
+  const apply = (list: AiMediaStatus[]) =>
+    aiStatusesStore.set((current) => {
+      const next = { ...current };
+      for (const s of list) next[s.media] = s.transcript;
+      return next;
+    });
+  void commands.getAiStatuses().then(apply).catch(reportIpcError);
+  // Un média importé après le lancement (projet d'exemple, réimport) peut avoir un transcript
+  // déjà en cache : on relit les statuts quand la liste des médias change.
+  let mediaKey = "";
+  projectStore.subscribe(() => {
+    const key = (projectStore.get().project?.media ?? []).map((m) => m.id).join("|");
+    if (key === mediaKey) return;
+    mediaKey = key;
+    void commands.getAiStatuses().then(apply).catch(reportIpcError);
+  });
+  void events.aiStatusChanged.listen((e) => {
+    const before = aiStatusesStore.get();
+    apply(e.payload.statuses);
+    for (const s of e.payload.statuses) {
+      // Transcription finie pendant qu'on fait autre chose (US-10.7).
+      if (s.transcript.state === "ready" && before[s.media] && before[s.media]?.state !== "ready")
+        void tellWhenAway(i18n.t("attention.transcribed"), mediaName(s.media));
+      if (s.transcript.state === "failed")
+        notify("error", `${i18n.t("transcript.failed")} ${s.transcript.message}`);
+    }
+  });
+  void events.modelDownload.listen((e) => {
+    downloadsStore.set((current) => ({ ...current, [e.payload.model]: e.payload.state }));
+    // « cancelled » : arrêté par l'utilisateur (`cancel_model_download`), pas une erreur.
+    if (e.payload.state.state === "failed" && e.payload.state.message !== "cancelled")
+      notify("error", `${i18n.t("models.failed")} ${e.payload.state.message}`);
+  });
+}
+
+/** Un modèle Whisper installé (le plus précis disponible), ou la demande de téléchargement. */
+export async function ensureWhisperModel(): Promise<ModelId | null> {
+  const models = await commands.getAiModels();
+  const preference: ModelId[] = [
+    "whisper_small",
+    "whisper_medium",
+    "whisper_large_turbo",
+    "whisper_base",
+    "whisper_tiny",
+  ];
+  const installed = preference.find((id) => models.some((m) => m.id === id && m.installed));
+  if (installed) return installed;
+  return new Promise((resolve) => {
+    modelPrompt.set({ models: models.filter((m) => WHISPER_MODELS.includes(m.id)), resolve });
+  });
+}
+
+/** Attend la fin du téléchargement d'un modèle (événements `ModelDownload`). */
+export function waitForDownload(model: ModelId): Promise<boolean> {
+  return new Promise((resolve) => {
+    const stop = downloadsStore.subscribe(() => {
+      const state = downloadsStore.get()[model];
+      if (state?.state === "ready" || state?.state === "failed") {
+        stop();
+        resolve(state.state === "ready");
+      }
+    });
+  });
+}
+
+/**
+ * Transcrire un média : la fenêtre « Transcrire » fait choisir le modèle (téléchargé si besoin),
+ * détecte la langue et la fait confirmer, puis lance la tâche de fond (`startTranscription`).
+ */
+export function transcribe(media: string): Promise<void> {
+  transcribePrompt.set({ media });
+  return Promise.resolve();
+}
+
+export async function startTranscription(
+  media: string,
+  model: ModelId,
+  language: string | null,
+): Promise<void> {
+  try {
+    await commands.transcribeMedia(media, model, language);
+  } catch (error) {
+    notify("error", `${i18n.t("transcript.failed")} ${String(error)}`);
+  }
+}
+
+export function formatMegabytes(bytes: number, language: string): string {
+  return `${new Intl.NumberFormat(language, { maximumFractionDigits: 0 }).format(bytes / 1_000_000)} ${i18n.t("units.mb")}`;
+}

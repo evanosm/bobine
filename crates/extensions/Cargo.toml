@@ -1,0 +1,30 @@
+[package]
+name = "editor-extensions"
+description = "Plugins, thèmes et skills : manifeste, paquets signés, registre installé (lot P1)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+specta.workspace = true
+ring.workspace = true
+base64.workspace = true
+semver.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true
+
+# Le binaire de ce test sert aussi de worker natif (relancé avec `--bobine-worker`) : `harness = false`
+# lui donne son propre `main`.
+[[test]]
+name = "native_worker"
+harness = false

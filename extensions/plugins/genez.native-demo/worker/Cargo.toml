@@ -1,0 +1,13 @@
+# Programme natif du plugin d'exemple `genez.native-demo` (lot P4). Crate À PART, hors du workspace de
+# Bobine (la table `[workspace]` vide en fait sa propre racine) : `just native-demo` le compile et le
+# copie dans `bin/`.
+[package]
+name = "native-demo-worker"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde_json = "1"
+
+[workspace]

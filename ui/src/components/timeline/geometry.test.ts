@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import type { Clip, Sequence, Track } from "../../bindings";
+import { FLICKS_PER_SECOND } from "../../time";
+import {
+  clipDetail,
+  DEFAULT_TRACK_HEIGHT,
+  editPointAt,
+  fitView,
+  hitChevron,
+  hitClip,
+  hitLane,
+  hitVolumeLine,
+  keysInRect,
+  LANE_HEIGHT,
+  layoutRows,
+  MIN_TRACK_HEIGHT,
+  rowsHeight,
+  rulerStep,
+  snapOffset,
+  TALL_TRACK_HEIGHT,
+  timeToX,
+  type View,
+  volumeToY,
+  xToTime,
+  zoomAnchor,
+  zoomAround,
+} from "./geometry";
+
+const s = (seconds: number) => seconds * FLICKS_PER_SECOND;
+
+function clip(id: string, start: number, duration: number): Clip {
+  return {
+    id,
+    source: { type: "media", id: "m" },
+    link: null,
+    timeline_start: s(start),
+    source_in: 0,
+    duration: s(duration),
+    enabled: true,
+    audio_stream: 0,
+    props: {
+      volume_db: { type: "static", value: 0 },
+      opacity: { type: "static", value: 1 },
+      transform: {
+        position: { type: "static", value: { x: 0, y: 0 } },
+        scale: { type: "static", value: 1 },
+        rotation: { type: "static", value: 0 },
+      },
+    },
+  };
+}
+
+function track(id: string, kind: "video" | "audio", clips: Clip[] = []): Track {
+  return { id, kind, name: id, muted: false, solo: false, locked: false, clips };
+}
+
+function sequence(tracks: Track[]): Sequence {
+  return {
+    id: "s",
+    name: "S",
+    width: 1920,
+    height: 1080,
+    fps: { num: 30, den: 1 },
+    sample_rate: 48000,
+    auto_settings: false,
+    tracks,
+    markers: [],
+  };
+}
+
+const view: View = { pxPerSecond: 100, scrollX: 0, scrollY: 0 };
+
+describe("géométrie de la timeline", () => {
+  it("les pistes vidéo passent au-dessus des pistes audio", () => {
+    const rows = layoutRows(sequence([track("a1", "audio"), track("v1", "video")]), {});
+    expect(rows.map((r) => r.track.id)).toEqual(["v1", "a1"]);
+    expect(rows[1]?.top).toBe(DEFAULT_TRACK_HEIGHT.video);
+  });
+
+  it("temps et pixels se convertissent dans les deux sens", () => {
+    const scrolled = { ...view, scrollX: 2 };
+    expect(timeToX(3, scrolled)).toBe(100);
+    expect(xToTime(100, scrolled)).toBe(3);
+  });
+
+  it("un clip se prend par ses bords ou par son corps", () => {
+    const rows = layoutRows(sequence([track("v1", "video", [clip("a", 1, 2)])]), {});
+    expect(hitClip(rows, view, 102, 10)?.zone).toBe("start");
+    expect(hitClip(rows, view, 200, 10)?.zone).toBe("body");
+    expect(hitClip(rows, view, 298, 10)?.zone).toBe("end");
+    expect(hitClip(rows, view, 400, 10)).toBeNull();
+  });
+
+  it("un plan court se rogne sans zoomer, son centre reste le corps", () => {
+    // 0,2 s à 100 px/s : 20 px de large, bords de 5 px.
+    const rows = layoutRows(sequence([track("v1", "video", [clip("a", 1, 0.2)])]), {});
+    expect(hitClip(rows, view, 102, 10)?.zone).toBe("start");
+    expect(hitClip(rows, view, 110, 10)?.zone).toBe("body");
+    expect(hitClip(rows, view, 118, 10)?.zone).toBe("end");
+  });
+
+  it("la zone d'un bord ne déborde que d'une demi-zone, et seulement sur une place libre", () => {
+    const rows = layoutRows(
+      sequence([track("v1", "video", [clip("a", 1, 2), clip("b", 3.05, 1)])]),
+      {},
+    );
+    // Avant « a », place libre : 4 px dehors se prennent, 8 px non (rectangle possible).
+    expect(hitClip(rows, view, 96, 10)?.zone).toBe("start");
+    expect(hitClip(rows, view, 92, 10)).toBeNull();
+    // Entre « a » et « b », 5 px de vide seulement : pas de débordement.
+    expect(hitClip(rows, view, 302, 10)).toBeNull();
+  });
+
+  it("entre deux clips collés, le bord le plus proche gagne", () => {
+    const rows = layoutRows(
+      sequence([track("v1", "video", [clip("a", 0, 2), clip("b", 2, 2)])]),
+      {},
+    );
+    expect(hitClip(rows, view, 198, 10)?.clip.id).toBe("a");
+    expect(hitClip(rows, view, 203, 10)?.clip.id).toBe("b");
+  });
+
+  it("l'outil Roll trouve le point de montage entre deux clips collés", () => {
+    const rows = layoutRows(
+      sequence([track("v1", "video", [clip("a", 0, 2), clip("b", 2, 2)])]),
+      {},
+    );
+    const row = rows[0];
+    expect(row && editPointAt(row, view, 201)?.left.id).toBe("a");
+    expect(row && editPointAt(row, view, 150)).toBeNull();
+  });
+
+  it("le magnétisme attire le bord le plus proche dans un rayon de 8 px", () => {
+    const snap = snapOffset([1.05], [1], view);
+    expect(snap?.target).toBe(1);
+    expect(snap?.offset).toBeCloseTo(-0.05);
+    expect(snapOffset([1.2], [1], view)).toBeNull();
+  });
+
+  it("zoomer garde le temps sous le pointeur au même endroit", () => {
+    const zoomed = zoomAround(view, 2, 300);
+    expect(xToTime(300, zoomed)).toBeCloseTo(xToTime(300, view));
+  });
+
+  it("ajuster à la fenêtre fait tenir toute la séquence", () => {
+    const fitted = fitView(view, 60, 1200);
+    expect(timeToX(60, fitted)).toBeLessThanOrEqual(1200);
+  });
+
+  it("la règle espace ses graduations d'au moins 90 px", () => {
+    expect(rulerStep(100, 1 / 30)).toBe(1);
+    expect(rulerStep(3000, 1 / 30) * 3000).toBeGreaterThanOrEqual(90);
+  });
+
+  it("le zoom se centre sur la tête de lecture quand elle est visible, sinon sur le milieu", () => {
+    const view = { pxPerSecond: 10, scrollX: 0, scrollY: 0 };
+    expect(zoomAnchor(view, 30, 800)).toBe(300);
+    expect(zoomAnchor(view, 200, 800)).toBe(400);
+    const zoomed = zoomAround(view, 2, zoomAnchor(view, 30, 800));
+    // Après le zoom, la tête de lecture est toujours au même endroit à l'écran.
+    expect(timeToX(30, zoomed)).toBeCloseTo(300);
+  });
+
+  it("plus la piste est haute, plus le clip montre de détail (nom, contenu, keyframes)", () => {
+    expect(clipDetail(MIN_TRACK_HEIGHT)).toBe("name");
+    expect(clipDetail(DEFAULT_TRACK_HEIGHT.audio)).toBe("content");
+    expect(clipDetail(DEFAULT_TRACK_HEIGHT.video)).toBe("content");
+    expect(clipDetail(TALL_TRACK_HEIGHT)).toBe("full");
+  });
+
+  it("la ligne de volume ne se prend à la souris que sur une piste grande", () => {
+    const seq = sequence([track("a1", "audio", [clip("c", 0, 4)])]);
+    const lineY = (rows: ReturnType<typeof layoutRows>) => {
+      const row = rows[0];
+      return row ? volumeToY(0, row.top + 2, row.height - 5) : -1;
+    };
+    const normal = layoutRows(seq, {});
+    expect(hitVolumeLine(normal, view, 100, lineY(normal), () => 0)).toBeNull();
+    const tall = layoutRows(seq, { a1: TALL_TRACK_HEIGHT });
+    expect(hitVolumeLine(tall, view, 100, lineY(tall), () => 0)?.clip.id).toBe("c");
+  });
+});
+
+describe("lignes de keyframes (V5)", () => {
+  /** Clip de 4 s à 1 s, échelle animée à 1 s et 3 s (locales), position à 2 s. */
+  function animated(): Clip {
+    const c = clip("c", 1, 4);
+    c.props.transform.scale = {
+      type: "keyframed",
+      value: [
+        { time: s(1), value: 1, easing: { type: "ease_in" } },
+        { time: s(3), value: 2, easing: { type: "linear" } },
+      ],
+    };
+    c.props.transform.position = {
+      type: "keyframed",
+      value: [{ time: s(2), value: { x: 0, y: 0 }, easing: { type: "hold" } }],
+    };
+    return c;
+  }
+  const seq = () => sequence([track("v1", "video", [animated()]), track("a1", "audio")]);
+
+  it("un clip déplié ajoute une ligne par propriété animée sous sa piste", () => {
+    const rows = layoutRows(seq(), {}, new Set(["c"]));
+    expect(rows[0]?.lanes).toEqual(["position", "scale"]);
+    expect(rows[1]?.top).toBe(DEFAULT_TRACK_HEIGHT.video + 2 * LANE_HEIGHT);
+    expect(rowsHeight(rows)).toBe(
+      DEFAULT_TRACK_HEIGHT.video + 2 * LANE_HEIGHT + DEFAULT_TRACK_HEIGHT.audio,
+    );
+    expect(layoutRows(seq(), {}, new Set())[0]?.lanes).toEqual([]);
+  });
+
+  it("une keyframe se prend à quelques pixels, le segment entre deux keyframes ailleurs", () => {
+    const expanded = new Set(["c"]);
+    const rows = layoutRows(seq(), {}, expanded);
+    const scaleLane = DEFAULT_TRACK_HEIGHT.video + LANE_HEIGHT + LANE_HEIGHT / 2;
+    // Keyframe à 1 s locale = 2 s de séquence = 200 px.
+    const onKey = hitLane(rows, view, 203, scaleLane, expanded);
+    expect(onKey?.key?.time).toBe(s(1));
+    const between = hitLane(rows, view, 300, scaleLane, expanded);
+    expect(between?.key).toBeNull();
+    expect(between?.segment?.time).toBe(s(1));
+    expect(hitLane(rows, view, 300, 20, expanded)).toBeNull(); // zone des clips
+  });
+
+  it("le chevron se trouve dans le coin supérieur droit d'un clip animé", () => {
+    const rows = layoutRows(seq(), {}, new Set());
+    expect(hitChevron(rows, view, 490, 6)?.id).toBe("c");
+    expect(hitChevron(rows, view, 300, 6)).toBeNull();
+    // Piste petite : le clip ne montre que son nom, pas de chevron.
+    const small = layoutRows(seq(), { v1: MIN_TRACK_HEIGHT }, new Set());
+    expect(hitChevron(small, view, 490, 6)).toBeNull();
+  });
+
+  it("un rectangle sélectionne les keyframes des lignes qu'il traverse", () => {
+    const expanded = new Set(["c"]);
+    const rows = layoutRows(seq(), {}, expanded);
+    const found = keysInRect(
+      rows,
+      view,
+      {
+        x0: 150,
+        x1: 450,
+        y0: DEFAULT_TRACK_HEIGHT.video,
+        y1: DEFAULT_TRACK_HEIGHT.video + 2 * LANE_HEIGHT,
+      },
+      expanded,
+    );
+    expect(found.map((k) => `${k.prop}@${k.time / FLICKS_PER_SECOND}`).sort()).toEqual([
+      "position@2",
+      "scale@1",
+      "scale@3",
+    ]);
+  });
+});

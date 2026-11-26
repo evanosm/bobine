@@ -1,0 +1,54 @@
+{
+  "id": "genez.native-demo",
+  "kind": "plugin",
+  "name": {
+    "fr": "Démo native",
+    "en": "Native demo"
+  },
+  "description": {
+    "fr": "Exemple de plugin avec un programme natif : mesure la luminosité moyenne du clip choisi.",
+    "en": "Example plugin with a native program: measures the average brightness of the selected clip."
+  },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "permissions": [
+    "project:read",
+    "media:frames",
+    "native:worker"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "id": "luma",
+        "title": {
+          "fr": "Mesurer la luminosité du clip choisi",
+          "en": "Measure the brightness of the selected clip"
+        }
+      },
+      {
+        "id": "ping",
+        "title": {
+          "fr": "Tester le programme natif",
+          "en": "Test the native program"
+        }
+      }
+    ],
+    "menus": {
+      "plugins": [
+        "luma",
+        "ping"
+      ],
+      "clip": [
+        "luma"
+      ]
+    }
+  },
+  "main": "dist/main.js",
+  "native": {
+    "darwin-arm64": "bin/native-demo-worker",
+    "darwin-x64": "bin/native-demo-worker",
+    "linux-x64": "bin/native-demo-worker",
+    "linux-arm64": "bin/native-demo-worker"
+  }
+}

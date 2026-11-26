@@ -1,0 +1,30 @@
+[package]
+name = "editor-render"
+description = "Compositing wgpu (Metal, DX12, Vulkan), transform et opacité, surface du viewer."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+wgpu.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Zéro-copie (0.3) : CVPixelBuffer → texture Metal → texture wgpu (`macos_surface`).
+objc2.workspace = true
+objc2-core-foundation.workspace = true
+objc2-core-video.workspace = true
+objc2-metal.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+naga.workspace = true
+editor-core.workspace = true
+# Banc `video_path_bench` et test du zéro-copie : de vraies images décodées.
+editor-media.workspace = true

@@ -1,0 +1,3187 @@
+{
+  "id": "p",
+  "format_version": 4,
+  "settings": {
+    "width": 1920,
+    "height": 1080,
+    "fps": {
+      "num": 30,
+      "den": 1
+    },
+    "sample_rate": 48000,
+    "still_image_duration": 3528000000
+  },
+  "media": [
+    {
+      "id": "interview",
+      "path": "/media/interview",
+      "fingerprint": "fp-interview",
+      "info": {
+        "kind": "video",
+        "duration": 7056000000,
+        "width": 1920,
+        "height": 1080,
+        "fps": {
+          "num": 30,
+          "den": 1
+        },
+        "audio_streams": 1
+      },
+      "ranges": []
+    },
+    {
+      "id": "music",
+      "path": "/media/music",
+      "fingerprint": "fp-music",
+      "info": {
+        "kind": "audio",
+        "duration": 42336000000,
+        "width": 0,
+        "height": 0,
+        "fps": {
+          "num": 30,
+          "den": 1
+        },
+        "audio_streams": 1
+      },
+      "ranges": []
+    },
+    {
+      "id": "logo",
+      "path": "/media/logo",
+      "fingerprint": "fp-logo",
+      "info": {
+        "kind": "image",
+        "duration": 0,
+        "width": 1920,
+        "height": 1080,
+        "fps": {
+          "num": 30,
+          "den": 1
+        },
+        "audio_streams": 0
+      },
+      "ranges": []
+    },
+    {
+      "id": "vector",
+      "path": "/media/vector.svg",
+      "fingerprint": "fp-vector",
+      "info": {
+        "kind": "image",
+        "duration": 0,
+        "width": 512,
+        "height": 512,
+        "fps": {
+          "num": 30,
+          "den": 1
+        },
+        "audio_streams": 0
+      },
+      "ranges": []
+    },
+    {
+      "id": "anim",
+      "path": "/media/anim.gif",
+      "fingerprint": "fp-anim",
+      "info": {
+        "kind": "image",
+        "duration": 0,
+        "width": 512,
+        "height": 512,
+        "fps": {
+          "num": 30,
+          "den": 1
+        },
+        "audio_streams": 0
+      },
+      "ranges": []
+    }
+  ],
+  "sequences": [
+    {
+      "id": "s",
+      "name": "Sequence 1",
+      "width": 1920,
+      "height": 1080,
+      "fps": {
+        "num": 30,
+        "den": 1
+      },
+      "sample_rate": 48000,
+      "auto_settings": true,
+      "tracks": [
+        {
+          "id": "cap",
+          "kind": "caption",
+          "name": "C1",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": {
+            "id": "pop",
+            "name": "Pop",
+            "text": {
+              "font_family": "Montserrat",
+              "font_weight": 900,
+              "italic": false,
+              "font_size": 84.0,
+              "fill": {
+                "type": "solid",
+                "color": "#FFFFFF"
+              },
+              "stroke": {
+                "enabled": true,
+                "color": "#000000",
+                "width": 7.0
+              },
+              "shadow": {
+                "enabled": false,
+                "color": "#00000099",
+                "offset": {
+                  "x": 0.0,
+                  "y": 6.0
+                },
+                "blur": 8.0
+              },
+              "glow": {
+                "enabled": false,
+                "color": "#FFFFFFAA",
+                "radius": 16.0
+              },
+              "background": {
+                "enabled": false,
+                "color": "#000000B3",
+                "shape": "box",
+                "padding": 18.0,
+                "corner_radius": 12.0
+              },
+              "align": "center",
+              "letter_spacing": 0.0,
+              "line_height": 1.15,
+              "uppercase": true,
+              "max_width": 0.0,
+              "reveal_unit": "word",
+              "reveal_effect": "pop",
+              "extra_strokes": [],
+              "extra_shadows": []
+            },
+            "position_y": 0.65,
+            "page_entry": "none",
+            "upcoming_opacity": 0.0,
+            "active": {
+              "color": null,
+              "scale": 1.15,
+              "highlight": null,
+              "sweep": false
+            },
+            "accent": "#FFE600",
+            "split": {
+              "words_per_page": 3,
+              "chars_per_line": 20,
+              "lines": 1,
+              "max_chars_per_second": 17.0,
+              "min_page_duration": 564480000
+            },
+            "split_landscape": {
+              "words_per_page": 6,
+              "chars_per_line": 36,
+              "lines": 1,
+              "max_chars_per_second": 17.0,
+              "min_page_duration": 564480000
+            }
+          },
+          "clips": [
+            {
+              "id": "p1",
+              "source": {
+                "type": "caption",
+                "words": [
+                  {
+                    "text": "bonjour",
+                    "start": 0,
+                    "end": 352800000,
+                    "style": {
+                      "color": null,
+                      "scale": null,
+                      "emoji": null
+                    }
+                  },
+                  {
+                    "text": "tout",
+                    "start": 352800000,
+                    "end": 564480000,
+                    "style": {
+                      "color": null,
+                      "scale": null,
+                      "emoji": null
+                    }
+                  }
+                ],
+                "style": {
+                  "text": null,
+                  "position_y": null,
+                  "page_entry": null,
+                  "upcoming_opacity": null,
+                  "active": null,
+                  "accent": null,
+                  "split": null,
+                  "split_landscape": null
+                }
+              },
+              "link": null,
+              "timeline_start": 705600000,
+              "source_in": 0,
+              "duration": 564480000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "adj.track",
+          "kind": "video",
+          "name": "Adj",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "adj",
+              "source": {
+                "type": "adjustment"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [
+                  {
+                    "id": "adj-vignette",
+                    "kind": "vignette",
+                    "enabled": true,
+                    "seed": 1800239239,
+                    "params": {
+                      "amount": {
+                        "type": "static",
+                        "value": 0.2
+                      },
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "radius": {
+                        "type": "static",
+                        "value": 0.85
+                      },
+                      "roundness": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "softness": {
+                        "type": "static",
+                        "value": 0.6
+                      }
+                    },
+                    "options": {},
+                    "preset": "subtle",
+                    "mask": null
+                  }
+                ],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "cam.track",
+          "kind": "video",
+          "name": "Cam",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "cam",
+              "source": {
+                "type": "camera"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "keyframed",
+                    "value": [
+                      {
+                        "time": 0,
+                        "value": 1.0,
+                        "easing": {
+                          "type": "ease_in_out"
+                        }
+                      },
+                      {
+                        "time": 3528000000,
+                        "value": 1.2,
+                        "easing": {
+                          "type": "ease_in_out"
+                        }
+                      }
+                    ]
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "s.v1",
+          "kind": "video",
+          "name": "V1",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "c1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c1",
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "keyframed",
+                    "value": [
+                      {
+                        "time": 0,
+                        "value": 1.0,
+                        "easing": {
+                          "type": "ease_in_out"
+                        }
+                      },
+                      {
+                        "time": 2116800000,
+                        "value": 1.2,
+                        "easing": {
+                          "type": "ease_in_out"
+                        }
+                      }
+                    ]
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [
+                  {
+                    "id": "blur",
+                    "kind": "gaussian_blur",
+                    "enabled": true,
+                    "seed": 1811665304,
+                    "params": {
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "quality": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "radius": {
+                        "type": "static",
+                        "value": 4.0
+                      }
+                    },
+                    "options": {},
+                    "preset": "light",
+                    "mask": "face"
+                  },
+                  {
+                    "id": "lut",
+                    "kind": "lut",
+                    "enabled": true,
+                    "seed": 1351750506,
+                    "params": {
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      }
+                    },
+                    "options": {
+                      "path": "/media/look.cube"
+                    },
+                    "preset": null,
+                    "mask": null
+                  },
+                  {
+                    "id": "key",
+                    "kind": "chroma_key",
+                    "enabled": true,
+                    "seed": 1746258028,
+                    "params": {
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "softness": {
+                        "type": "static",
+                        "value": 0.1
+                      },
+                      "spill": {
+                        "type": "static",
+                        "value": 0.5
+                      },
+                      "tolerance": {
+                        "type": "static",
+                        "value": 0.3
+                      }
+                    },
+                    "options": {
+                      "color": "#00B140"
+                    },
+                    "preset": "green",
+                    "mask": null
+                  }
+                ],
+                "parent": null,
+                "corners": null,
+                "masks": [
+                  {
+                    "id": "face",
+                    "name": "Visage",
+                    "shape": {
+                      "type": "ellipse",
+                      "center": {
+                        "type": "static",
+                        "value": {
+                          "x": 0.0,
+                          "y": 0.0
+                        }
+                      },
+                      "size": {
+                        "type": "static",
+                        "value": {
+                          "x": 400.0,
+                          "y": 400.0
+                        }
+                      }
+                    },
+                    "mode": "add",
+                    "inverted": false,
+                    "enabled": true,
+                    "feather": {
+                      "type": "static",
+                      "value": 20.0
+                    },
+                    "opacity": {
+                      "type": "static",
+                      "value": 1.0
+                    },
+                    "expansion": {
+                      "type": "static",
+                      "value": 0.0
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "c2",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c2",
+              "timeline_start": 3528000000,
+              "source_in": 3528000000,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 120.0,
+                    "y": -80.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [
+                  {
+                    "id": "stab",
+                    "kind": "stabilize",
+                    "enabled": true,
+                    "seed": 3778758817,
+                    "params": {
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "lock": {
+                        "type": "static",
+                        "value": 0.0
+                      },
+                      "smoothing": {
+                        "type": "static",
+                        "value": 0.5
+                      }
+                    },
+                    "options": {
+                      "analysis": ""
+                    },
+                    "preset": "normal",
+                    "mask": null
+                  }
+                ],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c3",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c3",
+              "timeline_start": 8467200000,
+              "source_in": 0,
+              "duration": 2916480000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "ramp",
+                  "points": [
+                    {
+                      "time": 0,
+                      "rate": 3.0
+                    },
+                    {
+                      "time": 1028999986,
+                      "rate": 0.6
+                    },
+                    {
+                      "time": 1910999936,
+                      "rate": 0.6
+                    },
+                    {
+                      "time": 2940000010,
+                      "rate": 3.0
+                    }
+                  ]
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c4",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c4",
+              "timeline_start": 14112000000,
+              "source_in": 0,
+              "duration": 2822400000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": true,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c5",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c5",
+              "timeline_start": 18345600000,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "freeze",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": null,
+              "timeline_start": 19756800000,
+              "source_in": 1411200000,
+              "duration": 705600000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "freeze"
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "freeze.e.1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "freeze.e.c5",
+              "timeline_start": 20462400000,
+              "source_in": 1411200000,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c6",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c6",
+              "timeline_start": 23284800000,
+              "source_in": 0,
+              "duration": 2822400000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.5
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": [
+            {
+              "id": "t1",
+              "from": "c1",
+              "to": "c2",
+              "kind": "crossfade",
+              "duration": 352800000,
+              "direction": "left",
+              "easing": {
+                "type": "ease_in_out"
+              }
+            }
+          ]
+        },
+        {
+          "id": "v2",
+          "kind": "video",
+          "name": "V2",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "title",
+              "source": {
+                "type": "text",
+                "text": "Bonjour",
+                "style": {
+                  "font_family": "Montserrat",
+                  "font_weight": 800,
+                  "italic": false,
+                  "font_size": 96.0,
+                  "fill": {
+                    "type": "solid",
+                    "color": "#FFFFFF"
+                  },
+                  "stroke": {
+                    "enabled": false,
+                    "color": "#000000",
+                    "width": 8.0
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "offset": {
+                      "x": 0.0,
+                      "y": 6.0
+                    },
+                    "blur": 8.0
+                  },
+                  "glow": {
+                    "enabled": false,
+                    "color": "#FFFFFFAA",
+                    "radius": 16.0
+                  },
+                  "background": {
+                    "enabled": false,
+                    "color": "#000000B3",
+                    "shape": "box",
+                    "padding": 24.0,
+                    "corner_radius": 12.0
+                  },
+                  "align": "center",
+                  "letter_spacing": 0.0,
+                  "line_height": 1.2,
+                  "uppercase": false,
+                  "max_width": 0.0,
+                  "reveal_unit": "word",
+                  "reveal_effect": "fade",
+                  "extra_strokes": [],
+                  "extra_shadows": []
+                },
+                "reveal": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "animators": [
+                  {
+                    "id": "a1",
+                    "name": "Entrée",
+                    "enabled": true,
+                    "unit": "letter",
+                    "range_units": "percent",
+                    "start": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "end": {
+                      "type": "static",
+                      "value": 100.0
+                    },
+                    "offset": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "shape": "square",
+                    "easing": {
+                      "type": "linear"
+                    },
+                    "order": "normal",
+                    "seed": 0,
+                    "amount": {
+                      "type": "static",
+                      "value": 1.0
+                    },
+                    "position": {
+                      "type": "static",
+                      "value": {
+                        "x": 0.0,
+                        "y": 40.0
+                      }
+                    },
+                    "opacity": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "scale": {
+                      "type": "static",
+                      "value": 1.0
+                    },
+                    "rotation": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "blur": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "tracking": {
+                      "type": "static",
+                      "value": 0.0
+                    },
+                    "fill": null
+                  }
+                ],
+                "path": null
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": "nul",
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "v3",
+          "kind": "video",
+          "name": "V3",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "shape",
+              "source": {
+                "type": "shape",
+                "kind": "rectangle",
+                "width": 400.0,
+                "height": 240.0,
+                "corner_radius": 24.0,
+                "fill": {
+                  "enabled": true,
+                  "paint": {
+                    "type": "solid",
+                    "color": "#FFFFFF"
+                  }
+                },
+                "stroke": {
+                  "enabled": false,
+                  "color": "#FFFFFF",
+                  "width": 6.0
+                }
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "sticker",
+              "source": {
+                "type": "text",
+                "text": "🎬",
+                "style": {
+                  "font_family": "emoji",
+                  "font_weight": 800,
+                  "italic": false,
+                  "font_size": 160.0,
+                  "fill": {
+                    "type": "solid",
+                    "color": "#FFFFFF"
+                  },
+                  "stroke": {
+                    "enabled": false,
+                    "color": "#000000",
+                    "width": 8.0
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "offset": {
+                      "x": 0.0,
+                      "y": 6.0
+                    },
+                    "blur": 8.0
+                  },
+                  "glow": {
+                    "enabled": false,
+                    "color": "#FFFFFFAA",
+                    "radius": 16.0
+                  },
+                  "background": {
+                    "enabled": false,
+                    "color": "#000000B3",
+                    "shape": "box",
+                    "padding": 24.0,
+                    "corner_radius": 12.0
+                  },
+                  "align": "center",
+                  "letter_spacing": 0.0,
+                  "line_height": 1.2,
+                  "uppercase": false,
+                  "max_width": 0.0,
+                  "reveal_unit": "word",
+                  "reveal_effect": "fade",
+                  "extra_strokes": [],
+                  "extra_shadows": []
+                },
+                "reveal": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "animators": [],
+                "path": null
+              },
+              "link": null,
+              "timeline_start": 1411200000,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "svg",
+              "source": {
+                "type": "media",
+                "id": "vector"
+              },
+              "link": null,
+              "timeline_start": 2822400000,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "gif",
+              "source": {
+                "type": "media",
+                "id": "anim"
+              },
+              "link": null,
+              "timeline_start": 4233600000,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "v4",
+          "kind": "video",
+          "name": "V4",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "nul",
+              "source": {
+                "type": "null"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": {
+                  "top_left": {
+                    "type": "static",
+                    "value": {
+                      "x": -300.0,
+                      "y": -200.0
+                    }
+                  },
+                  "top_right": {
+                    "type": "static",
+                    "value": {
+                      "x": 300.0,
+                      "y": -180.0
+                    }
+                  },
+                  "bottom_right": {
+                    "type": "static",
+                    "value": {
+                      "x": 280.0,
+                      "y": 200.0
+                    }
+                  },
+                  "bottom_left": {
+                    "type": "static",
+                    "value": {
+                      "x": -280.0,
+                      "y": 180.0
+                    }
+                  }
+                },
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "v5",
+          "kind": "video",
+          "name": "V5",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "nest",
+              "source": {
+                "type": "sequence",
+                "id": "inner"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "s.a1",
+          "kind": "audio",
+          "name": "A1",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "c1.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c1",
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": -6.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": {
+                  "duration": 211680000,
+                  "curve": "constant_power"
+                },
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c2.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c2",
+              "timeline_start": 3528000000,
+              "source_in": 3528000000,
+              "duration": 3528000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c3.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c3",
+              "timeline_start": 8467200000,
+              "source_in": 0,
+              "duration": 2916480000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "ramp",
+                  "points": [
+                    {
+                      "time": 0,
+                      "rate": 3.0
+                    },
+                    {
+                      "time": 1028999986,
+                      "rate": 0.6
+                    },
+                    {
+                      "time": 1910999936,
+                      "rate": 0.6
+                    },
+                    {
+                      "time": 2940000010,
+                      "rate": 3.0
+                    }
+                  ]
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c4.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c4",
+              "timeline_start": 14112000000,
+              "source_in": 0,
+              "duration": 2822400000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": true,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c5.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c5",
+              "timeline_start": 18345600000,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "freeze.e.2",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "freeze.e.c5",
+              "timeline_start": 20462400000,
+              "source_in": 1411200000,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            },
+            {
+              "id": "c6.a1",
+              "source": {
+                "type": "media",
+                "id": "interview"
+              },
+              "link": "c6",
+              "timeline_start": 23284800000,
+              "source_in": 0,
+              "duration": 2822400000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.5
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": [
+            {
+              "id": "t1.a1",
+              "from": "c1.a1",
+              "to": "c2.a1",
+              "kind": "crossfade",
+              "duration": 352800000,
+              "direction": "left",
+              "easing": {
+                "type": "linear"
+              }
+            }
+          ]
+        },
+        {
+          "id": "a2",
+          "kind": "audio",
+          "name": "Musique",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": -9.0,
+          "pan": 0.25,
+          "role": "music",
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "m1",
+              "source": {
+                "type": "media",
+                "id": "music"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 14112000000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [
+                  {
+                    "id": "eq",
+                    "kind": "equalizer",
+                    "enabled": true,
+                    "seed": 1142581827,
+                    "params": {
+                      "high_cut": {
+                        "type": "static",
+                        "value": 20000.0
+                      },
+                      "high_db": {
+                        "type": "static",
+                        "value": 2.0
+                      },
+                      "intensity": {
+                        "type": "static",
+                        "value": 1.0
+                      },
+                      "low_cut": {
+                        "type": "static",
+                        "value": 80.0
+                      },
+                      "low_db": {
+                        "type": "static",
+                        "value": -2.0
+                      },
+                      "mid_db": {
+                        "type": "static",
+                        "value": 3.0
+                      },
+                      "mid_freq": {
+                        "type": "static",
+                        "value": 3000.0
+                      }
+                    },
+                    "options": {},
+                    "preset": "clearer_voice",
+                    "mask": null
+                  }
+                ],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [],
+      "micro_fades": true
+    },
+    {
+      "id": "inner",
+      "name": "Intro",
+      "width": 1920,
+      "height": 1080,
+      "fps": {
+        "num": 30,
+        "den": 1
+      },
+      "sample_rate": 48000,
+      "auto_settings": false,
+      "tracks": [
+        {
+          "id": "inner.v5",
+          "kind": "video",
+          "name": "V5",
+          "muted": false,
+          "solo": false,
+          "locked": false,
+          "volume_db": 0.0,
+          "pan": 0.0,
+          "caption_style": null,
+          "clips": [
+            {
+              "id": "inner-logo",
+              "source": {
+                "type": "media",
+                "id": "logo"
+              },
+              "link": null,
+              "timeline_start": 0,
+              "source_in": 0,
+              "duration": 1411200000,
+              "enabled": true,
+              "audio_stream": 0,
+              "props": {
+                "volume_db": {
+                  "type": "static",
+                  "value": 0.0
+                },
+                "opacity": {
+                  "type": "static",
+                  "value": 1.0
+                },
+                "transform": {
+                  "position": {
+                    "type": "static",
+                    "value": {
+                      "x": 0.0,
+                      "y": 0.0
+                    }
+                  },
+                  "scale": {
+                    "type": "static",
+                    "value": 1.0
+                  },
+                  "scale_xy": {
+                    "type": "static",
+                    "value": {
+                      "x": 1.0,
+                      "y": 1.0
+                    }
+                  },
+                  "rotation": {
+                    "type": "static",
+                    "value": 0.0
+                  },
+                  "anchor": {
+                    "x": 0.0,
+                    "y": 0.0
+                  }
+                },
+                "fade_in": null,
+                "fade_out": null,
+                "crop": {
+                  "left": 0.0,
+                  "top": 0.0,
+                  "right": 0.0,
+                  "bottom": 0.0,
+                  "radius": 0.0
+                },
+                "pip": {
+                  "border": {
+                    "enabled": false,
+                    "width": 8.0,
+                    "color": "#FFFFFF"
+                  },
+                  "shadow": {
+                    "enabled": false,
+                    "color": "#00000099",
+                    "blur": 24.0,
+                    "offset": {
+                      "x": 0.0,
+                      "y": 12.0
+                    }
+                  }
+                },
+                "speed": {
+                  "type": "constant",
+                  "rate": 1.0
+                },
+                "reversed": false,
+                "effects": [],
+                "parent": null,
+                "corners": null,
+                "masks": []
+              }
+            }
+          ],
+          "transitions": []
+        }
+      ],
+      "markers": [],
+      "micro_fades": true
+    }
+  ],
+  "active_sequence": "s",
+  "fonts": [],
+  "caption_styles": []
+}

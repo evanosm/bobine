@@ -1,0 +1,183 @@
+import * as ContextMenu from "@radix-ui/react-context-menu";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { actionLabel, actionsVersion, getAction, isEnabled } from "../../actions/registry";
+import { bindingsStore, formatCombo } from "../../actions/shortcuts";
+import type { Clip, ContextRef, FadeCurve, Sequence } from "../../bindings";
+import { extensionsStore } from "../../extensions/extensions";
+import { pluginMenuActions } from "../../extensions/panels";
+import { tk } from "../../i18n";
+import { useStore } from "../../lib/store";
+import { fadeCurvesFor, fadeSeconds } from "../../project/clipTiming";
+import * as editing from "../../project/editing";
+import { removeTransition, setFade } from "../../project/retouch";
+import { askAgentAbout } from "../ai/askAbout";
+import { TrashIcon } from "../ui/icons";
+import type { MenuTarget } from "./timelineModel";
+
+/**
+ * Clic droit sur la zone des clips : poignée de fondu ou transition visée (V4), « Scinder ici »,
+ * puis les entrées du registre d'actions (audit timeline-11) et « Demander à l'agent » (V2).
+ */
+export function TimelineMenuContent({
+  menuTarget,
+  splitAt,
+  contextRef,
+  sequence,
+  findClip,
+}: {
+  menuTarget: MenuTarget;
+  splitAt: { clip: string; seconds: number } | null;
+  contextRef: ContextRef | null;
+  sequence: Sequence | null;
+  findClip: (id: string) => Clip | null;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ContextMenu.Portal>
+      <ContextMenu.Content className="float-in z-50 min-w-52 rounded-lg bg-overlay/95 p-1 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150">
+        {menuTarget?.type === "fade" && (
+          <>
+            <ContextMenu.Label className="px-2 pt-1.5 pb-1 text-2xs text-fg-muted">
+              {menuTarget.edge === "in" ? t("fades.shapeIn") : t("fades.shapeOut")}
+            </ContextMenu.Label>
+            {fadeCurvesFor(menuTarget.kind).map((curve: FadeCurve) => (
+              <ContextItem
+                key={curve}
+                onSelect={() => {
+                  const clip = findClip(menuTarget.clip);
+                  if (!clip) return;
+                  const seconds =
+                    fadeSeconds(clip)[menuTarget.edge === "in" ? "fadeIn" : "fadeOut"];
+                  void setFade([clip.id], menuTarget.edge, seconds || 0.5, curve);
+                }}
+              >
+                {tk(`fades.curves.${curve}`)}
+              </ContextItem>
+            ))}
+            <ContextItem onSelect={() => void setFade([menuTarget.clip], menuTarget.edge, 0)}>
+              {t("fades.remove")}
+            </ContextItem>
+            <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+          </>
+        )}
+        {menuTarget?.type === "transition" && (
+          <>
+            <ContextItem danger onSelect={() => removeTransition(menuTarget.id)}>
+              {t("transitions.remove")}
+            </ContextItem>
+            <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+          </>
+        )}
+        {splitAt && (
+          <ContextItem onSelect={() => editing.splitClipAt(splitAt.clip, splitAt.seconds)}>
+            {t("timeline.splitHere")}
+          </ContextItem>
+        )}
+        {/* Entrées du registre (audit timeline-11) : libellé, raccourci et état communs
+        avec le clavier, la palette et la barre contextuelle. */}
+        <ContextActionItem
+          id="timeline.cut"
+          disabled={!sequence || editing.clipsToCut(sequence).length === 0}
+        />
+        <ContextActionItem id="edit.copy" />
+        <ContextActionItem id="edit.cut" />
+        <ContextActionItem id="edit.paste" />
+        <ContextActionItem id="timeline.toggleEnabled" />
+        <ContextActionItem id="timeline.toggleLink" />
+        <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+        <PluginItems onClip={splitAt !== null} />
+        <ContextActionItem id="ai.removeSilences" />
+        <ContextItem
+          disabled={!contextRef}
+          onSelect={() => contextRef && askAgentAbout(contextRef)}
+        >
+          {t("agentContext.askAgent")}
+        </ContextItem>
+        <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+        <ContextActionItem id="edit.delete" danger />
+        <ContextActionItem id="edit.rippleDelete" danger />
+      </ContextMenu.Content>
+    </ContextMenu.Portal>
+  );
+}
+
+function ContextItem({
+  children,
+  onSelect,
+  disabled,
+  danger,
+  shortcut,
+}: {
+  children: ReactNode;
+  onSelect: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+  shortcut?: string | undefined;
+}) {
+  return (
+    <ContextMenu.Item
+      disabled={disabled}
+      onSelect={onSelect}
+      className={`flex h-7 items-center gap-2 rounded-md px-2 outline-none data-[disabled]:text-fg-subtle data-[highlighted]:bg-pressed ${
+        danger ? "text-danger" : ""
+      }`}
+    >
+      {/* Action destructive : toujours une icône en plus de la couleur (knowledge/11). */}
+      <span className="flex w-4 justify-center">
+        {danger && <TrashIcon size={14} aria-hidden />}
+      </span>
+      <span className="flex-1 truncate">{children}</span>
+      {shortcut && <kbd className="kbd ml-4 bg-transparent">{shortcut}</kbd>}
+    </ContextMenu.Item>
+  );
+}
+
+/**
+ * Commandes de plugin déclarées pour ce clic droit (`contributes.menus`) : `timeline` partout,
+ * `clip` en plus quand on a cliqué sur un clip. Rien (ni séparateur) sans plugin concerné.
+ */
+function PluginItems({ onClip }: { onClip: boolean }) {
+  const list = useStore(extensionsStore);
+  useStore(actionsVersion);
+  const ids = [
+    ...(onClip ? pluginMenuActions(list, "clip") : []),
+    ...pluginMenuActions(list, "timeline"),
+  ];
+  if (ids.length === 0) return null;
+  return (
+    <>
+      {ids.map((id) => (
+        <ContextActionItem key={id} id={id} />
+      ))}
+      <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+    </>
+  );
+}
+
+/** Entrée du clic droit tirée du registre d'actions, avec son raccourci (comme `ActionItem`). */
+function ContextActionItem({
+  id,
+  danger,
+  disabled,
+}: {
+  id: string;
+  danger?: boolean;
+  /** Condition en plus de celle de l'action (point cliqué, tête de lecture). */
+  disabled?: boolean;
+}) {
+  const bindings = useStore(bindingsStore);
+  const action = getAction(id);
+  if (!action) return null;
+  const combo = bindings[id]?.[0];
+  return (
+    <ContextItem
+      danger={danger ?? false}
+      disabled={disabled || !isEnabled(action)}
+      shortcut={combo ? formatCombo(combo) : undefined}
+      onSelect={() => action.run()}
+    >
+      {actionLabel(action)}
+    </ContextItem>
+  );
+}

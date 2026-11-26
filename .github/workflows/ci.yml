@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # Lancement manuel (Actions > CI > Run workflow) : la matrice complète Windows, macOS, Ubuntu.
+  # Sur push et PR, Ubuntu seulement : une minute macOS compte pour 10, Windows pour 2 (dépôt privé).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ui:
+    name: UI (Biome, typecheck, Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir ui lint
+      - run: pnpm --dir ui typecheck
+      - run: pnpm --dir ui test
+
+  core:
+    name: Core (fmt, clippy, tests, sans FFmpeg ni GPU)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # rust-toolchain.toml fixe la version : rustup l'installe au premier appel.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          cache-on-failure: true
+      - run: cargo fmt --all --check
+      - run: cargo clippy -p editor-core --all-targets -- -D warnings
+      - run: cargo test -p editor-core
+      - name: Un geste sous 16 ms sur 1 h et 500 clips (T2, budget vérifié en release)
+        run: cargo test --release -p editor-core --test dispatch_budget
+      - name: schema/commands.json à jour
+        run: git diff --exit-code -- schema/commands.json
+
+  workspace:
+    name: Workspace (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu 22.04 : la base des paquets Linux de la release (US-2.6).
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["windows-latest", "macos-latest", "ubuntu-22.04"]' || '["ubuntu-22.04"]') }}
+    runs-on: ${{ matrix.os }}
+    env:
+      # Pas d'infos de débogage en CI : compilation et édition de liens nettement plus courtes.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Le job échouait à chaque run récent : sans ça, aucun cache n'était jamais enregistré.
+          cache-on-failure: true
+
+      - name: FFmpeg LGPL (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1 -SkipWinget
+          "FFMPEG_DIR=$PWD\.deps\ffmpeg" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          "$PWD\.deps\ffmpeg\bin" >> $env:GITHUB_PATH
+
+      - name: FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg pkg-config
+
+      # Même FFmpeg LGPL et mêmes bibliothèques que la release Linux (release.yml) ; Vulkan
+      # logiciel (lavapipe) pour les tests de rendu wgpu sans carte graphique.
+      - name: Dépendances système et FFmpeg LGPL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libasound2-dev libva-dev clang libclang-dev cmake xz-utils \
+            mesa-vulkan-drivers
+          build="autobuild-2026-11-22-12-36"
+          name="ffmpeg-n9.0.2-61-gd59078794d-linux64-lgpl-shared-9.0"
+          sha256="85a7a201639cd80a2948dd83d3fd7477ad321a4fca5fbf35b52eafab9806baca"
+          curl -fsSL "https://github.com/BtbN/FFmpeg-Builds/releases/download/$build/$name.tar.xz" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          echo "$sha256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz"
+          mkdir -p .deps && mv "$name" .deps/ffmpeg
+          echo "FFMPEG_DIR=$PWD/.deps/ffmpeg" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$PWD/.deps/ffmpeg/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$PWD/.deps/ffmpeg/lib" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+      # tauri::generate_context! exige que le front compilé existe.
+      - run: pnpm --dir ui build
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - name: Bindings TS à jour
+        shell: bash
+        run: git diff --exit-code -- ui/src/bindings.ts

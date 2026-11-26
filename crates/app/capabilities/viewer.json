@@ -1,0 +1,17 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "viewer",
+  "description": "Fenêtre du viewer détaché (0.3.3) : plein écran, déplacement par le haut de la fenêtre, touches relayées à la fenêtre principale",
+  "windows": [
+    "viewer"
+  ],
+  "permissions": [
+    "core:event:allow-emit-to",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

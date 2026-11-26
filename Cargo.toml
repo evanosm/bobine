@@ -1,0 +1,143 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/app"]
+
+[workspace.package]
+version = "0.3.4"
+edition = "2024"
+rust-version = "1.100"
+license = "AGPL-3.0-or-later"
+publish = false
+
+# Versions figées au démarrage du projet (2026-11). Toute montée de version se fait
+# volontairement, dans un commit dédié, en vérifiant ffmpeg-next ↔ FFmpeg.
+[workspace.dependencies]
+# Crates internes
+editor-core = { path = "crates/core" }
+editor-media = { path = "crates/media" }
+editor-render = { path = "crates/render" }
+editor-audio = { path = "crates/audio" }
+editor-ai = { path = "crates/ai" }
+editor-graphics = { path = "crates/graphics" }
+editor-account = { path = "crates/account" }
+editor-telemetry = { path = "crates/telemetry" }
+editor-extensions = { path = "crates/extensions" }
+
+# Socle
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+anyhow = "1.0.104"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+tracing-appender = "0.2.5"
+# Profilage (0.3, feature `profiling` de editor-app) : spans `tracing` envoyés à Tracy.
+# `ondemand` : rien n'est collecté tant qu'aucun Tracy n'est connecté.
+tracing-tracy = { version = "0.12.0", features = ["ondemand"] }
+
+# Modèle et Command API
+# `imbl` plutôt que `im` (cité dans knowledge/01) : même API, mais `im` n'est plus maintenu
+# depuis 2022 alors que `imbl` est son fork actif.
+imbl = { version = "7.0.2", features = ["serde"] }
+ulid = "3.0.0"
+schemars = "1.2.3"
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "0.0.15"
+
+# Média, rendu. `filter` (V4) : le filtre `atempo` (vitesse du son sans changer sa hauteur).
+ffmpeg-next = { version = "9.1.0", default-features = false, features = ["codec", "format", "software-scaling", "software-resampling", "filter"] }
+wgpu = "30.0.2"
+pollster = "1.0.3"
+naga = { version = "30.0.2", features = ["wgsl-in"] }
+ebur128 = "0.1.11"
+# Réduction de bruit (V6) : RNNoise porté en Rust (licence BSD-3-Clause), sans dépendance C.
+nnnoiseless = { version = "0.5.2", default-features = false }
+# Zéro-copie macOS (0.3) : image VideoToolbox (CVPixelBuffer) lue par wgpu comme texture Metal,
+# sans repasser par le CPU. Mêmes versions que celles tirées par wgpu-hal (Metal).
+objc2 = "0.6.5"
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFBase"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std", "objc2", "objc2-metal", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVReturn", "CVMetalTexture", "CVMetalTextureCache"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture"] }
+
+# Texte (V3). Spike : docs/milestones/V3.md. Parley met en page (HarfRust pour la
+# mise en forme), Vello CPU dessine : mêmes pixels au viewer et à l'export, sans dépendre du GPU.
+parley = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "text", "u8_pipeline", "png"] }
+
+# IA (M5-M6)
+# whisper.cpp (MIT) : transcription locale. Compilé depuis les sources : demande cmake.
+whisper-rs = { version = "0.16.0", features = ["tracing_backend"] }
+# Client HTTP synchrone (TLS rustls) : LLM BYOK et téléchargement des modèles.
+ureq = { version = "3.5.2", features = ["json"] }
+# Trousseau du système (Windows Credential Manager, Keychain, Secret Service).
+# Petit serveur HTTP local pour le serveur MCP (127.0.0.1 uniquement).
+tiny_http = "0.12.0"
+
+# Comptes (V8) : signature Ed25519 du jeton de droits (ring, déjà tiré par rustls) et base64url.
+ring = "0.17.14"
+base64 = "0.23.1"
+form_urlencoded = "1.2.2"
+
+# Extensions (plugins, thèmes, skills) : versions des manifestes et archives `.bobine-ext`.
+# `zip` sans ses compressions lourdes (déjà tiré par tauri-plugin-updater).
+semver = "1.0.28"
+zip = { version = "9.7.3", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# App
+tauri = "2.12.7"
+tauri-build = "2.7.6"
+tauri-plugin-dialog = "2.8.4"
+# Travail en fond (US-10.7) : notification du système quand un résultat attend.
+tauri-plugin-notification = "2.8.1"
+# Mises à jour automatiques (M7) : signature vérifiée avant installation.
+tauri-plugin-updater = "2.14.1"
+tauri-plugin-prevent-default = "6.0.1"
+tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
+
+
+# Tests
+proptest = "1.12.0"
+pretty_assertions = "1.4.1"
+
+[workspace.lints.rust]
+# `unsafe` interdit partout, sauf dans les modules de bindings (FFmpeg, interop GPU)
+# qui le réautorisent localement avec `#[allow(unsafe_code)]` et un commentaire.
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Les dépendances (wgpu, ffmpeg…) en optimisé : la lecture vidéo est inutilisable en debug pur.
+[profile.dev.package."*"]
+opt-level = 2
+
+# Nos crates de calcul aussi (boucles par pixel ou par point : masques, images, mixage),
+# 10 à 50 fois plus lentes sans optimisation. Le reste garde une compilation rapide.
+[profile.dev.package.editor-graphics]
+opt-level = 2
+[profile.dev.package.editor-render]
+opt-level = 2
+[profile.dev.package.editor-media]
+opt-level = 2
+[profile.dev.package.editor-audio]
+opt-level = 2
+[profile.dev.package.editor-app]
+opt-level = 1
+
+# Build scripts optimisés : bindgen (ffmpeg-sys-next) déborde la pile de 1 Mo de Windows
+# quand il est compilé sans optimisation.
+[profile.dev.build-override]
+opt-level = 2
+[profile.release.build-override]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

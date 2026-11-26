@@ -1,0 +1,42 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Front
+node_modules/
+ui/dist/
+*.tsbuildinfo
+.vite/
+
+# Dépendances natives téléchargées par scripts/setup (FFmpeg, etc.)
+/.deps/
+
+# Médias de test : jamais versionnés (voir knowledge/03-moteur-media.md)
+/bench/media/*
+!/bench/media/README.md
+
+# Sorties de bench brutes (RESULTS.md, lui, est versionné)
+/bench/out/
+
+# Tauri
+crates/app/gen/schemas/
+# Produits par la CI de release (scripts/release-config.py, passerelle MCP compilée)
+crates/app/binaries/
+crates/app/tauri.release.conf.json
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+
+# Logs locaux
+*.log
+
+# Réglages locaux de Claude Code (propres à chaque machine)
+.claude/settings.local.json
+
+# Variables de l'app en dev (secrets locaux, voir .env.app.example)
+/.env.app
+# Paquets d'extensions fabriqués par `just pack-extensions`
+/dist/

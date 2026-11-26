@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "ui:dev",
+      "type": "shell",
+      "command": "pnpm --dir ui dev",
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": { "regexp": "^$" },
+        "background": { "activesBegin": "VITE", "beginsPattern": "VITE", "endsPattern": "ready in" }
+      }
+    },
+    { "label": "just dev", "type": "shell", "command": "just dev", "problemMatcher": [] },
+    { "label": "just test", "type": "shell", "command": "just test", "group": "test", "problemMatcher": ["$rustc"] },
+    { "label": "just lint", "type": "shell", "command": "just lint", "problemMatcher": ["$rustc"] }
+  ]
+}

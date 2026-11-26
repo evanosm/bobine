@@ -1,0 +1,342 @@
+/*
+ * Mouvements des composants de base (audit du 2026-11-24, « fluide, sans saut ») :
+ * dépliage des sections et vignettes de préréglages. Transform et opacité, plus la hauteur
+ * d'une section par `grid-template-rows` (0fr → 1fr : aucune mesure du DOM). Avec
+ * prefers-reduced-motion, la règle globale de tokens.css ne garde que l'opacité.
+ */
+
+@layer components {
+  /* Section qui se déplie : la hauteur suit, le contenu apparaît en fondu. */
+  .section-body {
+    display: grid;
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows var(--dur-base) var(--ease-out),
+      opacity var(--dur-fast) var(--ease-out);
+  }
+  .section-body[data-expanded="true"] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  /* `min-width: 0` : sans lui, la colonne de la grille prend la largeur naturelle d'un `<input>`
+     (~190 px) et la carte d'un effet débordait de l'Inspector (audit du 2026-11-24). */
+  .section-body > * {
+    min-height: 0;
+    min-width: 0;
+  }
+  /* Rogné seulement pendant le mouvement : ouvert et posé, les anneaux de focus débordent. */
+  .section-body:not([data-settled="true"]) > * {
+    overflow: hidden;
+  }
+
+  /* Vignette de préréglage : survol, appui, choix. */
+  .preset-tile {
+    transition:
+      transform var(--dur-press) var(--ease-out),
+      opacity var(--dur-fast) var(--ease-out);
+  }
+  .preset-tile:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+  .preset-tile .preset-ring {
+    opacity: 0;
+    transform: scale(0.92);
+    transition:
+      transform var(--dur-fast) var(--ease-out),
+      opacity var(--dur-fast) var(--ease-out);
+  }
+  .preset-tile[aria-pressed="true"] .preset-ring {
+    opacity: 1;
+    transform: none;
+  }
+  .preset-tile .preset-thumb {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  @media (hover: hover) {
+    .preset-tile:hover:not(:disabled) .preset-thumb {
+      transform: translateY(-1px);
+    }
+  }
+
+  /* Le sujet de la vignette rejoue son mouvement au survol ou au focus clavier. */
+  .preset-tile:hover .preset-subject,
+  .preset-tile:focus-visible .preset-subject,
+  .preset-tile:hover .preset-subject > i,
+  .preset-tile:focus-visible .preset-subject > i {
+    animation-duration: 1.4s;
+    animation-timing-function: var(--ease-out);
+    animation-iteration-count: infinite;
+  }
+  .preset-thumb[data-reverse="true"] .preset-subject,
+  .preset-thumb[data-reverse="true"] .preset-subject > i {
+    animation-direction: reverse;
+  }
+
+  .preset-tile:hover [data-motion="fade"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="fade"] .preset-subject {
+    animation-name: preset-fade;
+  }
+  .preset-tile:hover [data-motion="slide"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="slide"] .preset-subject {
+    animation-name: preset-slide;
+  }
+  .preset-tile:hover [data-motion="pop"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="pop"] .preset-subject {
+    animation-name: preset-pop;
+  }
+  .preset-tile:hover [data-motion="typewriter"] .preset-subject > i,
+  .preset-tile:focus-visible [data-motion="typewriter"] .preset-subject > i {
+    animation-name: preset-appear;
+  }
+  .preset-tile:hover [data-motion="cascadeWords"] .preset-subject > i,
+  .preset-tile:focus-visible [data-motion="cascadeWords"] .preset-subject > i,
+  .preset-tile:hover [data-motion="cascadeLetters"] .preset-subject > i,
+  .preset-tile:focus-visible [data-motion="cascadeLetters"] .preset-subject > i {
+    animation-name: preset-slide;
+  }
+  .preset-subject > i:nth-child(2) {
+    animation-delay: 0.12s;
+  }
+  .preset-subject > i:nth-child(3) {
+    animation-delay: 0.24s;
+  }
+  .preset-subject > i:nth-child(4) {
+    animation-delay: 0.36s;
+  }
+  .preset-subject > i:nth-child(5) {
+    animation-delay: 0.48s;
+  }
+
+  .preset-tile:hover [data-motion="dolly_in"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="dolly_in"] .preset-subject {
+    animation-name: preset-zoom-in;
+  }
+  .preset-tile:hover [data-motion="dolly_out"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="dolly_out"] .preset-subject {
+    animation-name: preset-zoom-out;
+  }
+  .preset-tile:hover [data-motion="push_in"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="push_in"] .preset-subject {
+    animation-name: preset-push;
+  }
+  .preset-tile:hover [data-motion="pan_left"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="pan_left"] .preset-subject {
+    animation-name: preset-pan-left;
+  }
+  .preset-tile:hover [data-motion="pan_right"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="pan_right"] .preset-subject {
+    animation-name: preset-pan-right;
+  }
+  .preset-tile:hover [data-motion="tilt_up"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="tilt_up"] .preset-subject {
+    animation-name: preset-tilt-up;
+  }
+  .preset-tile:hover [data-motion="tilt_down"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="tilt_down"] .preset-subject {
+    animation-name: preset-tilt-down;
+  }
+  .preset-tile:hover [data-motion="crane_up"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="crane_up"] .preset-subject {
+    animation-name: preset-crane;
+  }
+  .preset-tile:hover [data-motion="ken_burns"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="ken_burns"] .preset-subject {
+    animation-name: preset-ken-burns;
+  }
+  .preset-tile:hover [data-motion="punch_in"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="punch_in"] .preset-subject {
+    animation-name: preset-punch;
+  }
+  .preset-tile:hover [data-motion="spin"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="spin"] .preset-subject {
+    animation-name: preset-spin;
+    animation-timing-function: linear;
+  }
+  .preset-tile:hover [data-motion="float"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="float"] .preset-subject {
+    animation-name: preset-float;
+  }
+  .preset-tile:hover [data-motion="shake"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="shake"] .preset-subject {
+    animation-name: preset-shake;
+    animation-duration: 0.5s;
+  }
+  .preset-tile:hover [data-motion="overshoot"] .preset-subject,
+  .preset-tile:focus-visible [data-motion="overshoot"] .preset-subject {
+    animation-name: preset-pop;
+  }
+}
+
+/* Refus d'un geste : un petit « non » de la tête, une fois. */
+.refuse-shake {
+  animation: refuse-shake var(--dur-slow) var(--ease-out);
+}
+@keyframes refuse-shake {
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+
+@keyframes preset-fade {
+  0% {
+    opacity: 0;
+  }
+  55%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes preset-appear {
+  0%,
+  20% {
+    opacity: 0;
+  }
+  21%,
+  100% {
+    opacity: 1;
+  }
+}
+@keyframes preset-slide {
+  0% {
+    opacity: 0;
+    transform: translateY(60%);
+  }
+  55%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes preset-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+  55%,
+  100% {
+    transform: none;
+  }
+}
+@keyframes preset-zoom-in {
+  0% {
+    transform: none;
+  }
+  100% {
+    transform: scale(1.25);
+  }
+}
+@keyframes preset-zoom-out {
+  0% {
+    transform: scale(1.25);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes preset-push {
+  0% {
+    transform: none;
+  }
+  40%,
+  100% {
+    transform: scale(1.35);
+  }
+}
+@keyframes preset-pan-left {
+  0% {
+    transform: scale(1.2) translateX(8%);
+  }
+  100% {
+    transform: scale(1.2) translateX(-8%);
+  }
+}
+@keyframes preset-pan-right {
+  0% {
+    transform: scale(1.2) translateX(-8%);
+  }
+  100% {
+    transform: scale(1.2) translateX(8%);
+  }
+}
+@keyframes preset-tilt-up {
+  0% {
+    transform: scale(1.2) translateY(-8%);
+  }
+  100% {
+    transform: scale(1.2) translateY(8%);
+  }
+}
+@keyframes preset-tilt-down {
+  0% {
+    transform: scale(1.2) translateY(8%);
+  }
+  100% {
+    transform: scale(1.2) translateY(-8%);
+  }
+}
+@keyframes preset-crane {
+  0% {
+    transform: scale(1.1) translate(-6%, -6%);
+  }
+  100% {
+    transform: scale(1.25) translate(6%, 6%);
+  }
+}
+@keyframes preset-ken-burns {
+  0% {
+    transform: none;
+  }
+  100% {
+    transform: scale(1.2) translate(-5%, -4%);
+  }
+}
+@keyframes preset-punch {
+  0%,
+  30% {
+    transform: none;
+  }
+  34%,
+  100% {
+    transform: scale(1.3);
+  }
+}
+@keyframes preset-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes preset-float {
+  0%,
+  100% {
+    transform: translateY(12%);
+  }
+  50% {
+    transform: translateY(-12%);
+  }
+}
+@keyframes preset-shake {
+  0%,
+  100% {
+    transform: none;
+  }
+  25% {
+    transform: translate(-6%, 3%);
+  }
+  50% {
+    transform: translate(5%, -4%);
+  }
+  75% {
+    transform: translate(-3%, -2%);
+  }
+}

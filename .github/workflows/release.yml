@@ -1,0 +1,443 @@
+name: Release
+
+# Builds installables des 3 OS, signés pour l'updater, publiés avec le manifeste `latest.json`
+# (endpoint des mises à jour, knowledge/07) dans le dépôt PUBLIC `evanosm/bobine-releases`.
+#
+# Un seul fichier pour deux dépôts (docs/release/open-source.md) :
+# - `evanosm/bobine` (public, export de chaque version par scripts/export-public.sh) : chaque push sur `main`
+#   publie la version lue dans crates/app/tauri.conf.json. Les minutes des 3 OS y sont gratuites.
+# - `evanosm/bobine-dev` (privé) : jamais sur un push, seulement à la main, pour ne pas payer deux fois.
+# Le tag `v<version>` est créé dans bobine-releases (le dépôt public refuse les tags). Une version déjà
+# publiée n'est pas republiée : un push sans changement de version ne fait rien.
+#
+# Lancement manuel, toujours depuis `main` (le cache Rust d'une autre branche n'est relu par personne) :
+#   gh workflow run release.yml --ref main -f ref=dev-0.3.0                  # préchauffe le cache, ne publie rien
+#   gh workflow run release.yml --ref main -f ref=dev-0.3.0 -f publish=true  # publie (dépôt privé, secours)
+#
+# Secrets (liste complète et rôle : docs/release/open-source.md) :
+# - TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD : clé de l'updater (jamais dans le dépôt)
+# - RELEASES_TOKEN : jeton « fine-grained » limité à bobine-releases, Contents en lecture et écriture
+#   (le GITHUB_TOKEN ne peut pas écrire ailleurs)
+# - Signature du code (facultative : sans elle, installeurs non signés) : APPLE_CERTIFICATE (.p12 en base64),
+#   APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID,
+#   WINDOWS_CERTIFICATE (.pfx en base64), WINDOWS_CERTIFICATE_PASSWORD
+# - SATOSHI_WOFF2_B64_1 et _2 : police Satoshi en base64 coupé en deux, absente du dépôt public (licence
+#   ITF FFL) ; posés par scripts/satoshi-secrets.sh
+# Variables (lues à la compilation) : BOBINE_API_URL, BOBINE_SITE_URL, BOBINE_SUPABASE_URL,
+# BOBINE_SUPABASE_ANON_KEY, BOBINE_ENTITLEMENT_PUBLIC_KEY, BOBINE_POSTHOG_KEY, BOBINE_POSTHOG_HOST, et
+# BOBINE_FEEDBACK_URL (facultative : formulaire des retours, sinon une issue GitHub).
+#
+# Bêta : une version `0.4.0-beta.1` dans tauri.conf.json publie une préversion, vue par le seul canal bêta.
+#
+# Sécurité (dépôt public) : ni `pull_request` ni `pull_request_target` ici, aucun secret n'est donc jamais
+# exposé au code d'une pull request.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branche ou commit à compiler (vide = la branche lancée)
+        required: false
+        default: ""
+      publish:
+        description: Publier la version (sinon préchauffage du cache, sans rien publier)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+# Dépôt public des téléchargements et des mises à jour (lu aussi par l'app : BOBINE_RELEASE_REPO).
+env:
+  RELEASES_OWNER: evanosm
+  RELEASES_NAME: bobine-releases
+  RELEASES_REPO: evanosm/bobine-releases
+  CARGO_TERM_COLOR: always
+  FFMPEG_VERSION: "9.0"
+  # Sources compilées sur macOS : dernière version de la branche 9.0 (BtbN suit la même branche).
+  FFMPEG_MACOS_VERSION: "9.0.2"
+  # Empreinte de ui/src/assets/fonts/Satoshi-Variable.woff2 (fichier officiel, non modifié).
+  SATOSHI_SHA256: e739aff9b4d02c264341d6d4872edcda28e79373aeda936f659566a1cd3eb47f
+
+jobs:
+  # Version à publier, et si elle doit l'être : lue dans tauri.conf.json, comparée aux releases existantes.
+  prepare:
+    name: Version
+    # Dépôt privé : jamais sur un push (le contexte `env` n'est pas lisible ici, d'où le nom en dur).
+    if: github.event_name == 'workflow_dispatch' || github.repository == 'evanosm/bobine'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      publish: ${{ steps.version.outputs.publish }}
+      build: ${{ steps.version.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          sparse-checkout: crates/app/tauri.conf.json
+          sparse-checkout-cone-mode: false
+      - name: Version et décision
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PUBLISH_INPUT: ${{ inputs.publish }}
+          RUN_REF: ${{ github.ref }}
+        run: |
+          version="$(jq -r .version crates/app/tauri.conf.json)"
+          tag="v$version"
+          prerelease=false
+          case "$version" in *-*) prerelease=true ;; esac
+          publish=false
+          build=true
+          if [ "$EVENT" = push ] || [ "$PUBLISH_INPUT" = true ]; then publish=true; fi
+          if [ "$RUN_REF" != refs/heads/main ]; then
+            if [ "$publish" = true ]; then echo "::error::Publier se lance depuis main (-f ref=<branche>)"; exit 1; fi
+            echo "::notice::Préchauffage hors de main : cache relu par personne, rien à faire"
+            build=false
+          fi
+          # bobine-releases est public : le GITHUB_TOKEN suffit pour lire ses releases.
+          if [ "$publish" = true ] && gh release view "$tag" -R "$RELEASES_REPO" >/dev/null 2>&1; then
+            if [ "$EVENT" = push ]; then
+              echo "::notice::$tag est déjà publiée dans $RELEASES_REPO : rien à faire"
+              publish=false
+              build=false
+            else
+              echo "::error::$tag est déjà publiée dans $RELEASES_REPO : monter la version"
+              exit 1
+            fi
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "prerelease=$prerelease"
+            echo "publish=$publish"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, publication : $publish, compilation : $build"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - name: macOS Apple Silicon
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - name: Linux x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      # rust-toolchain.toml fixe la version : rustup l'installe au premier appel.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          # Tous les runs partent de `main` (job prepare) : leur cache est relu par les suivants.
+          key: release-${{ matrix.target }}
+
+      # Satoshi n'est pas dans le dépôt public (licence ITF FFL) : reconstituée depuis deux secrets
+      # (un secret fait 48 Ko au plus). Dans le dépôt privé, le fichier est déjà là.
+      - name: Police Satoshi
+        shell: bash
+        env:
+          SATOSHI_1: ${{ secrets.SATOSHI_WOFF2_B64_1 }}
+          SATOSHI_2: ${{ secrets.SATOSHI_WOFF2_B64_2 }}
+          PUBLISH: ${{ needs.prepare.outputs.publish }}
+        run: |
+          font=ui/src/assets/fonts/Satoshi-Variable.woff2
+          if [ ! -f "$font" ]; then
+            if [ -z "$SATOSHI_1" ] || [ -z "$SATOSHI_2" ]; then
+              if [ "$PUBLISH" = true ]; then
+                echo "::error::Secrets SATOSHI_WOFF2_B64_1 et _2 absents : la release aurait la police du système"
+                exit 1
+              fi
+              echo "::warning::Police Satoshi absente : build avec la police du système"
+              exit 0
+            fi
+            printf '%s%s' "$SATOSHI_1" "$SATOSHI_2" | base64 -d > "$font"
+          fi
+          sum="$(shasum -a 256 "$font" | cut -d' ' -f1)"
+          if [ "$sum" != "$SATOSHI_SHA256" ]; then
+            echo "::error::Empreinte de $font inattendue ($sum)"
+            exit 1
+          fi
+
+      # --- FFmpeg LGPL (jamais GPL dans l'app distribuée, knowledge/01) --------------------
+      - name: FFmpeg LGPL et LLVM (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts/setup-windows.ps1 -SkipWinget
+          "FFMPEG_DIR=$PWD\.deps\ffmpeg" >> $env:GITHUB_ENV
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+          "$PWD\.deps\ffmpeg\bin" >> $env:GITHUB_PATH
+
+      - name: Cache FFmpeg (macOS)
+        if: runner.os == 'macOS'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .deps/ffmpeg
+          key: ffmpeg-lgpl-macos-${{ env.FFMPEG_MACOS_VERSION }}-${{ hashFiles('scripts/build-ffmpeg-macos.sh') }}
+      - name: FFmpeg LGPL (macOS, compilé)
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkg-config
+          bash scripts/build-ffmpeg-macos.sh "$FFMPEG_MACOS_VERSION"
+          echo "FFMPEG_DIR=$PWD/.deps/ffmpeg" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$PWD/.deps/ffmpeg/lib/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Dépendances système et FFmpeg LGPL (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libasound2-dev libva-dev clang libclang-dev cmake patchelf xz-utils
+          # Build BtbN daté (jamais « latest ») et empreinte SHA-256 vérifiée avant extraction.
+          # FFmpeg prêt à l'emploi : on ne peut pas y poser --disable-network (macOS le compile lui-même).
+          build="autobuild-2026-11-22-12-36"
+          name="ffmpeg-n9.0.2-61-gd59078794d-linux64-lgpl-shared-${FFMPEG_VERSION}"
+          sha256="85a7a201639cd80a2948dd83d3fd7477ad321a4fca5fbf35b52eafab9806baca"
+          curl -fsSL "https://github.com/BtbN/FFmpeg-Builds/releases/download/$build/$name.tar.xz" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          echo "$sha256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz"
+          mkdir -p .deps && mv "$name" .deps/ffmpeg
+          echo "FFMPEG_DIR=$PWD/.deps/ffmpeg" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$PWD/.deps/ffmpeg/lib/pkgconfig" >> "$GITHUB_ENV"
+          # L'AppImage embarque les bibliothèques trouvées ici (linuxdeploy).
+          echo "LD_LIBRARY_PATH=$PWD/.deps/ffmpeg/lib" >> "$GITHUB_ENV"
+
+      - run: pnpm install --frozen-lockfile
+
+      # --- Passerelle MCP livrée avec l'app (Claude Desktop) ---------------------------------
+      - name: Passerelle bobine-mcp
+        shell: bash
+        run: |
+          cargo build -p bobine-mcp --release
+          mkdir -p crates/app/binaries
+          ext=""; [ "$RUNNER_OS" = "Windows" ] && ext=".exe"
+          cp "target/release/bobine-mcp$ext" "crates/app/binaries/bobine-mcp-${{ matrix.target }}$ext"
+
+      # Signature du code (V10) : seulement si les secrets existent. Sans eux, l'installeur est
+      # construit quand même, non signé (macOS : Gatekeeper le bloque ; Windows : SmartScreen).
+      - name: Signature et notarisation Apple (si configurées)
+        id: apple
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          # Seul le test de présence passe ici ; les secrets Apple ne sont donnés qu'à l'étape de build
+          # (Tauri refuse une variable APPLE_* vide : deux étapes de build, selon `signed`).
+          HAS_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          echo "signed=$HAS_CERTIFICATE" >> "$GITHUB_OUTPUT"
+          # Sans certificat : signature ad hoc de TOUT le bundle (« - »). Sans elle, seul le binaire
+          # porte la signature de l'éditeur de liens, le bundle n'est pas scellé et Gatekeeper dit
+          # « endommagée » (aucun moyen de l'ouvrir) au lieu de « développeur non vérifié ».
+          if [ "$HAS_CERTIFICATE" != "true" ]; then
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "::warning::Build macOS non notarisé (secrets APPLE_* absents) : signature ad hoc"
+          fi
+
+      - name: Certificat de signature Windows (si configuré)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_CERTIFICATE) {
+            Write-Output "::warning::Build Windows non signé (secret WINDOWS_CERTIFICATE absent)"
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "signing.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString $env:WINDOWS_CERTIFICATE_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfx
+          # Lu par release-config.py (bundle.windows.certificateThumbprint).
+          "WINDOWS_CERTIFICATE_THUMBPRINT=$($cert.Thumbprint)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Configuration de release
+        shell: bash
+        run: python scripts/release-config.py "$RELEASES_REPO"
+
+      # Préchauffage : même compilation que tauri-action (profil release, mêmes variables lues à la
+      # compilation), sans installeur ni publication.
+      - name: Préchauffage du cache (sans publication)
+        if: needs.prepare.outputs.publish != 'true'
+        shell: bash
+        env:
+          BOBINE_RELEASE_REPO: ${{ env.RELEASES_REPO }}
+          BOBINE_FEEDBACK_URL: ${{ vars.BOBINE_FEEDBACK_URL }}
+          BOBINE_API_URL: ${{ vars.BOBINE_API_URL }}
+          BOBINE_SITE_URL: ${{ vars.BOBINE_SITE_URL }}
+          BOBINE_SUPABASE_URL: ${{ vars.BOBINE_SUPABASE_URL }}
+          BOBINE_SUPABASE_ANON_KEY: ${{ vars.BOBINE_SUPABASE_ANON_KEY }}
+          BOBINE_ENTITLEMENT_PUBLIC_KEY: ${{ vars.BOBINE_ENTITLEMENT_PUBLIC_KEY }}
+          BOBINE_POSTHOG_KEY: ${{ vars.BOBINE_POSTHOG_KEY }}
+          BOBINE_POSTHOG_HOST: ${{ vars.BOBINE_POSTHOG_HOST }}
+        run: pnpm tauri build --config "$GITHUB_WORKSPACE/crates/app/tauri.release.conf.json" --no-bundle
+
+      # Notes de la release : titre, résumé et lignes « - Domaine : texte » des notes publiées par le site
+      # (https://genez.app/bobine/nouveautes.json, dépôt genez : déployer le site avant de pousser l'export)
+      # pour la version publiée (`v0.2.0-beta.1` prend les notes de 0.2.0), sinon une phrase neutre.
+      - name: Notes de la release
+        if: needs.prepare.outputs.publish == 'true'
+        id: notes
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          version="${TAG#v}"
+          version="${version%%-*}"
+          # Fichier plutôt que `<(curl …)` : sous le Bash de Windows, jq ne trouve pas toujours /proc/<pid>/fd.
+          notes_file="$RUNNER_TEMP/nouveautes.json"
+          curl -fsSL https://genez.app/bobine/nouveautes.json -o "$notes_file"
+          body="$(jq -r --arg v "$version" '
+            .versions[] | select(.version == $v)
+            | "\(.title)\n\n\(.summary)\n\n" + ([.items[] | "- \(.area) : \((.text[0:1] | ascii_downcase) + .text[1:])"] | join("\n"))
+          ' "$notes_file")"
+          if [ -z "$body" ]; then body="Corrections et améliorations."; fi
+          {
+            echo "body<<NOTES_EOF"
+            echo "$body"
+            echo "NOTES_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build, signature et publication
+        if: needs.prepare.outputs.publish == 'true' && (runner.os != 'macOS' || steps.apple.outputs.signed != 'true')
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          # Jeton qui peut écrire dans bobine-releases (le GITHUB_TOKEN se limite à ce dépôt-ci).
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Lus à la compilation (`option_env!`) : canal des mises à jour et retours des testeurs.
+          BOBINE_RELEASE_REPO: ${{ env.RELEASES_REPO }}
+          BOBINE_FEEDBACK_URL: ${{ vars.BOBINE_FEEDBACK_URL }}
+          # Compte et IA (V8) : sans eux, l'app publiée n'a ni connexion, ni agent, ni MCP.
+          BOBINE_API_URL: ${{ vars.BOBINE_API_URL }}
+          BOBINE_SITE_URL: ${{ vars.BOBINE_SITE_URL }}
+          BOBINE_SUPABASE_URL: ${{ vars.BOBINE_SUPABASE_URL }}
+          BOBINE_SUPABASE_ANON_KEY: ${{ vars.BOBINE_SUPABASE_ANON_KEY }}
+          BOBINE_ENTITLEMENT_PUBLIC_KEY: ${{ vars.BOBINE_ENTITLEMENT_PUBLIC_KEY }}
+          BOBINE_POSTHOG_KEY: ${{ vars.BOBINE_POSTHOG_KEY }}
+          BOBINE_POSTHOG_HOST: ${{ vars.BOBINE_POSTHOG_HOST }}
+        with:
+          owner: ${{ env.RELEASES_OWNER }}
+          repo: ${{ env.RELEASES_NAME }}
+          # Le commit de ce dépôt n'existe pas dans bobine-releases : le tag y part de sa branche main.
+          releaseCommitish: main
+          tauriScript: pnpm tauri
+          args: --config ${{ github.workspace }}/crates/app/tauri.release.conf.json
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: Bobine ${{ needs.prepare.outputs.tag }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          # `v0.2.0-beta.1` : préversion, ignorée par le canal stable (releases/latest).
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          # latest.json : version, notes, URL et signature par OS (fusionné entre les jobs).
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+      - name: Build, signature, notarisation et publication (macOS signé)
+        if: needs.prepare.outputs.publish == 'true' && runner.os == 'macOS' && steps.apple.outputs.signed == 'true'
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          # Jeton qui peut écrire dans bobine-releases (le GITHUB_TOKEN se limite à ce dépôt-ci).
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Lus à la compilation (`option_env!`) : canal des mises à jour et retours des testeurs.
+          BOBINE_RELEASE_REPO: ${{ env.RELEASES_REPO }}
+          BOBINE_FEEDBACK_URL: ${{ vars.BOBINE_FEEDBACK_URL }}
+          # Compte et IA (V8) : sans eux, l'app publiée n'a ni connexion, ni agent, ni MCP.
+          BOBINE_API_URL: ${{ vars.BOBINE_API_URL }}
+          BOBINE_SITE_URL: ${{ vars.BOBINE_SITE_URL }}
+          BOBINE_SUPABASE_URL: ${{ vars.BOBINE_SUPABASE_URL }}
+          BOBINE_SUPABASE_ANON_KEY: ${{ vars.BOBINE_SUPABASE_ANON_KEY }}
+          BOBINE_ENTITLEMENT_PUBLIC_KEY: ${{ vars.BOBINE_ENTITLEMENT_PUBLIC_KEY }}
+          BOBINE_POSTHOG_KEY: ${{ vars.BOBINE_POSTHOG_KEY }}
+          BOBINE_POSTHOG_HOST: ${{ vars.BOBINE_POSTHOG_HOST }}
+        with:
+          owner: ${{ env.RELEASES_OWNER }}
+          repo: ${{ env.RELEASES_NAME }}
+          # Le commit de ce dépôt n'existe pas dans bobine-releases : le tag y part de sa branche main.
+          releaseCommitish: main
+          tauriScript: pnpm tauri
+          args: --config ${{ github.workspace }}/crates/app/tauri.release.conf.json
+          tagName: ${{ needs.prepare.outputs.tag }}
+          releaseName: Bobine ${{ needs.prepare.outputs.tag }}
+          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseDraft: false
+          # `v0.2.0-beta.1` : préversion, ignorée par le canal stable (releases/latest).
+          prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
+          # latest.json : version, notes, URL et signature par OS (fusionné entre les jobs).
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+
+  # Canal bêta (V10) : la release fixe `beta-channel` porte le latest.json de la DERNIÈRE version,
+  # bêta ou stable. Les testeurs qui ont choisi la bêta (menu Fichier) la lisent.
+  beta-channel:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copier latest.json dans la release beta-channel
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_REPO: ${{ env.RELEASES_REPO }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release download "$TAG" --pattern latest.json --dir .
+          gh release view beta-channel >/dev/null 2>&1 || \
+            gh release create beta-channel --prerelease --title "Canal bêta" \
+              --notes "Manifeste des mises à jour du canal bêta. Ne pas supprimer."
+          gh release upload beta-channel latest.json --clobber
+
+  # Page du dépôt public : tableau des fichiers par système dans les notes de la release, et pour
+  # une version stable, README (cartes de téléchargement, nouveautés) régénéré depuis
+  # scripts/release-page/.
+  page:
+    needs: [prepare, build]
+    if: needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Notes et README de bobine-releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: scripts/release-page/publish.sh "$RELEASES_REPO" "$TAG"

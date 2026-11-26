@@ -1,0 +1,46 @@
+/* Panneau du plugin Repère : les couleurs viennent du thème de Bobine (événement `theme`). */
+:root {
+  color-scheme: dark light;
+  --bg: transparent;
+  --fg: #eee;
+  --muted: #999;
+  --raised: #333;
+  --accent: #d33;
+  --accent-fg: #fff;
+  --radius: 8px;
+}
+body {
+  margin: 0;
+  padding: 4px 16px 16px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 14px/1.4 -apple-system, "Segoe UI", sans-serif;
+}
+button {
+  width: 100%;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  background: var(--raised);
+  margin-bottom: 4px;
+}

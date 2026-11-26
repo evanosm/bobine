@@ -1,0 +1,200 @@
+import { describe, expect, it } from "vitest";
+import {
+  actionId,
+  asCall,
+  asCallError,
+  CallError,
+  checkEncodeAppend,
+  checkEncodeBegin,
+  checkEncodeSession,
+  checkFrames,
+  checkNativeCall,
+  checkNotify,
+  checkPermission,
+  checkTransaction,
+  failure,
+  rateLimiter,
+} from "./protocol";
+
+describe("protocole des plugins", () => {
+  it("n'accepte que des appels bien formés", () => {
+    expect(asCall({ bobine: 1, kind: "call", id: 3, method: "project.get" })).toMatchObject({
+      id: 3,
+      method: "project.get",
+    });
+    for (const bad of [
+      null,
+      "x",
+      { bobine: 2, kind: "call", id: 1, method: "a" },
+      { bobine: 1, kind: "call", id: 1.5, method: "a" },
+    ]) {
+      expect(asCall(bad)).toBeNull();
+    }
+  });
+
+  it("refuse une méthode sans la permission accordée à l'installation", () => {
+    expect(checkPermission("project.get", [{ type: "project_read" }])).toBe("project.get");
+    expect(() => checkPermission("project.dispatch", [{ type: "project_read" }])).toThrow(
+      CallError,
+    );
+    expect(() => checkPermission("fs.read", [])).toThrow(/unknown method/);
+    expect(checkPermission("ui.notify", [])).toBe("ui.notify");
+  });
+
+  it("refuse l'import de fichiers et de polices, comme pour Bob", () => {
+    const ok = { label: "Marqueur", commands: [{ type: "AddMarker", id: "m1", time: 0 }] };
+    expect(checkTransaction(ok).label).toBe("Marqueur");
+    for (const type of ["ImportMedia", "SetMediaInfo", "ImportFonts"]) {
+      expect(() => checkTransaction({ label: "x", commands: [{ type }] })).toThrow(/not available/);
+    }
+    expect(() => checkTransaction({ label: "", commands: [{ type: "AddMarker" }] })).toThrow();
+    expect(() => checkTransaction({ label: "x", commands: [] })).toThrow();
+    expect(() => checkTransaction({ label: "x", commands: [{}] })).toThrow(/type/);
+  });
+
+  it("borne les notifications et les appels par seconde", () => {
+    expect(checkNotify({ kind: "weird", text: "  Salut " })).toEqual({
+      kind: "info",
+      text: "Salut",
+    });
+    expect(() => checkNotify({ text: "" })).toThrow();
+    let t = 0;
+    const allow = rateLimiter(3, () => t);
+    expect([allow(), allow(), allow(), allow()]).toEqual([true, true, true, false]);
+    t = 1000;
+    expect(allow()).toBe(true);
+  });
+
+  it("donne au plugin un code d'erreur stable", () => {
+    expect(failure(7, new CallError("permission_denied", "no"))).toEqual({
+      bobine: 1,
+      kind: "result",
+      id: 7,
+      ok: false,
+      error: { code: "permission_denied", message: "no" },
+    });
+    expect(actionId("genez.hello", "mark")).toBe("plugin.genez.hello.mark");
+  });
+
+  it("réserve le programme natif et les images aux permissions accordées", () => {
+    expect(() => checkPermission("native.call", [{ type: "project_read" }])).toThrow(
+      /native_worker/,
+    );
+    expect(checkPermission("native.call", [{ type: "native_worker" }])).toBe("native.call");
+    expect(() => checkPermission("media.frames", [{ type: "native_worker" }])).toThrow(
+      /media_frames/,
+    );
+    expect(checkPermission("media.frames", [{ type: "media_frames" }])).toBe("media.frames");
+  });
+
+  it("borne le délai d'un appel natif et refuse un nom de méthode étrange", () => {
+    expect(checkNativeCall({ method: "luma", params: { a: 1 } })).toEqual({
+      method: "luma",
+      params: '{"a":1}',
+      timeout: 60,
+    });
+    expect(checkNativeCall({ method: "ping", timeout: 5000 }).timeout).toBe(600);
+    expect(checkNativeCall({ method: "ping", timeout: 0 }).timeout).toBe(1);
+    expect(checkNativeCall({ method: "ping" }).params).toBe("null");
+    for (const method of ["", "a b", "../x", "x".repeat(65), 3]) {
+      expect(() => checkNativeCall({ method })).toThrow(CallError);
+    }
+  });
+
+  it("demande des images d'un média ou d'un clip, taille et cadence bornées", () => {
+    expect(checkFrames({ clip: "c1", width: 4000, height: 90, format: "gray", fps: 99 })).toEqual({
+      media: null,
+      clip: "c1",
+      from: null,
+      to: null,
+      width: 1920,
+      height: 90,
+      format: "gray",
+      fps: 30,
+      every_frame: false,
+    });
+    expect(() => checkFrames({ width: 10, height: 10, format: "gray" })).toThrow(/either/);
+    expect(() =>
+      checkFrames({ media: "m", clip: "c", width: 10, height: 10, format: "gray" }),
+    ).toThrow(/either/);
+    expect(() => checkFrames({ media: "m", width: 10, height: 10, format: "png" })).toThrow(
+      /format/,
+    );
+    expect(() =>
+      checkFrames({ media: "m", from: -1, width: 10, height: 10, format: "rgba" }),
+    ).toThrow(/seconds/);
+    expect(() => checkFrames({ media: "m", width: 0.5, height: 10, format: "rgba" })).toThrow(
+      /width/,
+    );
+  });
+
+  it("rend chaque image d'un média avec every_frame, jamais d'un clip", () => {
+    const request = checkFrames({
+      media: "m",
+      from: 1,
+      to: 2,
+      width: 640,
+      height: 360,
+      format: "rgba",
+      fps: 12,
+      every_frame: true,
+    });
+    expect(request.every_frame).toBe(true);
+    expect(request.fps).toBeNull();
+    expect(() =>
+      checkFrames({ clip: "c", width: 10, height: 10, format: "rgba", every_frame: true }),
+    ).toThrow(/every_frame/);
+    expect(() =>
+      checkFrames({ media: "m", width: 10, height: 10, format: "rgba", every_frame: "yes" }),
+    ).toThrow(/every_frame/);
+  });
+
+  it("demande media:frames ET project:write pour un rendu", () => {
+    for (const method of [
+      "media.encode.begin",
+      "media.encode.append",
+      "media.encode.finish",
+      "media.encode.cancel",
+    ]) {
+      expect(() => checkPermission(method, [{ type: "media_frames" }])).toThrow(/project_write/);
+      expect(() => checkPermission(method, [{ type: "project_write" }])).toThrow(/media_frames/);
+      expect(checkPermission(method, [{ type: "media_frames" }, { type: "project_write" }])).toBe(
+        method,
+      );
+    }
+    expect(() => checkPermission("toString", [])).toThrow(/unknown method/);
+  });
+
+  it("borne la taille, la cadence et le nom d'un rendu", () => {
+    const fps = { num: 30000, den: 1001 };
+    expect(checkEncodeBegin({ width: 3840, height: 2160, fps, name: " Plan 4K " })).toEqual({
+      width: 3840,
+      height: 2160,
+      fps,
+      name: "Plan 4K",
+    });
+    const bad = [
+      { width: 3841, height: 2160, fps, name: "x" },
+      { width: 8194, height: 2160, fps, name: "x" },
+      { width: 8192, height: 8192, fps, name: "x" },
+      { width: 64, height: 64, fps: { num: 241, den: 1 }, name: "x" },
+      { width: 64, height: 64, fps: { num: 30, den: 0 }, name: "x" },
+      { width: 64, height: 64, fps, name: "  " },
+    ];
+    for (const params of bad) expect(() => checkEncodeBegin(params)).toThrow(CallError);
+    expect(checkEncodeAppend({ session: "01JABC", raw: "out/1.raw" })).toEqual({
+      session: "01JABC",
+      raw: "out/1.raw",
+    });
+    expect(() => checkEncodeAppend({ session: "../x", raw: "a.raw" })).toThrow(/session/);
+    expect(() => checkEncodeSession({})).toThrow(/session/);
+    expect(() => checkEncodeAppend({ session: "01JABC", raw: "" })).toThrow(/raw/);
+  });
+
+  it("transmet au plugin le code d'erreur d'une commande native", () => {
+    const timeout = asCallError({ code: "timeout", message: "no answer after 60 s" });
+    expect([timeout.code, timeout.message]).toEqual(["timeout", "no answer after 60 s"]);
+    expect(asCallError({ code: "Bad Code", message: "x" }).code).toBe("failed");
+    expect(asCallError(new Error("boom")).code).toBe("failed");
+  });
+});

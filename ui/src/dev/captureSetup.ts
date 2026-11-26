@@ -1,0 +1,331 @@
+import { runAction } from "../actions/registry";
+import { paletteOpen } from "../actions/useAppActions";
+import type { TourStep } from "../components/tour/steps";
+import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
+import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
+import {
+  drawerStore,
+  openPanel,
+  setAgentCollapsed,
+  showLibraryTab,
+  switchWorkspace,
+} from "../layout/store";
+import { leaveHome } from "../project/files";
+import { importPaths } from "../project/importFiles";
+import { activeSequence, projectStore } from "../project/useProject";
+import { mediaDragStore } from "../state/mediaDrag";
+import { whenMediaReady } from "../state/osDrop";
+import { selectClips } from "../state/selection";
+
+/**
+ * Développement seulement : `VITE_CAPTURE_MEDIA="a.mp4,b.wav" pnpm tauri dev` ouvre un montage
+ * prêt à capturer (médias importés, posés sur la timeline, premier clip sélectionné), sans
+ * simuler de clic. Passe par les mêmes chemins qu'un dépôt de fichiers de l'OS sur la timeline.
+ * `VITE_CAPTURE_THEME=light` impose un thème sans l'enregistrer (`main.tsx`).
+ */
+export async function captureSetup(list: string): Promise<void> {
+  leaveHome();
+  const paths = list
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const media = await whenMediaReady(await importPaths(paths));
+  await nextFrames(10);
+  const zone = document.querySelector("[data-timeline-drop]")?.getBoundingClientRect();
+  if (!zone || media.length === 0) return;
+  mediaDragStore.set({ media, x: zone.left + 8, y: zone.top + 48, dropped: true });
+  mediaDragStore.set(null);
+  await nextFrames(10);
+  const first = activeSequence(projectStore.get().project)?.tracks.find((t) => t.clips.length > 0)
+    ?.clips[0];
+  if (first) selectClips([first.id]);
+  // `VITE_CAPTURE_OPEN` : palette, panneau (`drawer:media`, onglet de la bibliothèque), agent
+  // (conversation flottante), layout (`workspace:export`), « Mes extensions » (`plugins`), onglet
+  // de plugin (`tab:plugin:<id>:<panneau>`). Plusieurs directives : séparées par des virgules.
+  for (const open of (import.meta.env.VITE_CAPTURE_OPEN ?? "").split(",")) await captureOpen(open);
+}
+
+async function captureOpen(open: string): Promise<void> {
+  if (open === "palette") paletteOpen.set(true);
+  if (open.startsWith("tab:")) showLibraryTab(open.slice(4));
+  // `install:<id>@<version>` : télécharge, vérifie et installe depuis la marketplace (essai sans clic).
+  if (open.startsWith("install:")) {
+    const [id = "", version = ""] = open.slice(8).split("@");
+    await fetchFromMarketplace(id, version);
+    await confirmInstall();
+  }
+  if (open === "plugins") runAction("plugins.manage");
+  // `run:<action>` : déclenche une action après la mise en place (essai d'un plugin sans clic).
+  if (open.startsWith("run:")) {
+    await nextFrames(60);
+    runAction(open.slice(4));
+  }
+  if (open.startsWith("drawer:")) openPanel(open.slice(7));
+  if (open === "agent") setAgentCollapsed(false);
+  if (open.startsWith("workspace:")) switchWorkspace(open.slice(10));
+  if (open.startsWith("tour")) await captureTour(open);
+  if (open === "sequence") await captureSequence();
+  if (open === "panels") await capturePanels();
+  if (open === "medias") await captureMedias();
+  if (open === "transition") await captureTransition();
+  // `textanim` : un titre animé (cascade) posé et sélectionné, réglages avancés de l'animateur ouverts.
+  if (open === "textanim") {
+    const { addText } = await import("../components/text/textActions");
+    const { writeSectionOpen } = await import("../components/ui/sectionMemory");
+    writeSectionOpen("inspector.text.animator.more", true);
+    selectClips([]);
+    addText(undefined, undefined, "cascadeUp");
+    await nextFrames(30);
+    const text = activeSequence(projectStore.get().project)
+      ?.tracks.flatMap((t) => t.clips)
+      .find((c) => c.source.type === "text");
+    if (text) selectClips([text.id]);
+    await nextFrames(30);
+    const easing = (await import("../i18n")).default.t("textAnimators.easing");
+    document
+      .querySelector(`[role="radiogroup"][aria-label="${easing}"]`)
+      ?.scrollIntoView({ block: "center" });
+  }
+  // `voice:clean` : nettoie la voix du clip sélectionné ; `voice:hold` : tient l'avant / après.
+  if (open.startsWith("voice:")) {
+    const { cleanVoice, holdRawVoice } = await import("../project/audioClean");
+    const { selectionStore } = await import("../state/selection");
+    const ids = new Set(selectionStore.get().clips);
+    const clips =
+      activeSequence(projectStore.get().project)
+        ?.tracks.flatMap((t) => t.clips)
+        .filter((c) => ids.has(c.id)) ?? [];
+    if (open === "voice:clean") await cleanVoice(clips, 0.6);
+    if (open === "voice:hold") holdRawVoice(true);
+  }
+  // Viewer détaché (0.3.3) : sa fenêtre s'ouvre sur l'autre écran s'il y en a un.
+  if (open.startsWith("viewer")) await detachViewer();
+  // `viewer:play` : lance aussi la lecture (images présentées dans la fenêtre détachée) ;
+  // `viewer:back` : puis rattache au bout de 3 s, en pleine lecture.
+  if (open === "viewer:play" || open === "viewer:back") runAction("playback.toggle");
+  if (open === "viewer:back") setTimeout(attachViewer, 3000);
+}
+
+/**
+ * `VITE_CAPTURE_OPEN=transition` (avec deux vidéos) : fondu sur la première coupe, sélectionné
+ * (poignées des bords), puis l'aperçu du bord droit glissé (fonctions du vrai geste), puis la
+ * transaction du relâchement. Titres de fenêtre `capture:<n>-<nom>` comme `medias`.
+ */
+export async function captureTransition(): Promise<void> {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const { addTransition } = await import("../project/retouch");
+  const { run } = await import("../project/dispatch");
+  const { selectTransition } = await import("../state/selection");
+  const { captureOverlayStore } = await import("./captureOverlay");
+  const { EMPTY_OVERLAY } = await import("../components/timeline/draw");
+  const { moveTransitionEdge, startTransitionEdge, transitionEdgeCommands, transitionTip } =
+    await import("../components/timeline/transitionEdge");
+  const win = getCurrentWindow();
+  let n = 0;
+  const show = async (name: string) => {
+    await nextFrames(30);
+    n += 1;
+    await win.setTitle(`capture:${String(n).padStart(2, "0")}-${name}`);
+    await new Promise((r) => setTimeout(r, 3000));
+  };
+  const videoTrack = () =>
+    activeSequence(projectStore.get().project)?.tracks.find(
+      (t) => t.kind === "video" && t.clips.length > 1,
+    );
+  const left = videoTrack()?.clips[0];
+  if (!left || !(await addTransition(left.id, "crossfade", 1))) return;
+  await nextFrames(10);
+  const track = videoTrack();
+  const tr = track?.transitions?.[0];
+  const fps = activeSequence(projectStore.get().project)?.fps;
+  if (!track || !tr || !fps) return;
+  const d = startTransitionEdge(track, tr.id, "end", 0);
+  if (!d) return;
+  // Vue rapprochée sur la coupe : la transition fait une centaine de pixels.
+  const { setView } = await import("../components/timeline/viewState");
+  setView((v) => ({ ...v, pxPerSecond: 120, scrollX: Math.max(0, d.cut - 5) }));
+  selectClips([]);
+  selectTransition(tr.id);
+  await show("transition-selectionnee");
+  // Bord droit tiré de 1 s vers la droite : 3 s prévues (aperçu seul, rien n'est envoyé).
+  const seconds = moveTransitionEdge(d, 100, d.cut + d.origin / 2 + 1, fps);
+  captureOverlayStore.set({
+    ...EMPTY_OVERLAY,
+    transitionDrag: { id: tr.id, seconds, label: transitionTip(seconds, fps) },
+  });
+  await show("transition-bord-glisse");
+  captureOverlayStore.set(null);
+  await run("history.transitionParams", transitionEdgeCommands(d));
+  await show("transition-relachee");
+  await win.setTitle("capture:fin");
+}
+
+/**
+ * `VITE_CAPTURE_OPEN=medias` (avec un DOSSIER dans `VITE_CAPTURE_MEDIA`) : panneau Médias en
+ * liste, regroupé par dossier, puis filtré (vidéo, puis vidéo verticale).
+ */
+export async function captureMedias(): Promise<void> {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const { filtersStore, groupedStore } = await import("../components/media/MediaPanel");
+  const { NO_FILTERS } = await import("../components/media/mediaList");
+  const win = getCurrentWindow();
+  let n = 0;
+  const show = async (name: string) => {
+    await nextFrames(30);
+    n += 1;
+    await win.setTitle(`capture:${String(n).padStart(2, "0")}-${name}`);
+    await new Promise((r) => setTimeout(r, 2500));
+  };
+  selectClips([]);
+  showLibraryTab("media");
+  await show("medias-liste");
+  groupedStore.set(true);
+  await show("medias-dossiers");
+  filtersStore.set({ ...NO_FILTERS, kind: "video" });
+  await show("medias-filtre-video");
+  filtersStore.set({ ...NO_FILTERS, kind: "video", orientation: "portrait" });
+  await show("medias-filtre-verticale");
+  await win.setTitle("capture:fin");
+}
+
+/**
+ * `VITE_CAPTURE_OPEN=panels` : audit des panneaux de réglage (Inspector chargé d'animation,
+ * Transitions, texte), titre de
+ * fenêtre `capture:<n>-<nom>` comme `sequence`. Le compte « Pro » n'existe qu'en mémoire.
+ */
+export async function capturePanels(): Promise<void> {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const { addText } = await import("../components/text/textActions");
+  const win = getCurrentWindow();
+  let n = 0;
+  const show = async (name: string, hold = 2500) => {
+    await nextFrames(30);
+    n += 1;
+    await win.setTitle(`capture:${String(n).padStart(2, "0")}-${name}`);
+    await new Promise((r) => setTimeout(r, hold));
+  };
+  const clips = () =>
+    activeSequence(projectStore.get().project)?.tracks.flatMap((t) => t.clips) ?? [];
+  const video = clips()[0];
+  if (!video) return;
+  switchWorkspace("editing");
+  selectClips([video.id]);
+  await show("inspector-nu");
+  const { run } = await import("../project/dispatch");
+  await run("history.setProp", [
+    { type: "SetKeyframe", clip: video.id, prop: "scale", time: 0, value: 1, easing: null },
+    {
+      type: "SetKeyframe",
+      clip: video.id,
+      prop: "scale",
+      time: 2 * 705_600_000,
+      value: 1.2,
+      easing: null,
+    },
+  ]);
+  selectClips([video.id]);
+  await show("inspector-animation");
+  showLibraryTab("transitions");
+  await show("bibliotheque-transitions");
+  drawerStore.set(null);
+  switchWorkspace("editing");
+  addText();
+  await nextFrames(20);
+  await show("inspector-texte");
+  selectClips([video.id]);
+  await win.setTitle("capture:fin");
+}
+
+function nextFrames(count: number): Promise<void> {
+  return new Promise((resolve) => {
+    const step = (left: number) =>
+      left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1));
+    step(count);
+  });
+}
+
+/**
+ * `VITE_CAPTURE_OPEN=tour` (ou `tour:export`…), avec `VITE_CAPTURE_MEDIA` : lance la découverte
+ * (V9) sur le montage préparé, à l'étape demandée.
+ */
+export async function captureTour(open: string): Promise<void> {
+  const tour = await import("../components/tour/tour");
+  tour.startTour();
+  const step = open.split(":")[1] as TourStep | undefined;
+  // `apply` : la vraie suppression des silences, qui produit l'étape d'elle-même.
+  if (step === "apply") {
+    await tour.tourRemoveSilences();
+    return;
+  }
+  const current = tour.tourStore.get();
+  if (step && current) tour.tourStore.set({ ...current, step, from: null });
+}
+
+/**
+ * `VITE_CAPTURE_OPEN=sequence` : audit visuel sans clic. L'app enchaîne les écrans (accueil,
+ * montage, palette, tiroirs, layouts, découverte), en sombre puis en clair, et annonce chacun
+ * dans le titre de la fenêtre (`capture:<n>-<nom>`). Un script capture la fenêtre à chaque
+ * changement de titre. `capture:resize` laisse le temps de redimensionner la fenêtre ; le cycle
+ * recommence ensuite à la nouvelle taille.
+ */
+export async function captureSequence(): Promise<void> {
+  const { getCurrentWindow } = await import("@tauri-apps/api/window");
+  const { setTheme } = await import("../styles/theme");
+  const { homeStore } = await import("../state/home");
+  const { tourStore } = await import("../components/tour/tour");
+  const { startState } = await import("../components/tour/steps");
+  const win = getCurrentWindow();
+  let n = 0;
+  const show = async (name: string, hold = 2500) => {
+    await nextFrames(30);
+    n += 1;
+    await win.setTitle(`capture:${String(n).padStart(2, "0")}-${name}`);
+    await new Promise((r) => setTimeout(r, hold));
+  };
+  const reset = () => {
+    paletteOpen.set(false);
+    drawerStore.set(null);
+    tourStore.set(null);
+  };
+  const cycle = async (label: string) => {
+    for (const theme of ["dark", "light"] as const) {
+      setTheme(theme);
+      const tag = `${label}-${theme}`;
+      reset();
+      homeStore.set(true);
+      await show(`${tag}-accueil`);
+      leaveHome();
+      switchWorkspace("editing");
+      await show(`${tag}-montage`);
+      const first = activeSequence(projectStore.get().project)?.tracks.find(
+        (t) => t.clips.length > 0,
+      )?.clips[0];
+      if (first) selectClips([first.id]);
+      await show(`${tag}-montage-selection`);
+      selectClips([]);
+      paletteOpen.set(true);
+      await show(`${tag}-palette`);
+      paletteOpen.set(false);
+      setAgentCollapsed(false);
+      await show(`${tag}-agent`);
+      setAgentCollapsed(true);
+      for (const drawer of ["media", "text", "transcript", "transitions"]) {
+        showLibraryTab(drawer);
+        await show(`${tag}-bibliotheque-${drawer}`);
+      }
+      drawerStore.set(null);
+      for (const workspace of ["export"]) {
+        switchWorkspace(workspace);
+        await show(`${tag}-layout-${workspace}`);
+      }
+      switchWorkspace("editing");
+      tourStore.set({ ...startState("manual"), interview: null });
+      await show(`${tag}-decouverte`);
+      tourStore.set(null);
+    }
+  };
+  await cycle("large");
+  await show("resize", 6000);
+  await cycle("etroit");
+  await win.setTitle("capture:fin");
+}

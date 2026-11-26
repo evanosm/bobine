@@ -1,0 +1,433 @@
+import { type AgentProgress, type ChatTurn, commands, events } from "../../bindings";
+import i18n, { tk } from "../../i18n";
+import { warnConfigNotSaved } from "../../lib/ipc";
+import { createStore, newId } from "../../lib/store";
+import { track } from "../../lib/track";
+import { activeCommands, applyProposal, proposalStore } from "../../project/proposal";
+import { projectStore } from "../../project/useProject";
+import { selectionStore } from "../../state/selection";
+import { loadAccount, loadUsage } from "../account/account";
+import {
+  agentDraft,
+  agentStore,
+  aiSettingsOpen,
+  aiSettingsStore,
+  formatCost,
+  isFailure,
+  readLabel,
+  replayCommands,
+  showProposal,
+} from "./agent";
+import {
+  chipsStore,
+  clearChips,
+  dismissedSelection,
+  referencesToSend,
+  selectionChip,
+} from "./context";
+import { cursorRead, cursorThinking, hideCursor } from "./cursor";
+
+/**
+ * Conversation suivie avec l'agent (V2, knowledge/12 « Sidebar agent ») : un fil par projet,
+ * gardé dans un journal local (`conversations/<projet>.json`, dossier de données de l'app).
+ * Une relance (« et baisse aussi la voix ») envoie les échanges précédents et la proposition en
+ * cours : la nouvelle proposition la remplace. « Nouvelle conversation » repart d'un contexte
+ * vide. Texte et étapes arrivent au fil de l'eau (événement `AgentProgressEvent`).
+ */
+export type ChatStep = { tool: string; input: string; result: string; ok: boolean };
+
+export type ProposalStatus = "pending" | "applied" | "cancelled" | "replaced";
+
+export type ChatMessage =
+  | { id: string; role: "user"; text: string; chips: string[] }
+  | {
+      id: string;
+      role: "agent";
+      text: string;
+      steps: ChatStep[];
+      /** L'agent travaille encore sur cette réponse. */
+      streaming: boolean;
+      error: boolean;
+      /** Détail technique d'une erreur, replié sous le message. */
+      detail?: string | undefined;
+      /** Demande à renvoyer par « Réessayer » (erreur réseau ou du fournisseur). */
+      retry?: string | undefined;
+      /** Quota et packs vides (402 du proxy) : le message propose les offres, rien n'est bloqué. */
+      quota?: boolean | undefined;
+      proposal: { label: string; count: number; status: ProposalStatus } | null;
+      cost: string | null;
+    };
+
+export type Conversation = { id: string; createdAt: number; messages: ChatMessage[] };
+
+export type ConversationsState = {
+  /** Fichier du projet (vide : projet jamais enregistré). */
+  project: string;
+  /** Du plus ancien au plus récent ; la dernière est la conversation courante. */
+  list: Conversation[];
+};
+
+const FILE_VERSION = 1;
+/** Conversations gardées par projet. */
+const MAX_CONVERSATIONS = 30;
+/** Échanges précédents renvoyés au modèle (taille du contexte bornée). */
+const MAX_HISTORY = 8;
+
+function emptyConversation(): Conversation {
+  return { id: newId(), createdAt: Date.now(), messages: [] };
+}
+
+export const conversationsStore = createStore<ConversationsState>({
+  project: "",
+  list: [emptyConversation()],
+});
+
+/** Texte en cours de saisie dans le champ de l'agent (la dictée y écrit aussi). */
+export const inputStore = createStore("");
+
+export function currentConversation(state = conversationsStore.get()): Conversation {
+  return state.list.at(-1) ?? emptyConversation();
+}
+
+function updateCurrent(change: (c: Conversation) => Conversation): void {
+  conversationsStore.set((s) => {
+    const current = currentConversation(s);
+    return { ...s, list: [...s.list.slice(0, -1), change(current)] };
+  });
+}
+
+function updateMessage(id: string, change: (m: ChatMessage) => ChatMessage): void {
+  conversationsStore.set((s) => ({
+    ...s,
+    list: s.list.map((c) => ({
+      ...c,
+      messages: c.messages.map((m) => (m.id === id ? change(m) : m)),
+    })),
+  }));
+}
+
+/** Titre d'une conversation : sa première demande. */
+export function conversationTitle(c: Conversation): string {
+  const first = c.messages.find((m) => m.role === "user");
+  return first?.text.slice(0, 60) || tk("agentSidebar.emptyConversation");
+}
+
+/** Ce qu'est devenue une proposition, en texte pour le modèle (historique). */
+const STATUS_TEXT: Record<ProposalStatus, string> = {
+  pending: "still in preview, not applied",
+  applied: "applied by the user",
+  cancelled: "cancelled by the user",
+  replaced: "replaced by a later proposal",
+};
+
+/** Échanges terminés de la conversation, en texte simple pour le modèle. Fonction pure. */
+export function historyOf(messages: ChatMessage[], max = MAX_HISTORY): ChatTurn[] {
+  const turns: ChatTurn[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const user = messages[i];
+    const agent = messages[i + 1];
+    if (user?.role !== "user" || agent?.role !== "agent" || agent.streaming) continue;
+    const proposal = agent.proposal
+      ? ` [Proposed transaction "${agent.proposal.label}" (${agent.proposal.count} commands): ${STATUS_TEXT[agent.proposal.status]}]`
+      : "";
+    turns.push({ user: user.text, assistant: `${agent.text}${proposal}`.trim() || "(no answer)" });
+  }
+  return turns.slice(-max);
+}
+
+// --- Journal local ----------------------------------------------------------------------------
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSave(): void {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const { project, list } = conversationsStore.get();
+    // Les messages encore en cours ne sont pas écrits à moitié : on attend la fin.
+    const kept = list.filter((c) => c.messages.length > 0).slice(-MAX_CONVERSATIONS);
+    const content = JSON.stringify({ version: FILE_VERSION, conversations: kept });
+    void commands.saveConversations(project, content).catch(warnConfigNotSaved);
+  }, 500);
+}
+
+/** Lit un fichier de conversations ; abîmé ou inconnu : aucune conversation. */
+export function parseConversations(text: string | null): Conversation[] {
+  if (!text) return [];
+  try {
+    const raw = JSON.parse(text) as { version?: number; conversations?: Conversation[] };
+    if (raw.version !== FILE_VERSION || !Array.isArray(raw.conversations)) return [];
+    return raw.conversations.filter((c) => typeof c.id === "string" && Array.isArray(c.messages));
+  } catch {
+    return [];
+  }
+}
+
+async function loadFor(project: string): Promise<void> {
+  const text = await commands.loadConversations(project).catch(() => null);
+  const saved = parseConversations(text);
+  // L'historique reprend, mais on repart d'une conversation vide (contexte propre).
+  conversationsStore.set({ project, list: [...saved, emptyConversation()] });
+}
+
+export function newConversation(): void {
+  if (currentConversation().messages.length === 0) return;
+  conversationsStore.set((s) => ({ ...s, list: [...s.list, emptyConversation()] }));
+  scheduleSave();
+}
+
+/** Reprend une conversation de l'historique (elle redevient la courante). */
+export function openConversation(id: string): void {
+  conversationsStore.set((s) => {
+    const found = s.list.find((c) => c.id === id);
+    if (!found) return s;
+    const others = s.list.filter((c) => c.id !== id && c.messages.length > 0);
+    return { ...s, list: [...others, found] };
+  });
+}
+
+// --- Envoi ------------------------------------------------------------------------------------
+
+/** Message de l'agent en cours (les étapes en streaming s'y ajoutent). */
+let streamingId: string | null = null;
+
+function onProgress(progress: AgentProgress): void {
+  const id = streamingId;
+  if (!id) return;
+  if (progress.type === "text") {
+    updateMessage(id, (m) =>
+      m.role === "agent"
+        ? { ...m, text: m.text ? `${m.text}\n${progress.text}` : progress.text }
+        : m,
+    );
+  } else if (progress.type === "step") {
+    const step: ChatStep = {
+      tool: progress.tool,
+      input: progress.input,
+      result: progress.result,
+      ok: progress.ok,
+    };
+    updateMessage(id, (m) => (m.role === "agent" ? { ...m, steps: [...m.steps, step] } : m));
+    if (progress.targets.length > 0) cursorRead(progress.targets, readLabel(progress.tool));
+  }
+}
+
+/** La proposition de l'agent en prévisualisation, pour une relance. */
+function pendingAgentProposal() {
+  const proposal = proposalStore.get();
+  if (!proposal?.messageId) return null;
+  return { label: proposal.label, origin: proposal.origin, commands: activeCommands(proposal) };
+}
+
+/**
+ * Envoie une demande à l'agent avec les puces de contexte et la conversation. Renvoie `true`
+ * si elle est partie (la palette peut se fermer).
+ */
+export async function sendToAgent(prompt: string): Promise<boolean> {
+  const text = prompt.trim();
+  if (!text || agentStore.get().running) return false;
+  const project = projectStore.get().project;
+  const selection = selectionChip(selectionStore.get(), project);
+  const shownSelection = selection && dismissedSelection.get() !== selection.key ? selection : null;
+  const chips = chipsStore.get();
+  const references = referencesToSend(chips, shownSelection);
+  const history = historyOf(currentConversation().messages);
+  const pending = pendingAgentProposal();
+
+  const userMessage: ChatMessage = {
+    id: newId(),
+    role: "user",
+    text,
+    chips: [...chips, ...(shownSelection ? [shownSelection] : [])].map((c) => c.label),
+  };
+  const agentId = newId();
+  const agentMessage: ChatMessage = {
+    id: agentId,
+    role: "agent",
+    text: "",
+    steps: [],
+    streaming: true,
+    error: false,
+    proposal: null,
+    cost: null,
+  };
+  updateCurrent((c) => ({ ...c, messages: [...c.messages, userMessage, agentMessage] }));
+  clearChips();
+  inputStore.set("");
+  streamingId = agentId;
+  agentStore.set({ running: true, prompt: text, cancelled: false });
+  cursorThinking();
+
+  try {
+    const outcome = await commands.askAgent({
+      prompt: text,
+      language: i18n.language,
+      references,
+      history,
+      pending,
+    });
+    if (agentStore.get().cancelled) {
+      finish(agentId, tk("agent.errors.cancelled"), true);
+      return true;
+    }
+    const cost = formatCost(outcome);
+    const proposal = outcome.proposal;
+    updateMessage(agentId, (m) =>
+      m.role === "agent"
+        ? {
+            ...m,
+            text: outcome.message || (proposal ? "" : tk("agent.noProposal")),
+            streaming: false,
+            cost,
+            proposal: proposal
+              ? {
+                  label: proposal.transaction.label || text,
+                  count: proposal.transaction.commands.length,
+                  status: "pending",
+                }
+              : null,
+          }
+        : m,
+    );
+    if (proposal) {
+      // L'ancienne proposition de l'agent, encore en prévisualisation, est remplacée.
+      const previous = proposalStore.get()?.messageId;
+      if (previous) setProposalStatus(previous, "replaced");
+      const list = proposal.transaction.commands;
+      showProposal({
+        label: proposal.transaction.label || text,
+        list,
+        diff: proposal.diff,
+        cost,
+        messageId: agentId,
+        reformulate: () => agentDraft.set({ open: true, text }),
+        // Appliquée ou annulée ; « remplacée » a déjà été notée si une relance l'a remplacée.
+        onResolved: (applied) =>
+          setProposalStatusIfPending(agentId, applied ? "applied" : "cancelled"),
+      });
+      replayCommands(list);
+      if (aiSettingsStore.get()?.auto_apply) void applyProposal();
+    } else {
+      hideCursor();
+    }
+    return true;
+  } catch (error) {
+    hideCursor();
+    if (agentStore.get().cancelled || (isFailure(error) && error.code === "cancelled")) {
+      finish(agentId, tk("agent.errors.cancelled"), true);
+      return true;
+    }
+    const failure = describeFailure(error);
+    if (failure.quota) {
+      track("quota_reached", { source: "agent" });
+      track("paywall_shown", { source: "agent" });
+      void loadUsage();
+    }
+    // Session oubliée par Rust (refusée au renouvellement) : la sidebar repasse sur « Se connecter ».
+    if (isFailure(error) && error.code === "sign_in_required") void loadAccount();
+    updateMessage(agentId, (m) =>
+      m.role === "agent"
+        ? {
+            ...m,
+            text: failure.text,
+            detail: failure.detail,
+            retry: failure.retryable ? text : undefined,
+            quota: failure.quota || undefined,
+            streaming: false,
+            error: true,
+          }
+        : m,
+    );
+    // La demande revient dans le champ, avec ses puces, pour la corriger ou la renvoyer.
+    if (!inputStore.get().trim()) inputStore.set(text);
+    if (chipsStore.get().length === 0) chipsStore.set(chips);
+    if (isFailure(error) && (error.code === "missing_key" || error.code === "missing_model"))
+      aiSettingsOpen.set(true);
+    return false;
+  } finally {
+    streamingId = null;
+    agentStore.set((s) => ({ ...s, running: false }));
+    scheduleSave();
+  }
+}
+
+/**
+ * Message lisible d'un échec de l'agent : une phrase simple, le détail technique à part, et
+ * « Réessayer » seulement quand renvoyer la même demande peut réussir (réseau, fournisseur).
+ */
+export function describeFailure(error: unknown): {
+  text: string;
+  detail: string | undefined;
+  retryable: boolean;
+  quota: boolean;
+} {
+  if (isFailure(error)) {
+    const retryable = error.code === "network" || error.code === "provider";
+    return {
+      text: tk(`agent.errors.${error.code}`),
+      detail: retryable && error.detail ? error.detail : undefined,
+      retryable,
+      quota: error.code === "quota_exceeded",
+    };
+  }
+  return {
+    text: tk("agent.errors.unexpected"),
+    detail: errorText(error),
+    retryable: true,
+    quota: false,
+  };
+}
+
+function errorText(error: unknown): string | undefined {
+  if (typeof error === "string") return error || undefined;
+  if (error instanceof Error) return error.message || undefined;
+  try {
+    return JSON.stringify(error)?.slice(0, 300);
+  } catch {
+    return undefined;
+  }
+}
+
+function finish(id: string, text: string, error: boolean): void {
+  updateMessage(id, (m) => (m.role === "agent" ? { ...m, text, streaming: false, error } : m));
+}
+
+function setProposalStatus(id: string, status: ProposalStatus): void {
+  updateMessage(id, (m) =>
+    m.role === "agent" && m.proposal ? { ...m, proposal: { ...m.proposal, status } } : m,
+  );
+  scheduleSave();
+}
+
+function setProposalStatusIfPending(id: string, status: ProposalStatus): void {
+  updateMessage(id, (m) =>
+    m.role === "agent" && m.proposal?.status === "pending"
+      ? { ...m, proposal: { ...m.proposal, status } }
+      : m,
+  );
+  scheduleSave();
+}
+
+let started = false;
+
+/** Étapes en streaming ; conversations rechargées quand le fichier du projet change. */
+export function startConversationSync(): void {
+  if (started) return;
+  started = true;
+  void events.agentProgressEvent.listen((e) => onProgress(e.payload.progress));
+  let project: string | null = null;
+  const follow = () => {
+    const file = projectStore.get().status?.file ?? "";
+    if (file === project) return;
+    const wasUntitled = project === "";
+    project = file;
+    // Un projet jamais enregistré qu'on enregistre garde sa conversation.
+    if (wasUntitled && currentConversation().messages.length > 0) {
+      conversationsStore.set((s) => ({ ...s, project: file }));
+      scheduleSave();
+      return;
+    }
+    void loadFor(file);
+  };
+  follow();
+  projectStore.subscribe(follow);
+}

@@ -1,0 +1,500 @@
+//! Extensions installées, sur le disque : `<racine>/<id>/<version>/` (les fichiers du paquet) et
+//! `<racine>/extensions.json` (ce qui est installé, activé, et les permissions accordées).
+//!
+//! La vérification de la signature est faite par l'app AVANT `install` (seul le mode
+//! développeur installe un paquet non signé). Ici : écrire, lister, activer, désinstaller.
+
+use crate::error::ExtError;
+use crate::manifest::{ExtensionKind, Localized, Manifest, Permission};
+use crate::package::Package;
+use crate::skill::{MAX_ACTIVE_SKILLS, parse_skill};
+use crate::theme::Theme;
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::path::{Path, PathBuf};
+
+const STATE_FILE: &str = "extensions.json";
+
+/// D'où vient une extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Source {
+    /// Signée, téléchargée depuis la marketplace.
+    Marketplace,
+    /// Signée, installée depuis un fichier `.bobine-ext`.
+    File,
+    /// Mode développeur : lue dans ce dossier à chaque chargement, jamais copiée, non signée.
+    Dev { path: String },
+}
+
+/// Une extension installée, telle que l'UI la montre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct Installed {
+    pub id: String,
+    pub kind: ExtensionKind,
+    pub version: String,
+    pub name: Localized,
+    #[serde(default)]
+    pub description: Localized,
+    #[serde(default)]
+    pub author: String,
+    pub enabled: bool,
+    pub source: Source,
+    /// Permissions accordées à l'installation (celles du manifeste installé).
+    pub permissions: Vec<Permission>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct State {
+    installed: Vec<Installed>,
+}
+
+/// Le registre, à la racine donnée (`<données>/extensions`).
+pub struct Registry {
+    root: PathBuf,
+}
+
+impl Registry {
+    pub fn new(root: impl Into<PathBuf>) -> Registry {
+        Registry { root: root.into() }
+    }
+
+    pub fn list(&self) -> Result<Vec<Installed>, ExtError> {
+        Ok(self.read_state()?.installed)
+    }
+
+    /// Permissions que la version `manifest` demande EN PLUS de celles déjà accordées : l'UI les
+    /// redemande avant une mise à jour. Toutes, si l'extension n'est pas installée.
+    pub fn new_permissions(&self, manifest: &Manifest) -> Result<Vec<Permission>, ExtError> {
+        let state = self.read_state()?;
+        let granted = state
+            .installed
+            .iter()
+            .find(|e| e.id == manifest.id)
+            .map(|e| e.permissions.clone())
+            .unwrap_or_default();
+        Ok(manifest
+            .typed_permissions()
+            .into_iter()
+            .filter(|p| !granted.contains(p))
+            .collect())
+    }
+
+    /// Installe (ou met à jour) un paquet. Une mise à jour garde l'état activé ; une nouvelle
+    /// extension est activée (on l'installe pour s'en servir), et un thème activé désactive les
+    /// autres thèmes.
+    pub fn install(&self, package: &Package, source: Source) -> Result<Installed, ExtError> {
+        let m = &package.manifest;
+        if !matches!(source, Source::Dev { .. }) {
+            self.write_files(package)?;
+        }
+        let mut state = self.read_state()?;
+        let previous = state.installed.iter().position(|e| e.id == m.id);
+        let enabled = previous.is_none_or(|i| state.installed[i].enabled);
+        let entry = Installed {
+            id: m.id.clone(),
+            kind: m.kind,
+            version: m.version.clone(),
+            name: m.name.clone(),
+            description: m.description.clone(),
+            author: m.author.clone(),
+            enabled,
+            source,
+            permissions: m.typed_permissions(),
+        };
+        match previous {
+            Some(i) => state.installed[i] = entry.clone(),
+            None => state.installed.push(entry.clone()),
+        }
+        if entry.enabled {
+            enforce_exclusive(&mut state, &entry.id, entry.kind);
+        }
+        self.write_state(&state)?;
+        Ok(entry)
+    }
+
+    pub fn set_enabled(&self, id: &str, enabled: bool) -> Result<(), ExtError> {
+        let mut state = self.read_state()?;
+        let index = position(&state, id)?;
+        let kind = state.installed[index].kind;
+        if enabled && kind == ExtensionKind::Skill {
+            let active = state
+                .installed
+                .iter()
+                .filter(|e| e.kind == ExtensionKind::Skill && e.enabled && e.id != id)
+                .count();
+            if active >= MAX_ACTIVE_SKILLS {
+                return Err(ExtError::invalid(
+                    "skill",
+                    "five skills at most can be active",
+                ));
+            }
+        }
+        state.installed[index].enabled = enabled;
+        if enabled {
+            enforce_exclusive(&mut state, id, kind);
+        }
+        self.write_state(&state)
+    }
+
+    pub fn uninstall(&self, id: &str) -> Result<(), ExtError> {
+        let mut state = self.read_state()?;
+        let index = position(&state, id)?;
+        let entry = state.installed.remove(index);
+        if !matches!(entry.source, Source::Dev { .. }) {
+            let dir = self.root.join(&entry.id);
+            if dir.exists() {
+                std::fs::remove_dir_all(&dir).map_err(ExtError::io)?;
+            }
+        }
+        self.write_state(&state)
+    }
+
+    /// Le dossier des fichiers d'une extension installée (dossier source en mode développeur).
+    pub fn dir_of(&self, id: &str) -> Result<PathBuf, ExtError> {
+        let state = self.read_state()?;
+        let entry = &state.installed[position(&state, id)?];
+        Ok(match &entry.source {
+            Source::Dev { path } => PathBuf::from(path),
+            _ => self.root.join(&entry.id).join(&entry.version),
+        })
+    }
+
+    /// Relit le paquet installé (validé à nouveau : le disque peut avoir changé).
+    pub fn package(&self, id: &str) -> Result<Package, ExtError> {
+        Package::from_dir(&self.dir_of(id)?)
+    }
+
+    /// Ce qu'il faut pour servir un plugin à son iframe : son dossier et son manifeste (validé
+    /// contre la liste de ses fichiers, sans les lire), s'il est installé ET activé.
+    pub fn enabled_plugin(&self, id: &str) -> Result<(PathBuf, Manifest), ExtError> {
+        let state = self.read_state()?;
+        let entry = &state.installed[position(&state, id)?];
+        if !entry.enabled || entry.kind != ExtensionKind::Plugin {
+            return Err(ExtError::NotInstalled { id: id.to_owned() });
+        }
+        let dir = self.dir_of(id)?;
+        let manifest = crate::package::manifest_in_dir(&dir)?;
+        Ok((dir, manifest))
+    }
+
+    /// Le thème actif, s'il y en a un que cette version de Bobine (`bobine_version`) sait charger.
+    pub fn active_theme(&self, bobine_version: &str) -> Result<Option<(String, Theme)>, ExtError> {
+        let state = self.read_state()?;
+        let Some(entry) = state
+            .installed
+            .iter()
+            .find(|e| e.kind == ExtensionKind::Theme && e.enabled)
+        else {
+            return Ok(None);
+        };
+        let package = self.package(&entry.id)?;
+        if !package.manifest.supports(bobine_version) {
+            return Ok(None);
+        }
+        let file = package.manifest.theme.as_deref().unwrap_or_default();
+        let bytes = package
+            .files
+            .get(file)
+            .ok_or_else(|| ExtError::invalid("theme", "file missing"))?;
+        Ok(Some((entry.id.clone(), Theme::parse(bytes)?)))
+    }
+
+    /// Les skills actifs : (id, nom, consignes). Un skill illisible, ou trop récent pour cette
+    /// version de Bobine, est sauté sans bloquer la demande.
+    pub fn active_skills(
+        &self,
+        bobine_version: &str,
+    ) -> Result<Vec<(String, Localized, String)>, ExtError> {
+        let state = self.read_state()?;
+        let mut out = Vec::new();
+        for entry in state
+            .installed
+            .iter()
+            .filter(|e| e.kind == ExtensionKind::Skill && e.enabled)
+            .take(MAX_ACTIVE_SKILLS)
+        {
+            let Ok(package) = self.package(&entry.id) else {
+                continue;
+            };
+            if !package.manifest.supports(bobine_version) {
+                continue;
+            }
+            let file = package.manifest.skill.as_deref().unwrap_or_default();
+            if let Some(text) = package.files.get(file).and_then(|b| parse_skill(b).ok()) {
+                out.push((entry.id.clone(), entry.name.clone(), text));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Écrit les fichiers dans un dossier temporaire, puis le renomme : une installation coupée
+    /// au milieu ne laisse jamais une version à moitié écrite. Les anciennes versions partent.
+    fn write_files(&self, package: &Package) -> Result<(), ExtError> {
+        let m = &package.manifest;
+        let base = self.root.join(&m.id);
+        let tmp = base.join(format!(".{}.partial", m.version));
+        let target = base.join(&m.version);
+        if tmp.exists() {
+            std::fs::remove_dir_all(&tmp).map_err(ExtError::io)?;
+        }
+        for (path, data) in &package.files {
+            // Les chemins sont validés par `Package` : relatifs, sans `..`.
+            let file = tmp.join(path);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent).map_err(ExtError::io)?;
+            }
+            std::fs::write(&file, data).map_err(ExtError::io)?;
+            #[cfg(unix)]
+            if m.native.values().any(|p| p == path) {
+                use std::os::unix::fs::PermissionsExt;
+                // Le programme natif doit pouvoir être lancé (rwxr-xr-x).
+                std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755))
+                    .map_err(ExtError::io)?;
+            }
+        }
+        if target.exists() {
+            std::fs::remove_dir_all(&target).map_err(ExtError::io)?;
+        }
+        std::fs::rename(&tmp, &target).map_err(ExtError::io)?;
+        for old in std::fs::read_dir(&base).map_err(ExtError::io)?.flatten() {
+            if old.path() != target {
+                let _ = std::fs::remove_dir_all(old.path());
+            }
+        }
+        Ok(())
+    }
+
+    fn read_state(&self) -> Result<State, ExtError> {
+        match std::fs::read(self.root.join(STATE_FILE)) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(ExtError::io),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+            Err(e) => Err(ExtError::io(e)),
+        }
+    }
+
+    fn write_state(&self, state: &State) -> Result<(), ExtError> {
+        std::fs::create_dir_all(&self.root).map_err(ExtError::io)?;
+        let json = serde_json::to_vec_pretty(state).map_err(ExtError::io)?;
+        write_atomic(&self.root.join(STATE_FILE), &json)
+    }
+}
+
+/// Un seul thème actif à la fois.
+fn enforce_exclusive(state: &mut State, id: &str, kind: ExtensionKind) {
+    if kind == ExtensionKind::Theme {
+        for other in state.installed.iter_mut() {
+            if other.kind == ExtensionKind::Theme && other.id != id {
+                other.enabled = false;
+            }
+        }
+    }
+}
+
+fn position(state: &State, id: &str) -> Result<usize, ExtError> {
+    state
+        .installed
+        .iter()
+        .position(|e| e.id == id)
+        .ok_or_else(|| ExtError::NotInstalled { id: id.to_owned() })
+}
+
+fn write_atomic(path: &Path, data: &[u8]) -> Result<(), ExtError> {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, data).map_err(ExtError::io)?;
+    std::fs::rename(&tmp, path).map_err(ExtError::io)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::package::tests::{skill_files, zip_of};
+
+    fn temp_registry(name: &str) -> (Registry, PathBuf) {
+        let root = std::env::temp_dir().join(format!("bobine-reg-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        (Registry::new(&root), root)
+    }
+
+    fn package(entries: &[(&str, Vec<u8>)]) -> Package {
+        Package::from_zip(&zip_of(entries)).unwrap()
+    }
+
+    fn theme_files(id: &str, version: &str) -> Vec<(&'static str, Vec<u8>)> {
+        vec![
+            (
+                "bobine.json",
+                serde_json::json!({
+                    "id": id, "kind": "theme", "name": {"en": id},
+                    "version": version, "api": "1", "theme": "theme.json"
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            (
+                "theme.json",
+                br##"{"light": {"--color-bg": "#ffffff"}, "dark": {"--color-bg": "#101010"}}"##
+                    .to_vec(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn an_installed_skill_is_listed_enabled_and_given_to_bob() {
+        let (registry, root) = temp_registry("skill");
+        let installed = registry
+            .install(&package(&skill_files()), Source::File)
+            .unwrap();
+        assert!(installed.enabled);
+        assert!(root.join("someone.podcast/1.0.0/skill.md").exists());
+        let skills = registry.active_skills("1.0.0").unwrap();
+        assert_eq!(skills.len(), 1);
+        assert!(skills[0].2.starts_with("Coupe les blancs"));
+
+        registry.set_enabled("someone.podcast", false).unwrap();
+        assert!(registry.active_skills("1.0.0").unwrap().is_empty());
+        registry.uninstall("someone.podcast").unwrap();
+        assert!(registry.list().unwrap().is_empty());
+        assert!(!root.join("someone.podcast").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_one_theme_is_active_and_an_update_keeps_the_choice() {
+        let (registry, root) = temp_registry("theme");
+        registry
+            .install(&package(&theme_files("a.light", "1.0.0")), Source::File)
+            .unwrap();
+        registry
+            .install(&package(&theme_files("b.dark", "1.0.0")), Source::File)
+            .unwrap();
+        let (active, theme) = registry.active_theme("1.0.0").unwrap().unwrap();
+        assert_eq!(active, "b.dark");
+        assert_eq!(theme.dark["--color-bg"], "#101010");
+
+        registry.set_enabled("a.light", true).unwrap();
+        assert_eq!(
+            registry.active_theme("1.0.0").unwrap().unwrap().0,
+            "a.light"
+        );
+
+        // Mise à jour de b : elle reste désactivée, l'ancienne version disparaît.
+        registry
+            .install(&package(&theme_files("b.dark", "1.1.0")), Source::File)
+            .unwrap();
+        let b = registry
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|e| e.id == "b.dark")
+            .unwrap();
+        assert!(!b.enabled);
+        assert_eq!(b.version, "1.1.0");
+        assert!(!root.join("b.dark/1.0.0").exists());
+        assert!(root.join("b.dark/1.1.0/theme.json").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_update_that_asks_more_permissions_is_detected() {
+        let (registry, root) = temp_registry("perms");
+        let plugin = |permissions: serde_json::Value| {
+            vec![
+                (
+                    "bobine.json",
+                    serde_json::json!({
+                        "id": "dev.counter", "kind": "plugin", "name": {"en": "Counter"},
+                        "version": "1.0.0", "api": "1", "main": "main.js",
+                        "permissions": permissions
+                    })
+                    .to_string()
+                    .into_bytes(),
+                ),
+                ("main.js", b"export {}".to_vec()),
+            ]
+        };
+        let first = package(&plugin(serde_json::json!(["project:read"])));
+        assert_eq!(
+            registry.new_permissions(&first.manifest).unwrap(),
+            vec![Permission::ProjectRead]
+        );
+        registry.install(&first, Source::Marketplace).unwrap();
+        let second = package(&plugin(serde_json::json!([
+            "project:read",
+            "project:write"
+        ])));
+        assert_eq!(
+            registry.new_permissions(&second.manifest).unwrap(),
+            vec![Permission::ProjectWrite]
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_dev_extension_is_read_in_place_and_never_copied() {
+        let (registry, root) = temp_registry("dev");
+        let source = std::env::temp_dir().join(format!("bobine-dev-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(&source).unwrap();
+        for (name, data) in skill_files() {
+            std::fs::write(source.join(name), data).unwrap();
+        }
+        let package = Package::from_dir(&source).unwrap();
+        registry
+            .install(
+                &package,
+                Source::Dev {
+                    path: source.display().to_string(),
+                },
+            )
+            .unwrap();
+        assert!(!root.join("someone.podcast").exists());
+        // Le développeur change ses consignes : Bob voit la nouvelle version sans réinstaller.
+        std::fs::write(source.join("skill.md"), b"Nouvelle consigne.").unwrap();
+        assert_eq!(
+            registry.active_skills("1.0.0").unwrap()[0].2,
+            "Nouvelle consigne."
+        );
+        registry.uninstall("someone.podcast").unwrap();
+        assert!(
+            source.join("skill.md").exists(),
+            "uninstalling never deletes the dev folder"
+        );
+        std::fs::remove_dir_all(&source).unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn unknown_extensions_answer_not_installed() {
+        let (registry, _root) = temp_registry("unknown");
+        assert_eq!(
+            registry.set_enabled("x.y", true),
+            Err(ExtError::NotInstalled { id: "x.y".into() })
+        );
+    }
+
+    #[test]
+    fn a_theme_made_for_a_newer_bobine_is_installed_but_not_applied() {
+        let (registry, root) = temp_registry("newer");
+        let files = vec![
+            (
+                "bobine.json",
+                serde_json::json!({
+                    "id": "a.future", "kind": "theme", "name": {"en": "Future"},
+                    "version": "1.0.0", "api": "1", "theme": "theme.json",
+                    "engines": {"bobine": ">=9.0.0"}
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            (
+                "theme.json",
+                br##"{"dark": {"--color-bg": "#101010"}}"##.to_vec(),
+            ),
+        ];
+        registry.install(&package(&files), Source::File).unwrap();
+        assert!(registry.active_theme("0.3.3").unwrap().is_none());
+        assert!(registry.active_theme("9.1.0").unwrap().is_some());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

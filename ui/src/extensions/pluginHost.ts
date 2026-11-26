@@ -1,0 +1,379 @@
+import { type Action, registerActions } from "../actions/registry";
+import { IS_WINDOWS } from "../actions/shortcuts";
+import { commands, type ExtensionView, events } from "../bindings";
+import { showProposal } from "../components/ai/agent";
+import i18n from "../i18n";
+import { notify } from "../lib/notifications";
+import { run } from "../project/dispatch";
+import { playheadStore } from "../project/playhead";
+import { projectStore } from "../project/useProject";
+import { selectionStore } from "../state/selection";
+import { resolvedThemeStore } from "../styles/theme";
+import { extensionsStore, localizedName } from "./extensions";
+import { beginPluginTask, setPluginTaskProgress } from "./pluginTasks";
+import {
+  actionId,
+  asCall,
+  asCallError,
+  CallError,
+  checkEncodeAppend,
+  checkEncodeBegin,
+  checkEncodeSession,
+  checkFrames,
+  checkNativeCall,
+  checkNotify,
+  checkPermission,
+  checkTransaction,
+  event,
+  failure,
+  type PluginEvent,
+  type PluginReply,
+  rateLimiter,
+  reply,
+} from "./protocol";
+import { effectiveSettings, settingsVersion } from "./settings";
+
+/**
+ * Hôte des plugins (lot P2). Un plugin activé a :
+ * - une iframe CACHÉE de logique (`sandbox="allow-scripts"`, origine opaque, servie par
+ *   `bobine-ext://` avec une CSP stricte) qui charge son script `main`, s'il en a un ;
+ * - une iframe VISIBLE par panneau ouvert dans la bibliothèque (`PluginPanelView`), même isolation.
+ * Le pont reçoit leurs appels, vérifie la permission de chacun (`protocol.ts`), répond à l'iframe
+ * qui a appelé et envoie les événements à toutes. Les commandes deviennent des actions (palette,
+ * menu Plugins). Tout ce qu'un plugin change passe par `run` ou `showProposal` : annulable, nommé.
+ */
+type Plugin = {
+  view: ExtensionView;
+  /** Iframe de logique, si le plugin a un `main`. */
+  logic: HTMLIFrameElement | null;
+  /** Iframes de panneau ouvertes. */
+  panels: Set<HTMLIFrameElement>;
+  allow: () => boolean;
+  unregister: () => void;
+};
+
+const plugins = new Map<string, Plugin>();
+let started = false;
+
+/** URL d'un fichier d'extension, selon la plateforme (Tauri sert `http://<schéma>.localhost` sous Windows). */
+export function extensionUrl(id: string, path: string): string {
+  return IS_WINDOWS ? `http://bobine-ext.localhost/${id}/${path}` : `bobine-ext://${id}/${path}`;
+}
+
+export function startPluginHost(): void {
+  if (started) return;
+  started = true;
+  window.addEventListener("message", onMessage);
+  extensionsStore.subscribe(sync);
+  projectStore.subscribe(onProjectChanged);
+  settingsVersion.subscribe(onSettingsChanged);
+  resolvedThemeStore.subscribe(() => broadcast(() => event("theme", themeTokens())));
+  void events.extensionNativeProgress.listen((e) =>
+    setPluginTaskProgress(e.payload.extension, e.payload.value),
+  );
+  sync();
+}
+
+/** Prend en compte les plugins activés, arrête les autres. */
+function sync(): void {
+  const wanted = extensionsStore
+    .get()
+    .filter((e) => e.extension.kind === "plugin" && e.extension.enabled && e.supported);
+  for (const [id, plugin] of plugins) {
+    const now = wanted.find((e) => e.extension.id === id);
+    if (!now || now.extension.version !== plugin.view.extension.version) stop(id);
+  }
+  for (const view of wanted) {
+    const plugin = plugins.get(view.extension.id);
+    if (plugin)
+      plugin.view = view; // permissions ou réglages mis à jour
+    else start(view);
+  }
+}
+
+function start(view: ExtensionView): void {
+  const id = view.extension.id;
+  let logic: HTMLIFrameElement | null = null;
+  if (view.has_main) {
+    logic = isolatedFrame(extensionUrl(id, "__bobine/host.html"));
+    logic.setAttribute("aria-hidden", "true");
+    logic.tabIndex = -1;
+    logic.style.display = "none";
+    document.body.append(logic);
+  }
+  plugins.set(id, {
+    view,
+    logic,
+    panels: new Set(),
+    allow: rateLimiter(),
+    unregister: registerActions(pluginActions(view)),
+  });
+}
+
+function stop(id: string): void {
+  const plugin = plugins.get(id);
+  if (!plugin) return;
+  plugin.unregister();
+  plugin.logic?.remove();
+  plugins.delete(id);
+}
+
+/** Iframe isolée : origine opaque, ni le DOM de l'app, ni Tauri, ni stockage. Seuls les scripts. */
+export function isolatedFrame(src: string): HTMLIFrameElement {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.src = src;
+  return frame;
+}
+
+/**
+ * Un panneau de plugin vient de s'afficher : son iframe parle au pont comme la logique, et reçoit
+ * tout de suite les couleurs du thème. Renvoie de quoi le retirer quand le panneau se ferme.
+ */
+export function attachPanel(id: string, frame: HTMLIFrameElement): () => void {
+  const plugin = plugins.get(id);
+  if (!plugin) return () => undefined;
+  plugin.panels.add(frame);
+  frame.addEventListener("load", () => post(frame, event("theme", themeTokens())));
+  return () => plugin.panels.delete(frame);
+}
+
+/** Les commandes déclarées deviennent des actions : palette (Ctrl+K) et menu Plugins. */
+function pluginActions(view: ExtensionView): Action[] {
+  const id = view.extension.id;
+  const plugin = localizedName(view.extension.name);
+  return (view.contributes.commands ?? []).map((command) => ({
+    id: actionId(id, command.id),
+    labelKey: "actions.plugins.run",
+    labelValues: { plugin, command: localizedName(command.title) },
+    group: "plugins",
+    run: () => sendAll(id, event("command", { id: command.id })),
+  }));
+}
+
+function post(frame: HTMLIFrameElement | Window | null, message: PluginReply | PluginEvent): void {
+  // Origine opaque : seul « * » l'atteint ; le destinataire est fixé par la fenêtre visée.
+  const target = frame instanceof HTMLIFrameElement ? frame.contentWindow : frame;
+  target?.postMessage(message, "*");
+}
+
+/** Un événement à toutes les iframes d'un plugin (logique et panneaux). */
+function sendAll(id: string, message: PluginEvent): void {
+  const plugin = plugins.get(id);
+  if (!plugin) return;
+  post(plugin.logic, message);
+  for (const frame of plugin.panels) post(frame, message);
+}
+
+function broadcast(make: (plugin: Plugin) => PluginEvent | null): void {
+  for (const [id, plugin] of plugins) {
+    const message = make(plugin);
+    if (message) sendAll(id, message);
+  }
+}
+
+/** À quel plugin appartient la fenêtre qui écrit ? (jamais une autre fenêtre que ses iframes) */
+function owner(source: MessageEventSource | null): [string, Plugin] | null {
+  if (!source) return null;
+  for (const entry of plugins) {
+    const plugin = entry[1];
+    if (plugin.logic?.contentWindow === source) return entry;
+    for (const frame of plugin.panels) if (frame.contentWindow === source) return entry;
+  }
+  return null;
+}
+
+function onMessage(e: MessageEvent): void {
+  const found = owner(e.source);
+  if (!found) return;
+  const plugin = found[1];
+  const call = asCall(e.data);
+  if (!call) return;
+  const source = e.source as Window;
+  if (!plugin.allow()) {
+    post(source, failure(call.id, new CallError("rate_limited", "too many calls")));
+    return;
+  }
+  void handle(plugin, call.method, call.params).then(
+    (value) => post(source, reply(call.id, value)),
+    (error: unknown) => post(source, failure(call.id, error)),
+  );
+}
+
+async function handle(plugin: Plugin, method: string, params: unknown): Promise<unknown> {
+  const view = plugin.view;
+  const name = localizedName(view.extension.name);
+  switch (checkPermission(method, view.extension.permissions)) {
+    case "project.get":
+      return projectStore.get().project;
+    case "selection.get": {
+      const selection = selectionStore.get();
+      return { clips: selection.clips, playhead: playheadStore.get().seconds };
+    }
+    case "project.dispatch": {
+      const tx = checkTransaction(params);
+      // Le libellé de l'historique nomme le plugin : on sait toujours qui a fait quoi.
+      const applied = await run(`${name} : ${tx.label}`, tx.commands, undefined, "plugin", true);
+      return { applied };
+    }
+    case "project.propose": {
+      const tx = checkTransaction(params);
+      const diff = await commands.preview({
+        label: tx.label,
+        origin: "plugin",
+        commands: tx.commands,
+      });
+      return new Promise((resolve) =>
+        showProposal({
+          label: `${name} : ${tx.label}`,
+          list: tx.commands,
+          diff,
+          origin: "plugin",
+          onResolved: (applied) => resolve({ applied }),
+        }),
+      );
+    }
+    case "ui.notify": {
+      const n = checkNotify(params);
+      notify(n.kind, `${name} : ${n.text}`);
+      return null;
+    }
+    case "settings.get":
+      return effectiveSettings(view.extension.id, view.contributes.settings ?? []);
+    case "theme.get":
+      return themeTokens();
+    case "native.call": {
+      const call = checkNativeCall(params);
+      // Calcul long : montré comme une tâche de fond (barre du haut) jusqu'à la réponse.
+      const end = beginPluginTask(view.extension.id, name);
+      try {
+        const text = await commands.extensionNativeCall(
+          view.extension.id,
+          call.method,
+          call.params,
+          call.timeout,
+        );
+        return JSON.parse(text) as unknown;
+      } catch (error) {
+        throw asCallError(error);
+      } finally {
+        end();
+      }
+    }
+    case "media.frames": {
+      const request = checkFrames(params);
+      const end = beginPluginTask(view.extension.id, name);
+      try {
+        return await commands.extensionMediaFrames(view.extension.id, request);
+      } catch (error) {
+        throw asCallError(error);
+      } finally {
+        end();
+      }
+    }
+    // Lot P5 : rendu ProRes des images du worker, importé par l'app (un plugin n'importe rien).
+    case "media.encode.begin": {
+      const request = checkEncodeBegin(params);
+      const opened = await commands
+        .extensionEncodeBegin(view.extension.id, request)
+        .catch((error: unknown) => {
+          throw asCallError(error);
+        });
+      renderNames.set(opened.session, request.name);
+      return opened;
+    }
+    case "media.encode.append": {
+      const { session, raw } = checkEncodeAppend(params);
+      const end = beginPluginTask(view.extension.id, name);
+      try {
+        return await commands.extensionEncodeAppend(view.extension.id, session, raw);
+      } catch (error) {
+        throw asCallError(error);
+      } finally {
+        end();
+      }
+    }
+    case "media.encode.finish": {
+      const { session } = checkEncodeSession(params);
+      // Le libellé de l'historique nomme le plugin, comme pour `project.dispatch`.
+      const label = i18n.t("extensions.importRender", {
+        plugin: name,
+        name: renderNames.get(session) ?? "",
+      });
+      const end = beginPluginTask(view.extension.id, name);
+      try {
+        return await commands.extensionEncodeFinish(view.extension.id, session, label);
+      } catch (error) {
+        throw asCallError(error);
+      } finally {
+        renderNames.delete(session);
+        end();
+      }
+    }
+    case "media.encode.cancel": {
+      const { session } = checkEncodeSession(params);
+      renderNames.delete(session);
+      await commands.extensionEncodeCancel(view.extension.id, session).catch((error: unknown) => {
+        throw asCallError(error);
+      });
+      return null;
+    }
+  }
+}
+
+/** Nom donné à `media.encode.begin`, par session : il entre dans le libellé de l'import. */
+const renderNames = new Map<string, string>();
+
+/**
+ * Couleurs et formes du thème actif, pour qu'un panneau de plugin ait l'allure de Bobine
+ * (valeurs résolues : une iframe isolée ne lit pas les variables CSS de l'app).
+ */
+const THEME_TOKENS = [
+  "--color-bg",
+  "--color-surface",
+  "--color-surface-raised",
+  "--color-border",
+  "--color-fg",
+  "--color-fg-muted",
+  "--color-fg-subtle",
+  "--color-accent",
+  "--color-accent-solid",
+  "--color-accent-fg",
+  "--color-danger",
+  "--radius-sm",
+  "--radius-md",
+] as const;
+
+export function themeTokens(): { mode: string; tokens: Record<string, string> } {
+  const style = getComputedStyle(document.documentElement);
+  const tokens: Record<string, string> = {};
+  for (const token of THEME_TOKENS) tokens[token] = style.getPropertyValue(token).trim();
+  return { mode: resolvedThemeStore.get(), tokens };
+}
+
+/** Un réglage a changé dans « Mes extensions » : chaque plugin reçoit ses valeurs à jour. */
+function onSettingsChanged(): void {
+  broadcast((plugin) => {
+    const settings = plugin.view.contributes.settings ?? [];
+    return settings.length > 0
+      ? event("settings", effectiveSettings(plugin.view.extension.id, settings))
+      : null;
+  });
+}
+
+/**
+ * Le projet a changé : les plugins qui le lisent sont prévenus, sans le contenu (ils le demandent
+ * s'il les intéresse), et au plus une fois par 200 ms pendant un geste.
+ */
+let projectTimer: ReturnType<typeof setTimeout> | undefined;
+function onProjectChanged(): void {
+  if (projectTimer !== undefined) return;
+  projectTimer = setTimeout(() => {
+    projectTimer = undefined;
+    broadcast((plugin) =>
+      plugin.view.extension.permissions.some((p) => p.type === "project_read")
+        ? event("project", null)
+        : null,
+    );
+  }, 200);
+}

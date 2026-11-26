@@ -1,0 +1,16 @@
+{
+  "id": "genez.sauge",
+  "kind": "theme",
+  "name": {
+    "fr": "Sauge",
+    "en": "Sage"
+  },
+  "description": {
+    "fr": "Vert sauge apaisé, gris verdis, pour les longues sessions.",
+    "en": "Calm sage green and green-tinted grays, for long sessions."
+  },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "theme": "theme.json"
+}

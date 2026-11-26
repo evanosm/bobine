@@ -1,0 +1,47 @@
+//! Le jeton de droits signé par l'API (dépôt genez, `src/server/api/entitlement.ts`) passe le vérificateur de l'app.
+//! Le jeton de référence est produit par l'API avec une clé de TEST ; `test/api/entitlement.test.ts` du dépôt genez
+//! vérifie que l'API produit ce même jeton, octet pour octet. `fixtures/entitlement.json` en est une COPIE : la
+//! remplacer par celle de genez à chaque changement des droits.
+
+use editor_account::{Access, Plan, Quota, access, decode_public_key, verify};
+
+const FIXTURE: &str = include_str!("fixtures/entitlement.json");
+
+fn fixture_field(name: &str) -> String {
+    let json: serde_json::Value = serde_json::from_str(FIXTURE).expect("fixture is JSON");
+    json[name]
+        .as_str()
+        .expect("fixture field is a string")
+        .to_string()
+}
+
+#[test]
+fn a_token_signed_by_the_api_is_accepted_by_the_app() {
+    let public_key = decode_public_key(&fixture_field("public_key")).unwrap();
+    let claims = verify(&fixture_field("token"), &public_key).unwrap();
+    assert_eq!(claims.sub, "11111111-1111-4111-8111-111111111111");
+    assert_eq!(claims.plan, Plan::Team);
+    assert_eq!(claims.seats, 4);
+    // Entreprise : quota par siège × 4 sièges.
+    assert_eq!(
+        claims.quota,
+        Quota {
+            requests: Plan::Team.default_quota().requests * 4,
+            edit_hours: Plan::Team.default_quota().edit_hours * 4,
+            storage_gb: Plan::Team.default_quota().storage_gb * 4,
+        }
+    );
+    assert_eq!(claims.exp - claims.iat, 7 * 24 * 3600);
+}
+
+#[test]
+fn a_token_signed_by_the_api_is_active_until_it_expires() {
+    let public_key = decode_public_key(&fixture_field("public_key")).unwrap();
+    let token = fixture_field("token");
+    let claims = verify(&token, &public_key).unwrap();
+    let now = claims.iat + 60;
+    assert!(matches!(
+        access(Some(&token), &public_key, now),
+        Access::Active { .. }
+    ));
+}

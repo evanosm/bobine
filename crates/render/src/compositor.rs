@@ -1,0 +1,1117 @@
+//! Compositing des calques, commun au viewer (écran) et à l'export (texture hors écran).
+//!
+//! Le même shader et le même code servent aux deux : ce qu'on exporte est exactement ce
+//! qu'on voit (knowledge/05, « rendu wgpu pleine résolution depuis les originaux »).
+//!
+//! Deux passes (knowledge/03 et 10) :
+//! 1. les calques sont convertis en lumière linéaire, placés par une matrice 4×4 et mélangés
+//!    dans une texture intermédiaire `Rgba16Float` ;
+//! 2. une passe finale réencode le résultat (courbe sRGB) dans la cible (écran ou export).
+
+use crate::blur::{BlurEngine, LayerGeo, PassSpec, plan, spread};
+use crate::layout::{Placement, ViewportRect, layer_matrix, layer_matrix_pixels, scale_frame};
+use std::collections::HashMap;
+
+/// Frame YUV empruntée (plans compacts, sans padding). Voir `editor_media::VideoFrame`.
+pub struct YuvFrame<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// `true` = P010 (2 octets par échantillon), `false` = NV12 (1 octet).
+    pub ten_bit: bool,
+    pub y: &'a [u8],
+    pub uv: &'a [u8],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Matrix {
+    Bt601,
+    #[default]
+    Bt709,
+    Bt2020,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TransferFn {
+    #[default]
+    Sdr,
+    Pq,
+    Hlg,
+}
+
+/// Comment interpréter les valeurs YUV d'une frame (métadonnées du fichier).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct YuvColor {
+    /// `true` = plage complète 0-255 (JPEG, MJPEG), sinon 16-235.
+    pub full_range: bool,
+    pub matrix: Matrix,
+    /// HDR (PQ, HLG) : converti en SDR Rec.709 par tone mapping dans le shader.
+    pub transfer: TransferFn,
+}
+
+/// Un calque à dessiner, du dessous vers le dessus.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LayerDraw {
+    /// Calque envoyé avant par `upload_yuv` ou `upload_rgba` (en pratique : l'id du clip).
+    pub key: String,
+    /// Dimensions d'origine de la source (pas celles du proxy) : fixent la taille de base.
+    pub source_size: (u32, u32),
+    /// Texte (V3) : taille du calque en pixels de SÉQUENCE. Le calque est alors
+    /// dessiné à cette taille (pas « ajusté au cadre » comme un média) et `source_size` est
+    /// ignoré.
+    pub pixel_size: Option<[f32; 2]>,
+    pub placement: Placement,
+    pub opacity: f32,
+    /// Recadrage, coins et teinte (V4). `LayerLook::default()` : aucun.
+    pub look: LayerLook,
+    /// Flou gaussien (transition Flou), rayon en pixels de SÉQUENCE. 0 : le calque est dessiné
+    /// directement, sans coût en plus.
+    pub blur: f32,
+}
+
+/// Apparence d'un calque ajoutée en V4. Les couleurs sont en sRGB « droit » (0 à 1),
+/// converties en lumière linéaire par le compositing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerLook {
+    /// Recadrage (gauche, haut, droite, bas), fractions de l'image affichée.
+    pub crop: [f32; 4],
+    /// Coins arrondis : 0 = carrés, 1 = au maximum (moitié du petit côté visible).
+    pub corner_radius: f32,
+    /// Mélange vers une couleur (rgb, quantité) : fondu au noir ou au blanc.
+    pub tint: [f32; 4],
+}
+
+impl Default for LayerLook {
+    fn default() -> Self {
+        LayerLook {
+            crop: [0.0; 4],
+            corner_radius: 0.0,
+            tint: [0.0; 4],
+        }
+    }
+}
+
+/// sRGB (0 à 1) → lumière linéaire, comme `srgb_to_linear` du shader.
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Où et comment dessiner le cadre composé dans la cible.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// Taille de la séquence (pixels) : repère des positions des calques.
+    pub canvas: (u32, u32),
+    /// Taille de la texture intermédiaire.
+    pub compose: (u32, u32),
+    /// Rectangle de la cible où le cadre est dessiné (letterbox du viewer, ou toute l'image).
+    pub viewport: ViewportRect,
+    /// Échelle du cadre de la séquence dans ce rectangle : (1, 1) = il le remplit exactement.
+    /// Export « Ajuster » : < 1 sur un axe (bandes) ; « Remplir » : > 1 (recadrage).
+    pub frame_scale: [f32; 2],
+    /// Zone de la cible où dessiner (viewer zoomé : le cadre déborde du panneau). `None` =
+    /// toute la cible.
+    pub clip: Option<ViewportRect>,
+    /// Couleur de la cible autour du cadre (sRGB, 0 à 1). Le cadre lui-même reste noir.
+    pub background: [f64; 3],
+}
+
+/// Taille du bloc de paramètres du shader (`struct Layer` de composite.wgsl) :
+/// une mat4x4<f32> (64 octets) puis six vec4<f32> (96 octets).
+const LAYER_UNIFORM_SIZE: u64 = 160;
+
+/// Format de la texture intermédiaire : flottants 16 bits, lumière linéaire (knowledge/10).
+const COMPOSE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Taille maximale d'une texture de flou, et de la marge d'un calque graphique.
+const MAX_BLUR_SIZE: u32 = 8192;
+const MAX_MARGIN: u32 = 512;
+
+/// Ce qu'il faut pour dessiner un calque flouté.
+struct BlurPlan {
+    size: (u32, u32),
+    geo: LayerGeo,
+    passes: Vec<PassSpec>,
+    /// Marge du quad autour du calque (fractions de sa taille).
+    margin: [f32; 2],
+    /// Matrice de placement réelle (16 flottants, par colonnes), teinte et opacité.
+    matrix: Vec<f32>,
+    tint: [f32; 4],
+    opacity: f32,
+}
+
+/// Texture où les calques sont composés.
+struct Composed {
+    width: u32,
+    height: u32,
+    view: wgpu::TextureView,
+    /// Lecture de cette texture par la passe finale.
+    bind_group: wgpu::BindGroup,
+}
+
+enum Planes {
+    Yuv {
+        ten_bit: bool,
+        /// Zéro-copie (0.3) : textures empruntées à une image du décodeur (lecture seule,
+        /// remplacées à chaque image), pas des textures à nous où écrire.
+        imported: bool,
+        y: wgpu::Texture,
+        uv: wgpu::Texture,
+    },
+    Rgba(wgpu::Texture),
+}
+
+/// Textures GPU d'un calque. Recréées seulement si la taille ou le format changent.
+struct LayerTextures {
+    width: u32,
+    height: u32,
+    planes: Planes,
+    color: YuvColor,
+    /// Rotation d'affichage en quarts de tour horaires (vidéos de téléphone).
+    rotation_quarters: u32,
+    /// Image RGBA déjà prémultipliée par son alpha (dessins du moteur de texte).
+    premultiplied: bool,
+    uniform: wgpu::Buffer,
+    bind_group: wgpu::BindGroup,
+    /// Même calque aplati dans la texture de flou (matrice vers toute la texture).
+    flat_uniform: wgpu::Buffer,
+    flat_bind_group: wgpu::BindGroup,
+}
+
+pub struct Compositor {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    yuv_pipeline: wgpu::RenderPipeline,
+    rgba_pipeline: wgpu::RenderPipeline,
+    yuv_layout: wgpu::BindGroupLayout,
+    rgba_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    present_pipeline: wgpu::RenderPipeline,
+    present_layout: wgpu::BindGroupLayout,
+    composed: Option<Composed>,
+    blur: BlurEngine,
+    layers: HashMap<String, LayerTextures>,
+    /// Le GPU sait échantillonner des textures 16 bits normalisées (affichage du P010).
+    supports_16bit: bool,
+    /// Zéro-copie (0.3) : cache de textures Metal, créé à la première image VideoToolbox.
+    /// `Some(None)` : indisponible (device hors Metal), on ne réessaie pas.
+    #[cfg(target_os = "macos")]
+    metal_cache: Option<Option<crate::macos_surface::MetalTextureCache>>,
+}
+
+impl Compositor {
+    /// `output_format` : format de la cible de la passe finale (surface ou texture d'export).
+    /// `Device` et `Queue` sont des poignées partagées (cloner ne copie rien sur le GPU).
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        output_format: wgpu::TextureFormat,
+        supports_16bit: bool,
+    ) -> Compositor {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("composite"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("composite.wgsl").into()),
+        });
+
+        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let sampler_entry = wgpu::BindGroupLayoutEntry {
+            binding: 2,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+            count: None,
+        };
+        let uniform_entry = wgpu::BindGroupLayoutEntry {
+            binding: 3,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let yuv_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("yuv"),
+            entries: &[
+                texture_entry(0),
+                texture_entry(1),
+                sampler_entry,
+                uniform_entry,
+            ],
+        });
+        let rgba_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rgba"),
+            entries: &[sampler_entry, uniform_entry, texture_entry(4)],
+        });
+
+        // Les deux pipelines ne diffèrent que par l'entrée du fragment shader et ses textures.
+        let make_pipeline = |label, layout: &wgpu::BindGroupLayout, fragment| {
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(layout)],
+                immediate_size: 0,
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_main"),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleStrip,
+                    ..Default::default()
+                },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    compilation_options: Default::default(),
+                    // Les calques sont mélangés dans la texture intermédiaire linéaire.
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: COMPOSE_FORMAT,
+                        // Le shader sort des couleurs prémultipliées par l'alpha.
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let yuv_pipeline = make_pipeline("yuv", &yuv_layout, "fs_yuv");
+        let rgba_pipeline = make_pipeline("rgba", &rgba_layout, "fs_rgba");
+
+        // Passe finale : texture linéaire → cible (encodage sRGB dans le shader).
+        let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("present"),
+            entries: &[
+                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let present_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("present"),
+                bind_group_layouts: &[Some(&present_layout)],
+                immediate_size: 0,
+            });
+        let present_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("present"),
+            layout: Some(&present_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_fullscreen"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_present"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: output_format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("layers"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+
+        Compositor {
+            device: device.clone(),
+            queue: queue.clone(),
+            yuv_pipeline,
+            rgba_pipeline,
+            yuv_layout,
+            rgba_layout,
+            sampler,
+            present_pipeline,
+            present_layout,
+            composed: None,
+            blur: BlurEngine::new(device, queue, COMPOSE_FORMAT),
+            layers: HashMap::new(),
+            supports_16bit,
+            #[cfg(target_os = "macos")]
+            metal_cache: None,
+        }
+    }
+
+    /// Vrai si les vidéos 10 bits peuvent être affichées sans conversion en 8 bits.
+    pub fn supports_10bit(&self) -> bool {
+        self.supports_16bit
+    }
+
+    /// Envoie au GPU la frame d'un calque vidéo. Elle sera dessinée au prochain `draw`.
+    /// `rotation_degrees` : rotation horaire d'affichage (0, 90, 180, 270).
+    pub fn upload_yuv(
+        &mut self,
+        key: &str,
+        frame: &YuvFrame<'_>,
+        color: YuvColor,
+        rotation_degrees: i32,
+    ) {
+        // Sans textures 16 bits, impossible d'afficher du P010 : on ignore la frame (le
+        // décodeur est configuré pour ne pas en produire dans ce cas).
+        if frame.ten_bit && !self.supports_16bit {
+            return;
+        }
+        let reusable = self.layers.get(key).is_some_and(|l| {
+            matches!(l.planes, Planes::Yuv { ten_bit, imported: false, .. } if ten_bit == frame.ten_bit)
+                && (l.width, l.height) == (frame.width, frame.height)
+        });
+        if !reusable {
+            let layer = self.create_yuv_layer(frame.width, frame.height, frame.ten_bit);
+            self.layers.insert(key.to_owned(), layer);
+        }
+        let Some(layer) = self.layers.get_mut(key) else {
+            return;
+        };
+        layer.color = color;
+        layer.rotation_quarters = (rotation_degrees.rem_euclid(360) / 90) as u32;
+        if let Planes::Yuv { y, uv, .. } = &layer.planes {
+            let bytes = if frame.ten_bit { 2 } else { 1 };
+            let (uv_width, uv_height) = (frame.width.div_ceil(2), frame.height.div_ceil(2));
+            write_plane(&self.queue, y, frame.y, frame.width, frame.height, bytes);
+            write_plane(&self.queue, uv, frame.uv, uv_width, uv_height, 2 * bytes);
+        }
+    }
+
+    /// Zéro-copie (0.3, macOS) : le calque vidéo lit directement l'image VideoToolbox (4:2:0
+    /// biplanaire, 8 bits ou 10 bits si `ten_bit`), sans copie CPU ni `write_texture`. Le
+    /// shader, la matrice, la plage, le HDR et la rotation sont ceux d'`upload_yuv`. Renvoie
+    /// `false` si l'image ne peut pas être lue ainsi : l'appelant passe alors par `upload_yuv`.
+    #[cfg(target_os = "macos")]
+    pub fn upload_pixel_buffer(
+        &mut self,
+        key: &str,
+        buffer: &objc2_core_video::CVPixelBuffer,
+        ten_bit: bool,
+        color: YuvColor,
+        rotation_degrees: i32,
+    ) -> bool {
+        if ten_bit && !self.supports_16bit {
+            return false;
+        }
+        let device = self.device.clone();
+        let cache = self
+            .metal_cache
+            .get_or_insert_with(|| crate::macos_surface::MetalTextureCache::new(&device));
+        let Some(cache) = cache else {
+            return false;
+        };
+        let Some((y, uv)) = cache.import(&device, buffer, ten_bit) else {
+            return false;
+        };
+        self.set_yuv_textures(key, y, uv, ten_bit, color, rotation_degrees);
+        true
+    }
+
+    /// Pose des textures Y et UV empruntées (zéro-copie) sur un calque. Les tampons de
+    /// paramètres du calque sont gardés, seuls les groupes de liaison sont refaits.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn set_yuv_textures(
+        &mut self,
+        key: &str,
+        y: wgpu::Texture,
+        uv: wgpu::Texture,
+        ten_bit: bool,
+        color: YuvColor,
+        rotation_degrees: i32,
+    ) {
+        let (width, height) = (y.width(), y.height());
+        let previous = self.layers.remove(key);
+        let mut layer = match previous {
+            Some(old) if matches!(old.planes, Planes::Yuv { .. }) => {
+                let (y_view, uv_view) = (view_of(&y), view_of(&uv));
+                LayerTextures {
+                    width,
+                    height,
+                    bind_group: self.bind_yuv(&y_view, &uv_view, &old.uniform),
+                    flat_bind_group: self.bind_yuv(&y_view, &uv_view, &old.flat_uniform),
+                    planes: Planes::Yuv {
+                        ten_bit,
+                        imported: true,
+                        y,
+                        uv,
+                    },
+                    ..old
+                }
+            }
+            _ => self.yuv_layer_with(width, height, ten_bit, true, y, uv),
+        };
+        layer.color = color;
+        layer.rotation_quarters = (rotation_degrees.rem_euclid(360) / 90) as u32;
+        self.layers.insert(key.to_owned(), layer);
+    }
+
+    /// Envoie au GPU une image RGBA 8 bits (alpha non prémultiplié), pour les images fixes.
+    pub fn upload_rgba(&mut self, key: &str, width: u32, height: u32, rgba: &[u8]) {
+        self.upload_rgba_with(key, width, height, rgba, false);
+    }
+
+    /// Envoie au GPU une image RGBA 8 bits à alpha PRÉMULTIPLIÉ (texte, V3). Filtrer
+    /// une image prémultipliée évite les liserés sombres au bord des lettres agrandies.
+    pub fn upload_rgba_premultiplied(&mut self, key: &str, width: u32, height: u32, rgba: &[u8]) {
+        self.upload_rgba_with(key, width, height, rgba, true);
+    }
+
+    fn upload_rgba_with(
+        &mut self,
+        key: &str,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+        premultiplied: bool,
+    ) {
+        // Une image vide, plus grande que ce que le GPU accepte ou plus courte que sa taille
+        // annoncée ferait échouer (ou paniquer) wgpu : elle n'est simplement pas affichée.
+        let max_side = self.device.limits().max_texture_dimension_2d;
+        let expected = width as usize * height as usize * 4;
+        if width == 0 || height == 0 || width.max(height) > max_side || rgba.len() < expected {
+            tracing::warn!(
+                key,
+                width,
+                height,
+                "image ignorée : taille invalide pour le GPU"
+            );
+            return;
+        }
+        let reusable = self.layers.get(key).is_some_and(|l| {
+            matches!(l.planes, Planes::Rgba(_)) && (l.width, l.height) == (width, height)
+        });
+        if !reusable {
+            let layer = self.create_rgba_layer(width, height);
+            self.layers.insert(key.to_owned(), layer);
+        }
+        if let Some(layer) = self.layers.get_mut(key) {
+            layer.premultiplied = premultiplied;
+            if let Planes::Rgba(texture) = &layer.planes {
+                write_plane(&self.queue, texture, rgba, width, height, 4);
+            }
+        }
+    }
+
+    /// Vrai si le calque a déjà une image sur le GPU.
+    pub fn has_layer(&self, key: &str) -> bool {
+        self.layers.contains_key(key)
+    }
+
+    /// Libère les calques qui ne servent plus (clips sortis de la plage de lecture).
+    pub fn retain_layers(&mut self, keep: impl Fn(&str) -> bool) {
+        self.layers.retain(|key, _| keep(key));
+    }
+
+    pub fn clear_layers(&mut self) {
+        self.layers.clear();
+    }
+
+    /// Calcule les paramètres de chaque calque (écrits dans leurs tampons, appliqués au
+    /// `submit`) et le plan de flou des calques qui en ont.
+    fn write_layer_uniforms(
+        &self,
+        frame: &Frame,
+        layers: &[LayerDraw],
+        visible: bool,
+    ) -> Vec<Option<BlurPlan>> {
+        let mut plans: Vec<Option<BlurPlan>> = Vec::with_capacity(layers.len());
+        for draw in layers {
+            let Some(layer) = self.layers.get(&draw.key) else {
+                plans.push(None);
+                continue;
+            };
+            let placed = match draw.pixel_size {
+                Some(size) => layer_matrix_pixels(frame.canvas, size, &draw.placement),
+                None => layer_matrix(frame.canvas, draw.source_size, &draw.placement),
+            };
+            let m = scale_frame(placed, frame.frame_scale);
+            let matrix = match layer.color.matrix {
+                Matrix::Bt709 => 0.0,
+                Matrix::Bt601 => 1.0,
+                Matrix::Bt2020 => 2.0,
+            };
+            let transfer = match layer.color.transfer {
+                TransferFn::Sdr => 0.0,
+                TransferFn::Pq => 1.0,
+                TransferFn::Hlg => 2.0,
+            };
+            // Taille du calque dans son propre repère (pixels de la source, ou pixels de
+            // séquence pour un dessin) et ajustement au cadre.
+            let (size, fit) = match draw.pixel_size {
+                Some(px) => ((px[0].max(1e-3), px[1].max(1e-3)), 1.0),
+                None => {
+                    let (sw, sh) = (
+                        draw.source_size.0.max(1) as f32,
+                        draw.source_size.1.max(1) as f32,
+                    );
+                    let fit =
+                        (frame.canvas.0.max(1) as f32 / sw).min(frame.canvas.1.max(1) as f32 / sh);
+                    ((sw, sh), fit)
+                }
+            };
+            let look = &draw.look;
+            let [l, t, r, b] = look.crop;
+            let visible_size = (
+                (1.0 - l - r).max(0.0) * size.0,
+                (1.0 - t - b).max(0.0) * size.1,
+            );
+            let radius =
+                look.corner_radius.clamp(0.0, 1.0) * visible_size.0.min(visible_size.1) / 2.0;
+            let linear = |c: [f32; 4]| {
+                [
+                    srgb_to_linear(c[0]),
+                    srgb_to_linear(c[1]),
+                    srgb_to_linear(c[2]),
+                    c[3],
+                ]
+            };
+            // La matrice (16 floats, par colonnes), puis les vec4 de `struct Layer`.
+            let base: Vec<f32> = m.iter().flatten().copied().collect();
+            let params =
+                |matrix_floats: &[f32], opacity: f32, tint_in: [f32; 4], quad: [f32; 4]| {
+                    let mut floats = matrix_floats.to_vec();
+                    floats.extend([
+                        opacity.clamp(0.0, 1.0),
+                        f32::from(u8::from(layer.color.full_range)),
+                        matrix,
+                        transfer,
+                        layer.rotation_quarters as f32,
+                        f32::from(u8::from(layer.premultiplied)),
+                        0.0,
+                        0.0,
+                    ]);
+                    floats.extend(look.crop);
+                    floats.extend([radius, size.0, size.1, 0.0]);
+                    let tint = linear(tint_in);
+                    floats.extend([tint[0], tint[1], tint[2], tint_in[3].clamp(0.0, 1.0)]);
+                    floats.extend(quad);
+                    // Les floats sont copiés octet par octet dans le tampon du GPU.
+                    floats
+                        .iter()
+                        .flat_map(|f| f.to_ne_bytes())
+                        .collect::<Vec<u8>>()
+                };
+            self.queue.write_buffer(
+                &layer.uniform,
+                0,
+                &params(&base, draw.opacity, look.tint, [0.0; 4]),
+            );
+
+            // Calque flouté : taille de la texture = taille de base du calque dans la
+            // composition, plus une marge transparente pour les calques graphiques (le flou
+            // déborde) ; un média n'a pas de marge (le flou ne doit pas assombrir ses bords).
+            if draw.blur <= 0.0 || !visible {
+                plans.push(None);
+                continue;
+            }
+            let ratio =
+                frame.compose.0 as f32 / frame.canvas.0.max(1) as f32 * frame.frame_scale[0];
+            let base_seq = (size.0 * fit, size.1 * fit);
+            let base_px = (
+                ((base_seq.0 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
+                ((base_seq.1 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
+            );
+            let margin_px = if draw.pixel_size.is_some() {
+                let room = (MAX_BLUR_SIZE - base_px.0.max(base_px.1)) / 2;
+                ((spread(draw.blur) * ratio).ceil() as u32)
+                    .min(MAX_MARGIN)
+                    .min(room)
+            } else {
+                0
+            };
+            let tex = (base_px.0 + 2 * margin_px, base_px.1 + 2 * margin_px);
+            let geo = LayerGeo { size: tex, ratio };
+            let passes = plan(draw.blur, &geo);
+            if passes.is_empty() {
+                plans.push(None);
+                continue;
+            }
+            let margin = [
+                margin_px as f32 / base_px.0 as f32,
+                margin_px as f32 / base_px.1 as f32,
+            ];
+            // Matrice qui envoie le quad (marge comprise) sur toute la texture d'effet.
+            let (ax, ay) = (2.0 / (1.0 + 2.0 * margin[0]), 2.0 / (1.0 + 2.0 * margin[1]));
+            let flat: [f32; 16] = [
+                ax,
+                0.0,
+                0.0,
+                0.0, //
+                0.0,
+                -ay,
+                0.0,
+                0.0, //
+                0.0,
+                0.0,
+                1.0,
+                0.0, //
+                ax * margin[0] - 1.0,
+                1.0 - ay * margin[1],
+                0.0,
+                1.0,
+            ];
+            self.queue.write_buffer(
+                &layer.flat_uniform,
+                0,
+                &params(&flat, 1.0, [0.0; 4], [margin[0], margin[1], 0.0, 0.0]),
+            );
+            let tint = linear(look.tint);
+            plans.push(Some(BlurPlan {
+                size: tex,
+                geo,
+                passes,
+                margin,
+                matrix: base,
+                tint: [tint[0], tint[1], tint[2], look.tint[3].clamp(0.0, 1.0)],
+                opacity: draw.opacity.clamp(0.0, 1.0),
+            }));
+        }
+        plans
+    }
+
+    /// Passes de flou des calques concernés : calque aplati, puis flou. Renvoie, par
+    /// calque, le groupe de liaison qui place le résultat dans la composition.
+    fn run_blur(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        layers: &[LayerDraw],
+        plans: &[Option<BlurPlan>],
+    ) -> Vec<Option<wgpu::BindGroup>> {
+        let mut places: Vec<Option<wgpu::BindGroup>> = Vec::with_capacity(layers.len());
+        for (draw, plan) in layers.iter().zip(plans) {
+            let (Some(plan), Some(layer)) = (plan, self.layers.get(&draw.key)) else {
+                places.push(None);
+                continue;
+            };
+            self.blur.ensure_place();
+            self.blur.ensure_targets(&draw.key, plan.size);
+            {
+                let Some(view) = self.blur.view(&draw.key, 0) else {
+                    places.push(None);
+                    continue;
+                };
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("blur flatten"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+                pass.set_pipeline(match layer.planes {
+                    Planes::Yuv { .. } => &self.yuv_pipeline,
+                    Planes::Rgba(_) => &self.rgba_pipeline,
+                });
+                pass.set_bind_group(0, &layer.flat_bind_group, &[]);
+                pass.draw(0..4, 0..1);
+            }
+            let result = self
+                .blur
+                .run_passes(encoder, &draw.key, &plan.geo, &plan.passes);
+            places.push(self.blur.place_bind_group(
+                &draw.key,
+                result,
+                &plan.matrix,
+                plan.tint,
+                plan.opacity,
+                plan.margin,
+            ));
+        }
+        places
+    }
+
+    /// Composition des calques en lumière linéaire dans `view`, sur fond noir opaque.
+    /// `places` : calques floutés (None partout = les flous sont ignorés).
+    fn compose_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        layers: &[LayerDraw],
+        places: &[Option<wgpu::BindGroup>],
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("compose"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        for (i, draw) in layers.iter().enumerate() {
+            let Some(layer) = self.layers.get(&draw.key) else {
+                continue;
+            };
+            let pipeline = match layer.planes {
+                Planes::Yuv { .. } => &self.yuv_pipeline,
+                Planes::Rgba(_) => &self.rgba_pipeline,
+            };
+            let place = places.get(i).and_then(Option::as_ref);
+            if let (Some(bind_group), Some(place_pipeline)) = (place, self.blur.place_pipeline()) {
+                pass.set_pipeline(place_pipeline);
+                pass.set_bind_group(0, bind_group, &[]);
+            } else {
+                pass.set_pipeline(pipeline);
+                pass.set_bind_group(0, &layer.bind_group, &[]);
+            }
+            pass.draw(0..4, 0..1);
+        }
+    }
+
+    /// Ajoute à `encoder` les passes : flou des calques concernés, composition de
+    /// `layers` (du dessous vers le dessus, un calque sans image est ignoré), puis dessin dans
+    /// `target` (effacé en noir).
+    pub fn draw(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        frame: &Frame,
+        layers: &[LayerDraw],
+    ) {
+        let _span =
+            tracing::trace_span!("compositor.draw", w = frame.compose.0, h = frame.compose.1)
+                .entered();
+        let visible = !frame.viewport.is_empty() && frame.compose.0 > 0 && frame.compose.1 > 0;
+        let plans = self.write_layer_uniforms(frame, layers, visible);
+        if visible
+            && self
+                .composed
+                .as_ref()
+                .is_none_or(|c| (c.width, c.height) != frame.compose)
+        {
+            self.composed = Some(self.create_composed(frame.compose.0, frame.compose.1));
+        }
+        // Textures de flou : seulement pour les calques qui en ont encore.
+        self.blur.retain_targets(|key| {
+            layers
+                .iter()
+                .zip(&plans)
+                .any(|(draw, plan)| plan.is_some() && draw.key == key)
+        });
+        let has_blur = plans.iter().any(Option::is_some);
+
+        // 0. Flou : chaque calque concerné est aplati puis flouté.
+        let places = if visible && has_blur {
+            let _span = tracing::trace_span!("compositor.blur").entered();
+            self.run_blur(encoder, layers, &plans)
+        } else {
+            Vec::new()
+        };
+        // 1. Composition des calques en lumière linéaire, sur fond noir opaque.
+        if let Some(composed) = self.composed.as_ref().filter(|_| visible) {
+            let _span = tracing::trace_span!("compositor.compose").entered();
+            self.compose_pass(encoder, &composed.view, layers, &places);
+        }
+
+        // 2. Cible : fond partout, puis le cadre composé (encodé en sRGB) dans son rectangle.
+        let [r, g, b] = frame.background;
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("present"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a: 1.0 }),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        let Some(composed) = self.composed.as_ref().filter(|_| visible) else {
+            return;
+        };
+        let v = frame.viewport;
+        pass.set_viewport(v.x, v.y, v.width, v.height, 0.0, 1.0);
+        // Viewer zoomé : seule la partie du cadre dans le panneau est dessinée.
+        if let Some(c) = frame.clip {
+            if c.is_empty() {
+                return;
+            }
+            pass.set_scissor_rect(c.x as u32, c.y as u32, c.width as u32, c.height as u32);
+        }
+        pass.set_pipeline(&self.present_pipeline);
+        pass.set_bind_group(0, &composed.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    fn make_texture(
+        &self,
+        label: &str,
+        format: wgpu::TextureFormat,
+        w: u32,
+        h: u32,
+    ) -> wgpu::Texture {
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        })
+    }
+
+    fn create_composed(&self, width: u32, height: u32) -> Composed {
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("composed"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: COMPOSE_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("present"),
+            layout: &self.present_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+            ],
+        });
+        Composed {
+            width,
+            height,
+            view,
+            bind_group,
+        }
+    }
+
+    fn make_uniform(&self) -> wgpu::Buffer {
+        self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("layer"),
+            size: LAYER_UNIFORM_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    }
+
+    fn create_yuv_layer(&self, width: u32, height: u32, ten_bit: bool) -> LayerTextures {
+        let (y_format, uv_format) = if ten_bit {
+            (
+                wgpu::TextureFormat::R16Unorm,
+                wgpu::TextureFormat::Rg16Unorm,
+            )
+        } else {
+            (wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm)
+        };
+        let y = self.make_texture("y", y_format, width, height);
+        let uv = self.make_texture("uv", uv_format, width.div_ceil(2), height.div_ceil(2));
+        self.yuv_layer_with(width, height, ten_bit, false, y, uv)
+    }
+
+    /// Groupe de liaison d'un calque YUV : ses deux plans et un jeu de paramètres.
+    fn bind_yuv(
+        &self,
+        y_view: &wgpu::TextureView,
+        uv_view: &wgpu::TextureView,
+        uniform: &wgpu::Buffer,
+    ) -> wgpu::BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("yuv"),
+            layout: &self.yuv_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(y_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(uv_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        })
+    }
+
+    fn yuv_layer_with(
+        &self,
+        width: u32,
+        height: u32,
+        ten_bit: bool,
+        imported: bool,
+        y: wgpu::Texture,
+        uv: wgpu::Texture,
+    ) -> LayerTextures {
+        let (y_view, uv_view) = (view_of(&y), view_of(&uv));
+        // Deux jeux de paramètres (calque, aplati) sur les mêmes textures.
+        let uniform = self.make_uniform();
+        let bind_group = self.bind_yuv(&y_view, &uv_view, &uniform);
+        let flat_uniform = self.make_uniform();
+        let flat_bind_group = self.bind_yuv(&y_view, &uv_view, &flat_uniform);
+        LayerTextures {
+            width,
+            height,
+            planes: Planes::Yuv {
+                ten_bit,
+                imported,
+                y,
+                uv,
+            },
+            color: YuvColor::default(),
+            rotation_quarters: 0,
+            premultiplied: false,
+            uniform,
+            bind_group,
+            flat_uniform,
+            flat_bind_group,
+        }
+    }
+
+    fn create_rgba_layer(&self, width: u32, height: u32) -> LayerTextures {
+        let texture = self.make_texture("rgba", wgpu::TextureFormat::Rgba8Unorm, width, height);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind = |uniform: &wgpu::Buffer| {
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("rgba"),
+                layout: &self.rgba_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(&self.sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                ],
+            })
+        };
+        let uniform = self.make_uniform();
+        let bind_group = bind(&uniform);
+        let flat_uniform = self.make_uniform();
+        let flat_bind_group = bind(&flat_uniform);
+        LayerTextures {
+            width,
+            height,
+            planes: Planes::Rgba(texture),
+            color: YuvColor::default(),
+            rotation_quarters: 0,
+            premultiplied: false,
+            uniform,
+            bind_group,
+            flat_uniform,
+            flat_bind_group,
+        }
+    }
+}
+
+fn view_of(texture: &wgpu::Texture) -> wgpu::TextureView {
+    texture.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Copie un plan (lignes compactes) dans une texture.
+fn write_plane(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    data: &[u8],
+    width: u32,
+    height: u32,
+    bytes_per_pixel: u32,
+) {
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d::ZERO,
+            aspect: wgpu::TextureAspect::All,
+        },
+        data,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(width * bytes_per_pixel),
+            rows_per_image: Some(height),
+        },
+        wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    /// Le shader est compilé et validé comme le ferait wgpu, sans GPU : une erreur WGSL
+    /// fait échouer `just test` au lieu de faire planter l'app au lancement.
+    #[test]
+    fn the_composite_shader_is_valid_wgsl() {
+        let module = naga::front::wgsl::parse_str(include_str!("composite.wgsl"))
+            .unwrap_or_else(|e| panic!("{}", e.emit_to_string(include_str!("composite.wgsl"))));
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("shader invalide : {e:?}"));
+    }
+}

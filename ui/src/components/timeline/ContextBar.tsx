@@ -1,0 +1,387 @@
+import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
+import { actionLabel, actionsVersion, getAction, isEnabled } from "../../actions/registry";
+import type { Clip } from "../../bindings";
+import { tk } from "../../i18n";
+import { focusInspectorSection } from "../../layout/inspectorFocus";
+import { activeChrome, isPanelOpen, layoutStore, showPanel } from "../../layout/store";
+import { createStore, useStore } from "../../lib/store";
+import { rateLabel } from "../../project/clipTiming";
+import { usePausedPlayhead } from "../../project/playhead";
+import { setSpeed } from "../../project/retouch";
+import { useSequence } from "../../project/useProject";
+import { useSelection } from "../../state/selection";
+import { secondsToFlicks } from "../../time";
+import { ActionItem } from "../ui/ActionItem";
+import {
+  BladeIcon,
+  EyeOffIcon,
+  type Icon,
+  MarkInIcon,
+  MarkOutIcon,
+  MoreIcon,
+  SkipForwardIcon,
+  SparklesIcon,
+  TextIcon,
+  TransitionIcon,
+  TrashIcon,
+  VolumeIcon,
+} from "../ui/icons";
+import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
+
+/**
+ * Barre contextuelle flottante au-dessus de la timeline (V0, façon Clipchamp) : 5 à 7 boutons
+ * au plus, puis « … ». Sans sélection : ce qui s'applique à toute la vidéo ; avec un clip : ses
+ * actions. Uniquement des actions qui EXISTENT (registre). V4 : Vitesse et Fondu ouvrent leur
+ * onglet de l'Inspector ; Effets arrivera avec V6.
+ */
+type Entry =
+  | {
+      kind: "action";
+      id: string;
+      icon: Icon;
+      /** Libellé court de la barre (le libellé complet reste dans l'infobulle). */
+      short: string;
+      ai?: boolean;
+    }
+  | { kind: "volume" }
+  /** V3 : ouvre l'onglet Texte (ou Forme) de l'Inspector. */
+  | { kind: "text" }
+  /** V4 : ouvre l'onglet Vitesse de l'Inspector (clips de fichiers). */
+  | { kind: "speed" }
+  /** V4 : ouvre l'onglet qui porte les fondus (Vidéo, sinon Audio). */
+  | { kind: "fade" };
+
+/** Boutons visibles et contenu de « … », selon qu'un clip est sélectionné ou non (testé). */
+export function contextEntries(
+  hasClip: boolean,
+  hasAudio: boolean,
+  /** Un texte ou une forme fait partie de la sélection (V3). */
+  hasGraphic = false,
+  /** Un clip de fichier (vidéo, son) fait partie de la sélection : sa vitesse se règle (V4). */
+  hasMedia = !hasGraphic,
+  /**
+   * La tête de lecture est DANS un clip sélectionné (audit P1-5) : « Garder jusqu'ici » et
+   * « Garder à partir d'ici » passent au premier plan (W et Q).
+   */
+  playheadInside = false,
+): {
+  main: Entry[];
+  more: string[];
+} {
+  if (!hasClip) {
+    return {
+      main: [
+        { kind: "action", id: "timeline.cut", icon: BladeIcon, short: "contextBar.cut" },
+        { kind: "action", id: "text.add", icon: TextIcon, short: "contextBar.text" },
+        {
+          kind: "action",
+          id: "ai.removeSilences",
+          icon: SparklesIcon,
+          short: "contextBar.silences",
+          ai: true,
+        },
+      ],
+      more: [
+        "timeline.addMarker",
+        "timeline.defaultTransition",
+        "timeline.selectAtPlayhead",
+        "timeline.zoomFit",
+      ],
+    };
+  }
+  const keep: Entry[] = playheadInside
+    ? [
+        {
+          kind: "action",
+          id: "timeline.rippleTrimEnd",
+          icon: MarkOutIcon,
+          short: "contextBar.keepBefore",
+        },
+        {
+          kind: "action",
+          id: "timeline.rippleTrimStart",
+          icon: MarkInIcon,
+          short: "contextBar.keepAfter",
+        },
+      ]
+    : [];
+  const disable: Entry = {
+    kind: "action",
+    id: "timeline.toggleEnabled",
+    icon: EyeOffIcon,
+    short: "contextBar.disable",
+  };
+  let main: Entry[] = [
+    { kind: "action", id: "timeline.cut", icon: BladeIcon, short: "contextBar.split" },
+    ...(hasGraphic ? [{ kind: "text" } as const] : []),
+    ...(hasAudio ? [{ kind: "volume" } as const] : []),
+    ...(hasMedia ? [{ kind: "speed" } as const] : []),
+    { kind: "fade" } as const,
+    ...(playheadInside ? keep : [disable]),
+    // Même geste que la touche Suppr (audit P0-1) : le libellé dit ce qui va se passer.
+    { kind: "action", id: "edit.delete", icon: TrashIcon, short: "contextBar.delete" },
+  ];
+  // Sept boutons au plus : le fondu reste dans « … » (Fondu d'entrée, de sortie).
+  if (main.length > 7) main = main.filter((e) => e.kind !== "fade");
+  return {
+    main,
+    more: [
+      "edit.copy",
+      "edit.rippleDelete",
+      ...(playheadInside ? ["timeline.toggleEnabled"] : []),
+      "timeline.toggleLink",
+      "timeline.fadeIn",
+      "timeline.fadeOut",
+      ...(playheadInside ? [] : ["timeline.rippleTrimStart", "timeline.rippleTrimEnd"]),
+    ],
+  };
+}
+
+export function ContextBar() {
+  const { t } = useTranslation();
+  // Relu quand la sélection, le projet ou les actions changent (état « activé » des boutons).
+  useStore(actionsVersion);
+  const sequence = useSequence();
+  const selection = useSelection();
+  const selectedTracks =
+    sequence?.tracks.filter((tr) => tr.clips.some((c) => selection.clips.includes(c.id))) ?? [];
+  const hasClip = selection.clips.length > 0;
+  const hasAudio = selectedTracks.some((tr) => tr.kind === "audio");
+  const selectedClips = selectedTracks
+    .flatMap((tr) => tr.clips)
+    .filter((c) => selection.clips.includes(c.id));
+  // Un clip texte.
+  const graphic = selectedClips.find((c) => c.source.type !== "media");
+  const hasMedia = selectedClips.some((c) => c.source.type === "media");
+  // Position à l'arrêt seulement : pas de rendu par image pendant la lecture.
+  // Pendant la lecture, on garde la dernière position à l'arrêt : la barre ne change pas.
+  const paused = usePausedPlayhead();
+  const lastPaused = useRef(0);
+  if (!paused.playing) lastPaused.current = paused.seconds;
+  const at = secondsToFlicks(lastPaused.current);
+  const playheadInside = selectedClips.some(
+    (c) => at > c.timeline_start && at < c.timeline_start + c.duration,
+  );
+  const { main, more } = contextEntries(
+    hasClip,
+    hasAudio,
+    graphic !== undefined,
+    hasMedia,
+    playheadInside,
+  );
+  const mediaClips = selectedClips.filter((c) => c.source.type === "media");
+  // L'Inspector traduit le nom (`fade` : Animation pour l'image, Son pour l'audio).
+  const openTab = (section: string) => {
+    focusInspectorSection(section);
+    // Hors Montage (pas d'Inspector contextuel), on ouvre le panneau.
+    if (!activeChrome(layoutStore.get()).contextualInspector && !isPanelOpen("inspector"))
+      showPanel("inspector");
+  };
+
+  return (
+    <div
+      role="toolbar"
+      aria-label={t("contextBar.title")}
+      // Jamais plus large que sa place : elle ne recouvre pas les boutons de zoom voisins.
+      className="flex h-9 min-w-0 max-w-full items-center gap-0.5 overflow-hidden rounded-lg bg-surface-raised px-1 shadow-[var(--shadow-float)]"
+    >
+      {main.map((entry) =>
+        entry.kind === "text" ? (
+          <BarButton
+            key="text"
+            icon={TextIcon}
+            label={t("contextBar.text")}
+            enabled
+            onClick={() => openTab("style")}
+          />
+        ) : entry.kind === "speed" ? (
+          <SpeedMenu key="speed" clips={mediaClips} onMore={() => openTab("speed")} />
+        ) : entry.kind === "fade" ? (
+          <BarButton
+            key="fade"
+            icon={TransitionIcon}
+            label={t("contextBar.fade")}
+            enabled
+            onClick={() => openTab("fade")}
+          />
+        ) : entry.kind === "volume" ? (
+          <BarButton
+            key="volume"
+            icon={VolumeIcon}
+            label={t("contextBar.volume")}
+            enabled
+            onClick={() => openTab("volume")}
+          />
+        ) : (
+          <ActionButton
+            key={entry.id}
+            id={entry.id}
+            icon={entry.icon}
+            short={tk(entry.short)}
+            ai={entry.ai ?? false}
+          />
+        ),
+      )}
+      <span className="mx-0.5 h-4 w-px bg-border-strong" />
+      <Menu>
+        <Tooltip label={t("contextBar.more")}>
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              aria-label={t("contextBar.more")}
+              className="press flex h-8 w-8 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-pressed"
+            >
+              <MoreIcon size={20} aria-hidden />
+            </button>
+          </MenuTrigger>
+        </Tooltip>
+        <MenuContent>
+          {/* Depuis le registre : raccourci affiché à côté de chaque entrée (audit timeline-11). */}
+          {more.map((id) => (
+            <ActionItem key={id} id={id} />
+          ))}
+        </MenuContent>
+      </Menu>
+    </div>
+  );
+}
+
+/** Menu Vitesse ouvert (Ctrl/Cmd+R ou clic sur « Vitesse »). */
+const speedMenuOpen = createStore(false);
+/** Menus Vitesse affichés : sans barre contextuelle, Ctrl/Cmd+R ouvre l'Inspector. */
+let speedMenus = 0;
+
+const SPEED_STEPS = [0.25, 0.5, 1, 1.5, 2, 4];
+
+/** Ctrl/Cmd+R (audit P1-3) : le menu Vitesse de la barre, sinon l'onglet de l'Inspector. */
+export function openSpeedMenu(): void {
+  if (speedMenus > 0) {
+    speedMenuOpen.set(true);
+    return;
+  }
+  focusInspectorSection("speed");
+  if (!isPanelOpen("inspector")) showPanel("inspector");
+}
+
+/**
+ * Vitesse en un clic (audit P1-3, comme CapCut) : valeurs rapides ;
+ * « Réglages fins » ouvre la vitesse dans l'Inspector.
+ * La suite de la timeline suit le changement de durée (comme le défaut de l'Inspector).
+ */
+function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
+  const { t, i18n } = useTranslation();
+  const open = useStore(speedMenuOpen);
+  useEffect(() => {
+    speedMenus += 1;
+    return () => {
+      speedMenus -= 1;
+    };
+  }, []);
+  const first = clips[0];
+  const ids = clips.map((c) => c.id);
+  const speed = first?.props.speed ?? { type: "constant" as const, rate: 1 };
+  return (
+    <Menu open={open} onOpenChange={speedMenuOpen.set}>
+      <Tooltip label={t("contextBar.speedTip")} actionId="timeline.speed">
+        <MenuTrigger asChild>
+          <button
+            type="button"
+            aria-label={t("contextBar.speedTip")}
+            className="press flex h-8 max-w-56 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg hover:bg-hover data-[state=open]:bg-pressed @max-[40rem]:px-2"
+          >
+            <SkipForwardIcon size={16} className="text-fg-muted" aria-hidden />
+            <span className="truncate @max-[40rem]:hidden">
+              {speed.type === "constant" && (speed.rate ?? 1) !== 1
+                ? rateLabel(speed.rate ?? 1, i18n.language)
+                : t("contextBar.speed")}
+            </span>
+          </button>
+        </MenuTrigger>
+      </Tooltip>
+      <MenuContent>
+        <MenuLabel>{t("contextBar.speed")}</MenuLabel>
+        {SPEED_STEPS.map((rate) => (
+          <MenuItem
+            key={rate}
+            checked={speed.type === "constant" && (speed.rate ?? 1) === rate}
+            onSelect={() => setSpeed(ids, rate, true)}
+          >
+            {rateLabel(rate, i18n.language)}
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem onSelect={onMore}>{t("contextBar.speedMore")}</MenuItem>
+      </MenuContent>
+    </Menu>
+  );
+}
+
+function ActionButton({
+  id,
+  icon,
+  short,
+  ai,
+}: {
+  id: string;
+  icon: Icon;
+  short: string;
+  ai: boolean;
+}) {
+  const action = getAction(id);
+  if (!action) return null;
+  return (
+    <BarButton
+      icon={icon}
+      label={short}
+      tooltip={actionLabel(action)}
+      actionId={id}
+      enabled={isEnabled(action)}
+      ai={ai}
+      onClick={() => action.run()}
+    />
+  );
+}
+
+function BarButton({
+  icon: Glyph,
+  label,
+  tooltip,
+  actionId,
+  enabled,
+  ai = false,
+  onClick,
+}: {
+  icon: Icon;
+  label: string;
+  /** Libellé complet (infobulle), si le bouton montre un libellé court. */
+  tooltip?: string;
+  actionId?: string;
+  enabled: boolean;
+  ai?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip label={tooltip ?? label} actionId={actionId}>
+      <button
+        type="button"
+        aria-label={tooltip ?? label}
+        disabled={!enabled}
+        onClick={onClick}
+        className="press flex h-8 max-w-56 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg hover:bg-hover disabled:pointer-events-none disabled:opacity-40 @max-[40rem]:px-2"
+      >
+        {ai ? (
+          // Action IA : son icône porte le dégradé IA (réservé à l'IA, knowledge/11).
+          <span className="ai-gradient flex h-4 w-4 items-center justify-center rounded-sm text-white">
+            <Glyph size={12} aria-hidden />
+          </span>
+        ) : (
+          <Glyph size={16} className="text-fg-muted" aria-hidden />
+        )}
+        {/* Timeline étroite : icône seule, le libellé reste dans l'infobulle. */}
+        <span className="truncate @max-[40rem]:hidden">{label}</span>
+      </button>
+    </Tooltip>
+  );
+}

@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bobine</title>
+    <link rel="icon" type="image/svg+xml" href="/bobine-logo-gradient.svg" />
+    <!--
+      Logo animé de lancement (V1, knowledge/11) : SVG + CSS, en ligne pour s'afficher avant le
+      moindre script. Il joue PENDANT le vrai chargement et disparaît dès que l'UI est prête
+      (`ui/src/components/home/splash.ts`). Jamais de délai artificiel :
+      - les facettes de la bobine s'allument l'une après l'autre, de 300 à 800 ms au plus ;
+      - puis, tant que l'UI charge, une vague de lumière parcourt les facettes en boucle, le logo
+        respire et une aura discrète aux couleurs du logo dérive en bas de l'écran ;
+      - avant 300 ms (UI prête très vite) ou avec « réduire les animations », seul le fondu
+        se voit ;
+      - pas de rotation (le logo ne se pivote pas, knowledge/11).
+      Fond noir : la surface wgpu, sous la webview, est noire elle aussi.
+    -->
+    <style>
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #000;
+        transition: opacity 200ms cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      #splash.hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+      /* Aura discrète : une nappe qui monte du bas de l'écran et une plus petite dans le coin bas
+         droit, aux couleurs du logo, qui dérivent lentement. Dégradés déjà doux (pas de filter: blur,
+         trop coûteux plein écran) ; transform et opacity seulement. */
+      #splash .aura {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+        animation: splash-aura-in 1200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+      }
+      #splash .aura::before,
+      #splash .aura::after {
+        content: "";
+        position: absolute;
+        border-radius: 50%;
+        will-change: transform;
+      }
+      #splash .aura::before {
+        left: -10vw;
+        right: -10vw;
+        bottom: -38vh;
+        height: 70vh;
+        background:
+          radial-gradient(closest-side at 42% 50%, rgb(240 18 47 / 0.24), transparent),
+          radial-gradient(closest-side at 62% 55%, rgb(255 79 46 / 0.16), transparent);
+        animation: splash-drift 10s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+      }
+      #splash .aura::after {
+        right: -22vmax;
+        bottom: -22vmax;
+        width: 60vmax;
+        height: 60vmax;
+        background: radial-gradient(closest-side, rgb(255 26 80 / 0.2), transparent);
+        animation: splash-drift-back 13s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+      }
+      /* Halo serré derrière le logo, qui respire avec la vague des facettes. */
+      #splash .glow {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 360px;
+        height: 360px;
+        margin: -180px 0 0 -180px;
+        border-radius: 50%;
+        background: radial-gradient(closest-side, rgb(255 46 70 / 0.18), transparent);
+        animation: splash-glow 1.6s cubic-bezier(0.37, 0, 0.63, 1) 800ms infinite;
+      }
+      #splash svg {
+        position: relative;
+        width: 88px;
+        height: 88px;
+        animation:
+          splash-fade 200ms cubic-bezier(0.23, 1, 0.32, 1) both,
+          splash-breathe 1.6s cubic-bezier(0.37, 0, 0.63, 1) 800ms infinite;
+      }
+      /* Entrée (facettes allumées une à une), puis boucle : une vague de lumière parcourt les
+         facettes tant que l'UI charge. */
+      #splash .facet {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation:
+          splash-facet 260ms cubic-bezier(0.23, 1, 0.32, 1) both,
+          splash-wave 1.6s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+        animation-delay:
+          calc(300ms + var(--i) * 48ms),
+          calc(800ms + var(--i) * 110ms);
+      }
+      /* Rappel du compte (`public/splash-account.js`), comme l'en-tête de l'accueil : « Bon retour, »
+         puis le prénom en rouge, chaque ligne montée sous son masque une fois les facettes allumées,
+         l'offre en numéro de bord dessous. Toujours sombre, comme le splash. */
+      #splash .who {
+        position: absolute;
+        left: 50%;
+        top: calc(50% + 84px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        color: #f4f1ee;
+        font: 700 30px/1.05 "Satoshi", -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+        letter-spacing: -0.03em;
+        white-space: nowrap;
+        transform: translateX(-50%);
+      }
+      #splash .who-line {
+        display: block;
+        overflow: hidden;
+        padding-bottom: 0.08em;
+      }
+      #splash .who-line > span {
+        display: block;
+        animation: splash-who 640ms cubic-bezier(0.23, 1, 0.32, 1) 260ms both;
+      }
+      #splash .who-name {
+        color: #ff2e48;
+      }
+      #splash .who-plan {
+        font: 500 10px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: rgb(244 241 238 / 0.5);
+        animation: splash-plan 280ms cubic-bezier(0.23, 1, 0.32, 1) 700ms both;
+      }
+      @keyframes splash-who {
+        from {
+          transform: translateY(110%);
+        }
+      }
+      @keyframes splash-plan {
+        from {
+          opacity: 0;
+        }
+      }
+      #splash.hidden .facet,
+      #splash.hidden svg,
+      #splash.hidden .glow,
+      #splash.hidden .aura::before,
+      #splash.hidden .aura::after {
+        animation-play-state: paused;
+      }
+      @keyframes splash-aura-in {
+        from {
+          opacity: 0;
+          transform: translateY(6vh);
+        }
+      }
+      @keyframes splash-drift {
+        from {
+          transform: translateX(-4vw) scale(1);
+        }
+        to {
+          transform: translateX(4vw) scale(1.08);
+        }
+      }
+      @keyframes splash-drift-back {
+        from {
+          transform: translate(0, 0) scale(1);
+        }
+        to {
+          transform: translate(-3vmax, -2vmax) scale(1.1);
+        }
+      }
+      @keyframes splash-glow {
+        0%,
+        100% {
+          opacity: 0.55;
+          transform: scale(0.92);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.08);
+        }
+      }
+      @keyframes splash-breathe {
+        0%,
+        100% {
+          transform: scale(1);
+        }
+        50% {
+          transform: scale(1.04);
+        }
+      }
+      @keyframes splash-wave {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.55;
+        }
+      }
+      @keyframes splash-fade {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes splash-facet {
+        from {
+          opacity: 0.3;
+          transform: scale(0.94);
+        }
+      }
+      /* Réduire les animations : aura et halo fixes, logo immobile, seul le fondu reste. */
+      @media (prefers-reduced-motion: reduce) {
+        #splash .who-line > span,
+        #splash .who-plan {
+          animation: none;
+        }
+        #splash .facet,
+        #splash .glow,
+        #splash .aura::before,
+        #splash .aura::after {
+          animation: none;
+        }
+        #splash svg {
+          animation: splash-fade 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+        }
+        #splash .who {
+          animation: splash-fade 200ms cubic-bezier(0.23, 1, 0.32, 1) both;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="splash" aria-hidden="true">
+      <div class="aura"></div>
+      <div class="glow"></div>
+      <svg aria-hidden="true" viewBox="0 0 513 513" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <g clip-path="url(#clip0_1_89)">
+      <path class="facet" style="--i:0" d="M431.242 340.732C387.87 375.074 343.251 399.298 304.399 409.597C265.547 419.895 234.664 415.683 216.605 397.624L185.78 366.799C160.979 381.371 136.872 392.003 114.72 398.139C104.477 435.117 107.166 465.164 122.409 484.034C137.651 502.904 164.676 509.642 199.663 503.297C234.651 496.951 275.832 477.843 317.387 448.671C358.942 419.5 398.77 381.742 431.242 340.732Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint0_linear_1_89)"/>
+      <path class="facet" style="--i:1" d="M491.576 129.895C510.461 152.923 510.292 192.671 491.105 240.858C471.918 289.045 435.191 341.958 388.574 388.574C341.958 435.191 289.045 471.918 240.858 491.105C192.671 510.292 152.923 510.461 129.895 491.576C139.8 503.654 154.649 510.757 173.546 512.459C192.443 514.16 214.998 510.423 239.848 501.474C264.698 492.525 291.329 478.549 318.135 460.39C344.941 442.23 371.365 420.263 395.814 395.814C420.263 371.365 442.23 344.941 460.39 318.135C478.549 291.329 492.525 264.698 501.474 239.848C510.423 214.998 514.16 192.443 512.459 173.546C510.757 154.649 503.654 139.8 491.576 129.895Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint1_linear_1_89)"/>
+      <path class="facet" style="--i:2" d="M398.139 114.72C392.003 136.872 381.371 160.979 366.799 185.78L397.624 216.605C408.392 227.38 409.239 247.197 399.98 271.72C390.722 296.242 372.11 323.474 348.22 347.456C324.329 371.437 297.105 390.216 272.504 399.682C247.903 409.148 227.928 408.53 216.952 397.965C235.121 415.796 266.001 419.852 304.77 409.497C343.539 399.143 388.012 374.962 431.242 340.732C457.06 308.126 477.298 274.636 490.115 243.308C502.933 211.979 507.924 183.806 504.635 161.349C501.346 138.891 489.88 122.862 471.282 114.719C452.683 106.575 427.54 106.576 398.139 114.72Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint2_linear_1_89)"/>
+      <path class="facet" style="--i:3" d="M216.952 397.965C227.928 408.53 247.903 409.148 272.504 399.682C297.105 390.216 324.329 371.437 348.22 347.456C372.11 323.474 390.722 296.243 399.98 271.72C409.239 247.197 408.392 227.38 397.624 216.605L366.799 185.78C346.43 220.448 318.978 255.427 287.203 287.203C255.427 318.978 220.448 346.43 185.78 366.799L216.605 397.624C216.72 397.738 216.836 397.852 216.952 397.965Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint3_linear_1_89)"/>
+      <path class="facet" style="--i:4" d="M382.964 21.283C401.849 44.3113 401.68 84.0585 382.493 132.246C363.306 180.433 326.579 233.346 279.962 279.962C233.346 326.579 180.433 363.306 132.246 382.493C84.0586 401.68 44.3114 401.849 21.283 382.964C31.1877 395.042 46.0367 402.145 64.9341 403.847C83.8315 405.548 106.386 401.811 131.236 392.862C156.086 383.913 182.717 369.937 209.523 351.778C236.329 333.618 262.753 311.651 287.202 287.202C311.651 262.753 333.618 236.329 351.778 209.523C369.938 182.717 383.913 156.086 392.862 131.236C401.811 106.386 405.548 83.8314 403.847 64.934C402.146 46.0366 395.042 31.1877 382.964 21.283Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint4_linear_1_89)"/>
+      <path class="facet" style="--i:5" d="M379.46 17.421C357.819 -4.14639 317.999 -5.7522 268.761 12.9568C219.522 31.6659 164.898 69.1572 116.905 117.183C68.9126 165.209 31.4823 219.836 12.8488 269.045C-5.78466 318.255 -4.09503 358.018 17.546 379.585C39.1871 401.152 79.0068 402.758 128.245 384.049C177.484 365.34 232.108 327.849 280.101 279.823C328.093 231.797 365.524 177.17 384.157 127.961C402.791 78.7506 401.101 38.9884 379.46 17.421ZM252.828 144.216C259.277 150.72 259.745 162.666 254.128 177.43C248.511 192.193 237.269 208.567 222.872 222.955C208.475 237.342 192.1 248.565 177.345 254.16C162.589 259.754 150.661 259.261 144.179 252.79C137.73 246.286 137.262 234.34 142.879 219.576C148.496 204.813 159.738 188.439 174.135 174.051C188.532 159.664 204.907 148.441 219.662 142.846C234.418 137.252 246.346 137.745 252.828 144.216Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint5_linear_1_89)"/>
+      </g>
+      <defs>
+      <linearGradient id="paint0_linear_1_89" x1="126.095" y1="488.134" x2="446.5" y2="265.48" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF4F2E"/>
+      <stop offset="1" stop-color="#F0122F"/>
+      </linearGradient>
+      <linearGradient id="paint1_linear_1_89" x1="498.09" y1="244.663" x2="135.146" y2="460.981" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF2E2E"/>
+      <stop offset="1" stop-color="#FF5A36"/>
+      </linearGradient>
+      <linearGradient id="paint2_linear_1_89" x1="198.503" y1="415.726" x2="471.842" y2="109.804" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B4061F"/>
+      <stop offset="1" stop-color="#4E000E"/>
+      </linearGradient>
+      <linearGradient id="paint3_linear_1_89" x1="165.92" y1="346.939" x2="346.939" y2="165.92" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#86031A"/>
+      <stop offset="1" stop-color="#2A0007"/>
+      </linearGradient>
+      <linearGradient id="paint4_linear_1_89" x1="386.763" y1="24.725" x2="24.725" y2="386.763" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF6A3D"/>
+      <stop offset="1" stop-color="#C8002A"/>
+      </linearGradient>
+      <linearGradient id="paint5_linear_1_89" x1="312.545" y1="-13.289" x2="84.4611" y2="410.296" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF4141"/>
+      <stop offset="1" stop-color="#FF1A50"/>
+      </linearGradient>
+      <clipPath id="clip0_1_89">
+      <rect width="512.859" height="512.859" fill="white"/>
+      </clipPath>
+      </defs>
+      </svg>
+    </div>
+    <script src="/splash-account.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

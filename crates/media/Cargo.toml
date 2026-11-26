@@ -1,0 +1,25 @@
+[package]
+name = "editor-media"
+description = "Probe, décodage (matériel par défaut), proxys, cache de frames, encodage, mux. Wrappe FFmpeg (LGPL, liaison dynamique)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+editor-core.workspace = true
+ffmpeg-next.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+serde.workspace = true
+specta.workspace = true
+ebur128.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Zéro-copie (0.3) : les images VideoToolbox restent sur le GPU (`macos_surface`).
+objc2-core-foundation.workspace = true
+objc2-core-video.workspace = true
+
+[lints]
+workspace = true

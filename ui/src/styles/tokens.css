@@ -1,0 +1,482 @@
+/*
+ * Design tokens : SOURCE UNIQUE des couleurs, espacements, rayons, typo et durées
+ * (knowledge/04, « Design system »). Valeurs et règles d'usage : knowledge/11 (DA Bobine).
+ *
+ * Les composants n'utilisent QUE les tokens sémantiques (bg, surface, fg, accent…), jamais
+ * `bobine-*` ou `neutral-*` directement : un thème clair ou un changement de marque ne
+ * touchera que ce fichier. Tailwind génère ses classes depuis `@theme` (`bg-surface`…).
+ */
+@theme {
+  /* --- Rouge de marque (knowledge/11, palette « bobine ») ------------------------------ */
+  --color-bobine-50: oklch(97.1% 0.013 13.6);
+  --color-bobine-100: oklch(93.6% 0.032 14);
+  --color-bobine-200: oklch(88.5% 0.061 14.6);
+  --color-bobine-300: oklch(81.4% 0.106 15.8);
+  --color-bobine-400: oklch(71.5% 0.179 18.5);
+  --color-bobine-500: oklch(64.8% 0.238 21.6);
+  --color-bobine-600: oklch(58.8% 0.238 23.6);
+  --color-bobine-700: oklch(51.1% 0.206 23.8);
+  --color-bobine-800: oklch(44.4% 0.178 22);
+  --color-bobine-900: oklch(39.6% 0.153 21.6);
+  --color-bobine-950: oklch(25.8% 0.092 22);
+
+  /* --- Gris légèrement chauds (V0, knowledge/11) ----------------------------------------- */
+  /* Générés en OKLCH depuis deux variables (teinte et chroma, `:root` plus bas), comme Linear :
+   * changer `--gray-hue` ou `--gray-chroma` re-teinte toute l'UI. Ils remplacent les neutres de
+   * Tailwind (`neutral-*`), donc aussi les classes qui les utilisent directement. Le viewer,
+   * lui, est en gris neutre sans teinte autour d'une image noire (`--color-viewer-surround`). */
+  --color-neutral-50: oklch(98.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-100: oklch(96.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-200: oklch(91.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-300: oklch(86.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-400: oklch(71% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-500: oklch(55.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-600: oklch(43.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-700: oklch(37% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-800: oklch(27.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-850: oklch(23.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-900: oklch(20.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-950: oklch(15.5% var(--gray-chroma) var(--gray-hue));
+
+  /* --- Tokens sémantiques, thème sombre ------------------------------------------------ */
+  /* Trois niveaux de surface : l'élévation se marque par une surface PLUS CLAIRE, pas par une
+   * ombre (V0). bg (fond, séparateurs) < surface (panneaux) < surface-raised (contrôles,
+   * éléments survolés, menus). */
+  --color-bg: var(--color-neutral-950);
+  --color-surface: var(--color-neutral-900);
+  --color-surface-raised: var(--color-neutral-800);
+  --color-border: var(--color-neutral-800);
+  --color-border-strong: var(--color-neutral-700);
+  /* Voiles translucides (au-dessus de n'importe quelle surface) : survol, champ au repos, pressé.
+   * Une seule recette partout, comme les listes et champs natifs. */
+  --color-hover: rgb(255 255 255 / 0.06);
+  --color-field: rgb(255 255 255 / 0.045);
+  --color-field-hover: rgb(255 255 255 / 0.07);
+  --color-pressed: rgb(255 255 255 / 0.1);
+  /* Bouton Fermer de la fenêtre au survol (Windows) : le rouge du système, dans les deux thèmes. */
+  --color-caption-close: #c42b1c;
+  --color-caption-close-pressed: #c83c31;
+  /* Curseur des barres de défilement dessinées par l'app (timeline). */
+  --color-scrollbar-thumb: var(--color-neutral-600);
+  --color-scrollbar-thumb-hover: var(--color-neutral-500);
+  /* Éléments flottants (menus, dialogs, palette, infobulles, notices) et voile derrière un dialog. */
+  --color-overlay: oklch(23.5% var(--gray-chroma) var(--gray-hue));
+  --color-scrim: rgb(0 0 0 / 0.4);
+  --color-fg: var(--color-neutral-100);
+  --color-fg-muted: var(--color-neutral-400);
+  /* Désactivé et placeholders seulement : contraste insuffisant pour du texte à lire. */
+  --color-fg-subtle: var(--color-neutral-500);
+
+  /* Le rouge est rare, donc fort : sélection, tête de lecture, focus, action principale. */
+  --color-accent: var(--color-bobine-500);
+  --color-accent-hover: var(--color-bobine-400);
+  --color-accent-solid: var(--color-bobine-600);
+  /* Survol du bouton principal : il s'éclaire (comme sur le site), il ne pâlit pas. */
+  --color-accent-solid-hover: var(--color-bobine-500);
+  --color-accent-solid-pressed: var(--color-bobine-700);
+  --color-accent-fg: #ffffff;
+  --color-accent-subtle: var(--color-bobine-950);
+  --color-accent-border: var(--color-bobine-800);
+  --color-accent-tint: var(--color-bobine-900);
+
+  /* Rouge = marque = danger : une erreur porte TOUJOURS une icône et un libellé. */
+  --color-danger: var(--color-bobine-500);
+  /* Texte d'erreur (problèmes d'export, badge danger) : lisible sur surface et sur accent-subtle. */
+  --color-danger-fg: var(--color-bobine-300);
+  /* Survol du bouton secondaire (posé sur surface-raised) ; rail d'une barre de progression. */
+  --color-secondary-hover: var(--color-neutral-700);
+  --color-track: var(--color-neutral-700);
+  --color-warning: var(--color-amber-400);
+  --color-ok: var(--color-emerald-400);
+  --color-info: var(--color-sky-400);
+
+  /* Timeline (knowledge/11, « Application aux zones clés »). */
+  /* Fond d'une piste, un cran au-dessus de la carte `surface` et sous les clips. */
+  --color-timeline-lane: var(--color-neutral-850);
+  /* Une teinte saturée par type de contenu (refonte UI, 2026-11-19) : vidéo bleu, audio vert,
+   * texte violet, effets orange. Sur les clips, pistes, pastilles et
+   * onglets de la bibliothèque, jamais sur l'habillage. Le rouge reste réservé à l'accent. */
+  --color-clip-video: oklch(54% 0.13 255);
+  --color-clip-audio: oklch(52% 0.12 155);
+  --color-clip-graphic: oklch(54% 0.14 300);
+  /* Ligne de volume sur un clip (rubber band) : claire, jamais l'accent. */
+  --color-clip-volume: oklch(92% 0.02 160);
+  /* Caméra et pivot (V7) : ils ne montrent rien, un fond de piste à peine plus clair. */
+  /* Contour d'un clip non sélectionné ; texte de son étiquette, toujours sur un bandeau sombre. */
+  --color-clip-edge: rgb(255 255 255 / 0.08);
+  --color-clip-label: oklch(96.5% 0.004 75);
+  --color-clip-label-band: rgb(0 0 0 / 0.45);
+  --color-waveform: oklch(88% 0.07 155);
+  --color-marker: var(--color-amber-400);
+  /* Viewer : l'image (fond de la composition) reste noire ; autour, un gris neutre SANS teinte
+   * la distingue du panneau sans fausser la perception des couleurs. */
+  --color-viewer: #000000;
+  --color-viewer-surround: oklch(21% 0 0);
+  /* Au-dessus de l'image (même noire dans les deux thèmes) : poignées, croix, champ d'édition. */
+  --color-viewer-handle: #000000;
+  --color-viewer-chip: rgb(0 0 0 / 0.7);
+  --color-viewer-chip-fg: #ffffff;
+  /* Vumètres : fond de la barre et graduations dB, sombres dans les deux thèmes. */
+  --color-meter-bg: oklch(22% 0 0);
+  --color-meter-tick: rgb(255 255 255 / 0.28);
+
+  /* --- Typographie ---------------------------------------------------------------------- */
+  /* Satoshi embarquée (`assets/fonts`, licence ITF FFL : usage dans l'interface SEULEMENT, jamais
+   * proposée comme police des textes de l'utilisateur, fichier officiel non modifié). */
+  --font-sans: "Satoshi", -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  /* Échelle « aérée et personnelle » (2026-11-24, décision de l'utilisateur) : 12 (méta),
+   * 14 (UI), 17 (titres de panneau et de section), 20-24 (accueil, écrans vides). La densité
+   * « Compacte » (réglage `general.density`) revient à 11 / 13 / 15, plus bas dans ce fichier. */
+  --text-2xs: 12px;
+  --text-2xs--line-height: 16px;
+  /* Noms de la colonne de la bibliothèque (sous les icônes). */
+  --text-3xs: 11px;
+  --text-3xs--line-height: 13px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-md: 17px;
+  --text-md--line-height: 22px;
+  /* Titres de section (entre l’UI et les titres de panneau). */
+  --text-base: 15px;
+  --text-base--line-height: 20px;
+  --text-xl: 20px;
+  --text-xl--line-height: 26px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 30px;
+
+  /* --- Espacements et cibles (V0, puis ambiance aérée du 2026-11-24) --------------------- */
+  /* Échelle : 4 / 8 / 12 / 16 / 24 / 32 / 48 px (= classes 1, 2, 3, 4, 6, 8, 12 de Tailwind). */
+  --spacing: 4px;
+  /* Marge intérieure des panneaux (`p-panel`, `px-panel`). */
+  --spacing-panel: 20px;
+  /* Ligne de réglage (`h-row`) et champ dedans (`h-field`) : Inspector, réglages, boutons. */
+  --spacing-row: 36px;
+  --spacing-field: 32px;
+  /* Cibles : 28 px (contrôle standard), 32 px (actions fréquentes), 40 px (action principale). */
+  --spacing-target-sm: 28px;
+  --spacing-target: 32px;
+  --spacing-target-lg: 40px;
+  /* Layout Montage : colonne d'icônes et rail agent, Inspector, sidebar agent. */
+  --spacing-rail: 48px;
+  /* Colonne d'icônes NOMMÉES de la bibliothèque (ambiance aérée). */
+  --spacing-library-rail: 80px;
+  --spacing-inspector: 320px;
+  --spacing-sidebar: 360px;
+  --spacing-drawer: 320px;
+  /* Gouttière entre les cartes de panneau (fond de fenêtre visible) ; la marge de la fenêtre
+   * autour des cartes vaut la même chose (bordure de `DockLayout`). */
+  --spacing-gutter: 14px;
+  /* Marge autour de l'image dans le viewer : zone peinte par wgpu (`viewer-surround`). */
+  --spacing-viewer-inset: 20px;
+  /* Barre du haut : nom et couverture du projet en grand. */
+  --spacing-topbar: 60px;
+
+  /* --- Formes ----------------------------------------------------------------------------- */
+  /* 4 px : cases ; 9 px : boutons, champs, éléments de menu ; 18 px : panneaux (cartes) ;
+   * 12 px : menus, popovers, dialogs, palette (rayons concentriques : contenu = conteneur − marge). */
+  /* 2 px : poignées du viewer. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 9px;
+  --radius-panel: 18px;
+  --radius-lg: 12px;
+  /* 16 px : palette et dialogs (grands éléments flottants). */
+  --radius-xl: 16px;
+  /* Coins de la fenêtre native (8 px Windows 11, 16 px macOS) : ce qui longe le bord de la
+   * fenêtre (liseré MCP) les suit, sinon l'OS le rogne dans les coins. */
+  --radius-window: 8px;
+
+  /* Ombres larges et douces pour les éléments FLOTTANTS seulement (menus, dialogs, palette,
+   * barre contextuelle, tiroir), teintées vers le rouge de marque plutôt que noir pur. Le liseré
+   * clair du haut imite la lumière des matériaux natifs (macOS, Fluent). */
+  --shadow-float:
+    0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 4px 12px -2px oklch(10% 0.03 20 / 0.5), 0 24px 48px -12px oklch(10% 0.04 20 / 0.7);
+  /* Liseré intérieur de 1 px : bord des surfaces surélevées et des cartes de panneau. */
+  --shadow-inset: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  /* Contrôle surélevé (bouton secondaire, pastille de segmenté) : liseré + reflet du haut. */
+  --shadow-control: inset 0 0 0 1px rgb(255 255 255 / 0.07), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  /* Bouton principal : reflet clair en haut, ombre teintée dessous (relief natif discret). */
+  --shadow-primary:
+    inset 0 1px 0 rgb(255 255 255 / 0.22), inset 0 0 0 1px rgb(255 255 255 / 0.08),
+    0 1px 2px oklch(25% 0.1 22 / 0.6);
+  /* Ombres CHAUDES (ambiance personnelle) : couverture du projet et image du viewer. Teintées
+   * braise, jamais noires. Celle de l'image vit sur le fond peint par wgpu, jamais dessous. */
+  --shadow-cover: 0 4px 14px -2px oklch(45% 0.14 30 / 0.45);
+  --shadow-frame: 0 22px 56px -18px oklch(48% 0.14 32 / 0.5);
+
+  /* Bob (suggestion dans l'Inspector) : un voile du dégradé du logo, discret. */
+  --color-bob-subtle: color-mix(in oklch, var(--color-ai-via) 11%, var(--color-surface));
+  --color-bob-border: color-mix(in oklch, var(--color-ai-via) 26%, transparent);
+
+  /* --- Mouvement (V0, remplace « 150 ms max ») ---------------------------------------------- */
+  /* Plus une action est fréquente, moins elle s'anime. Animer seulement transform et opacity. */
+  /* Palette, sidebar agent, raccourcis, scrub, sélection, tête de lecture, glisser. */
+  --dur-instant: 0ms;
+  /* Survol, clic (`scale(0.97)` sur `:active`), toggles. */
+  --dur-fast: 120ms;
+  /* Menus, popovers, tooltips. */
+  --dur-base: 200ms;
+  /* Panneaux, écran d'export, écran d'accueil. */
+  --dur-slow: 280ms;
+  /* Révélation du titre d'accueil (tête de lecture qui balaie), une fois par ouverture. */
+  --dur-reveal: 640ms;
+  /* Défaut. Jamais de courbe qui accélère en entrée dans l'UI. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Enfoncement d'un bouton (`scale(0.97)` sur `:active`, index.css). */
+  --dur-press: 100ms;
+  /* Ressorts (refonte UI) pour ce qui se déplace en CSS : même courbe que `SPRING` de
+   * `styles/springs.ts` (pour `motion`), échantillonnée. Toujours avec sa durée :
+   * `transition: translate var(--dur-spring-panel) var(--spring-panel)`. */
+  --dur-spring-panel: 300ms;
+  --spring-panel: linear(
+    0,
+    0.055,
+    0.173,
+    0.31,
+    0.442,
+    0.559,
+    0.657,
+    0.737,
+    0.801,
+    0.85,
+    0.888,
+    0.917,
+    0.939,
+    0.955,
+    0.967,
+    0.976,
+    0.983,
+    0.987,
+    0.991,
+    0.993,
+    1
+  );
+  --dur-spring-snappy: 280ms;
+  --spring-snappy: linear(
+    0,
+    0.057,
+    0.187,
+    0.346,
+    0.505,
+    0.647,
+    0.765,
+    0.856,
+    0.924,
+    0.97,
+    1,
+    1.017,
+    1.025,
+    1.027,
+    1.025,
+    1.021,
+    1.017,
+    1.013,
+    1.009,
+    1.006,
+    1
+  );
+}
+
+:root {
+  /* Voiles des barres de défilement, des touches (`kbd`) et du liseré des champs. */
+  --veil-scroll: rgb(255 255 255 / 0.14);
+  --veil-scroll-hover: rgb(255 255 255 / 0.24);
+  --veil-kbd: rgb(255 255 255 / 0.07);
+  --veil-field-edge: rgb(255 255 255 / 0.04);
+  /* Couleurs des accès rapides et des étiquettes de fichiers (0.3, panneau Fichiers). Hors
+   * `@theme` : nommées dynamiquement (`var(--color-tag-${couleur})`), Tailwind ne les verrait
+   * pas et les retirerait. */
+  --color-tag-red: oklch(66% 0.17 25);
+  --color-tag-orange: oklch(72% 0.15 55);
+  --color-tag-yellow: oklch(82% 0.14 92);
+  --color-tag-green: oklch(70% 0.13 150);
+  --color-tag-teal: oklch(72% 0.1 195);
+  --color-tag-blue: oklch(68% 0.12 250);
+  --color-tag-purple: oklch(68% 0.13 300);
+  --color-tag-gray: oklch(68% 0.01 70);
+}
+/* Contrôles natifs (listes des `<select>`, barres de défilement, calendriers) dans le thème actif. */
+:root {
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --veil-scroll: oklch(30% 0.02 50 / 0.18);
+  --veil-scroll-hover: oklch(30% 0.02 50 / 0.3);
+  --veil-kbd: oklch(30% 0.02 50 / 0.07);
+  --veil-field-edge: oklch(30% 0.02 50 / 0.06);
+}
+
+:root {
+  /* Source des gris (voir `--color-neutral-*`) : teinte chaude, très peu saturée. */
+  --gray-hue: 60;
+  --gray-chroma: 0.004;
+  /* Dégradé du logo : réservé à ce qui vient de l'IA ou la déclenche (knowledge/11). */
+  --color-ai-from: #ff6a3d;
+  --color-ai-via: #ff2e48;
+  --color-ai-to: #ff1a50;
+  --gradient-ai: linear-gradient(
+    135deg,
+    var(--color-ai-from),
+    var(--color-ai-via) 55%,
+    var(--color-ai-to)
+  );
+  /* Billet de pellicule (compte, connexion ; même DA que l'encart Fondateur du site) : sombre
+   * dans les DEUX thèmes, lueurs rouge et braise de la marque. */
+  --ticket-bg: oklch(17% 0.012 20);
+  --ticket-edge: rgb(255 255 255 / 0.08);
+  --ticket-fg: oklch(96% 0.006 60);
+  --ticket-muted: oklch(72% 0.012 40);
+  --ticket-glow: rgb(255 46 72 / 0.32);
+  --ticket-ember: rgb(255 106 61 / 0.22);
+  --ticket-perf: rgb(255 255 255 / 0.1);
+  --shadow-ticket: 0 14px 34px -14px rgb(200 0 42 / 0.55);
+  /* Avatar : dégradé du logo, plus profond en bas à droite. */
+  --gradient-avatar: linear-gradient(135deg, #ff6a3d, #ff2e48 55%, #c8002a);
+}
+
+/*
+ * Thème clair (`<html data-theme="light">`, `styles/theme.ts`). Même hiérarchie que le sombre,
+ * en papier chaud : jamais de blanc pur (la surface la plus claire est un blanc cassé), jamais de
+ * noir pur pour le texte. L'élévation se lit toujours à la luminosité : fond < panneau < contrôle.
+ * Les gris `neutral-*` sont retournés : une classe qui les utilise directement garde son rôle
+ * (un gris « foncé » sur fond sombre devient un gris « clair » sur fond clair).
+ */
+:root[data-theme="light"] {
+  --color-neutral-50: oklch(17% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-100: oklch(23% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-200: oklch(28% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-300: oklch(36% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-400: oklch(46% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-500: oklch(60% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-600: oklch(76% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-700: oklch(84% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-800: oklch(89.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-850: oklch(92.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-900: oklch(95.5% var(--gray-chroma) var(--gray-hue));
+  --color-neutral-950: oklch(97.5% var(--gray-chroma) var(--gray-hue));
+  --gray-chroma: 0.006;
+  --gray-hue: 70;
+
+  --color-bg: oklch(91.8% 0.008 70);
+  --color-surface: oklch(96.6% 0.005 75);
+  --color-surface-raised: oklch(98.4% 0.004 75);
+  --color-border: oklch(89.5% 0.006 70);
+  --color-border-strong: oklch(83% 0.007 70);
+  --color-hover: oklch(35% 0.02 50 / 0.055);
+  --color-field: oklch(35% 0.02 50 / 0.045);
+  --color-field-hover: oklch(35% 0.02 50 / 0.075);
+  --color-pressed: oklch(35% 0.02 50 / 0.1);
+  --color-scrollbar-thumb: oklch(79% 0.008 65);
+  --color-scrollbar-thumb-hover: oklch(62% 0.007 60);
+  --color-overlay: oklch(98.2% 0.004 75);
+  --color-scrim: oklch(30% 0.02 50 / 0.2);
+  --color-fg: oklch(23% 0.008 60);
+  --color-fg-muted: oklch(46% 0.008 60);
+  --color-fg-subtle: oklch(62% 0.007 60);
+
+  /* Sur fond clair, le rouge descend d'un cran pour garder le contraste AA. */
+  --color-accent: var(--color-bobine-600);
+  --color-accent-hover: var(--color-bobine-700);
+  --color-accent-solid: var(--color-bobine-600);
+  --color-accent-solid-pressed: var(--color-bobine-700);
+  --color-accent-subtle: var(--color-bobine-50);
+  --color-accent-border: var(--color-bobine-200);
+  --color-accent-tint: var(--color-bobine-100);
+
+  --color-danger: var(--color-bobine-600);
+  --color-danger-fg: var(--color-bobine-700);
+  --color-warning: var(--color-amber-600);
+  --color-ok: var(--color-emerald-600);
+  --color-info: var(--color-sky-600);
+
+  --color-timeline-lane: oklch(93.6% 0.006 70);
+  --color-clip-video: oklch(74% 0.11 255);
+  --color-clip-audio: oklch(77% 0.12 155);
+  --color-clip-graphic: oklch(74% 0.12 300);
+  --color-clip-volume: oklch(32% 0.06 160);
+  --color-clip-edge: oklch(30% 0.02 50 / 0.14);
+  --color-waveform: oklch(34% 0.08 155);
+  --color-marker: var(--color-amber-500);
+  --color-tag-red: oklch(56% 0.19 25);
+  --color-tag-orange: oklch(62% 0.16 50);
+  --color-tag-yellow: oklch(72% 0.15 85);
+  --color-tag-green: oklch(56% 0.13 150);
+  --color-tag-teal: oklch(56% 0.1 195);
+  --color-tag-blue: oklch(54% 0.14 255);
+  --color-tag-purple: oklch(54% 0.15 300);
+  --color-tag-gray: oklch(56% 0.01 70);
+  /* L'image reste noire ; autour, un gris neutre moyen sans teinte (jugement des couleurs). */
+  --color-viewer-surround: oklch(84% 0 0);
+
+  --shadow-float:
+    0 0 0 1px oklch(30% 0.02 50 / 0.09), inset 0 1px 0 oklch(100% 0 0 / 0.6),
+    0 4px 12px -2px oklch(40% 0.06 30 / 0.12), 0 24px 48px -12px oklch(40% 0.07 25 / 0.2);
+  --shadow-inset: inset 0 0 0 1px oklch(30% 0.02 50 / 0.07);
+  --shadow-control: inset 0 0 0 1px oklch(30% 0.02 50 / 0.1), 0 1px 1px oklch(40% 0.04 40 / 0.06);
+  --shadow-primary:
+    inset 0 1px 0 oklch(100% 0 0 / 0.22), inset 0 0 0 1px oklch(30% 0.1 22 / 0.2),
+    0 1px 2px oklch(45% 0.12 22 / 0.3);
+  --shadow-cover: 0 4px 14px -2px oklch(55% 0.13 35 / 0.35);
+  --shadow-frame: 0 22px 56px -18px oklch(52% 0.13 35 / 0.35);
+}
+
+/*
+ * Densité (réglage `general.density`, `styles/density.ts`) : l'aéré est le défaut ; « Compacte »
+ * revient à l'échelle d'outil pro d'avant le 2026-11-24 par les MÊMES tokens (aucun composant
+ * ne connaît la densité).
+ */
+:root[data-density="compact"] {
+  --text-2xs: 11px;
+  --text-2xs--line-height: 14px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-md: 15px;
+  --text-md--line-height: 20px;
+  --text-base: 13px;
+  --text-base--line-height: 18px;
+  --spacing-panel: 16px;
+  --spacing-row: 30px;
+  --spacing-field: 26px;
+  --spacing-library-rail: 68px;
+  --spacing-inspector: 300px;
+  --spacing-gutter: 6px;
+  --spacing-viewer-inset: 8px;
+  --spacing-topbar: 44px;
+  --radius-md: 7px;
+  --radius-panel: 10px;
+}
+
+/*
+ * `prefers-reduced-motion` (V0) : TOUT est coupé sauf les fondus d'opacité. Les transitions ne
+ * gardent que `opacity`, les animations CSS s'arrêtent, et `motion` suit le réglage de l'OS
+ * (`MotionConfig reducedMotion="user"` : transform coupé, opacité gardée). Testé dans
+ * `motion.test.ts`.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: la demande de l'OS doit toujours primer */
+    transition-property: opacity !important;
+    /* biome-ignore lint/complexity/noImportantStyles: idem */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: idem */
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Pendant la lecture (`body.playing`, posé par `project/playhead.ts`) : ni flou ni animation
+ * décorative, pour ne pas recomposer la webview au-dessus de la surface wgpu. Testé.
+ */
+body.playing *,
+body.playing *::before,
+body.playing *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: la lecture prime sur la décoration */
+  backdrop-filter: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: idem */
+  animation: none !important;
+}
