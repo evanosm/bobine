@@ -13,7 +13,6 @@ import {
   HomeIcon,
   type Icon,
   ImageIcon,
-  InfoIcon,
   KeyframeIcon,
   MagnetIcon,
   MicIcon,
@@ -105,8 +104,6 @@ export function categoryOf(action: Pick<Action, "id" | "group">): Category {
 /** Icône propre aux actions les plus courantes ; sinon celle de la catégorie. */
 const ACTION_ICONS: Record<string, Icon> = {
   "file.home": HomeIcon,
-  "help.tour": InfoIcon,
-  "help.tips": InfoIcon,
   "help.feedback": ChatIcon,
   "help.logs": DocumentIcon,
   "file.new": PlusIcon,

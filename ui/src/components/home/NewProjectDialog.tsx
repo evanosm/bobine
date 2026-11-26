@@ -76,29 +76,32 @@ function NewProjectForm({ files }: { files: string[] }) {
       </button>
       {advanced && (
         <div className="flex flex-col gap-2 rounded-md bg-surface p-3 text-sm text-fg-muted">
-          <Row
-            label={t("composition.size")}
-            labelWidth="xl"
-            gap="md"
-            contentClassName="flex items-center"
-          >
-            <SizeFields size={size} onChange={setSize} />
-          </Row>
-          <Row
-            label={t("composition.frameRate")}
-            labelWidth="xl"
-            gap="md"
-            contentClassName="flex items-center"
-          >
-            <FrameRateField value={fps} onChange={setFps} />
-          </Row>
+          {size != null && (
+            <>
+              <Row
+                label={t("composition.size")}
+                labelWidth="xl"
+                gap="md"
+                contentClassName="flex items-center"
+              >
+                <SizeFields size={size} onChange={setSize} />
+              </Row>
+              <Row
+                label={t("composition.frameRate")}
+                labelWidth="xl"
+                gap="md"
+                contentClassName="flex items-center"
+              >
+                <FrameRateField value={fps} onChange={setFps} />
+              </Row>
+            </>
+          )}
           <Row label={t("home.sampleRate")} labelWidth="xl" gap="md">
             48 kHz
           </Row>
           <Row label={t("home.colorSpace")} labelWidth="xl" gap="md">
             {t("home.colorSpaceValue")}
           </Row>
-          {size == null && <p className="text-2xs">{t("home.autoAdvancedHint")}</p>}
         </div>
       )}
     </Dialog>

@@ -620,7 +620,6 @@ function TextPathFields({ target, context }: { target: Selected; context: PropCo
     : 800;
   return (
     <>
-      <p className="pb-1 text-2xs text-fg-muted">{t("textAnimators.path.hint")}</p>
       <div className="grid grid-cols-2 gap-1">
         {PATH_PRESETS.map((preset) => (
           <ChipButton

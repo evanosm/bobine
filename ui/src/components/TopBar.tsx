@@ -111,7 +111,6 @@ function ProjectMenu() {
         <button
           type="button"
           aria-label={t("topbar.projectMenu", { name: fileName })}
-          title={status?.file ?? undefined}
           className="flex min-w-0 items-center gap-3 rounded-lg py-1 pr-2.5 pl-1 text-left text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover data-[state=open]:bg-pressed"
         >
           <ProjectCover />
@@ -320,7 +319,6 @@ function ExportButton() {
     <Button
       variant="primary"
       icon={DownloadIcon}
-      data-tour="export-button"
       size="lg"
       onClick={() => switchWorkspace("export")}
     >

@@ -537,14 +537,7 @@ export function TimelinePanel() {
         </div>
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>
-            <div
-              ref={areaRef}
-              data-tour="timeline"
-              className="relative min-h-0 min-w-0 overflow-hidden"
-            >
-              <span id={`${canvasId}-help`} className="sr-only">
-                {t("timeline.a11yHelp")}
-              </span>
+            <div ref={areaRef} className="relative min-h-0 min-w-0 overflow-hidden">
               <TimelineAnnouncer />
               {/* biome-ignore lint/a11y/noInteractiveElementToNoninteractiveRole: le canvas est une surface de montage à la souris, `application` est le rôle ARIA qui la décrit */}
               <canvas
@@ -559,7 +552,6 @@ export function TimelinePanel() {
                 role="application"
                 tabIndex={0}
                 aria-label={t("timeline.a11yLabel")}
-                aria-describedby={`${canvasId}-help`}
                 onPointerDown={gestures.onPointerDown}
                 onPointerMove={gestures.onPointerMove}
                 onPointerUp={gestures.onPointerUp}

@@ -55,7 +55,6 @@ export function PluginsDialog() {
       <Dialog
         onClose={() => pluginsDialogStore.set(false)}
         title={t("extensions.title")}
-        description={t("extensions.description")}
         width="lg"
         actions={
           <>
@@ -211,10 +210,12 @@ function ListingRow({ item }: { item: Listing }) {
         <span className="text-2xs text-fg-muted">
           {item.author} · {formatBytes(item.size, i18n.language)}
         </span>
+        {/* Les accès se lisent à l'installation (dialogue de confirmation), pas dans la liste. */}
         {localizedName(item.description) && (
-          <span className="text-2xs text-fg-muted">{localizedName(item.description)}</span>
+          <span className="line-clamp-2 text-2xs text-fg-muted">
+            {localizedName(item.description)}
+          </span>
         )}
-        {item.permissions.length > 0 && <PermissionList permissions={item.permissions} />}
       </div>
       {upToDate ? (
         <span className="shrink-0 py-1.5 text-2xs text-fg-subtle">
@@ -251,7 +252,9 @@ function ExtensionRow({ item }: { item: ExtensionView }) {
         </span>
         {e.author && <span className="text-2xs text-fg-muted">{e.author}</span>}
         {localizedName(e.description) && (
-          <span className="text-2xs text-fg-muted">{localizedName(e.description)}</span>
+          <span className="line-clamp-2 text-2xs text-fg-muted">
+            {localizedName(e.description)}
+          </span>
         )}
         {e.permissions.length > 0 && <PermissionList permissions={e.permissions} />}
         {e.enabled && (item.contributes.settings?.length ?? 0) > 0 && (
@@ -380,7 +383,8 @@ function SettingsFields({ id, settings }: { id: string; settings: SettingContrib
   useStore(settingsVersion);
   const saved = readSettings(id);
   return (
-    <div className="mt-2 flex flex-col gap-1.5">
+    // Libellés de manifeste souvent longs : ils passent à la ligne à gauche, le contrôle garde sa largeur à droite.
+    <div className="mt-2 grid grid-cols-[minmax(0,1fr)_10rem] items-center gap-x-4 gap-y-1.5 text-sm text-fg-muted">
       {settings.map((s) => {
         const label = localizedName(s.label);
         const value = settingValue(s, saved);
@@ -393,36 +397,40 @@ function SettingsFields({ id, settings }: { id: string; settings: SettingContrib
                 role="switch"
                 aria-checked={value === true}
                 onClick={() => writeSetting(id, s.id, value !== true)}
-                className="no-press flex h-7 items-center justify-between gap-3 text-sm text-fg-muted"
+                className="no-press col-span-2 grid min-h-7 grid-cols-subgrid items-center text-left"
               >
                 <span>{label}</span>
-                <Switch on={value === true} />
+                <span className="flex justify-end">
+                  <Switch on={value === true} />
+                </span>
               </button>
             );
           case "number":
             return (
-              <NumberField
-                key={s.id}
-                label={label}
-                value={typeof value === "number" ? value : (s.default ?? 0)}
-                unit=""
-                defaultValue={s.default ?? 0}
-                min={s.min ?? undefined}
-                max={s.max ?? undefined}
-                precision={2}
-                step={0.1}
-                onCommit={(v) => writeSetting(id, s.id, v)}
-              />
+              <label key={s.id} className="col-span-2 grid min-h-7 grid-cols-subgrid items-center">
+                <span>{label}</span>
+                <NumberField
+                  label=""
+                  compact
+                  value={typeof value === "number" ? value : (s.default ?? 0)}
+                  unit=""
+                  defaultValue={s.default ?? 0}
+                  min={s.min ?? undefined}
+                  max={s.max ?? undefined}
+                  precision={2}
+                  step={0.1}
+                  onCommit={(v) => writeSetting(id, s.id, v)}
+                />
+              </label>
             );
           case "choice":
             return (
-              <label key={s.id} className="flex h-7 items-center gap-2 text-sm text-fg-muted">
-                <span className="w-24 shrink-0">{label}</span>
+              <label key={s.id} className="col-span-2 grid min-h-7 grid-cols-subgrid items-center">
+                <span>{label}</span>
                 <select
-                  aria-label={label}
                   value={String(value)}
                   onChange={(event) => writeSetting(id, s.id, event.target.value)}
-                  className="h-7 flex-1 field px-1.5 text-fg outline-none"
+                  className="h-7 field px-1.5 text-fg outline-none"
                 >
                   {s.choices.map((choice) => (
                     <option key={choice} value={choice}>
@@ -434,14 +442,13 @@ function SettingsFields({ id, settings }: { id: string; settings: SettingContrib
             );
           case "text":
             return (
-              <label key={s.id} className="flex h-7 items-center gap-2 text-sm text-fg-muted">
-                <span className="w-24 shrink-0">{label}</span>
+              <label key={s.id} className="col-span-2 grid min-h-7 grid-cols-subgrid items-center">
+                <span>{label}</span>
                 <input
-                  aria-label={label}
                   defaultValue={String(value)}
                   maxLength={500}
                   onBlur={(event) => writeSetting(id, s.id, event.target.value)}
-                  className="h-7 flex-1 field px-2 text-fg outline-none"
+                  className="h-7 field px-2 text-fg outline-none"
                 />
               </label>
             );

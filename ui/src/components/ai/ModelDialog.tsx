@@ -56,7 +56,6 @@ export function ModelDialog() {
     <Dialog
       onClose={cancel}
       title={t("models.title")}
-      description={t("models.explain")}
       actions={
         <>
           <Button variant="ghost" onClick={cancel}>

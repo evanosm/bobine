@@ -333,7 +333,6 @@ export function BrowserContent({ place, instance }: { place: Place; instance: st
       <EmptyState
         icon={AlertIcon}
         title={t("browser.states.missing")}
-        text={t("browser.states.missingHint")}
         action={
           place.kind === "quick_access" ? (
             <div className="flex gap-2">

@@ -56,6 +56,8 @@ export function AgentDock() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-agent-pill]")?.focus());
   };
 
+  // Build sans services de compte : pas de Bob, ni pastille ni conversation.
+  if (view.access === "none") return null;
   return (
     <>
       <AnimatePresence initial={false}>
@@ -104,7 +106,6 @@ function AgentPill({ view }: { view: AgentView }) {
         <button
           type="button"
           data-agent-pill
-          data-tour="agent-button"
           data-state={buttonStateOf(view)}
           aria-label={label}
           onClick={tapAgent}
@@ -475,7 +476,6 @@ export function AgentPanel({
           label={t("agentSidebar.focus")}
           onClick={() => inputRef.current?.focus()}
           // Conversation ouverte, la pastille est cachée : la découverte s'ancre ici.
-          tour={detached ? undefined : "agent-button"}
         />
         <div className="ml-1.5 flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="ticket-edge flex items-center gap-1.5 truncate">
@@ -555,7 +555,6 @@ export function AgentPanel({
                 <h3 className="text-xl font-semibold tracking-tight text-fg">
                   {t("agentSidebar.greeting")}
                 </h3>
-                <p className="text-sm text-fg-muted">{t("agentSidebar.intro")}</p>
               </div>
               {canAsk && (
                 <span className="edge-label mt-2">
@@ -655,7 +654,6 @@ export function AgentPanel({
                   <Button
                     variant="primary"
                     disabled={!view.proposal.canApply}
-                    data-tour="proposal-apply"
                     onClick={() => act({ type: "apply" })}
                   >
                     {t("proposal.apply")}
@@ -692,16 +690,17 @@ export function AgentPanel({
         )}
         {view.access === "credits" && view.credits !== null && view.quota !== null && (
           <div className="flex items-center gap-2 rounded-md bg-surface-raised p-2">
-            <p role="status" className="min-w-0 flex-1 text-2xs text-fg-muted">
-              {view.credits === 0
-                ? resetDate(view.resetsAt, i18n.language)
-                  ? t("agentSidebar.creditsOutOn", {
-                      date: resetDate(view.resetsAt, i18n.language),
-                    })
-                  : t("agentSidebar.creditsOut")
-                : t("agentSidebar.creditsLow", { count: view.credits })}{" "}
-              {t("agentSidebar.quotaUnit")}
-            </p>
+            <Tooltip label={t("account.usage.unit")} side="top">
+              <p role="status" className="min-w-0 flex-1 text-2xs text-fg-muted">
+                {view.credits === 0
+                  ? resetDate(view.resetsAt, i18n.language)
+                    ? t("agentSidebar.creditsOutOn", {
+                        date: resetDate(view.resetsAt, i18n.language),
+                      })
+                    : t("agentSidebar.creditsOut")
+                  : t("agentSidebar.creditsLow", { count: view.credits })}
+              </p>
+            </Tooltip>
             <Button variant="secondary" onClick={() => act({ type: "buyCredits" })}>
               {view.canBuyPack ? t("account.buyPackWeb") : t("account.seePlansWeb")}
             </Button>

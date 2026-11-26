@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
+import { Tooltip } from "../ui/Tooltip";
 import { hoursOf, usedShare } from "./account";
 import { trialDaysLeft } from "./conversion";
 
@@ -47,15 +48,18 @@ export function UsageView({ usage }: { usage: Usage }) {
         </div>
       )}
       <h3 className="text-2xs font-semibold text-fg-muted">{t("account.usage.title")}</h3>
-      <Meter
-        label={t("account.usage.requests")}
-        value={t("account.usage.ofCount", {
-          used: usage.requests.used,
-          limit: usage.requests.limit,
-        })}
-        share={usedShare(usage.requests)}
-      />
-      <p className="text-2xs text-fg-muted">{t("account.usage.unit")}</p>
+      <Tooltip label={t("account.usage.unit")} side="top">
+        <div>
+          <Meter
+            label={t("account.usage.requests")}
+            value={t("account.usage.ofCount", {
+              used: usage.requests.used,
+              limit: usage.requests.limit,
+            })}
+            share={usedShare(usage.requests)}
+          />
+        </div>
+      </Tooltip>
       {rushes.limit > 0 ? (
         // Un seul compteur (les demandes) ; la durée de rushes reste une simple précision.
         <p className="tabular text-2xs text-fg-muted">

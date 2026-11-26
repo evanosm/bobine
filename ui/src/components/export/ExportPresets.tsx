@@ -58,11 +58,7 @@ export function ExportPresets({
         const selected = selectedId === preset.id;
         const ratio = presetRatio(preset, sequenceRatio);
         return (
-          <li
-            key={preset.id}
-            data-tour={preset.id.endsWith(":shorts") ? "preset-shorts" : undefined}
-            className="group relative"
-          >
+          <li key={preset.id} className="group relative">
             {/* Une image de pellicule par format : perforations, numéro d'image, sombre et bord
                 rouge qui tourne une fois choisie (cartes d'offres du site). */}
             <button

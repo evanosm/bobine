@@ -47,7 +47,6 @@ export function TextPanel() {
             </GraphicTile>
           ))}
         </div>
-        <p className="text-2xs text-fg-subtle">{t("text.dragHint")}</p>
       </section>
 
       {/* Titres animés (US-8.3) : aperçu au survol, un clic pose le titre animé à la tête de
@@ -76,7 +75,6 @@ export function TextPanel() {
         <Button variant="secondary" disabled={disabled} onClick={() => void importFonts()}>
           {t("text.fonts.import")}
         </Button>
-        <p className="text-2xs text-fg-subtle">{t("text.fonts.hint")}</p>
       </section>
     </div>
   );

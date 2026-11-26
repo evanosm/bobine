@@ -12,6 +12,7 @@ import { NumberField } from "../ui/NumberField";
 import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Toggle";
+import { Tooltip } from "../ui/Tooltip";
 import { Applied, useApplied } from "./Applied";
 
 /** Aide d'un réglage : la clé `<labelKey>Hint` si elle existe. */
@@ -40,15 +41,24 @@ export function PrefRow({ def }: { def: PrefDef }) {
     setPref(def.key, value);
     flash();
   };
+  const row = (
+    <div className="flex min-h-8 items-center gap-3">
+      {def.type === "boolean" && <BoolControl def={def} label={label} onChange={change} />}
+      {def.type === "number" && <NumberControl def={def} label={label} onChange={change} />}
+      {def.type === "choice" && <ChoiceControl def={def} label={label} onChange={change} />}
+      <Applied shown={applied} />
+    </div>
+  );
+  // L'aide d'un réglage s'affiche au survol, jamais sous le contrôle (0.4.3).
   return (
     <div className="flex flex-col gap-0.5 py-1" data-pref={def.key}>
-      <div className="flex min-h-8 items-center gap-3">
-        {def.type === "boolean" && <BoolControl def={def} label={label} onChange={change} />}
-        {def.type === "number" && <NumberControl def={def} label={label} onChange={change} />}
-        {def.type === "choice" && <ChoiceControl def={def} label={label} onChange={change} />}
-        <Applied shown={applied} />
-      </div>
-      {hint && <p className="max-w-[46ch] text-2xs text-fg-subtle">{hint}</p>}
+      {hint ? (
+        <Tooltip label={hint} side="top">
+          {row}
+        </Tooltip>
+      ) : (
+        row
+      )}
     </div>
   );
 }

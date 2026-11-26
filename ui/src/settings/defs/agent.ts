@@ -27,12 +27,4 @@ export const AGENT_PREFS: readonly PrefDef[] = [
     type: "boolean",
     default: true,
   },
-  {
-    key: "agent.tips",
-    section: "agent",
-    level: "advanced",
-    labelKey: "prefs.agent.tips",
-    type: "boolean",
-    default: true,
-  },
 ];

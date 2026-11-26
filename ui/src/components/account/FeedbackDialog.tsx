@@ -61,7 +61,6 @@ export function FeedbackDialog() {
       open={open}
       onClose={close}
       title={t("feedback.title")}
-      description={t("feedback.description")}
       actions={
         <>
           <Button variant="ghost" onClick={close}>
@@ -86,6 +85,7 @@ export function FeedbackDialog() {
           value={message}
           maxLength={10000}
           rows={5}
+          placeholder={t("feedback.description")}
           onChange={(e) => setMessage(e.target.value)}
           className="field resize-none px-2 py-1.5 text-sm text-fg outline-none placeholder:text-fg-subtle"
         />

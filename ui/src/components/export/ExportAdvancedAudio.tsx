@@ -63,25 +63,25 @@ export function AdvancedAudio({ settings, set, issue }: AdvancedColumnProps) {
           }
         />
       </Field>
-      <Field
-        label={t("export.fields.audio.bitrate")}
-        disabledReason={audio.codec === "pcm" ? t("export.issues.pcm_no_bitrate") : null}
-      >
-        <NumberField
-          label=""
-          value={audio.bitrate_kbps}
-          unit="kb/s"
-          defaultValue={320}
-          min={64}
-          max={512}
-          step={32}
-          onCommit={(b) =>
-            set((s) => {
-              s.audio.bitrate_kbps = Math.round(b);
-            })
-          }
-        />
-      </Field>
+      {/* Le PCM n'a pas de débit à régler : le champ disparaît. */}
+      {audio.codec !== "pcm" && (
+        <Field label={t("export.fields.audio.bitrate")}>
+          <NumberField
+            label=""
+            value={audio.bitrate_kbps}
+            unit="kb/s"
+            defaultValue={320}
+            min={64}
+            max={512}
+            step={32}
+            onCommit={(b) =>
+              set((s) => {
+                s.audio.bitrate_kbps = Math.round(b);
+              })
+            }
+          />
+        </Field>
+      )}
       <Field label={t("export.fields.audio.loudness")}>
         <SwitchButton
           label={t("export.fields.audio.loudness")}

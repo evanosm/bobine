@@ -1,7 +1,6 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { runAction } from "../../actions/registry";
-import { formatCombo, shortcutFor } from "../../actions/shortcuts";
 import type { PlaybackQuality, Rational } from "../../bindings";
 import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
@@ -42,15 +41,7 @@ import {
   SkipBackIcon,
   SkipForwardIcon,
 } from "../ui/icons";
-import {
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuLabel,
-  MenuSeparator,
-  MenuTrigger,
-  SubMenu,
-} from "../ui/Menu";
+import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../ui/Menu";
 import {
   PLAYBACK_QUALITIES,
   reducedLabel,
@@ -146,7 +137,6 @@ export function ViewerPanel() {
   // Dernier rush ouvert : l'onglet « Source » le rouvre depuis la séquence.
   const lastAsset = assetOf(project, source.lastMedia);
   const lastName = lastAsset ? (lastAsset.path.split(/[\\/]/).pop() ?? lastAsset.path) : "";
-  const importShortcut = shortcutFor("file.import");
 
   return (
     <section className="flex min-h-0 flex-1 flex-col">
@@ -217,11 +207,7 @@ export function ViewerPanel() {
                 draggable={false}
               />
               <p className="text-xl font-semibold text-fg">{t("viewer.emptyTitle")}</p>
-              <p className="max-w-72 text-center text-sm text-fg-muted">
-                {t("viewer.emptyHint", {
-                  shortcut: importShortcut ? formatCombo(importShortcut) : "",
-                })}
-              </p>
+              <p className="max-w-72 text-center text-sm text-fg-muted">{t("viewer.emptyHint")}</p>
               <Button variant="primary" icon={PlusIcon} onClick={() => void importWithDialog()}>
                 {t("media.import")}
               </Button>
@@ -252,10 +238,7 @@ export function ViewerPanel() {
           la scène, jamais sous l'image. Le reste (zoom, magnétisme, zones sûres, qualité) est
           dans « … ». `@container` : un viewer étroit garde lecture, timecode et menu. */}
         <div className="@container flex shrink-0 justify-center bg-viewer-surround px-3 pb-3">
-          <div
-            data-tour="viewer-transport"
-            className="flex min-w-0 items-center gap-1 rounded-full px-1 py-0.5 text-sm"
-          >
+          <div className="flex min-w-0 items-center gap-1 rounded-full px-1 py-0.5 text-sm">
             {sourceAsset && (
               <span className="flex @max-[24rem]:hidden">
                 <IconButton
@@ -350,7 +333,6 @@ export function DetachedNotice() {
     >
       <DetachIcon size={24} className="text-fg-muted" aria-hidden />
       <p className="text-sm font-medium text-fg">{t("viewer.detached.title")}</p>
-      <p className="max-w-72 text-sm text-fg-muted">{t("viewer.detached.hint")}</p>
       <Button variant="secondary" icon={AttachIcon} onClick={attachViewer}>
         {t("viewer.detached.attach")}
       </Button>
@@ -514,7 +496,6 @@ function ViewerMoreMenu({
           </SubMenu>
         )}
         <SubMenu label={`${t("viewer.quality.title")} · ${label(quality)}`}>
-          <MenuLabel>{t("viewer.quality.hint")}</MenuLabel>
           {PLAYBACK_QUALITIES.map((q) => (
             <MenuItem key={q} checked={q === quality} onSelect={() => setPlaybackQuality(q)}>
               {label(q)}

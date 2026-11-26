@@ -14,7 +14,6 @@ use specta::Type;
 #[serde(rename_all = "snake_case")]
 pub enum EventName {
     AppStarted,
-    OnboardingStep,
     ProjectCreated,
     MediaImported,
     ExportDone,
@@ -34,7 +33,6 @@ impl EventName {
     pub fn as_str(self) -> &'static str {
         match self {
             EventName::AppStarted => "app_started",
-            EventName::OnboardingStep => "onboarding_step",
             EventName::ProjectCreated => "project_created",
             EventName::MediaImported => "media_imported",
             EventName::ExportDone => "export_done",

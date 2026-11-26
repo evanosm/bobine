@@ -1910,7 +1910,7 @@ export type EncoderInfo = {
 };
 
 /**  Événements autorisés. Une liste fermée : impossible d'envoyer un nom libre depuis l'UI. */
-export type EventName = "app_started" | "onboarding_step" | "project_created" | "media_imported" | "export_done" | "ai_request" | "ai_edit_done" | "proposal_applied" | "proposal_undone" | "quota_reached" | "paywall_shown" | "checkout_started" | "signed_in" | "signed_out" | "app_crashed";
+export type EventName = "app_started" | "project_created" | "media_imported" | "export_done" | "ai_request" | "ai_edit_done" | "proposal_applied" | "proposal_undone" | "quota_reached" | "paywall_shown" | "checkout_started" | "signed_in" | "signed_out" | "app_crashed";
 
 /**  Valeur d'une propriété venue de l'UI (un `Value` JSON complet n'a pas de type TS généré). */
 export type EventProp = boolean | number | null | string;
@@ -5270,9 +5270,7 @@ export type UiConfigFile =
 /**  Écran d'accueil (V1) : projets récents (vignette comprise), nouveautés vues. */
 "recents" | 
 /**  Bibliothèque d'easings de l'utilisateur (V5) : ses courbes enregistrées comme préréglages. */
-"easings" | 
-/**  Découverte (V9) : parcours terminé ou passé, astuces contextuelles déjà montrées. */
-"onboarding";
+"easings";
 
 /**  Ce que l'interface sait et que le projet ne contient pas. */
 export type UiContext = {

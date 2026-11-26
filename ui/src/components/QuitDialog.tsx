@@ -27,7 +27,6 @@ export function QuitDialog() {
       onClose={() => setJobs(null)}
       width="sm"
       title={t("quit.title")}
-      description={t("quit.hint")}
       actions={
         <>
           <Button variant="ghost" onClick={() => setJobs(null)}>

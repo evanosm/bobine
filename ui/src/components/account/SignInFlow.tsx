@@ -89,7 +89,7 @@ export function SignInFlow({
 
   if (flow.step === "name") {
     return (
-      <Shell step="name" title={t("account.signIn.nameTitle")} text={t("account.signIn.nameHint")}>
+      <Shell step="name" title={t("account.signIn.nameTitle")}>
         <NameStep view={flow.view} onDone={onDone} />
       </Shell>
     );
@@ -124,7 +124,7 @@ export function SignInFlow({
 
   const address = email.trim();
   return (
-    <Shell step="email" title={t("account.signIn.emailTitle")} text={t("account.signIn.why")}>
+    <Shell step="email" title={t("account.signIn.emailTitle")}>
       <form
         className="flex flex-col gap-2"
         onSubmit={(e) => {
@@ -172,7 +172,7 @@ function Shell({
 }: {
   step: Step["step"];
   title: string;
-  text: ReactNode;
+  text?: ReactNode;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -200,7 +200,7 @@ function Shell({
           </span>
         </div>
         <h3 className="mt-1 text-xl font-bold tracking-tight">{title}</h3>
-        <div className="ticket-muted text-sm">{text}</div>
+        {text && <div className="ticket-muted text-sm">{text}</div>}
       </div>
       <div className="flex flex-col gap-3" aria-live="polite">
         {children}
@@ -298,7 +298,6 @@ function CodeStep({
           {error}
         </p>
       )}
-      <p className="text-2xs text-fg-muted">{t("account.signIn.linkHint")}</p>
       <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
         <Button variant="ghost" disabled={wait > 0} onClick={onResend}>
           {wait > 0 ? t("account.signIn.resendIn", { seconds: wait }) : t("account.signIn.resend")}

@@ -142,7 +142,6 @@ export function GraphEditor() {
         </div>
       )}
       <Graph clip={clip} prop={prop} fps={sequence.fps} />
-      <p className="text-2xs text-fg-subtle">{t("keyframes.graph.hint")}</p>
     </div>
   );
 }
@@ -434,7 +433,9 @@ function Graph({
                   className="cursor-grab fill-transparent outline-none focus-visible:stroke-accent active:cursor-grabbing"
                   onPointerDown={startKey(c, index)}
                   onKeyDown={onKey(c, index)}
-                />
+                >
+                  <title>{t("keyframes.graph.hint")}</title>
+                </circle>
               </g>
             );
           }),

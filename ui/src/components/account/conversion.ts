@@ -2,16 +2,13 @@ import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
 import { requestsLeft } from "../ai/agentAccess";
 
 /**
- * Messages de conversion et de rétention (V8) : avertissements de quota, essai Pro, récapitulatif
- * du mois, conseil après une longue absence. Ici, uniquement des fonctions pures : l'état déjà
+ * Messages de conversion (V8) : avertissements de quota, essai Pro. Le récapitulatif du mois et le
+ * conseil après une absence sont retirés (0.4.3). Ici, uniquement des fonctions pures : l'état déjà
  * montré est passé en entrée et ressort en sortie, `sync.ts` le garde et affiche les messages.
  */
 
 /** Part du quota du mois à partir de laquelle on prévient. */
 export const WARN_SHARE = 0.8;
-/** Jours sans demande à l'agent avant le conseil, et délai minimal entre deux conseils. */
-export const IDLE_DAYS = 14;
-export const TIP_EVERY_DAYS = 30;
 const DAY_MS = 86_400_000;
 
 /** Ce que l'utilisateur a déjà vu ; chaque champ est absent tant que rien n'a été montré. */
@@ -19,22 +16,16 @@ export type Seen = {
   /** `period_start` pour lequel l'avertissement à 80 % / à 0 a été montré. */
   quota80?: string;
   quota0?: string;
-  /** Dernière période vue (récapitulatif du mois dernier). */
-  period?: string;
   /** Essai vu : début, et fin tant qu'on n'a pas annoncé qu'il est fini. */
   trialStartedAt?: string;
   trialEndsAt?: string | null;
-  /** Heure (ms) de la dernière demande à l'agent, du dernier conseil montré. */
-  lastRequestAt?: number;
-  tipAt?: number;
 };
 
 export type ConversionNotice =
   | { kind: "quota80"; left: number }
   | { kind: "quota0" }
   | { kind: "trialStart" }
-  | { kind: "trialEnd" }
-  | { kind: "recap"; requests: number; edit_seconds: number };
+  | { kind: "trialEnd" };
 
 /** Un pack couvre-t-il la suite ? Alors le quota du mois seul ne dit rien d'inquiétant. */
 function packRequests(usage: Usage): number {
@@ -83,20 +74,6 @@ export function conversionNotices(
     if (ended) next.trialEndsAt = null;
   }
 
-  if (
-    seen.period !== undefined &&
-    seen.period !== period &&
-    usage.previous &&
-    usage.previous.requests > 0
-  ) {
-    notices.push({
-      kind: "recap",
-      requests: usage.previous.requests,
-      edit_seconds: usage.previous.edit_seconds,
-    });
-  }
-  next.period = period;
-
   const stage = quotaStage(usage);
   if (stage === "quota0" && seen.quota0 !== period) {
     notices.push({ kind: "quota0" });
@@ -106,13 +83,6 @@ export function conversionNotices(
     next.quota80 = period;
   }
   return { notices, seen: next };
-}
-
-/** Conseil après une longue absence : offre payante (ou essai), déjà utilisé, au plus un par mois. */
-export function shouldShowIdleTip(usage: Usage, seen: Seen, now: number): boolean {
-  if (usage.plan === "free" || seen.lastRequestAt === undefined) return false;
-  if (now - seen.lastRequestAt < IDLE_DAYS * DAY_MS) return false;
-  return seen.tipAt === undefined || now - seen.tipAt >= TIP_EVERY_DAYS * DAY_MS;
 }
 
 const STORAGE_KEY = "bobine.conversion";

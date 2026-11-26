@@ -19,6 +19,7 @@ import { Button, IconButton } from "../ui/Button";
 import { AlertIcon, CloseIcon, FolderOpenIcon, SaveIcon } from "../ui/icons";
 import { Row } from "../ui/Row";
 import { Section } from "../ui/Section";
+import { Tooltip } from "../ui/Tooltip";
 import { Advanced } from "./ExportAdvanced";
 import { ExportFraming } from "./ExportFraming";
 import { ExportPresets } from "./ExportPresets";
@@ -91,9 +92,10 @@ export function ExportPanel() {
     };
   }, [wholeSequence, hasRange, timeline.inPoint, timeline.outPoint]);
 
-  // Résumé recalculé par Rust à chaque modification (taille estimée, problèmes).
+  // Résumé recalculé par Rust à chaque modification des réglages OU de la séquence (durée, taille estimée,
+  // problèmes) : la timeline reste modifiable pendant l'écran d'export.
   useEffect(() => {
-    if (!settings) return;
+    if (!settings || !sequence) return;
     const timer = setTimeout(() => {
       void commands
         .previewExport(settings, range)
@@ -101,7 +103,7 @@ export function ExportPanel() {
         .catch(() => setPreview(null));
     }, 120);
     return () => clearTimeout(timer);
-  }, [settings, range]);
+  }, [settings, range, sequence]);
 
   if (!settings) {
     return (
@@ -316,13 +318,14 @@ export function ExportPanel() {
             <Section id="export.advanced" title={t("export.advanced")} level="advanced">
               <div className="flex flex-col gap-3 pt-1 pb-2">
                 <Row label={t("export.fileName")} labelWidth="2xl" align="start" gap="md">
-                  <input
-                    aria-label={t("export.fileName")}
-                    value={template}
-                    onChange={(e) => setTemplate(e.target.value)}
-                    className="h-7 w-full field px-2 text-sm outline-none"
-                  />
-                  <p className="mt-1 text-2xs text-fg-muted">{t("export.fileNameHint")}</p>
+                  <Tooltip label={t("export.fileNameHint")}>
+                    <input
+                      aria-label={t("export.fileName")}
+                      value={template}
+                      onChange={(e) => setTemplate(e.target.value)}
+                      className="h-7 w-full field px-2 text-sm outline-none"
+                    />
+                  </Tooltip>
                 </Row>
 
                 <Advanced

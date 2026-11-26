@@ -21,6 +21,7 @@ import {
   ZoomOutIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
 import { ContextBar } from "./ContextBar";
 import { setTool, type Tool, timelineStore, useTimelineView, zoomAtPlayhead } from "./viewState";
 
@@ -158,9 +159,13 @@ export function TimelineToolbar({ fps }: { fps: Rational }) {
                 checked={tool === entry.tool}
                 onSelect={() => setTool(entry.tool)}
               >
-                {entry.helpKey
-                  ? t("timeline.toolHelp", { tool: tk(entry.labelKey), help: tk(entry.helpKey) })
-                  : tk(entry.labelKey)}
+                {entry.helpKey ? (
+                  <Tooltip label={tk(entry.helpKey)} side="right">
+                    <span>{tk(entry.labelKey)}</span>
+                  </Tooltip>
+                ) : (
+                  tk(entry.labelKey)
+                )}
               </MenuItem>
             ))}
           </SubMenu>

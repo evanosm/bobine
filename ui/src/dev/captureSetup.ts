@@ -1,7 +1,6 @@
 import { runAction } from "../actions/registry";
 import { paletteOpen, paletteSeed } from "../actions/useAppActions";
 import { runAgentAction } from "../components/ai/agentView";
-import type { TourStep } from "../components/tour/steps";
 import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
 import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
 import {
@@ -81,7 +80,6 @@ async function captureOpen(open: string): Promise<void> {
   // `skills:find` : l'entrée « Trouver des skills… » (catalogue filtré sur les skills).
   if (open === "skills:find") runAgentAction({ type: "findSkills" });
   if (open.startsWith("workspace:")) switchWorkspace(open.slice(10));
-  if (open.startsWith("tour")) await captureTour(open);
   if (open === "sequence") await captureSequence();
   if (open === "panels") await capturePanels();
   if (open === "medias") await captureMedias();
@@ -300,25 +298,8 @@ function nextFrames(count: number): Promise<void> {
 }
 
 /**
- * `VITE_CAPTURE_OPEN=tour` (ou `tour:export`…), avec `VITE_CAPTURE_MEDIA` : lance la découverte
- * (V9) sur le montage préparé, à l'étape demandée.
- */
-export async function captureTour(open: string): Promise<void> {
-  const tour = await import("../components/tour/tour");
-  tour.startTour();
-  const step = open.split(":")[1] as TourStep | undefined;
-  // `apply` : la vraie suppression des silences, qui produit l'étape d'elle-même.
-  if (step === "apply") {
-    await tour.tourRemoveSilences();
-    return;
-  }
-  const current = tour.tourStore.get();
-  if (step && current) tour.tourStore.set({ ...current, step, from: null });
-}
-
-/**
  * `VITE_CAPTURE_OPEN=sequence` : audit visuel sans clic. L'app enchaîne les écrans (accueil,
- * montage, palette, tiroirs, layouts, découverte), en sombre puis en clair, et annonce chacun
+ * montage, palette, tiroirs, layouts), en sombre puis en clair, et annonce chacun
  * dans le titre de la fenêtre (`capture:<n>-<nom>`). Un script capture la fenêtre à chaque
  * changement de titre. `capture:resize` laisse le temps de redimensionner la fenêtre ; le cycle
  * recommence ensuite à la nouvelle taille.
@@ -327,8 +308,6 @@ export async function captureSequence(): Promise<void> {
   const { getCurrentWindow } = await import("@tauri-apps/api/window");
   const { setTheme } = await import("../styles/theme");
   const { homeStore } = await import("../state/home");
-  const { tourStore } = await import("../components/tour/tour");
-  const { startState } = await import("../components/tour/steps");
   const win = getCurrentWindow();
   let n = 0;
   const show = async (name: string, hold = 2500) => {
@@ -340,7 +319,6 @@ export async function captureSequence(): Promise<void> {
   const reset = () => {
     paletteOpen.set(false);
     drawerStore.set(null);
-    tourStore.set(null);
   };
   const cycle = async (label: string) => {
     for (const theme of ["dark", "light"] as const) {
@@ -374,9 +352,6 @@ export async function captureSequence(): Promise<void> {
         await show(`${tag}-layout-${workspace}`);
       }
       switchWorkspace("editing");
-      tourStore.set({ ...startState("manual"), interview: null });
-      await show(`${tag}-decouverte`);
-      tourStore.set(null);
     }
   };
   await cycle("large");

@@ -1,13 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { runAction } from "../../actions/registry";
 import type { Clip, Sequence } from "../../bindings";
-import { tk } from "../../i18n";
 import { run } from "../../project/dispatch";
 import { clearAnimation, existingRefs, useKeyframeSelection } from "../../project/keyframes";
 import { playheadStore } from "../../project/playhead";
 import { DEFAULT_ANIMATION } from "../../project/textPresets";
 import { useSequence } from "../../project/useProject";
-import { usePref } from "../../settings/prefs";
 import { secondsToFlicks } from "../../time";
 import { SelectedEasing } from "../keyframes/SelectedEasing";
 import { useTimelineView } from "../timeline/viewState";
@@ -33,17 +31,13 @@ export function MotionDetail({ clips, prop }: { clips: Clip[]; prop: MotionProp 
   const sequence = useSequence();
   const refs = existingRefs(sequence, useKeyframeSelection());
   const { expanded } = useTimelineView();
-  const defaultEasing = usePref<string>("animation.defaultEasing");
   const lanesOpen = clips.length > 0 && clips.every((c) => expanded.includes(c.id));
   return (
     <div className="flex flex-col gap-2">
       {refs.length > 0 ? (
         <SelectedEasing />
       ) : (
-        <p className="text-2xs text-fg-muted">
-          {t("keyframes.pickHint")}{" "}
-          {t("keyframes.defaultEasingHint", { name: tk(`easings.names.${defaultEasing}`) })}
-        </p>
+        <p className="text-2xs text-fg-muted">{t("easings.noSelection")}</p>
       )}
       <div className="flex flex-wrap gap-1">
         <Button variant="ghost" onClick={() => runAction("keyframes.selectClip")}>

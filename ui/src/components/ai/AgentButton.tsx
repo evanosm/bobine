@@ -135,13 +135,10 @@ export function AgentButton({
   state,
   label,
   onClick,
-  tour,
 }: {
   state: AgentButtonState;
   label: string;
   onClick: () => void;
-  /** Ancrage de la découverte (`data-tour`), quand ce bouton est la porte d'entrée de l'agent. */
-  tour?: string | undefined;
 }) {
   return (
     <Tooltip label={label} actionId="ai.agent">
@@ -149,7 +146,6 @@ export function AgentButton({
         type="button"
         aria-label={label}
         data-state={state}
-        data-tour={tour}
         onClick={onClick}
         className="press relative flex shrink-0 rounded-md"
       >

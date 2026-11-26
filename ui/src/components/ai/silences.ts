@@ -1,4 +1,4 @@
-import { commands, type SilenceParams } from "../../bindings";
+import { commands, type SilenceParams, type TaskState } from "../../bindings";
 import i18n from "../../i18n";
 import { notify } from "../../lib/notifications";
 import { createStore } from "../../lib/store";
@@ -35,6 +35,18 @@ function targets(): string[] {
   const tracks =
     audio.length > 0 ? audio : sequence.tracks.filter((t) => t.kind === "audio" && !t.locked);
   return tracks.flatMap((t) => t.clips.map((c) => c.id));
+}
+
+/** Un des clips visés vient-il d'un média transcrit ? Sans transcription, pas d'hésitations à couper. */
+export function targetsTranscribed(statuses: Record<string, TaskState>): boolean {
+  const sequence = activeSequence(projectStore.get().project);
+  if (!sequence) return false;
+  const ids = new Set(targets());
+  return sequence.tracks.some((t) =>
+    t.clips.some(
+      (c) => ids.has(c.id) && c.source.type === "media" && statuses[c.source.id]?.state === "ready",
+    ),
+  );
 }
 
 /** Ouvre les réglages (la première fois : valeurs par défaut de la langue de l'interface). */

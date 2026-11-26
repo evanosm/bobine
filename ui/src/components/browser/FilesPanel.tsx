@@ -49,7 +49,6 @@ export function FilesPanel() {
         ) : (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <p className="text-md text-fg">{t("browser.empty.title")}</p>
-            <p className="max-w-64 text-sm text-fg-muted">{t("browser.empty.hint")}</p>
             <Button
               variant="primary"
               icon={FolderAddIcon}

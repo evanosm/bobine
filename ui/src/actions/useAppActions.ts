@@ -1,5 +1,5 @@
 import { commands } from "../bindings";
-import { openAccount } from "../components/account/account";
+import { accountStore, openAccount } from "../components/account/account";
 import { feedbackDialogOpen } from "../components/account/FeedbackDialog";
 import { agentDraft, aiSettingsOpen } from "../components/ai/agent";
 import { transcribe } from "../components/ai/models";
@@ -20,8 +20,6 @@ import {
   toggleExpanded,
   zoomAtPlayhead,
 } from "../components/timeline/viewState";
-import { tipsDialogOpen } from "../components/tour/TipsDialog";
-import { startTour } from "../components/tour/tour";
 import {
   checkForUpdates,
   toggleAutoCheck,
@@ -220,19 +218,6 @@ export function useAppActions(): void {
       run: () => toggleMaximized(),
       checked: () => maximizedStore.get() !== null,
     },
-    // Aide (V9) : la découverte guidée, sur le projet ouvert.
-    {
-      id: "help.tour",
-      labelKey: "actions.help.tour",
-      group: "help",
-      run: startTour,
-    },
-    {
-      id: "help.tips",
-      labelKey: "actions.help.tips",
-      group: "help",
-      run: () => tipsDialogOpen.set(true),
-    },
     {
       id: "help.feedback",
       labelKey: "actions.help.feedback",
@@ -244,6 +229,8 @@ export function useAppActions(): void {
       labelKey: "actions.account.open",
       group: "file",
       run: openAccount,
+      // Build sans services de compte : l'entrée Compte ne mène à rien.
+      enabled: () => accountStore.get()?.configured !== false,
     },
     {
       id: "help.logs",

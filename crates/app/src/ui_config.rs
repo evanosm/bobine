@@ -22,8 +22,6 @@ pub enum UiConfigFile {
     Recents,
     /// Bibliothèque d'easings de l'utilisateur (V5) : ses courbes enregistrées comme préréglages.
     Easings,
-    /// Découverte (V9) : parcours terminé ou passé, astuces contextuelles déjà montrées.
-    Onboarding,
 }
 
 impl UiConfigFile {
@@ -33,7 +31,6 @@ impl UiConfigFile {
             UiConfigFile::Shortcuts => "shortcuts.json",
             UiConfigFile::Recents => "recents.json",
             UiConfigFile::Easings => "easings.json",
-            UiConfigFile::Onboarding => "onboarding.json",
         }
     }
 }

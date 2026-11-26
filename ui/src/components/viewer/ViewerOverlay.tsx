@@ -3,7 +3,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -145,7 +144,6 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const dpr = window.devicePixelRatio;
   const frame = useRef(0);
-  const helpId = useId();
 
   useEffect(() => {
     const element = hole.current;
@@ -531,7 +529,6 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     // biome-ignore lint/a11y/useSemanticElements: surface de gestes posée sur l'image wgpu, pas un formulaire
     <div
       role="group"
-      aria-describedby={helpId}
       className="absolute inset-0"
       onPointerDown={pointerDown}
       onPointerMove={(e) => {
@@ -551,9 +548,6 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       }}
       onDoubleClick={doubleClick}
     >
-      <p id={helpId} className="sr-only">
-        {t("viewer.editSurface")}
-      </p>
       {zone && <SafeZoneGuide zone={zone} sequence={sequence} cadre={cadre} toScreen={toScreen} />}
       {/* Repères du magnétisme : la ligne à laquelle le calque s'est collé. */}
       {guides.x !== null && (

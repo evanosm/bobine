@@ -6,7 +6,8 @@ import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { SparklesIcon } from "../ui/icons";
 import { NumberField } from "../ui/NumberField";
-import { computeSilencePlan, silenceDialog } from "./silences";
+import { aiStatusesStore } from "./models";
+import { computeSilencePlan, silenceDialog, targetsTranscribed } from "./silences";
 
 /** « euh, ben ,, bah » → ["euh", "ben", "bah"]. */
 export function parseHesitations(text: string): string[] {
@@ -23,6 +24,7 @@ export function parseHesitations(text: string): string[] {
 export function SilenceDialog() {
   const { t } = useTranslation();
   const { open, params: initial } = useStore(silenceDialog);
+  const transcribed = targetsTranscribed(useStore(aiStatusesStore));
   const [params, setParams] = useState<SilenceParams | null>(initial);
   // Texte libre du champ des hésitations : découpé en liste seulement à la sortie du champ et au
   // calcul, sinon la virgule tapée disparaît aussitôt.
@@ -114,16 +116,18 @@ export function SilenceDialog() {
             onCommit={(v) => set({ detection: { type: "rms", threshold_db: v } })}
           />
         )}
-        <label className="flex h-8 items-center gap-2 pl-5.5 text-sm text-fg-muted">
-          <input
-            type="checkbox"
-            className="accent-accent"
-            checked={params.cut_hesitations}
-            onChange={(e) => set({ cut_hesitations: e.target.checked })}
-          />
-          {t("silences.hesitations")}
-        </label>
-        {params.cut_hesitations && (
+        {transcribed && (
+          <label className="flex h-8 items-center gap-2 pl-5.5 text-sm text-fg-muted">
+            <input
+              type="checkbox"
+              className="accent-accent"
+              checked={params.cut_hesitations}
+              onChange={(e) => set({ cut_hesitations: e.target.checked })}
+            />
+            {t("silences.hesitations")}
+          </label>
+        )}
+        {transcribed && params.cut_hesitations && (
           <input
             aria-label={t("silences.hesitationList")}
             value={hesitationText}
@@ -132,7 +136,6 @@ export function SilenceDialog() {
             className="ml-5.5 h-7 field px-2 text-sm text-fg outline-none"
           />
         )}
-        <p className="mt-1 ml-5.5 text-2xs text-fg-muted">{t("silences.hesitationsHint")}</p>
         <label className="flex h-8 items-center gap-2 pl-5.5 text-sm text-fg-muted">
           <input
             type="checkbox"

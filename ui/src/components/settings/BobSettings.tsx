@@ -9,6 +9,7 @@ import { Button } from "../ui/Button";
 import { CheckIcon, CopyIcon } from "../ui/icons";
 import { NumberField } from "../ui/NumberField";
 import { Toggle } from "../ui/Toggle";
+import { Tooltip } from "../ui/Tooltip";
 import { Applied, useApplied } from "./Applied";
 
 /** Copie un texte dans le presse-papiers, avec un retour visuel. */
@@ -113,8 +114,9 @@ export function BobSettings() {
 
       {/* Serveur MCP ouvert à tous, sans compte (2026-11-26). */}
       <section className="flex flex-col gap-1 border-t border-border pt-3">
-        <h3 className="text-2xs font-semibold text-fg-muted">{t("aiSettings.mcp")}</h3>
-        <p className="text-2xs text-fg-muted">{t("aiSettings.mcpHint")}</p>
+        <Tooltip label={t("aiSettings.mcpHint")} side="top">
+          <h3 className="self-start text-2xs font-semibold text-fg-muted">{t("aiSettings.mcp")}</h3>
+        </Tooltip>
         <Toggle
           label={t("aiSettings.mcpEnable")}
           checked={draft.mcp_enabled}

@@ -66,13 +66,16 @@ export function AdvancedVideo({
             <Select
               label={t("export.fields.video.codec")}
               value={video.codec}
-              options={(["h264", "hevc", "prores"] as VideoCodec[]).map((c) => ({
-                value: c,
-                label: tk(`export.codecs.${c}`),
-                disabled:
-                  !VIDEO_CODECS_BY_CONTAINER[settings.container].includes(c) ||
-                  !encoders?.some((e) => e.codec === c),
-              }))}
+              // Un codec sans encodeur sur cette machine n'est pas proposé.
+              options={(["h264", "hevc", "prores"] as VideoCodec[])
+                .filter(
+                  (c) => c === video.codec || !encoders || encoders.some((e) => e.codec === c),
+                )
+                .map((c) => ({
+                  value: c,
+                  label: tk(`export.codecs.${c}`),
+                  disabled: !VIDEO_CODECS_BY_CONTAINER[settings.container].includes(c),
+                }))}
               onChange={(codec) =>
                 setVideo((v) => {
                   v.codec = codec;
@@ -203,79 +206,78 @@ export function AdvancedVideo({
               }
             />
           </Field>
-          <Field
-            label={t("export.fields.video.rate_control")}
-            disabledReason={
-              encoder && encoder.rate_controls.length === 0
-                ? t("export.issues.no_bitrate", { encoder: label })
-                : issue("video.rate_control")
-            }
-          >
-            <Select<RateControl>
-              label={t("export.fields.video.rate_control")}
-              value={video.rate_control}
-              options={(["cbr", "vbr", "quality"] as RateControl[]).map((r) => ({
-                value: r,
-                label: `${tk(`export.rateControls.${r}`)}${encoder && !encoder.rate_controls.includes(r) ? ` (${t("export.notSupported")})` : ""}`,
-                disabled: !!encoder && !encoder.rate_controls.includes(r),
-              }))}
-              onChange={(r) =>
-                setVideo((v) => {
-                  v.rate_control = r;
-                })
-              }
-            />
-          </Field>
-          {video.rate_control === "quality" ? (
-            <NumberField
-              label={t("export.fields.video.quality")}
-              value={video.quality}
-              unit="CRF"
-              defaultValue={23}
-              min={0}
-              max={51}
-              onCommit={(q) =>
-                setVideo((v) => {
-                  v.quality = Math.round(q);
-                })
-              }
-              disabled={!!encoder && encoder.rate_controls.length === 0}
-            />
-          ) : (
+          {/* Sans débit réglable (ProRes : la qualité vient du profil), les champs disparaissent. */}
+          {!(encoder && encoder.rate_controls.length === 0) && (
             <>
-              <NumberField
-                label={t("export.fields.video.bitrate")}
-                value={video.bitrate_kbps / 1000}
-                unit="Mb/s"
-                defaultValue={8}
-                min={0.1}
-                max={400}
-                step={0.5}
-                precision={1}
-                onCommit={(b) =>
-                  setVideo((v) => {
-                    v.bitrate_kbps = Math.round(b * 1000);
-                    v.bitrate_kbps_high_fps = null;
-                  })
-                }
-                disabled={!!encoder && encoder.rate_controls.length === 0}
-              />
-              <NumberField
-                label={t("export.fields.video.max_bitrate")}
-                value={(video.max_bitrate_kbps ?? video.bitrate_kbps * 1.5) / 1000}
-                unit="Mb/s"
-                defaultValue={(video.bitrate_kbps * 1.5) / 1000}
-                min={0.1}
-                max={600}
-                step={0.5}
-                precision={1}
-                onCommit={(b) =>
-                  setVideo((v) => {
-                    v.max_bitrate_kbps = Math.round(b * 1000);
-                  })
-                }
-                disabled={video.rate_control !== "vbr"}
-              />
+              <Field
+                label={t("export.fields.video.rate_control")}
+                disabledReason={issue("video.rate_control")}
+              >
+                <Select<RateControl>
+                  label={t("export.fields.video.rate_control")}
+                  value={video.rate_control}
+                  options={(["cbr", "vbr", "quality"] as RateControl[]).map((r) => ({
+                    value: r,
+                    label: `${tk(`export.rateControls.${r}`)}${encoder && !encoder.rate_controls.includes(r) ? ` (${t("export.notSupported")})` : ""}`,
+                    disabled: !!encoder && !encoder.rate_controls.includes(r),
+                  }))}
+                  onChange={(r) =>
+                    setVideo((v) => {
+                      v.rate_control = r;
+                    })
+                  }
+                />
+              </Field>
+              {video.rate_control === "quality" ? (
+                <NumberField
+                  label={t("export.fields.video.quality")}
+                  value={video.quality}
+                  unit="CRF"
+                  defaultValue={23}
+                  min={0}
+                  max={51}
+                  onCommit={(q) =>
+                    setVideo((v) => {
+                      v.quality = Math.round(q);
+                    })
+                  }
+                />
+              ) : (
+                <>
+                  <NumberField
+                    label={t("export.fields.video.bitrate")}
+                    value={video.bitrate_kbps / 1000}
+                    unit="Mb/s"
+                    defaultValue={8}
+                    min={0.1}
+                    max={400}
+                    step={0.5}
+                    precision={1}
+                    onCommit={(b) =>
+                      setVideo((v) => {
+                        v.bitrate_kbps = Math.round(b * 1000);
+                        v.bitrate_kbps_high_fps = null;
+                      })
+                    }
+                  />
+                  <NumberField
+                    label={t("export.fields.video.max_bitrate")}
+                    value={(video.max_bitrate_kbps ?? video.bitrate_kbps * 1.5) / 1000}
+                    unit="Mb/s"
+                    defaultValue={(video.bitrate_kbps * 1.5) / 1000}
+                    min={0.1}
+                    max={600}
+                    step={0.5}
+                    precision={1}
+                    onCommit={(b) =>
+                      setVideo((v) => {
+                        v.max_bitrate_kbps = Math.round(b * 1000);
+                      })
+                    }
+                    disabled={video.rate_control !== "vbr"}
+                  />
+                </>
+              )}
             </>
           )}
           <NumberField

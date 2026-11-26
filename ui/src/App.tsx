@@ -41,12 +41,6 @@ import { PluginsDialog } from "./components/plugins/PluginsDialog";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsWindow } from "./components/settings/SettingsWindow";
 import { TopBar } from "./components/TopBar";
-import { loadOnboarding } from "./components/tour/onboarding";
-import { TipsDialog } from "./components/tour/TipsDialog";
-import { TourBubble } from "./components/tour/TourBubble";
-import { TourInvite } from "./components/tour/TourInvite";
-import { startTipsSync } from "./components/tour/tips";
-import { startTourSync } from "./components/tour/tour";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { UpdateNotice } from "./components/updates/UpdateNotice";
 import { startUpdateSync } from "./components/updates/updates";
@@ -109,13 +103,10 @@ export function App() {
     startAutoFormatWatch();
     const stopAutosave = startAutosave();
     startSourceSync();
-    startTourSync();
     startAccountSync();
     startProposalGuard();
     startBrowserSync();
-    void loadOnboarding();
-    // Après le layout restauré : son changement au lancement n'est pas une première utilisation.
-    void loadLayouts(PANEL_IDS).then(startTipsSync);
+    void loadLayouts(PANEL_IDS);
     const stopShortcuts = startShortcuts();
     // macOS : menu natif généré depuis le registre, fenêtre montrée au premier rendu.
     const stopNativeMenu = startNativeMenu();
@@ -229,9 +220,6 @@ export function App() {
             <PickerOverlay />
             <McpGlow />
             <AgentCursor />
-            <TourBubble />
-            <TourInvite />
-            <TipsDialog />
           </div>
         </TooltipProvider>
       </MotionConfig>

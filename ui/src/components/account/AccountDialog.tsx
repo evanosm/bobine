@@ -7,6 +7,7 @@ import { useStore } from "../../lib/store";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Toggle } from "../ui/Toggle";
+import { Tooltip } from "../ui/Tooltip";
 import {
   accountDialogOpen,
   accountStore,
@@ -84,13 +85,16 @@ export function AccountDialog() {
         )}
       </section>
       <section className="flex flex-col gap-1 border-t border-border pt-3">
-        <h3 className="text-2xs font-semibold text-fg-muted">{t("account.telemetry.title")}</h3>
+        <Tooltip label={t("account.telemetry.hint")} side="top">
+          <h3 className="self-start text-2xs font-semibold text-fg-muted">
+            {t("account.telemetry.title")}
+          </h3>
+        </Tooltip>
         <Toggle
           label={t("account.telemetry.toggle")}
           checked={consent === true}
           onChange={(on) => void setConsent(on)}
         />
-        <p className="text-2xs text-fg-muted">{t("account.telemetry.hint")}</p>
       </section>
     </Dialog>
   );

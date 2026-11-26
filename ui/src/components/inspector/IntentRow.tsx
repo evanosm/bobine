@@ -1,7 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { tk } from "../../i18n";
-import { notify } from "../../lib/notifications";
 import { useStore } from "../../lib/store";
 import { accountStore } from "../account/account";
 import { AgentGlyph } from "../ai/AgentButton";
@@ -28,11 +27,6 @@ export function IntentRow({ suggestions }: { suggestions: IntentSuggestion[] }) 
   const ask = (prompt: string) => {
     const value = prompt.trim();
     if (!value || running) return;
-    // Build sans services de compte : on dit pourquoi au lieu de bloquer en silence.
-    if (unavailable) {
-      notify("info", t("agent.errors.unavailable"));
-      return;
-    }
     // La sélection est le sujet de la demande : sa puce revient si on l'avait écartée.
     dismissedSelection.set(null);
     runAgentAction({ type: "send", text: value });
@@ -42,6 +36,8 @@ export function IntentRow({ suggestions }: { suggestions: IntentSuggestion[] }) 
     e.preventDefault();
     ask(text);
   };
+  // Build sans services de compte : Bob n'existe pas, la ligne non plus.
+  if (unavailable) return null;
 
   return (
     <section aria-label={t("inspector.intent.title")} className="flex flex-col gap-2.5 pb-6">

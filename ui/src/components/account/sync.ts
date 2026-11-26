@@ -1,15 +1,13 @@
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
-import i18n, { tk } from "../../i18n";
+import { tk } from "../../i18n";
 import { notify } from "../../lib/notifications";
 import { track } from "../../lib/track";
 import { proposalResolvedStore } from "../../project/proposal";
 import { agentStore } from "../ai/agent";
 import { agentAccess, canBuyPack } from "../ai/agentAccess";
 import { exportStatusStore } from "../export/exportStore";
-import { tourStore } from "../tour/tour";
 import {
   accountStore,
-  hoursOf,
   loadAccount,
   loadConsent,
   loadUsage,
@@ -18,13 +16,7 @@ import {
   rememberForSplash,
   usageStore,
 } from "./account";
-import {
-  type ConversionNotice,
-  conversionNotices,
-  loadSeen,
-  saveSeen,
-  shouldShowIdleTip,
-} from "./conversion";
+import { type ConversionNotice, conversionNotices, loadSeen, saveSeen } from "./conversion";
 
 const FOCUS_REFRESH_MS = 30_000;
 
@@ -60,7 +52,6 @@ export function startAccountSync(): void {
   let running = agentStore.get().running;
   agentStore.subscribe(() => {
     const next = agentStore.get().running;
-    if (running && !next) rememberRequest();
     if (running && !next && agentAccess() === "credits") void loadUsage();
     running = next;
   });
@@ -81,24 +72,6 @@ export function startAccountSync(): void {
     resolved = n;
     track(applied ? "proposal_applied" : "proposal_undone");
   });
-
-  let step: string | null = null;
-  tourStore.subscribe(() => {
-    const next = tourStore.get()?.step ?? null;
-    if (next !== null && next !== step) track("onboarding_step", { step: next });
-    step = next;
-  });
-}
-
-/** Une demande de plus à l'agent : l'heure est gardée pour le conseil après une absence. */
-function rememberRequest(): void {
-  saveSeen({ ...loadSeen(), lastRequestAt: Date.now() });
-}
-
-function hoursText(seconds: number): string {
-  return new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(
-    hoursOf(seconds),
-  );
 }
 
 function showNotice(notice: ConversionNotice): void {
@@ -126,38 +99,20 @@ function showNotice(notice: ConversionNotice): void {
     case "trialEnd":
       notify("info", tk("account.notices.trialEnd"), plans);
       return;
-    case "recap":
-      notify(
-        "info",
-        tk("account.notices.recap", {
-          count: notice.requests,
-          hours: hoursText(notice.edit_seconds),
-        }),
-      );
-      return;
   }
 }
 
 /** Compteurs lus ou relus : les messages dus s'affichent, une seule fois chacun. */
-function announceFrom(usage: Usage, firstOfSession: boolean): void {
-  const now = Date.now();
-  const seen = loadSeen();
-  const result = conversionNotices(usage, seen, now);
-  let next = result.seen;
+function announceFrom(usage: Usage): void {
+  const result = conversionNotices(usage, loadSeen(), Date.now());
   for (const notice of result.notices) showNotice(notice);
-  if (firstOfSession && shouldShowIdleTip(usage, next, now)) {
-    notify("info", tk("account.notices.idleTip"));
-    next = { ...next, tipAt: now };
-  }
-  saveSeen(next);
+  saveSeen(result.seen);
 }
 
 function startConversionNotices(): void {
-  let first = true;
   usageStore.subscribe(() => {
     const state = usageStore.get();
     if (state.state !== "ready") return;
-    announceFrom(state.usage, first);
-    first = false;
+    announceFrom(state.usage);
   });
 }

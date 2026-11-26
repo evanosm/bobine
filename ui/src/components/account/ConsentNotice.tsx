@@ -1,26 +1,21 @@
 import { useTranslation } from "react-i18next";
 import { useStore } from "../../lib/store";
 import { exportStatusStore, isExporting } from "../export/exportStore";
-import { tourInviteStore, tourStore } from "../tour/tour";
 import { Button } from "../ui/Button";
 import { updateNoticeShown, updateStore } from "../updates/updates";
 import { consentStore, openAccount, setConsent } from "./account";
 
 /**
  * Question sur la mesure d'usage (V8, knowledge/13 §9), posée une fois, en bas à gauche : une
- * carte qui ne bloque rien. Elle s'efface devant la découverte guidée (V9), un export en cours,
- * l'invitation à la découverte (une seule carte à la fois en bas à gauche) et la notification de
+ * carte qui ne bloque rien. Elle s'efface devant un export en cours et la notification de
  * mise à jour, puis revient. Sans réponse, rien n'est mesuré.
  */
 export function ConsentNotice() {
   const { t } = useTranslation();
   const consent = useStore(consentStore);
-  const tour = useStore(tourStore);
-  const inviting = useStore(tourInviteStore);
-  const touring = tour !== null || inviting;
   const exporting = isExporting(useStore(exportStatusStore));
   const update = useStore(updateStore);
-  if (consent !== null || touring || exporting || updateNoticeShown(update)) return null;
+  if (consent !== null || exporting || updateNoticeShown(update)) return null;
   return (
     <section
       aria-label={t("consent.title")}

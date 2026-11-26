@@ -107,7 +107,6 @@ export function TranscribeDialog() {
     <Dialog
       onClose={() => !busy && close()}
       title={<span className="block truncate">{t("transcribeDialog.title", { name })}</span>}
-      description={t("models.explain")}
       actions={
         <>
           <Button

@@ -38,10 +38,13 @@ export function Tooltip({
   );
 }
 
-/** À placer une fois autour de l'app : délai commun à toutes les infobulles. */
+/**
+ * À placer une fois autour de l'app. Comme Figma : seule la première infobulle attend, les
+ * suivantes s'ouvrent tout de suite tant que le pointeur passe d'un contrôle à l'autre.
+ */
 export function TooltipProvider({ children }: { children: ReactNode }) {
   return (
-    <RadixTooltip.Provider delayDuration={400} skipDelayDuration={200}>
+    <RadixTooltip.Provider delayDuration={400} skipDelayDuration={800}>
       {children}
     </RadixTooltip.Provider>
   );

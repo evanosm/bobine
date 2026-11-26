@@ -37,14 +37,12 @@ describe("panneaux d'accès rapide", () => {
     expect(quickAccessPanel("browser:../../etc")).toBeUndefined();
   });
 
-  it("affiche un panneau d'accès rapide supprimé sans planter et propose de le fermer", () => {
+  it("n'affiche rien pour un accès rapide supprimé, sans planter (le panneau se retire seul)", () => {
     const def = quickAccessPanel("browser:supprime");
     expect(def?.label).toBe("Accès rapide supprimé");
     const Component = def?.component;
     expect(Component).toBeDefined();
     if (!Component) return;
-    const html = renderToStaticMarkup(<Component />);
-    expect(html).toContain("Accès rapide supprimé");
-    expect(html).toContain("Fermer ce panneau");
+    expect(renderToStaticMarkup(<Component />)).toBe("");
   });
 });

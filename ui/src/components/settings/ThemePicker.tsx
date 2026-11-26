@@ -117,7 +117,6 @@ export function ThemePicker() {
           </span>
         </button>
       </div>
-      <p className="max-w-[52ch] text-2xs text-fg-subtle">{t("settings.theme.hint")}</p>
     </div>
   );
 }

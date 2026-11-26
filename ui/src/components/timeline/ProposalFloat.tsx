@@ -142,7 +142,6 @@ export function ProposalFloat({ fps }: { fps: Rational }) {
             <Button
               variant="primary"
               icon={CheckIcon}
-              data-tour="proposal-apply"
               disabled={!canApply}
               onClick={() => void applyProposal()}
             >

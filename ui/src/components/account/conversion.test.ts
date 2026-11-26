@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
-import {
-  conversionNotices,
-  IDLE_DAYS,
-  quotaStage,
-  type Seen,
-  shouldShowIdleTip,
-  TIP_EVERY_DAYS,
-  trialDaysLeft,
-} from "./conversion";
+import { conversionNotices, quotaStage, type Seen, trialDaysLeft } from "./conversion";
 
-const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-20T12:00:00Z");
 
 function usage(patch: Partial<Usage> = {}): Usage {
@@ -63,7 +54,7 @@ describe("avertissements de quota", () => {
   });
 
   it("shows the empty notice once per period, even after the 80 % one", () => {
-    const seen: Seen = { quota80: "2026-11-01T00:00:00Z", period: "2026-11-01T00:00:00Z" };
+    const seen: Seen = { quota80: "2026-11-01T00:00:00Z" };
     const u = usage({ requests: { used: 200, limit: 200 } });
     const first = conversionNotices(u, seen, NOW);
     expect(first.notices).toEqual([{ kind: "quota0" }]);
@@ -104,46 +95,15 @@ describe("essai Pro", () => {
   });
 });
 
-describe("récapitulatif du mois", () => {
-  const previous = {
-    period_start: "2026-10-01T00:00:00Z",
-    period_end: "2026-11-01T00:00:00Z",
-    requests: 42,
-    edit_seconds: 7200,
-  };
-
-  it("shows last month once when the period changed and there was activity", () => {
-    const seen: Seen = { period: "2026-10-01T00:00:00Z" };
-    const first = conversionNotices(usage({ previous }), seen, NOW);
-    expect(first.notices).toEqual([{ kind: "recap", requests: 42, edit_seconds: 7200 }]);
-    expect(conversionNotices(usage({ previous }), first.seen, NOW).notices).toEqual([]);
-  });
-
-  it("stays silent on the first launch and when last month had no request", () => {
-    expect(conversionNotices(usage({ previous }), {}, NOW).notices).toEqual([]);
-    const empty = { ...previous, requests: 0 };
-    const seen: Seen = { period: "2026-10-01T00:00:00Z" };
-    expect(conversionNotices(usage({ previous: empty }), seen, NOW).notices).toEqual([]);
-  });
-});
-
-describe("conseil après une absence", () => {
-  const last = NOW - IDLE_DAYS * DAY;
-
-  it("shows a tip after 14 days without a request on a paid plan", () => {
-    expect(shouldShowIdleTip(usage(), { lastRequestAt: last }, NOW)).toBe(true);
-  });
-
-  it("stays silent before 14 days, without any past request, or on the free plan", () => {
-    expect(shouldShowIdleTip(usage(), { lastRequestAt: last + DAY }, NOW)).toBe(false);
-    expect(shouldShowIdleTip(usage(), {}, NOW)).toBe(false);
-    expect(shouldShowIdleTip(usage({ plan: "free" }), { lastRequestAt: last }, NOW)).toBe(false);
-  });
-
-  it("shows at most one tip every 30 days", () => {
-    const recent = NOW - (TIP_EVERY_DAYS - 1) * DAY;
-    expect(shouldShowIdleTip(usage(), { lastRequestAt: last, tipAt: recent }, NOW)).toBe(false);
-    const old = NOW - TIP_EVERY_DAYS * DAY;
-    expect(shouldShowIdleTip(usage(), { lastRequestAt: last, tipAt: old }, NOW)).toBe(true);
+describe("messages retirés (0.4.3)", () => {
+  it("never shows a monthly recap, even when last month had activity", () => {
+    const previous = {
+      period_start: "2026-10-01T00:00:00Z",
+      period_end: "2026-11-01T00:00:00Z",
+      requests: 42,
+      edit_seconds: 7200,
+    };
+    const seen = { period: "2026-10-01T00:00:00Z" } as Seen;
+    expect(conversionNotices(usage({ previous }), seen, NOW).notices).toEqual([]);
   });
 });

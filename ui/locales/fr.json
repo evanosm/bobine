@@ -1,8 +1,7 @@
 {
   "extensions": {
     "title": "Mes extensions",
-    "description": "Plugins, thèmes et skills installés sur cet ordinateur.",
-    "empty": "Aucune extension installée. Tu peux déjà installer un thème ou un skill depuis un fichier .bobine-ext. La marketplace arrive dans une prochaine version.",
+    "empty": "Aucune extension installée.",
     "installFile": "Installer depuis un fichier…",
     "loadDev": "Charger un dossier (développeur)…",
     "fileType": "Extension Bobine",
@@ -41,14 +40,14 @@
     "enabled": "Activer {{name}}",
     "uninstall": "Désinstaller",
     "installed": "{{name}} est installé.",
-    "themeUnreadable": "Ce thème rend le texte illisible : il n'est pas appliqué.",
+    "themeUnreadable": "Thème non appliqué : texte illisible.",
     "importRender": "{{plugin}} : importer le rendu « {{name}} »",
     "permissions": {
-      "project_read": "Lit ton projet : pistes, clips, médias et transcriptions",
-      "project_write": "Modifie ton projet ; chaque changement s'annule comme les tiens",
+      "project_read": "Lit ton projet",
+      "project_write": "Modifie ton projet (annulable)",
       "media_frames": "Lit les images de tes clips",
       "network": "Échange des données avec {{domain}}",
-      "native_worker": "Lance son propre programme sur cet ordinateur, à côté de Bobine"
+      "native_worker": "Lance un programme sur ton ordinateur"
     },
     "install": {
       "title": "Installer {{name}} ?",
@@ -59,11 +58,11 @@
       "noAuthor": "auteur inconnu",
       "canDo": "Une fois installée, elle pourra :",
       "noPermission": "Elle ne demande aucun accès à ton projet.",
-      "newPermissions": "Cette mise à jour demande des accès en plus de ceux que tu avais acceptés.",
-      "unverified": "Fichier non vérifié par Genez. Un thème ou un skill n'exécute aucun code : tu peux l'installer quand même.",
-      "verified": "Vérifiée par Genez : signée par la marketplace, intacte depuis sa publication.",
-      "devNotice": "Mode développeur : le dossier est lu tel quel, sans vérification. Charge seulement du code que tu connais.",
-      "unsigned": "Ce plugin n'est pas signé par la marketplace : il s'installe seulement en mode développeur.",
+      "newPermissions": "Nouveaux accès demandés.",
+      "unverified": "Non vérifié par Genez. Aucun code n'est exécuté.",
+      "verified": "Vérifiée par Genez.",
+      "devNotice": "Mode développeur : aucune vérification.",
+      "unsigned": "Plugin non signé : mode développeur requis.",
       "unsupported": "Cette extension demande une version plus récente de Bobine."
     },
     "errors": {
@@ -72,7 +71,7 @@
       "signature": "La signature de cette extension ne correspond pas.",
       "not_installed": "Cette extension n'est plus installée.",
       "io": "Lecture ou écriture impossible sur le disque.",
-      "network": "La marketplace ne répond pas. Vérifie ta connexion et réessaie.",
+      "network": "La marketplace ne répond pas. Réessaie.",
       "unavailable": "La marketplace n'est pas disponible dans cette version de Bobine."
     }
   },
@@ -182,12 +181,11 @@
   },
   "viewer": {
     "emptyTitle": "Prêt à monter",
-    "emptyHint": "Importe des médias ({{shortcut}} ou glisser-déposer), puis place-les sur la timeline.",
+    "emptyHint": "Glisse tes médias ici",
     "play": "Lecture",
     "pause": "Pause",
     "quality": {
       "title": "Qualité de lecture",
-      "hint": "Pendant la lecture seulement : à l’arrêt, l’image est toujours nette. L’export utilise toujours les fichiers d’origine.",
       "auto": "Auto",
       "full": "Pleine",
       "half": "½",
@@ -204,20 +202,18 @@
     "rotate": "Tourner (Maj : par 15°)",
     "safeZones": {
       "label": "Zones sûres",
-      "hint": "Repères des interfaces des réseaux (affichage seulement, rien n'est exporté)",
       "none": "Aucune",
       "tiktok": "TikTok",
       "reels": "Reels",
       "shorts": "Shorts",
       "title": "Zone titre (5 %)"
     },
-    "editSurface": "Calques de l'image : cliquer pour sélectionner, glisser pour déplacer, double-cliquer un texte pour l'écrire. Alt+Maj+flèches décale le calque sélectionné.",
     "zoom": {
       "title": "Zoom de l'image",
       "fit": "Ajuster",
       "percent": "{{value}} %"
     },
-    "resizeHint": "Glisser : le côté opposé reste en place. Alt : des deux côtés. Cmd ou Ctrl : recadrer",
+    "resizeHint": "Alt : des deux côtés · Cmd ou Ctrl : recadrer",
     "anchorHandle": "Point d'ancrage (glisser pour le déplacer)",
     "analyzing": "Analyse du média en cours…",
     "audioOnly": "Fichier son, sans image",
@@ -231,9 +227,8 @@
     "shuttle": "Vitesse de lecture : {{rate}}",
     "detached": {
       "title": "Le viewer est sur une autre fenêtre",
-      "hint": "Lecture et timecode restent ici. Les poignées reviennent avec l’image.",
       "attach": "Rattacher",
-      "failed": "Impossible d’ouvrir le viewer dans une autre fenêtre : il reste ici.",
+      "failed": "Fenêtre impossible à ouvrir.",
       "fullscreen": "Double-clic ou F : plein écran"
     }
   },
@@ -277,7 +272,7 @@
     "listView": "Vue liste",
     "gridView": "Vue grille",
     "emptyTitle": "Aucun média",
-    "emptyHint": "Vidéos (MP4, MOV, MKV, MTS…), sons (MP3, WAV, M4A…) et images (PNG, JPG, SVG, GIF). Tu peux aussi les déposer dans la fenêtre, dossiers compris.",
+    "emptyHint": "Glisse tes fichiers ici",
     "noResult": "Aucun média ne correspond.",
     "analyzing": "Analyse…",
     "badges": {
@@ -299,7 +294,7 @@
     },
     "transcribe": "Transcrire",
     "append": "Ajouter à la fin de la séquence",
-    "noFavorite": "Aucun média n'a de favori. Marque une prise avec F.",
+    "noFavorite": "Aucun favori. F pour en marquer un.",
     "openSource": "Ouvrir dans le moniteur source",
     "favorite": "Favori (F)",
     "reject": "Rejeter (X)",
@@ -335,8 +330,8 @@
     "relinked": "Média relié à {{name}}.",
     "remove_one": "Retirer du projet",
     "remove_other": "Retirer {{count}} médias du projet",
-    "removeBlocked_one": "{{count}} média est encore posé sur une timeline : retire d'abord ses clips.",
-    "removeBlocked_other": "{{count}} médias sont encore posés sur une timeline : retire d'abord leurs clips.",
+    "removeBlocked_one": "Ce média est encore utilisé : retire d'abord ses clips.",
+    "removeBlocked_other": "{{count}} médias sont encore utilisés : retire d'abord leurs clips.",
     "importFolder": "Importer un dossier",
     "usedHint": "Déjà utilisé dans le montage",
     "groupByFolder": "Regrouper par dossier",
@@ -373,10 +368,10 @@
       "imported_other": "{{count}} médias importés.",
       "existing_one": "{{count}} était déjà dans le projet.",
       "existing_other": "{{count}} étaient déjà dans le projet.",
-      "ignored_one": "{{count}} autre laissé de côté, trop de fichiers pour un seul import.",
-      "ignored_other": "{{count}} autres laissés de côté, trop de fichiers pour un seul import.",
-      "incomplete": "Les sous-dossiers trop profonds n'ont pas été lus.",
-      "empty": "Aucun média trouvé dans ce dossier.",
+      "ignored_one": "{{count}} autre ignoré : trop de fichiers.",
+      "ignored_other": "{{count}} autres ignorés : trop de fichiers.",
+      "incomplete": "Sous-dossiers trop profonds ignorés.",
+      "empty": "Aucun média dans ce dossier.",
       "failed_one": "{{count}} fichier n'a pas pu être importé.",
       "failed_other": "{{count}} fichiers n'ont pas pu être importés."
     },
@@ -384,7 +379,6 @@
   },
   "timeline": {
     "a11yLabel": "Timeline",
-    "a11yHelp": "Zone de montage. Les clips se choisissent et se déplacent à la souris ; les actions de montage sont dans la palette de commandes.",
     "a11yNothing": "Aucun clip sélectionné.",
     "a11yOne": "Clip sélectionné : {{name}}.",
     "a11yMany": "{{count}} clips sélectionnés.",
@@ -409,7 +403,7 @@
     "addTrack": "Piste",
     "videoTrack": "Piste vidéo",
     "audioTrack": "Piste audio",
-    "empty": "Glisse un clip ici, ou importe tes fichiers.",
+    "empty": "Glisse un clip ici",
     "markerName": "Nom du marqueur",
     "target": "Piste cible pour placer un média (,)",
     "trackName": "Nom de la piste",
@@ -431,26 +425,25 @@
     "volumeTip": "{{db}} dB",
     "volumeShift": "{{db}} dB sur tout le clip",
     "showOpacity": "Ligne d'opacité sur les clips vidéo",
-    "dropNewTrack": "Place prise : nouvelle piste, rien n’est décalé",
+    "dropNewTrack": "Nouvelle piste, rien ne bouge",
     "dropFiles": "Déposer pour ajouter à la timeline",
     "noRoom": "Pas de place ici",
-    "toolHelp": "{{tool}} : {{help}}",
-    "toolRollHelp": "déplace la coupe entre deux plans sans changer la durée totale",
-    "toolSlipHelp": "montre un autre passage du média sans bouger le plan",
-    "toolSlideHelp": "déplace le plan entre ses voisins, qui s'allongent ou raccourcissent",
+    "toolRollHelp": "Déplace la coupe, durée inchangée",
+    "toolSlipHelp": "Change le passage visible",
+    "toolSlideHelp": "Déplace le plan entre ses voisins",
     "trimTip": "Durée {{duration}} · {{delta}}",
     "slipTip": "Source {{delta}}",
     "splitHere": "Scinder ici",
     "pluginsMenu": "Plugins",
     "scrollVertical": "Défilement des pistes",
     "normalHeight": "Hauteur normale",
-    "resizeTrack": "Hauteur de la piste (double-clic : hauteur normale)",
+    "resizeTrack": "Hauteur (double-clic : normale)",
     "removeTrackLocked": "Déverrouille la piste pour la supprimer",
     "hintMoveLinked": "Alt au clic : ce clip seul · Maj : sans aimant",
     "hintNoSnap": "Maj : sans aimant",
     "hintRipple": "{{key}} : la suite suit · Maj : sans aimant",
     "hintRippleOn": "La suite suit · Maj : sans aimant",
-    "hintRoll": "La coupe bouge, la durée totale reste · Maj : sans aimant",
+    "hintRoll": "Maj : sans aimant",
     "newTrack": {
       "video": "Nouvelle piste vidéo",
       "audio": "Nouvelle piste audio"
@@ -462,13 +455,13 @@
     "dropNewTrackHint": "Ctrl ou ⌘ : insérer · Alt : remplacer",
     "markers_one": "Marqueurs ({{count}})",
     "markers_other": "Marqueurs ({{count}})",
-    "noMarkers": "Aucun marqueur. M en ajoute un à la tête de lecture.",
+    "noMarkers": "Aucun marqueur. M en ajoute un.",
     "markerNumber": "Marqueur {{n}}",
     "noNextMarker": "Aucun marqueur après la tête de lecture.",
     "noPreviousMarker": "Aucun marqueur avant la tête de lecture."
   },
   "inspector": {
-    "empty": "Sélectionne un clip pour voir ses propriétés",
+    "empty": "Sélectionne un clip",
     "sequence": "Séquence {{width}}×{{height}}, {{fps}} i/s",
     "sourceInOut": "Source",
     "timelineInOut": "Timeline",
@@ -483,7 +476,7 @@
     "volume": "Volume",
     "advanced": "Avancé",
     "enabled": "Clip activé",
-    "scrubHint": "Glisse pour changer la valeur (Maj : ×10, Alt : réglage fin)",
+    "scrubHint": "Maj : ×10 · Alt : réglage fin",
     "reset": "Revenir à la valeur par défaut",
     "addKeyframe": "Poser un keyframe ici",
     "removeKeyframe": "Retirer ce keyframe",
@@ -514,7 +507,7 @@
     "animatedLabel": "Propriété animée : clic droit pour l’effacer",
     "mixed": "Mixte",
     "mixedValues": "Valeurs différentes",
-    "scrubHintCompact": "Glisse pour changer la valeur, double-clic pour la remettre par défaut",
+    "scrubHintCompact": "Double-clic : valeur par défaut",
     "more": "Plus",
     "short": {
       "x": "X",
@@ -528,15 +521,15 @@
       "later": "Plus tard",
       "silences": {
         "title": "Des blancs à couper",
-        "body_one": "Il reste un blanc dans ce clip. Bob te montre la coupe avant de l’appliquer.",
-        "body_other": "Il reste {{count}} blancs dans ce clip. Bob te montre les coupes avant de les appliquer."
+        "body_one": "Un blanc à couper.",
+        "body_other": "{{count}} blancs à couper."
       }
     },
     "intent": {
       "title": "Demander à Bob",
       "placeholder": "Que veux-tu changer ?",
       "thinking": "Bob prépare une proposition…",
-      "signInHint": "Connecte-toi pour que Bob réponde : ta demande partira juste après.",
+      "signInHint": "Connecte-toi pour envoyer.",
       "suggestions": {
         "cleanVoice": "Nettoyer la voix",
         "slowZoom": "Zoom lent",
@@ -550,7 +543,7 @@
     },
     "stack": {
       "title": "Appliqué",
-      "empty": "Rien pour l’instant : demande à Bob ou ajoute un réglage.",
+      "empty": "Aucun réglage.",
       "add": "Ajouter…",
       "expand": "Afficher le réglage",
       "collapse": "Masquer le réglage",
@@ -589,7 +582,7 @@
   "history": {
     "initial": "Ouverture du projet",
     "originUser": "Action de l'utilisateur",
-    "originAi": "Action de l'IA",
+    "originAi": "Action de Bob",
     "originPlugin": "Action d'un plugin",
     "import_one": "Importer {{count}} média",
     "import_other": "Importer {{count}} médias",
@@ -599,7 +592,7 @@
     "delete": "Supprimer",
     "rippleDelete": "Supprimer et refermer",
     "closeGap": "Refermer un espace vide",
-    "closeGapBlocked": "Impossible de refermer cet espace : une piste liée a un clip à cet endroit.",
+    "closeGapBlocked": "Espace non refermé : une piste liée a un clip ici.",
     "paste": "Coller",
     "move": "Déplacer",
     "trim": "Ajuster",
@@ -671,7 +664,7 @@
     "clearAnimation": "Supprimer l'animation : {{prop}}",
     "placeNewTrack": "Placer sur une nouvelle piste",
     "pasteEmpty": "Rien à coller : copie ou coupe d'abord un clip.",
-    "cutNothing": "La tête de lecture n'est sur aucun clip à scinder",
+    "cutNothing": "Place la tête de lecture sur un clip.",
     "markHit": "Poser les points d'entrée et de sortie",
     "removeMedia": "Retirer des médias du projet",
     "removeRange": "Effacer une plage",
@@ -687,8 +680,8 @@
     "projectFiles": "Projets Bobine",
     "saveFailed": "Enregistrement impossible :",
     "openFailed": "Ouverture impossible :",
-    "migrated": "Projet d'une version plus ancienne : retiré à l'ouverture, {{list}}.",
-    "discardChanges": "Les modifications non enregistrées seront perdues. Continuer ?",
+    "migrated": "Projet ancien ouvert : {{list}} retiré.",
+    "discardChanges": "Perdre les modifications non enregistrées ?",
     "discardOk": "Continuer sans enregistrer"
   },
   "palette": {
@@ -697,8 +690,8 @@
     "noResult": "Aucune action ne correspond.",
     "active": "Actif",
     "aiPlaceholder": "Décris la modification à faire…",
-    "aiHint": "Entrée pour envoyer à l'IA, Tab pour revenir aux actions.",
-    "aiRunning": "L'IA prépare une proposition…",
+    "aiHint": "Entrée pour demander à Bob",
+    "aiRunning": "Bob prépare une proposition…",
     "askAi": "Demander à Bob : « {{query}} »",
     "bestResults": "Meilleurs résultats",
     "categories": {
@@ -717,7 +710,7 @@
     "hints": {
       "navigate": "naviguer",
       "run": "lancer",
-      "ai": "mode IA",
+      "ai": "mode Bob",
       "askBobine": "demander à Bob",
       "close": "fermer"
     },
@@ -799,8 +792,8 @@
       "zoomOut": "Zoom arrière",
       "zoomFit": "Ajuster la timeline à la fenêtre",
       "selectAtPlayhead": "Sélectionner le clip sous la tête",
-      "rippleTrimStart": "Raccourcir le début jusqu'à la tête (la suite suit)",
-      "rippleTrimEnd": "Raccourcir la fin jusqu'à la tête (la suite suit)",
+      "rippleTrimStart": "Couper le début à la tête",
+      "rippleTrimEnd": "Couper la fin à la tête",
       "nudgeLeft": "Décaler d'une image à gauche",
       "nudgeRight": "Décaler d'une image à droite",
       "previousEdit": "Point de montage précédent",
@@ -815,7 +808,7 @@
       "defaultTransition": "Transition par défaut sur la coupe la plus proche",
       "nextMarker": "Marqueur suivant",
       "previousMarker": "Marqueur précédent",
-      "extendEdit": "Amener le bord le plus proche à la tête de lecture",
+      "extendEdit": "Bord le plus proche à la tête",
       "speed": "Vitesse du clip"
     },
     "media": {
@@ -845,14 +838,14 @@
     "ai": {
       "removeSilences": "Supprimer les silences…",
       "transcribe": "Transcrire le média",
-      "ask": "Demander à l'IA…",
-      "settings": "Réglages de l'IA…",
+      "ask": "Demander à Bob…",
+      "settings": "Réglages de Bob…",
       "toggleSidebar": "Conversation avec Bob",
-      "agent": "Agent (appui bref · maintenir pour parler · double appui : mains libres)",
-      "pick": "Pointer un élément pour l'agent",
-      "dictate": "Dicter à l'agent",
+      "agent": "Bob",
+      "pick": "Pointer un élément pour Bob",
+      "dictate": "Dicter à Bob",
       "newConversation": "Nouvelle conversation",
-      "detach": "Détacher l'agent dans une fenêtre",
+      "detach": "Détacher Bob dans une fenêtre",
       "applyProposal": "Appliquer la proposition",
       "rejectProposal": "Refuser la proposition"
     },
@@ -892,10 +885,8 @@
       "addTransform": "Poser un keyframe sur toute la transformation"
     },
     "help": {
-      "tour": "Revoir la découverte",
       "feedback": "Envoyer un retour…",
       "logs": "Ouvrir les journaux",
-      "tips": "Astuces",
       "search": "Rechercher une commande…",
       "shortcuts": "Raccourcis clavier",
       "whatsNew": "Nouveautés",
@@ -944,16 +935,16 @@
       "wrong_value_type": "Type de valeur incorrect pour cette propriété.",
       "not_animatable": "Cette propriété ne s'anime pas.",
       "keyframe_not_found": "Aucun keyframe à cet instant.",
-      "link_desync": "Les clips liés doivent rester synchronisés (une piste verrouillée ?).",
-      "cannot_link": "Seuls des clips de même position et de même durée peuvent être liés.",
+      "link_desync": "Clips liés : déverrouille la piste ou sépare-les d'abord.",
+      "cannot_link": "Seuls des clips de même position et durée se lient.",
       "empty_transaction": "Rien à faire.",
       "nothing_to_undo": "Rien à annuler.",
       "nothing_to_redo": "Rien à rétablir.",
-      "invariant": "Opération refusée : elle rendrait le projet invalide.",
+      "invariant": "Action impossible ici.",
       "range_not_found": "Cette plage du média n'existe plus.",
       "wrong_clip_kind": "Ce réglage ne s'applique pas à ce type de clip.",
       "transition_not_found": "Cette transition n'existe plus.",
-      "not_enough_material": "Un des deux clips est trop court pour cette transition."
+      "not_enough_material": "Clip trop court pour cette transition."
     },
     "unknown": "Erreur inattendue.",
     "unexpected": "Une erreur est survenue.",
@@ -961,7 +952,7 @@
     "panelReload": "Recharger le panneau",
     "rootTitle": "L'interface a rencontré un problème",
     "rootReload": "Recharger l'interface",
-    "configNotSaved": "Impossible d'enregistrer vos réglages (disque plein ou protégé). Ils seront perdus à la fermeture."
+    "configNotSaved": "Impossible d'enregistrer tes réglages : disque plein ou protégé."
   },
   "units": {
     "mb": "Mo",
@@ -999,13 +990,13 @@
       "video.profile": "son profil par défaut"
     },
     "fileName": "Nom du fichier",
-    "fileNameHint": "Variables : {projet}, {sequence}, {preset}, {date}. Le dossier est celui du dernier export.",
+    "fileNameHint": "Variables : {projet}, {sequence}, {preset}, {date}",
     "units": {
       "fps": "i/s"
     },
     "range": {
       "all": "Toute la séquence",
-      "noMarks": "Place des points d'entrée et de sortie sur la timeline (I et O).",
+      "noMarks": "Place I et O sur la timeline.",
       "marked": "Entre I et O : {{from}} à {{to}}",
       "useMarks": "Entre I et O ({{from}} à {{to}})",
       "end": "la fin"
@@ -1083,10 +1074,8 @@
       "container_needs_video": "ce conteneur a besoin d'une piste vidéo",
       "out_of_range": "valeur hors limites",
       "profile_auto": "profil choisi automatiquement par {{encoder}}",
-      "no_bitrate": "{{encoder}} règle la qualité par le profil ProRes, pas par un débit",
       "prores_always_10bit": "ProRes 422 est toujours en 10 bits",
-      "pcm_no_bitrate": "le PCM n'est pas compressé : son débit dépend de la fréquence et des canaux",
-      "orientation_mismatch": "ce format est vertical et le projet est horizontal : l’export recadrerait l’image. Passe d’abord la composition en vertical (réglages de composition), ou choisis un format horizontal"
+      "orientation_mismatch": "format vertical : passe d'abord la composition en vertical"
     },
     "back": "Retour",
     "celebration": "Export terminé : {{name}}",
@@ -1105,16 +1094,16 @@
     "revealMac": "Afficher dans le Finder",
     "missing": "Le fichier exporté est introuvable.",
     "framing": {
-      "same": "L'image garde son format, rien n'est coupé.",
-      "cropSides": "L'image est recadrée : les côtés sont coupés.",
-      "cropTop": "L'image est recadrée : le haut et le bas sont coupés.",
-      "barsTop": "Toute l'image est gardée, avec des bandes noires en haut et en bas.",
-      "barsSides": "Toute l'image est gardée, avec des bandes noires sur les côtés.",
-      "stretch": "L'image est étirée pour remplir le cadre, elle sera déformée."
+      "same": "Rien n'est coupé",
+      "cropSides": "Côtés coupés",
+      "cropTop": "Haut et bas coupés",
+      "barsTop": "Bandes en haut et en bas",
+      "barsSides": "Bandes sur les côtés",
+      "stretch": "Image étirée"
     }
   },
   "proposal": {
-    "region": "Proposition de l'IA",
+    "region": "Proposition de Bob",
     "count_one": "{{count}} changement",
     "count_other": "{{count}} changements",
     "gain": "{{duration}} en moins",
@@ -1131,7 +1120,7 @@
     "commands": "Commandes de la proposition",
     "keepCommand": "Garder : {{command}}",
     "showCommand": "Montrer sur la timeline",
-    "outdated": "Proposition retirée : le projet a changé depuis. Relance-la si besoin.",
+    "outdated": "Proposition périmée. Relance-la.",
     "viewLabel": "Aperçu de l'image",
     "before": "Avant",
     "after": "Après",
@@ -1141,7 +1130,7 @@
     "title": "Supprimer les silences",
     "label": "Supprimer les silences (−{{removed}})",
     "noTarget": "Aucun clip avec du son à traiter.",
-    "nothing": "Aucun silence ni hésitation à couper avec ces réglages.",
+    "nothing": "Rien à couper avec ces réglages.",
     "failed": "Analyse impossible :",
     "minSilence": "Silence minimum",
     "margin": "Marge",
@@ -1151,9 +1140,8 @@
     "threshold": "Seuil",
     "hesitations": "Couper les hésitations",
     "hesitationList": "Liste des hésitations",
-    "hesitationsHint": "Les hésitations se coupent seulement si le média a été transcrit.",
     "repetitions": "Couper les répétitions (« je je »)",
-    "retakes": "Garder seulement la dernière prise quand je recommence une phrase",
+    "retakes": "Garder la dernière prise",
     "mode": "Mode",
     "ripple": "Supprimer et resserrer",
     "disable": "Désactiver (garder les trous)",
@@ -1164,14 +1152,13 @@
     "noMedia": "Importe un média avec du son pour le transcrire.",
     "start": "Transcrire",
     "running": "Transcription…",
-    "empty": "Pas encore de transcription pour ce média. Tout se passe sur ta machine, hors ligne.",
+    "empty": "Pas de transcription.",
     "failed": "Transcription impossible :",
     "media": "Média",
     "phrases": "Phrases"
   },
   "models": {
     "title": "Télécharger un modèle de transcription",
-    "explain": "La transcription tourne sur ta machine. Le modèle est téléchargé une fois, puis partagé entre tous tes projets.",
     "download": "Télécharger ({{size}})",
     "failed": "Téléchargement impossible :",
     "names": {
@@ -1187,28 +1174,28 @@
       "whisper_tiny": "Le plus léger, pour un premier jet.",
       "whisper_base": "Léger, correct sur une voix claire.",
       "whisper_small": "Le bon compromis pour la plupart des vidéos.",
-      "whisper_medium": "Plus juste avec les accents et le bruit, plus lent.",
+      "whisper_medium": "Plus juste, plus lent.",
       "whisper_large_turbo": "Le plus juste, à peine plus lent que small."
     }
   },
   "agent": {
     "usage": "{{input}} tokens en entrée, {{output}} en sortie",
-    "noProposal": "L'IA n'a rien proposé.",
+    "noProposal": "Bob n'a rien proposé.",
     "mcpProposal": "Proposition d'un client MCP",
     "errors": {
       "missing_key": "Ajoute ta clé API dans les réglages de l'IA.",
       "missing_model": "Choisis un modèle dans les réglages de l'IA.",
-      "network": "Impossible de joindre le fournisseur d'IA. Vérifie ta connexion à Internet, puis réessaie.",
+      "network": "Pas de connexion. Réessaie.",
       "provider": "Le fournisseur d'IA a renvoyé une erreur.",
       "refused": "Le modèle a décliné cette demande.",
-      "invalid_proposals": "L'IA n'a pas trouvé de modification valide après 3 essais. Reformule la demande.",
-      "unfinished": "L'IA n'a pas terminé. Essaie une demande plus simple.",
+      "invalid_proposals": "Bob n'a rien trouvé de valide. Reformule.",
+      "unfinished": "Bob n'a pas fini. Simplifie ta demande.",
       "cancelled": "Demande annulée.",
-      "unavailable": "Cette version de Bobine n'a pas d'agent intégré. Le montage, l'export et l'IA locale fonctionnent sans.",
-      "quota_exceeded": "Tu as utilisé toutes les demandes de ce mois, et aucun pack ne reste. Un pack ou une offre en ajoute, le montage continue de fonctionner sans.",
-      "service_down": "Bob est indisponible pour le moment, le problème vient de chez nous et il est signalé. Réessaie dans un moment : le montage continue de fonctionner sans.",
+      "unavailable": "Bob n'existe pas dans cette version.",
+      "quota_exceeded": "Plus de demandes ce mois-ci. Prends un pack ou une offre.",
+      "service_down": "Bob est indisponible. Réessaie plus tard.",
       "unexpected": "Une erreur inattendue est survenue.",
-      "sign_in_required": "Connecte-toi pour utiliser l'agent : 15 demandes par mois sont offertes."
+      "sign_in_required": "Connecte-toi pour utiliser Bob."
     }
   },
   "agentSummary": {
@@ -1312,12 +1299,12 @@
     "ClearCleanVoice": "Retirer le nettoyage de la voix de {{clips}}"
   },
   "aiSettings": {
-    "title": "Réglages de l'IA",
+    "title": "Réglages de Bob",
     "agent": "Agent",
     "contextClips": "Clips dans le contexte",
     "journal": "Journal local des requêtes (debug)",
     "mcp": "Serveur MCP",
-    "mcpHint": "Permet à une IA externe (Claude Desktop, Claude Code, Cursor…) d'utiliser les outils de Bobine. Uniquement sur cet ordinateur (127.0.0.1), avec un jeton. Ses modifications s'appliquent directement et restent annulables.",
+    "mcpHint": "Laisse une IA externe piloter Bobine, sur cet ordinateur seulement",
     "mcpEnable": "Activer le serveur MCP",
     "mcpPort": "Port",
     "mcpError": "Serveur non démarré : {{error}}",
@@ -1330,9 +1317,9 @@
     "save": "Enregistrer",
     "saveFailed": "Réglages non enregistrés :",
     "clipsUnit": "clips",
-    "askBeforeApply": "Demander avant chaque transaction (Appliquer / Annuler)",
+    "askBeforeApply": "Valider chaque modification",
     "voiceAutoSend": "Envoyer la dictée dès qu'elle est transcrite",
-    "voiceDetectLanguage": "Détecter la langue de la dictée (sinon : langue de l'interface)",
+    "voiceDetectLanguage": "Détecter la langue de la dictée",
     "mcpShort": "MCP",
     "providers": {}
   },
@@ -1346,12 +1333,12 @@
     "later": "Plus tard",
     "ignore": "Ignorer cette version",
     "upToDate": "Bobine est à jour.",
-    "checkFailed": "Impossible de vérifier les mises à jour ({{detail}}).",
+    "checkFailed": "Mise à jour introuvable : réessaie plus tard.",
     "settingsFailed": "Réglage non enregistré :",
     "errors": {
-      "export_running": "Attends la fin de l'export pour installer la mise à jour.",
+      "export_running": "Attends la fin de l'export.",
       "not_ready": "La mise à jour n'est pas encore téléchargée.",
-      "save_failed": "Le projet n'a pas pu être enregistré, la mise à jour n'est pas installée ({{detail}}).",
+      "save_failed": "Projet non enregistré : mise à jour annulée.",
       "install_failed": "Installation impossible : {{detail}}"
     },
     "more": "Autres choix"
@@ -1366,7 +1353,7 @@
     "modified_other": "{{count}} modifiés",
     "removed_one": "{{count}} supprimé",
     "removed_other": "{{count}} supprimés",
-    "notLast": "D'autres modifications ont suivi : annule-la depuis l'Historique.",
+    "notLast": "Annule depuis l'Historique.",
     "undoFailed": "Impossible d'annuler cette modification."
   },
   "agentSidebar": {
@@ -1377,7 +1364,6 @@
     "greeting": "Que veux-tu changer ?",
     "examplesTitle": "Pour commencer",
     "proposalWaiting": "Proposition, en attente de ton choix",
-    "intro": "Décris ce que tu veux faire sur la vidéo. L'agent propose une modification que tu vois sur la timeline avant de l'appliquer.",
     "examples": {
       "silences": "Retire les silences de plus d'une seconde",
       "cut": "Coupe le clip sélectionné à la tête de lecture",
@@ -1390,22 +1376,22 @@
       "none": "Style : aucun",
       "one": "Style : {{name}}",
       "many": "{{n}} styles",
-      "empty": "Un skill apprend à Bob une façon de monter, un podcast filmé par exemple. Installe-le, puis coche-le ici.",
+      "empty": "Aucun skill. Installe-en depuis Extensions.",
       "max": "Cinq skills au plus à la fois.",
       "find": "Trouver des skills…",
       "used_one": "Style : {{names}}",
       "used_other": "Styles : {{names}}"
     },
     "send": "Envoyer",
-    "focus": "Écrire à l'agent",
+    "focus": "Écrire à Bob",
     "emptyConversation": "Conversation vide",
     "history": "Conversations précédentes",
     "proposal": "Proposition en cours",
-    "detachedHint": "L'agent est dans sa propre fenêtre",
-    "attach": "Rattacher l'agent à cette fenêtre",
+    "detachedHint": "Bob est dans sa propre fenêtre",
+    "attach": "Rattacher Bob à cette fenêtre",
     "removeChip": "Retirer {{chip}}",
     "mentions": "Éléments à mentionner",
-    "placeholder": "Demande, modifie, anime… (@ pour mentionner)",
+    "placeholder": "Supprime les silences, resserre l'intro…",
     "unavailable": "Cette version de Bobine n'a pas d'agent intégré.",
     "proposalStatus": {
       "pending": "à valider",
@@ -1429,19 +1415,18 @@
     },
     "retry": "Réessayer",
     "errorDetail": "Détail technique",
-    "thread": "Conversation avec l'agent",
+    "thread": "Conversation avec Bob",
     "newMessage": "Nouveau message",
-    "signIn": "Connecte-toi pour utiliser l'agent. 15 demandes par mois sont offertes, sans carte bancaire.",
+    "signIn": "Connecte-toi pour utiliser Bob.",
     "signInAction": "Se connecter",
     "creditsLeft_one": "{{count}} demande restante",
     "creditsLeft_other": "{{count}} demandes restantes",
     "creditsLow_one": "Il te reste {{count}} demande ce mois-ci.",
     "creditsLow_other": "Il te reste {{count}} demandes ce mois-ci.",
-    "creditsOut": "Plus aucune demande ce mois-ci. Le montage à la main continue de fonctionner.",
+    "creditsOut": "Plus de demandes ce mois-ci.",
     "more": "Plus d'options",
     "examplesSignIn": "Connecte-toi pour les essayer",
-    "quotaUnit": "Une demande, c'est un message envoyé à Bob. Si elle échoue, elle n'est pas décomptée.",
-    "creditsOutOn": "Plus aucune demande avant le {{date}}. Le montage à la main continue de fonctionner.",
+    "creditsOutOn": "Plus de demandes avant le {{date}}.",
     "applyOnTimeline": "Applique ou refuse depuis la barre de la timeline."
   },
   "contextBar": {
@@ -1498,8 +1483,8 @@
     "noChange": "Choisis un autre format ou une autre cadence.",
     "impactClips_one": "{{count}} clip adapté",
     "impactClips_other": "{{count}} clips adaptés",
-    "impactCuts_one": "{{count}} coupe bouge d'une image pour se caler sur {{fps}} i/s",
-    "impactCuts_other": "{{count}} coupes bougent d'une image pour se caler sur {{fps}} i/s",
+    "impactCuts_one": "{{count}} coupe décalée d'une image ({{fps}} i/s)",
+    "impactCuts_other": "{{count}} coupes décalées d'une image ({{fps}} i/s)",
     "apply": "Appliquer",
     "fpsValue": "{{fps}} i/s",
     "fpsShort": "{{fps}} i/s",
@@ -1518,7 +1503,7 @@
       "cinema": "Cinéma",
       "cinemaHint": "2.39:1 · 1920×804"
     },
-    "autoToast": "Projet réglé sur {{format}} {{fps}} i/s d'après {{file}}",
+    "autoToast": "Projet réglé sur {{format}} {{fps}} i/s",
     "modify": "Modifier",
     "tabs": "Compositions",
     "tabHint": "Double-clic pour renommer",
@@ -1539,27 +1524,26 @@
     "missingFile": "Ce fichier projet est introuvable.",
     "whatsNew": "Nouveautés de la version {{version}}",
     "newProjectTitle": "Nouveau projet",
-    "droppedFiles_one": "{{count}} fichier sera importé et posé sur la timeline.",
-    "droppedFiles_other": "{{count}} fichiers seront importés et posés sur la timeline.",
+    "droppedFiles_one": "{{count}} fichier à importer",
+    "droppedFiles_other": "{{count}} fichiers à importer",
     "advanced": "Avancé",
     "sampleRate": "Fréquence audio",
     "colorSpace": "Espace couleur de travail",
     "colorSpaceValue": "Rec. 709, lumière linéaire",
-    "autoAdvancedHint": "En Automatique, la résolution et la cadence viendront du premier clip ; celles-ci servent si le premier clip est une image ou un son.",
     "create": "Créer",
     "version": "Version {{version}}",
     "newProjectHint": "Réglé d'après le premier clip",
     "openFailedCard": "Introuvable ou illisible",
     "moreOptions": "Options de « {{name}} »",
-    "dropHint": "Vidéos, sons et images : MP4, MOV, MTS, MP3, WAV, PNG, JPG… Le projet prend le format du premier clip.",
+    "dropHint": "Glisse tes vidéos ici",
     "greetingHint": "Reprends un projet ou dépose tes rushs.",
     "welcomeBack": "Bon retour",
     "welcome": "Bienvenue",
-    "lastEdit": "Ton dernier montage, « {{name}} », t'attend là où tu l'as laissé.",
+    "lastEdit": "Reprendre « {{name}} »",
     "resume": "Reprendre le montage",
     "chooseFiles": "Choisir des fichiers",
     "recoveryTitle": "Reprendre ton travail",
-    "recoveryHint": "Bobine s'est arrêté avant l'enregistrement. Une copie de secours a été gardée.",
+    "recoveryHint": "Copie de secours retrouvée.",
     "recoveryUntitled": "Projet sans titre",
     "recoveryAt": "Copie du {{date}}",
     "recoveryOpen": "Rouvrir",
@@ -1567,18 +1551,17 @@
     "recoveryIgnore": "Ignorer",
     "recoveryFailed": "Cette copie de secours ne s'ouvre pas.",
     "crashTitle": "Bobine s’est arrêté la dernière fois",
-    "crashHint": "Un rapport est gardé sur ton ordinateur. Envoyé, il ne contient que la version, le système et l’endroit du plantage : jamais tes médias ni tes chemins.",
+    "crashHint": "Version, système et lieu du plantage.",
     "crashSend": "Envoyer le rapport",
     "crashIgnore": "Fermer"
   },
   "quit": {
     "title": "Quitter pendant que Bobine travaille ?",
-    "hint": "Ton projet est déjà gardé en copie de secours. Ce qui tourne sera perdu.",
     "stay": "Rester",
     "confirm": "Quitter",
     "jobs": {
-      "export_one": "Un export est en cours ou en attente, il sera perdu",
-      "export_other": "{{count}} exports en cours ou en attente seront perdus",
+      "export_one": "Un export sera perdu.",
+      "export_other": "{{count}} exports seront perdus.",
       "transcription": "Une transcription est en cours",
       "silences": "Une analyse des silences est en cours",
       "agent": "Bob prépare une proposition"
@@ -1586,7 +1569,7 @@
   },
   "search": {
     "placeholder": "Chercher une phrase dans les rushes",
-    "noTranscript": "Aucun rush transcrit. Clic droit sur un média > Transcrire, puis cherche une phrase ici.",
+    "noTranscript": "Rien de transcrit. Clic droit sur un média > Transcrire.",
     "hint_one": "{{count}} média transcrit",
     "hint_other": "{{count}} médias transcrits",
     "noResult": "Aucun passage trouvé.",
@@ -1613,7 +1596,7 @@
     },
     "selectedClips": "{{count}} clips sélectionnés",
     "selectedMedia": "{{count}} médias sélectionnés",
-    "askAgent": "Demander à l'agent",
+    "askAgent": "Demander à Bob",
     "quoted": "« {{text}} »"
   },
   "agentSteps": {
@@ -1649,7 +1632,7 @@
     "working": "{{name}} travaille sur le projet"
   },
   "picker": {
-    "hint": "Pointe un élément pour le donner à l'agent · Maj+clic : plusieurs · Échap : quitter"
+    "hint": "Maj+clic : plusieurs · Échap : quitter"
   },
   "voice": {
     "start": "Dicter (mains libres)",
@@ -1657,7 +1640,7 @@
     "listening": "J'écoute… (Échap pour annuler)",
     "transcribing": "Transcription…",
     "micOpen": "Micro ouvert · l'audio reste sur cet ordinateur",
-    "missingModel": "La dictée a besoin d'un modèle de transcription : choisis-le, puis réessaie.",
+    "missingModel": "Choisis un modèle de transcription pour dicter.",
     "errors": {
       "missing_model": "Aucun modèle de transcription installé.",
       "no_microphone": "Aucun micro disponible.",
@@ -1685,7 +1668,6 @@
     "fonts": {
       "heading": "Polices",
       "import": "Importer une police…",
-      "hint": "Les polices importées (TTF, OTF) restent liées au projet.",
       "files": "Polices",
       "missing": "{{font}} (introuvable)",
       "embedded": "Incluses",
@@ -1775,7 +1757,6 @@
       "cascadeLetters": "Cascade par lettre",
       "replaceHint": "Un clic applique. Une autre vignette la remplace."
     },
-    "dragHint": "Cliquez pour poser à la tête de lecture, ou glissez vers la timeline ou l'image.",
     "dropHere": "Déposer ici"
   },
   "fades": {
@@ -1794,7 +1775,6 @@
     }
   },
   "transitions": {
-    "hint": "Glisse une transition sur une coupe, ou clique : elle va sur la coupe du clip sélectionné, sinon sur la plus proche de la tête de lecture. Survole une vignette pour la voir dans l’aperçu.",
     "kinds": {
       "crossfade": "Fondu enchaîné",
       "dip_to_black": "Fondu au noir",
@@ -1805,9 +1785,9 @@
       "wipe": "Balayage",
       "blur": "Flou"
     },
-    "noMaterial": "Pas assez de média autour de la coupe : {{seconds}} s au plus.",
+    "noMaterial": "Coupe trop courte : {{seconds}} s au plus.",
     "shorten": "Raccourcir à {{seconds}} s",
-    "noMaterialAtAll": "Un des deux clips est trop court pour cette transition.",
+    "noMaterialAtAll": "Clip trop court pour cette transition.",
     "noCut": "Pas de coupe sur la timeline (deux clips collés).",
     "remove": "Retirer la transition",
     "kind": "Type",
@@ -1823,7 +1803,7 @@
   },
   "speed": {
     "speed": "Vitesse",
-    "ripple": "La suite de la timeline suit le changement de durée"
+    "ripple": "Décaler la suite"
   },
   "frame": {
     "pip": "Incrustation",
@@ -1845,24 +1825,22 @@
   "keyframes": {
     "shiftTip": "{{seconds}} s · {{frames}} i",
     "scaleTip": "Durée : {{percent}} %",
-    "pickHint": "Clique un keyframe ou le trait entre deux keyframes, sur la timeline, pour choisir sa courbe.",
     "showLanes": "Déplier sur la timeline",
     "hideLanes": "Replier sur la timeline",
-    "defaultEasingHint": "Un nouveau keyframe part avec la courbe {{name}} (linéaire pour le volume), à changer dans les Réglages.",
     "graph": {
       "title": "Valeur dans le temps",
       "label": "Courbe de {{prop}} dans le temps",
-      "empty": "Choisis un clip animé : ses propriétés animées s’affichent ici.",
+      "empty": "Choisis un clip animé.",
       "props": "Propriété",
       "key": "Keyframe à {{time}} : {{value}}",
       "handle": "Poignée de courbe",
-      "hint": "Glisse un point pour changer l’instant et la valeur, Maj pour garder l’instant. Les poignées règlent la courbe."
+      "hint": "Maj : garde l'instant"
     }
   },
   "easings": {
     "presets": "Courbes",
     "mixed": "Courbes différentes",
-    "noSelection": "Clique un keyframe sur la timeline pour régler sa courbe.",
+    "noSelection": "Choisis un keyframe.",
     "selected_one": "{{count}} keyframe",
     "selected_other": "{{count}} keyframes",
     "intensity": "Intensité",
@@ -1946,83 +1924,25 @@
     "attack": "Descente",
     "release": "Remontée",
     "isVoice": "Une piste de voix fait baisser les autres pistes.",
-    "noVoice": "Aucune piste n’a encore le rôle Voix : choisis-le sur la piste de l’interview.",
-    "needBoth": "Il faut au moins une piste de voix et une autre piste son avec des clips.",
-    "already": "Les autres pistes son baissent déjà sous la voix.",
-    "done": "Les autres pistes son baissent maintenant sous la voix, en direct : déplacer les clips ne demande rien de plus."
+    "noVoice": "Aucune piste Voix.",
+    "needBoth": "Il faut une piste Voix et une autre piste son.",
+    "already": "Déjà actif.",
+    "done": "Les autres pistes baissent sous la voix."
   },
   "transcribeDialog": {
     "title": "Transcrire {{name}}",
     "model": "Modèle",
     "next": "Détecter la langue",
     "downloading": "Téléchargement",
-    "detecting": "Écoute des premières secondes de parole pour reconnaître la langue…",
+    "detecting": "Détection de la langue…",
     "language": "Langue",
     "auto": "Laisser Whisper décider",
-    "detected": "Langue détectée : {{language}}, sûre à {{percent}} %. Change-la si besoin.",
-    "notDetected": "Pas de parole reconnue au début du fichier : choisis la langue."
-  },
-  "tour": {
-    "progress": "Étape {{step}} sur {{total}}",
-    "finished": "Terminé",
-    "skip": "Passer",
-    "withoutAi": "Faire sans l'IA",
-    "removeSilences": "Supprimer les silences",
-    "finish": "Terminer",
-    "steps": {
-      "agent": {
-        "title": "Demande à Bob",
-        "body": "Maintiens {{combo}} et dis « supprime les silences ». Tu peux aussi cliquer sur ce bouton et l'écrire."
-      },
-      "silences": {
-        "title": "Retire les silences",
-        "body": "Ta vidéo contient sûrement des blancs et des « euh ». Bobine les repère sur ta machine, sans connexion."
-      },
-      "apply": {
-        "title": "Vérifie, puis applique",
-        "body": "Rien n'est encore modifié : la timeline montre un aperçu. Applique si le résultat te convient."
-      },
-      "undo": {
-        "title": "Tout s'annule",
-        "body": "Appuie sur {{combo}} : la modification disparaît d'un coup."
-      },
-      "redo": {
-        "title": "Et tout revient",
-        "body": "Appuie sur {{combo}} pour la rétablir."
-      },
-      "export": {
-        "title": "Exporte pour les réseaux",
-        "body": "Ouvre l'export, choisis « Shorts / TikTok / Reels », puis Exporter."
-      },
-      "done": {
-        "title": "Ta première vidéo est prête",
-        "body": "Cette découverte reste dans le menu Aide."
-      }
-    },
-    "working": "Analyse…",
-    "needMedia": "Ouvre d'abord un projet avec une vidéo où l'on parle, puis relance la découverte depuis le menu Aide.",
-    "invite": {
-      "title": "Essayer avec Bob ?",
-      "body": "Une minute pour retirer les silences de ta vidéo.",
-      "start": "Essayer",
-      "later": "Plus tard",
-      "never": "Ne plus proposer"
-    }
-  },
-  "tips": {
-    "ok": "Compris",
-    "firstClip": "{{play}} lance la lecture, {{blade}} prend la lame pour couper. {{palette}} retrouve toutes les commandes.",
-    "textClip": "Double-clique sur le texte dans le viewer pour le modifier sur place.",
-    "proposal": "Rien ne change tant que tu n'appliques pas. Ensuite, un seul {{undo}} annule tout.",
-    "exported": "Tes réglages d'export peuvent devenir un préréglage : nomme-les en bas de la liste.",
-    "space": "Espace",
-    "dialogTitle": "Astuces",
-    "dialogHint": "Les petits conseils de Bobine, vus ou pas.",
-    "new": "Nouvelle"
+    "detected": "Langue : {{language}} ({{percent}} %)",
+    "notDetected": "Langue non reconnue : choisis-la."
   },
   "feedback": {
     "title": "Envoyer un retour",
-    "description": "Un bug, une idée, une question : écris ce qui te passe par la tête.",
+    "description": "Un bug, une idée, une question",
     "category": "Catégorie",
     "categories": {
       "bug": "Bug",
@@ -2031,7 +1951,7 @@
       "other": "Autre"
     },
     "message": "Ton message",
-    "email": "Ton e-mail, pour recevoir une réponse (facultatif)",
+    "email": "E-mail (facultatif)",
     "attachLogs": "Joindre les journaux de l'app",
     "contextTitle": "Envoyé avec ton retour",
     "context": {
@@ -2040,16 +1960,16 @@
       "plan": "Offre",
       "installId": "Installation"
     },
-    "browserFallback": "Cette version n'envoie pas les retours directement : ton navigateur s'ouvrira avec le message prérempli, sans les journaux.",
+    "browserFallback": "Ton navigateur ouvrira le message prérempli.",
     "send": "Envoyer",
     "sent": "Retour envoyé, merci.",
-    "opened": "Retour ouvert dans ton navigateur. Il part quand tu le valides.",
-    "failed": "Le retour n'est pas parti. Réessaie dans un instant.",
-    "noTarget": "Cette version de développement n'a pas d'adresse pour les retours."
+    "opened": "Valide le message dans ton navigateur.",
+    "failed": "Retour non envoyé. Réessaie.",
+    "noTarget": "Pas d'adresse pour les retours dans cette version."
   },
   "consent": {
     "title": "Partager des mesures d'usage ?",
-    "body": "Bobine peut noter les fonctions utilisées, les exports réussis et les erreurs, sans lien avec tes médias. Jamais tes fichiers, tes textes, tes chemins ni tes demandes à l'agent. Rien ne part sans ton accord, et tu peux changer d'avis dans le compte.",
+    "body": "Bobine note les fonctions utilisées, les exports et les erreurs. Rien ne part sans ton accord.",
     "details": "En savoir plus",
     "accept": "Partager",
     "decline": "Ne pas partager"
@@ -2057,13 +1977,13 @@
   "account": {
     "title": "Compte",
     "section": "Connexion",
-    "notConfigured": "Cette version n'a pas de compte. Le montage, l'export et l'IA locale fonctionnent sans.",
+    "notConfigured": "Cette version n'a pas de compte.",
     "email": "Adresse e-mail",
     "emailPlaceholder": "prenom@domaine.fr",
     "changeEmail": "Changer d'adresse",
     "signOut": "Se déconnecter",
     "loading": "Lecture des compteurs…",
-    "usageError": "Les compteurs ne sont pas joignables pour le moment.",
+    "usageError": "Compteurs indisponibles.",
     "seePlans": "Voir les offres",
     "plan": "Offre {{plan}}",
     "grace": "hors ligne, valable encore {{days}} j",
@@ -2076,73 +1996,67 @@
     },
     "usage": {
       "title": "Ce mois-ci",
-      "requests": "Demandes à l'agent",
+      "requests": "Demandes à Bob",
       "ofCount": "{{used}} sur {{limit}}",
-      "rushes": "Rushes montés par l'IA",
+      "rushes": "Rushes montés par Bob",
       "ofHours": "{{used}} h sur {{limit}} h",
-      "rushesNotIncluded": "Le montage de rushes par l'IA n'est pas inclus dans cette offre.",
-      "pack": "Pack restant : {{requests}} demandes, {{hours}} h de rushes",
+      "rushesNotIncluded": "Montage de rushes non inclus.",
+      "pack": "Pack : {{requests}} demandes, {{hours}} h",
       "packRequests": "Pack restant : {{requests}} demandes",
       "renews": "Les compteurs repartent le {{date}}.",
-      "unit": "Une demande, c'est un message envoyé à Bob. Si elle échoue, elle n'est pas décomptée."
+      "unit": "Un message = une demande. Un échec ne compte pas."
     },
     "telemetry": {
       "title": "Mesure d'usage",
       "toggle": "Partager des mesures d'usage",
-      "hint": "Fonctions utilisées, exports, erreurs. Jamais tes médias, tes textes, tes chemins de fichiers ni tes demandes à l'agent. Désactivée tant que tu ne l'acceptes pas."
+      "hint": "Fonctions, exports, erreurs."
     },
     "errors": {
       "not_configured": "Cette version n'a pas de compte.",
-      "network": "Le serveur ne répond pas. Vérifie ta connexion à Internet, puis réessaie.",
-      "refused": "Connexion refusée : lien expiré, déjà utilisé, ou connexion annulée. Réessaie.",
-      "timeout": "Le navigateur n'est pas revenu à temps. Relance la connexion.",
-      "server": "Le serveur a rencontré un problème. Réessaie dans un instant.",
+      "network": "Serveur injoignable. Réessaie.",
+      "refused": "Connexion refusée : lien expiré ou annulé. Réessaie.",
+      "timeout": "Le navigateur n'a pas répondu. Relance la connexion.",
+      "server": "Problème côté serveur. Réessaie.",
       "cancelled": "Connexion arrêtée."
     },
     "buyPack": "Acheter un pack",
-    "winback": "Reviens au Pro : −30 % sur ta première échéance.",
+    "winback": "Reviens au Pro : −30 %.",
     "referral": "Inviter un ami : 50 demandes chacun",
     "trial": {
       "title_one": "Essai Pro : {{count}} jour restant",
       "title_other": "Essai Pro : {{count}} jours restants",
-      "included": "Pendant l'essai : {{requests}} demandes à l'agent et {{hours}} h de rushes à monter."
+      "included": "Essai : {{requests}} demandes et {{hours}} h de rushes."
     },
     "pastDue": {
       "title": "Paiement refusé",
-      "text": "Ton paiement a été refusé. Mets ta carte à jour pour garder l'agent.",
+      "text": "Paiement refusé : mets ta carte à jour.",
       "action": "Mettre à jour ma carte",
       "dismiss": "Fermer"
     },
     "notices": {
       "quota80_one": "Il te reste {{count}} demande ce mois-ci.",
       "quota80_other": "Il te reste {{count}} demandes ce mois-ci.",
-      "quota0": "Tu as utilisé toutes tes demandes à l'agent. Elles reviennent à la prochaine période.",
-      "trialStart": "Ton essai Pro de 7 jours commence : 30 demandes à l'agent et 1 h de rushes à monter.",
-      "trialEnd": "Ton essai Pro est terminé. Choisis une offre pour garder l'agent.",
-      "recap_one": "Le mois dernier : {{count}} demande à l'agent et {{hours}} h de rushes montés.",
-      "recap_other": "Le mois dernier : {{count}} demandes à l'agent et {{hours}} h de rushes montés.",
-      "idleTip": "Ça fait un moment. Essaie par exemple « supprime les silences de ce montage »."
+      "quota0": "Plus de demandes jusqu'à la prochaine période.",
+      "trialStart": "Essai Pro de 7 jours lancé : 30 demandes, 1 h de rushes.",
+      "trialEnd": "Essai terminé. Choisis une offre pour garder Bob."
     },
     "signIn": {
       "title": "Se connecter à Bobine",
-      "why": "Ton compte fait marcher l'agent et garde tes crédits. Le montage et l'export marchent sans.",
       "sendCode": "Recevoir un code par e-mail",
-      "sendRefused": "L'e-mail n'est pas parti : adresse refusée ou trop de demandes d'un coup. Vérifie-la, ou réessaie dans une minute.",
+      "sendRefused": "E-mail non envoyé : vérifie l'adresse ou réessaie dans une minute.",
       "codeTitle": "Regarde tes e-mails",
       "codeSent": "On a envoyé un code à {{email}}.",
       "codeLabel": "Code reçu par e-mail",
       "codePlaceholder": "Code reçu",
       "verify": "Me connecter",
       "verifying": "Vérification…",
-      "codeRefused": "Ce code ne marche pas : faute de frappe, ou code expiré. Prends celui du dernier e-mail reçu.",
-      "linkHint": "Tu lis l'e-mail sur cet ordinateur ? Son bouton suffit, Bobine se connecte tout seul.",
+      "codeRefused": "Code refusé : prends celui du dernier e-mail.",
       "resend": "Renvoyer le code",
       "resendIn": "Renvoyer dans {{seconds}} s",
       "welcome": "Connecté avec {{email}}.",
       "emailTitle": "Un code, pas de mot de passe",
       "step": "Étape {{step}} sur {{total}}",
       "nameTitle": "Comment tu t'appelles ?",
-      "nameHint": "Pour te dire bonjour à l'ouverture. Tu pourras le changer dans ton compte.",
       "nameSave": "Valider mon prénom",
       "nameSkip": "Plus tard",
       "welcomeName": "Bienvenue, {{name}}."
@@ -2202,8 +2116,7 @@
     "noAccess": "Aucun pour l'instant",
     "choosePlace": "Choisir un emplacement",
     "empty": {
-      "title": "Ajoute un dossier de bruitages ou de musiques",
-      "hint": "Tes sons, rushs et images restent à leur place sur le disque ou la clé USB. Tu les écoutes ici et ils n'entrent dans le projet qu'au moment où tu les poses."
+      "title": "Ajoute un dossier de bruitages ou de musiques"
     },
     "dropFolder": "Dépose le dossier pour en faire un accès rapide",
     "dialog": {
@@ -2266,13 +2179,11 @@
     "itemCount_other": "{{count}} éléments",
     "selectedCount": "{{count}} sélectionnés sur {{total}}",
     "dragCount": "{{count}} fichiers",
-    "truncated": "Seuls les 2 000 premiers résultats sont affichés. Précise la recherche.",
+    "truncated": "2 000 premiers résultats. Précise la recherche.",
     "revealFinder": "Afficher dans le Finder",
     "revealExplorer": "Afficher dans l'Explorateur",
     "revealFolder": "Afficher dans le dossier",
     "removedPanel": "Accès rapide supprimé",
-    "removedPanelHint": "Ce panneau montrait un accès rapide qui n'existe plus.",
-    "closePanel": "Fermer ce panneau",
     "menu": {
       "open": "Ouvrir",
       "addAccess": "Ajouter aux accès rapides…",
@@ -2310,13 +2221,12 @@
       "loading": "Chargement du dossier",
       "unplugged": "Disque débranché",
       "unpluggedShort": "Débranché",
-      "unpluggedHint": "Rebranche « {{name}} » : ce dossier reviendra tout seul.",
+      "unpluggedHint": "Rebranche « {{name}} ».",
       "missing": "Dossier introuvable",
       "missingShort": "Introuvable",
-      "missingHint": "Il a peut-être été déplacé, renommé ou supprimé.",
       "remove": "Retirer",
       "pickAgain": "Choisir le dossier",
-      "permissionHint": "Autorise Bobine à lire ce dossier dans les réglages de confidentialité du système, puis réessaie.",
+      "permissionHint": "Autorise Bobine dans les réglages de confidentialité.",
       "retry": "Réessayer",
       "noResult": "Aucun fichier ne correspond",
       "emptyFolder": "Ce dossier est vide"
@@ -2328,33 +2238,33 @@
       "permission_denied": "Bobine n'a pas le droit d'ouvrir ce dossier.",
       "unplugged": "Le disque de ce dossier est débranché.",
       "io": "Ce dossier n'a pas pu être lu.",
-      "network": "La marketplace ne répond pas. Vérifie ta connexion et réessaie.",
+      "network": "La marketplace ne répond pas. Réessaie.",
       "unavailable": "La marketplace n'est pas disponible dans cette version de Bobine."
     }
   },
   "prefs": {
     "colorAudio": {
       "targetLufs": "Niveau sonore visé (LUFS)",
-      "targetLufsHint": "Pour « Ajuster au niveau cible » quand le préréglage d’export ne fixe rien. 14 convient aux plateformes de vidéo.",
+      "targetLufsHint": "Utilisé sans préréglage d'export. 14 pour les plateformes.",
       "cleanVoice": "Intensité d’office de « Nettoyer la voix »",
-      "cleanVoiceHint": "Au-delà de 80 %, une voix sonne vite artificielle."
+      "cleanVoiceHint": "Au-delà de 80 %, la voix sonne artificielle."
     },
     "general": {
       "detail": "Détail de l’interface",
-      "detailHint": "Ce que les panneaux montrent d’office. Tout reste accessible en dépliant.",
+      "detailHint": "Ce que les panneaux montrent d'office.",
       "detailEssential": "Essentiel",
       "detailAdvanced": "Avancé ouvert",
       "detailExpert": "Tout ouvert",
       "density": "Densité",
-      "densityHint": "Aérée laisse respirer les panneaux. Compacte en montre plus sur un petit écran.",
+      "densityHint": "Compacte en montre plus sur un petit écran.",
       "densityAiry": "Aérée",
       "densityCompact": "Compacte",
       "recoveryDays": "Garder les copies de secours",
-      "recoveryDaysHint": "Durée avant qu'une copie oubliée soit effacée. 0 pour ne jamais les effacer."
+      "recoveryDaysHint": "0 : jamais effacée"
     },
     "playback": {
       "quality": "Qualité de lecture",
-      "qualityHint": "Auto allège l’image pendant la lecture quand l’ordinateur peine, puis la remet en pleine qualité. À l’arrêt et à l’export, l’image est toujours complète.",
+      "qualityHint": "Auto allège l'image quand l'ordinateur peine.",
       "qualityAuto": "Auto",
       "qualityFull": "Pleine",
       "qualityHalf": "½",
@@ -2362,10 +2272,9 @@
     },
     "agent": {
       "applyWithoutPreview": "Appliquer d'office les propositions de Bob",
-      "applyWithoutPreviewHint": "Sans aperçu ni validation. Un seul annuler défait tout.",
-      "previewInViewer": "Montrer le résultat dans l'image avant d'appliquer",
-      "showCursor": "Afficher le curseur de Bob",
-      "tips": "Afficher les astuces et l'invitation à la découverte"
+      "applyWithoutPreviewHint": "Sans aperçu, un seul annuler",
+      "previewInViewer": "Aperçu dans l'image avant d'appliquer",
+      "showCursor": "Afficher le curseur de Bob"
     },
     "media": {
       "openOn": "Ouvrir un média dans le moniteur source",
@@ -2376,23 +2285,23 @@
     },
     "animation": {
       "defaultEasing": "Courbe des nouveaux keyframes",
-      "defaultEasingHint": "Un keyframe remplacé garde sa courbe. Le volume et la révélation du texte restent linéaires.",
+      "defaultEasingHint": "Le volume reste linéaire.",
       "presetDuration": "Durée des entrées et sorties",
       "hoverPreview": "Aperçu au survol d’une vignette",
-      "hoverPreviewHint": "Rejouer le mouvement déplace la tête de lecture le temps du survol, puis la remet en place.",
+      "hoverPreviewHint": "Replace la tête de lecture ensuite.",
       "hoverMotion": "Rejouer le mouvement",
       "hoverStill": "Image à la tête de lecture",
       "hoverOff": "Aucun"
     },
     "editing": {
       "deleteCloses": "Suppr referme le trou",
-      "deleteClosesHint": "Décoché, Suppr laisse un vide. Maj+Suppr fait toujours l’inverse.",
+      "deleteClosesHint": "Décoché : Suppr laisse un vide. Maj+Suppr fait l'inverse.",
       "dropMode": "Déposer un média sur une place prise",
-      "dropModeHint": "Ctrl ou ⌘ pendant le dépôt fait l’autre choix. Alt remplace ce qui est dessous.",
+      "dropModeHint": "Ctrl ou Cmd : l'autre choix. Alt : remplace.",
       "dropNewTrack": "Sur une nouvelle piste, rien ne bouge",
       "dropInsert": "En insérant, la suite recule",
       "shuttleSpeeds": "Vitesses de la navette (J, L)",
-      "shuttleSpeedsHint": "Chaque nouvel appui sur L ou J passe à la vitesse suivante. Au-delà de 1×, le son se coupe.",
+      "shuttleSpeedsHint": "Chaque appui sur L ou J passe à la vitesse suivante.",
       "shuttle248": "2×, 4×, 8×",
       "shuttleFine": "1,5×, 2×, 4×, 8×",
       "shuttleFast": "2×, 4×, 8×, 16×"
@@ -2435,7 +2344,6 @@
       "system": "Système",
       "palette": "Palette de couleurs",
       "bobine": "Bobine",
-      "hint": "Chaque palette existe en clair et en sombre : les vignettes montrent celle du mode choisi.",
       "install": "Installer {{name}}"
     },
     "shortcuts": {
@@ -2446,12 +2354,12 @@
         "finalcut": "Final Cut Pro",
         "custom": "Sur mesure"
       },
-      "presetNote": "Choisir un préréglage remplace vos raccourcis modifiés. Les touches des autres logiciels sont reprises pour les commandes que Bobine possède.",
+      "presetNote": "Remplace tes raccourcis modifiés.",
       "export": "Copier en JSON",
       "import": "Importer un fichier",
       "exported": "Raccourcis copiés dans le presse-papiers.",
       "exportFailed": "Copie impossible.",
-      "importFailed": "Ce fichier n’est pas une liste de raccourcis valide.",
+      "importFailed": "Fichier de raccourcis invalide.",
       "imported_one": "{{count}} raccourci importé.",
       "imported_other": "{{count}} raccourcis importés.",
       "search": "Rechercher une commande",
@@ -2467,12 +2375,12 @@
   "help": {
     "whatsNew": {
       "title": "Nouveautés de Bobine {{version}}",
-      "empty": "Aucune note pour cette version. Les nouveautés s’affichent ici après une mise à jour."
+      "empty": "Aucune note pour cette version."
     },
     "notices": {
       "title": "Derniers messages",
-      "hint": "Les 20 derniers messages de cette session, au cas où l’un aurait disparu trop vite.",
-      "empty": "Aucun message pour l’instant."
+      "hint": "Les 20 derniers messages.",
+      "empty": "Aucun message."
     }
   },
   "notice": {
@@ -2483,7 +2391,7 @@
   "textAnimators": {
     "title": "Animateurs",
     "add": "Ajouter un animateur",
-    "empty": "Un animateur anime les lettres, les mots ou les lignes l'un après l'autre. Choisissez un titre animé ou ajoutez-en un.",
+    "empty": "Aucun animateur. Choisis un titre animé.",
     "defaultName": "Animateur {{n}}",
     "enabled": "Activer l'animateur",
     "name": "Nom de l'animateur",
@@ -2552,7 +2460,6 @@
     },
     "path": {
       "title": "Texte sur un tracé",
-      "hint": "Le texte suit une courbe. Choisissez une forme de départ.",
       "none": "Texte droit",
       "offset": "Position sur le tracé",
       "presets": {

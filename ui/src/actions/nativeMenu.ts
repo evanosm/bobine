@@ -301,8 +301,6 @@ export const MENU_SPEC: TopMenu[] = [
       "help.search",
       "help.shortcuts",
       SEPARATOR,
-      "help.tour",
-      "help.tips",
       "help.whatsNew",
       SEPARATOR,
       "help.feedback",

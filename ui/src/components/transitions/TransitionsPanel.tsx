@@ -1,5 +1,4 @@
 import { type PointerEvent as ReactPointerEvent, useEffect } from "react";
-import { useTranslation } from "react-i18next";
 import { commands, type TransitionKind } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
@@ -26,14 +25,12 @@ import { secondsToFlicks, snapToFrame } from "../../time";
  * faire pareil).
  */
 export function TransitionsPanel() {
-  const { t } = useTranslation();
   const sequence = useSequence();
   const disabled = !sequence;
   // Panneau fermé pendant un aperçu : la boucle s'arrête, la tête revient.
   useEffect(() => endTransitionPreview, []);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <p className="text-2xs text-fg-muted">{t("transitions.hint")}</p>
       <div className="grid grid-cols-2 gap-2">
         {TRANSITION_KINDS.map((kind) => (
           <TransitionTile key={kind} kind={kind} disabled={disabled} />
