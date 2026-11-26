@@ -2,7 +2,7 @@
 
 Lu à la demande (lien dans CLAUDE.md) : lancer l'app pour une capture, sans clic simulé.
 
-- Captures sans clic : `VITE_CAPTURE_MEDIA="a.mp4,b.mp3"` (et `VITE_CAPTURE_OPEN=palette | drawer:<panneau> |
+- Captures sans clic : `VITE_CAPTURE_MEDIA="a.mp4,b.mp3"` (et `VITE_CAPTURE_OPEN=palette | palette:<recherche> | drawer:<panneau> |
   workspace:<id> | viewer | viewer:play | viewer:back`) avec `pnpm tauri dev` ouvre un montage prêt (`ui/src/dev/captureSetup.ts`, dev seulement).
   Sous macOS, cargo n'est pas dans le PATH : `~/.rustup/toolchains/<version>/bin`.
 - Captures quand l'utilisateur a déjà `just dev` ouvert (port 1420) : seconde instance sur 1431 avec
@@ -17,3 +17,6 @@ Lu à la demande (lien dans CLAUDE.md) : lancer l'app pour une capture, sans cli
 - Aperçu d'un geste de la timeline sans clic : une directive pose l'overlay par `dev/captureOverlay.ts` (écouté par
   `TimelinePanel` en développement seulement), calculé par les fonctions pures du vrai geste. Exemple :
   `VITE_CAPTURE_OPEN=transition` avec deux vidéos (fondu sélectionné, bord glissé, relâché ; titres `capture:<n>-<nom>`).
+- Skills de Bob sans clic : `VITE_CAPTURE_OPEN=agent:skills` ouvre la conversation puis le menu des skills (25 s après la
+  mise en place : la mise au point du champ et le passage au premier plan le refermaient) ; `skills:find` ouvre Parcourir
+  filtré sur les skills. Le choix se pose dans `<EDITOR_CONFIG_DIR>/config/ai_settings.json` (`skills`).

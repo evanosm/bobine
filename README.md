@@ -13,7 +13,7 @@ Tauri 2 · Rust · wgpu · FFmpeg LGPL · React
 ![UI](https://img.shields.io/badge/UI-React%20%C2%B7%20TS%20strict%20%C2%B7%20Tailwind%204-1f1f1f?style=flat-square&logo=react)
 ![OS](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-1f1f1f?style=flat-square)
 
-[Télécharger](https://genez.app/bobine) · [Versions publiées](https://github.com/evanosm/bobine-releases/releases) · [SDK des plugins](https://github.com/evanosm/bobine-plugin-sdk) · [Briefs](knowledge/00-README.md)
+[Télécharger](https://genez.app/bobine) · [Versions publiées](https://github.com/evanosm/bobine/releases) · [SDK des plugins](https://github.com/evanosm/bobine-plugin-sdk) · [Briefs](knowledge/00-README.md)
 
 </div>
 
@@ -46,7 +46,7 @@ intégré) et par n'importe quel client MCP.
 
 Les installeurs signés pour macOS, Windows et Linux, avec les mises à jour automatiques, sont sur
 [genez.app/bobine](https://genez.app/bobine). Toutes les versions publiées :
-[evanosm/bobine-releases](https://github.com/evanosm/bobine-releases/releases).
+[releases de ce dépôt](https://github.com/evanosm/bobine/releases).
 
 ## Compiler depuis les sources
 

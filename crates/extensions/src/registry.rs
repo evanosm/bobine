@@ -188,7 +188,19 @@ impl Registry {
         else {
             return Ok(None);
         };
-        let package = self.package(&entry.id)?;
+        Ok(self
+            .theme(&entry.id, bobine_version)?
+            .map(|theme| (entry.id.clone(), theme)))
+    }
+
+    /// Les tokens d'un thème installé, activé ou non (vignettes du sélecteur de thème) ; `None`
+    /// si ce n'est pas un thème ou si cette version de Bobine ne sait pas le charger.
+    pub fn theme(&self, id: &str, bobine_version: &str) -> Result<Option<Theme>, ExtError> {
+        let state = self.read_state()?;
+        if state.installed[position(&state, id)?].kind != ExtensionKind::Theme {
+            return Ok(None);
+        }
+        let package = self.package(id)?;
         if !package.manifest.supports(bobine_version) {
             return Ok(None);
         }
@@ -197,23 +209,28 @@ impl Registry {
             .files
             .get(file)
             .ok_or_else(|| ExtError::invalid("theme", "file missing"))?;
-        Ok(Some((entry.id.clone(), Theme::parse(bytes)?)))
+        Ok(Some(Theme::parse(bytes)?))
     }
 
-    /// Les skills actifs : (id, nom, consignes). Un skill illisible, ou trop récent pour cette
-    /// version de Bobine, est sauté sans bloquer la demande.
+    /// Les skills choisis dans la conversation de Bob (`chosen`, des ids) : (id, nom, consignes).
+    /// Seuls comptent ceux qui sont installés, activés et compatibles, 5 au plus ; un id inconnu,
+    /// un skill désactivé, illisible ou trop récent pour cette version de Bobine est sauté sans
+    /// bloquer la demande.
     pub fn active_skills(
         &self,
         bobine_version: &str,
+        chosen: &[String],
     ) -> Result<Vec<(String, Localized, String)>, ExtError> {
         let state = self.read_state()?;
         let mut out = Vec::new();
         for entry in state
             .installed
             .iter()
-            .filter(|e| e.kind == ExtensionKind::Skill && e.enabled)
-            .take(MAX_ACTIVE_SKILLS)
+            .filter(|e| e.kind == ExtensionKind::Skill && e.enabled && chosen.contains(&e.id))
         {
+            if out.len() >= MAX_ACTIVE_SKILLS {
+                break;
+            }
             let Ok(package) = self.package(&entry.id) else {
                 continue;
             };
@@ -340,22 +357,87 @@ mod tests {
     }
 
     #[test]
-    fn an_installed_skill_is_listed_enabled_and_given_to_bob() {
+    fn an_installed_skill_is_listed_enabled_and_given_to_bob_when_chosen() {
         let (registry, root) = temp_registry("skill");
         let installed = registry
             .install(&package(&skill_files()), Source::File)
             .unwrap();
         assert!(installed.enabled);
         assert!(root.join("someone.podcast/1.0.0/skill.md").exists());
-        let skills = registry.active_skills("1.0.0").unwrap();
+        assert!(
+            registry.active_skills("1.0.0", &[]).unwrap().is_empty(),
+            "an installed skill nobody chose is not given to Bob"
+        );
+        let chosen = vec!["someone.podcast".to_string()];
+        let skills = registry.active_skills("1.0.0", &chosen).unwrap();
         assert_eq!(skills.len(), 1);
         assert!(skills[0].2.starts_with("Coupe les blancs"));
 
         registry.set_enabled("someone.podcast", false).unwrap();
-        assert!(registry.active_skills("1.0.0").unwrap().is_empty());
+        assert!(registry.active_skills("1.0.0", &chosen).unwrap().is_empty());
         registry.uninstall("someone.podcast").unwrap();
         assert!(registry.list().unwrap().is_empty());
         assert!(!root.join("someone.podcast").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn skill_files_for(id: &str) -> Vec<(&'static str, Vec<u8>)> {
+        vec![
+            (
+                "bobine.json",
+                serde_json::json!({
+                    "id": id, "kind": "skill", "name": {"en": id},
+                    "version": "1.0.0", "api": "1", "skill": "skill.md"
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            ("skill.md", format!("Consignes de {id}.").into_bytes()),
+        ]
+    }
+
+    fn ids(skills: &[(String, Localized, String)]) -> Vec<&str> {
+        skills.iter().map(|(id, _, _)| id.as_str()).collect()
+    }
+
+    #[test]
+    fn bob_gets_only_the_chosen_skills_that_are_enabled_and_ignores_unknown_ids() {
+        let (registry, root) = temp_registry("chosen");
+        for id in ["a.cut", "b.tiktok", "c.podcast"] {
+            registry
+                .install(&package(&skill_files_for(id)), Source::File)
+                .unwrap();
+        }
+        registry.set_enabled("c.podcast", false).unwrap();
+        let chosen: Vec<String> = ["b.tiktok", "c.podcast", "gone.skill"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let skills = registry.active_skills("1.0.0", &chosen).unwrap();
+        assert_eq!(ids(&skills), vec!["b.tiktok"]);
+        assert_eq!(skills[0].2, "Consignes de b.tiktok.");
+
+        registry.uninstall("b.tiktok").unwrap();
+        assert!(
+            registry.active_skills("1.0.0", &chosen).unwrap().is_empty(),
+            "an uninstalled skill leaves the choice without an error"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn bob_never_gets_more_than_five_skills_even_if_more_are_chosen() {
+        let (registry, root) = temp_registry("cap");
+        let all: Vec<String> = (0..6).map(|i| format!("s{i}.skill")).collect();
+        // Une installation active le skill sans compter les autres : six peuvent être activés.
+        for id in &all {
+            registry
+                .install(&package(&skill_files_for(id)), Source::File)
+                .unwrap();
+        }
+        assert!(registry.list().unwrap().iter().all(|e| e.enabled));
+        let skills = registry.active_skills("1.0.0", &all).unwrap();
+        assert_eq!(skills.len(), MAX_ACTIVE_SKILLS);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -451,8 +533,9 @@ mod tests {
         assert!(!root.join("someone.podcast").exists());
         // Le développeur change ses consignes : Bob voit la nouvelle version sans réinstaller.
         std::fs::write(source.join("skill.md"), b"Nouvelle consigne.").unwrap();
+        let chosen = vec!["someone.podcast".to_string()];
         assert_eq!(
-            registry.active_skills("1.0.0").unwrap()[0].2,
+            registry.active_skills("1.0.0", &chosen).unwrap()[0].2,
             "Nouvelle consigne."
         );
         registry.uninstall("someone.podcast").unwrap();
@@ -495,6 +578,60 @@ mod tests {
         registry.install(&package(&files), Source::File).unwrap();
         assert!(registry.active_theme("0.3.3").unwrap().is_none());
         assert!(registry.active_theme("9.1.0").unwrap().is_some());
+        assert!(registry.theme("a.future", "0.3.3").unwrap().is_none());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn activating_a_theme_disables_every_other_theme() {
+        let (registry, root) = temp_registry("exclusive");
+        for id in ["a.one", "b.two", "c.three"] {
+            registry
+                .install(&package(&theme_files(id, "1.0.0")), Source::File)
+                .unwrap();
+        }
+        registry
+            .install(&package(&skill_files()), Source::File)
+            .unwrap();
+        registry.set_enabled("a.one", true).unwrap();
+        let enabled: Vec<String> = registry
+            .list()
+            .unwrap()
+            .into_iter()
+            .filter(|e| e.enabled)
+            .map(|e| e.id)
+            .collect();
+        // Le skill n'est pas un thème : il reste actif.
+        assert_eq!(enabled, ["a.one", "someone.podcast"]);
+
+        // Tout désactiver = revenir au thème de Bobine.
+        registry.set_enabled("a.one", false).unwrap();
+        assert!(registry.active_theme("1.0.0").unwrap().is_none());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_tokens_of_an_inactive_theme_are_read_without_activating_it() {
+        let (registry, root) = temp_registry("preview");
+        registry
+            .install(&package(&theme_files("a.one", "1.0.0")), Source::File)
+            .unwrap();
+        registry
+            .install(&package(&theme_files("b.two", "1.0.0")), Source::File)
+            .unwrap();
+        let theme = registry.theme("a.one", "1.0.0").unwrap().unwrap();
+        assert_eq!(theme.light["--color-bg"], "#ffffff");
+        assert_eq!(registry.active_theme("1.0.0").unwrap().unwrap().0, "b.two");
+
+        registry
+            .install(&package(&skill_files()), Source::File)
+            .unwrap();
+        assert!(
+            registry
+                .theme("someone.podcast", "1.0.0")
+                .unwrap()
+                .is_none()
+        );
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

@@ -161,7 +161,8 @@
     "text": "Texte",
     "transitions": "Transitions",
     "curve": "Courbe",
-    "files": "Fichiers"
+    "files": "Fichiers",
+    "extensions": "Extensions"
   },
   "window": {
     "toggle": "Panneau {{panel}}",
@@ -732,6 +733,10 @@
       "browse": "Parcourir les extensions…",
       "run": "{{plugin}} : {{command}}"
     },
+    "theme": {
+      "palette": "Thème : {{name}}",
+      "find": "Trouver des thèmes…"
+    },
     "file": {
       "import": "Importer des médias…",
       "open": "Ouvrir un projet…",
@@ -741,9 +746,9 @@
       "checkUpdates": "Rechercher les mises à jour…",
       "autoUpdates": "Rechercher les mises à jour automatiquement",
       "exportCelebration": "Animation de fin d'export",
-      "themeDark": "Thème sombre",
-      "themeLight": "Thème clair",
-      "themeSystem": "Thème du système",
+      "themeDark": "Mode sombre",
+      "themeLight": "Mode clair",
+      "themeSystem": "Mode du système",
       "home": "Écran d'accueil",
       "new": "Nouveau projet…",
       "betaUpdates": "Recevoir les versions bêta",
@@ -1373,6 +1378,17 @@
       "question": "Combien de temps dure la séquence ?"
     },
     "hint": "Entrée pour envoyer, Maj+Entrée pour aller à la ligne",
+    "skills": {
+      "title": "La façon de monter que Bob suit pour tes demandes",
+      "none": "Style : aucun",
+      "one": "Style : {{name}}",
+      "many": "{{n}} styles",
+      "empty": "Un skill apprend à Bob une façon de monter, un podcast filmé par exemple. Installe-le, puis coche-le ici.",
+      "max": "Cinq skills au plus à la fois.",
+      "find": "Trouver des skills…",
+      "used_one": "Style : {{names}}",
+      "used_other": "Styles : {{names}}"
+    },
     "send": "Envoyer",
     "focus": "Écrire à l'agent",
     "emptyConversation": "Conversation vide",
@@ -1442,11 +1458,12 @@
     "title": "Ajouter",
     "media": "Médias",
     "text": "Texte",
-    "transitions": "Transi­tions",
+    "transitions": "Transitions",
     "pin": "Épingler",
     "files": "Fichiers",
+    "extensions": "Extensions",
     "phrases": "Phrases",
-    "transcript": "Trans­cription"
+    "transcript": "Transcription"
   },
   "workspaces": {
     "editing": "Montage",
@@ -2404,6 +2421,15 @@
       "updates": "Mises à jour",
       "exportAnimation": "Animation de fin d’export",
       "exportAnimationHint": "Une courte animation quand l’export se termine."
+    },
+    "theme": {
+      "dark": "Sombre",
+      "light": "Clair",
+      "system": "Système",
+      "palette": "Palette de couleurs",
+      "bobine": "Bobine",
+      "hint": "Chaque palette existe en clair et en sombre : les vignettes montrent celle du mode choisi.",
+      "install": "Installer {{name}}"
     },
     "shortcuts": {
       "preset": "Préréglage de raccourcis",

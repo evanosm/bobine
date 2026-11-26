@@ -18,7 +18,7 @@ Une version modifiée que vous distribuez (installeur, paquet, service en ligne)
 1. **Changer de nom** : `productName`, titre des fenêtres, textes de l'interface (`ui/locales/`), installeurs. Le nouveau
    nom ne doit pas prêter à confusion avec Bobine.
 2. **Retirer le logo et les visuels de la marque** : `scripts/icons/`, `crates/app/icons/`, `crates/app/installer/`,
-   `ui/src/assets/brand/`, `scripts/release-page/`, et les remplacer par les vôtres.
+   `ui/src/assets/brand/`, et les remplacer par les vôtres.
 3. **Changer l'identifiant de l'application** (`identifier` dans `crates/app/tauri.conf.json`) et la clé publique de
    l'updater, et ne pas viser le canal de mises à jour officiel (`BOBINE_RELEASE_REPO`).
 4. **Ne pas utiliser les services en ligne de Bobine** (comptes, Bob hébergé, crédits, stockage) sous un autre nom :

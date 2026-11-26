@@ -7,6 +7,7 @@ import { HistoryPanel } from "../components/history/HistoryPanel";
 import { InspectorPanel } from "../components/inspector/InspectorPanel";
 import { CurvePanel } from "../components/keyframes/CurvePanel";
 import { MediaPanel } from "../components/media/MediaPanel";
+import { ExtensionsPanel } from "../components/plugins/ExtensionsPanel";
 import { SearchPanel } from "../components/search/SearchPanel";
 import { StatsPanel } from "../components/stats/StatsPanel";
 import { TextPanel } from "../components/text/TextPanel";
@@ -23,6 +24,7 @@ import {
   ReelIcon,
   SearchIcon,
   StatsIcon,
+  StoreIcon,
   TextIcon,
   TimelineIcon,
   TranscriptIcon,
@@ -95,6 +97,8 @@ export const PANELS: PanelDef[] = [
   { id: "export", titleKey: "panels.export", icon: ReelIcon, component: ExportPanel, hidden: true },
   // 0.3 : dossiers, clés USB et disques externes (bibliothèque, ou ancré dans le layout).
   { id: "files", titleKey: "panels.files", icon: FolderIcon, component: FilesPanel },
+  // Marketplace et extensions installées, dans la bibliothèque (2026-11-26).
+  { id: "extensions", titleKey: "panels.extensions", icon: StoreIcon, component: ExtensionsPanel },
 ];
 
 /**

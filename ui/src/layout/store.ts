@@ -65,6 +65,8 @@ export const LIBRARY_PANELS: readonly string[] = [
   "transcript",
   "transitions",
   "files",
+  // Marketplace et extensions installées (2026-11-26).
+  "extensions",
 ];
 
 /** Panneaux d'appoint qui s'ouvrent dans le tiroir flottant plutôt que dans l'arbre. */

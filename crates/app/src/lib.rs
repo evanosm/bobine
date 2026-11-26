@@ -205,6 +205,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             extensions::set_extension_enabled,
             extensions::uninstall_extension,
             extensions::active_theme,
+            extensions::extension_theme,
             marketplace::marketplace_search,
             marketplace::marketplace_fetch,
             marketplace::marketplace_install,

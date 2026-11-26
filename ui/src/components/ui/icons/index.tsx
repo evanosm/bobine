@@ -77,6 +77,8 @@ export const ChevronUpIcon = pair(Micro.ChevronUpIcon, Mini.ChevronUpIcon);
 export const GridIcon = pair(Micro.Squares2X2Icon, Mini.Squares2X2Icon);
 // Extensions (plugins) : origine « plugin » de l'historique.
 export const PluginIcon = pair(Micro.PuzzlePieceIcon, Mini.PuzzlePieceIcon);
+// Onglet Extensions de la bibliothèque (marketplace).
+export const StoreIcon = pair(Micro.BuildingStorefrontIcon, Mini.BuildingStorefrontIcon);
 export const HomeIcon = pair(Micro.HomeIcon, Mini.HomeIcon);
 export const InsertIcon = pair(Micro.BarsArrowDownIcon, Mini.BarsArrowDownIcon);
 export const AppendIcon = pair(
@@ -114,6 +116,8 @@ export const StatsIcon = pair(Micro.ChartBarIcon, Mini.ChartBarIcon);
 export const StopIcon = pair(Micro.StopIcon, Mini.StopIcon);
 export const SunIcon = pair(Micro.SunIcon, Mini.SunIcon);
 export const SwapIcon = pair(Micro.ArrowsRightLeftIcon, Mini.ArrowsRightLeftIcon);
+/** Thèmes de couleurs (sélecteur de thème, palette). */
+export const SwatchIcon = pair(Micro.SwatchIcon, Mini.SwatchIcon);
 export const TrashIcon = pair(Micro.TrashIcon, Mini.TrashIcon);
 export const LinkIcon = pair(Micro.LinkIcon, Mini.LinkIcon);
 export const LinkSlashIcon = pair(Micro.LinkSlashIcon, Mini.LinkSlashIcon);

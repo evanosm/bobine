@@ -69,12 +69,11 @@ pub struct ExtensionUpdate {
     pub version: String,
 }
 
-fn api_base() -> Result<String, ExtError> {
-    let config = crate::account::config().ok_or(ExtError::Unavailable)?;
-    Ok(format!(
+fn api_base() -> String {
+    format!(
         "{}/v1/extensions",
-        config.api_url.trim_end_matches('/')
-    ))
+        crate::account::public_api_url().trim_end_matches('/')
+    )
 }
 
 fn agent() -> ureq::Agent {
@@ -159,7 +158,7 @@ pub async fn marketplace_search(
     app: AppHandle,
     state: State<'_, Extensions>,
 ) -> Result<Vec<Listing>, ExtError> {
-    let url = search_url(&api_base()?, &query, kind);
+    let url = search_url(&api_base(), &query, kind);
     let items =
         tauri::async_runtime::spawn_blocking(move || -> Result<Vec<ApiListing>, ExtError> {
             let mut response = agent().get(&url).call().map_err(network)?;
@@ -225,7 +224,7 @@ pub async fn marketplace_fetch(
     state: State<'_, Extensions>,
 ) -> Result<ExtensionPreview, ExtError> {
     check_target(&id, &version)?;
-    let url = format!("{}/{id}/versions/{version}/package", api_base()?);
+    let url = format!("{}/{id}/versions/{version}/package", api_base());
     let path = download_path(&app, &id, &version)?;
     let (target_id, target_version) = (id.clone(), version.clone());
     let package = tauri::async_runtime::spawn_blocking(move || -> Result<Package, ExtError> {
@@ -278,7 +277,7 @@ pub(crate) fn install_latest(app: &AppHandle, id: &str) -> Result<ExtensionView,
     if !is_extension_id(id) {
         return Err(ExtError::invalid("id", "unknown extension"));
     }
-    let base = api_base()?;
+    let base = api_base();
     let mut response = agent()
         .get(&format!("{base}/{id}"))
         .call()
@@ -331,7 +330,7 @@ pub async fn marketplace_updates(
     app: AppHandle,
     state: State<'_, Extensions>,
 ) -> Result<Vec<ExtensionUpdate>, ExtError> {
-    let url = format!("{}/updates", api_base()?);
+    let url = format!("{}/updates", api_base());
     let installed: Vec<_> = with_registry(&app, &state, |registry| registry.list())?
         .into_iter()
         .filter(|e| !matches!(e.source, Source::Dev { .. }))

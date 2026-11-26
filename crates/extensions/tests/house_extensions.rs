@@ -1,4 +1,4 @@
-//! Les extensions maison du dépôt (`extensions/`) restent valides : un thème qui ne passerait
+//! Les extensions maison du dépôt (`extensions/`) restent valides : un thème ou un skill qui ne passerait
 //! plus la validation (token retiré, valeur refusée) échoue ici, pas chez l'utilisateur.
 #![allow(clippy::unwrap_used)] // code de test
 
@@ -42,5 +42,26 @@ fn every_house_theme_is_a_valid_package_with_light_and_dark_tokens() {
         assert!(
             theme.light.contains_key("--color-danger") && theme.dark.contains_key("--color-danger")
         );
+    }
+}
+
+#[test]
+fn every_house_skill_is_a_valid_package_with_readable_instructions() {
+    let skills = house("skills");
+    assert!(
+        skills.len() >= 4,
+        "podcast, TikTok, gaming et titres au moins"
+    );
+    for dir in skills {
+        let package = Package::from_dir(&dir).unwrap();
+        assert_eq!(
+            package.manifest.kind,
+            ExtensionKind::Skill,
+            "{}",
+            dir.display()
+        );
+        let file = package.manifest.skill.as_deref().unwrap();
+        let text = editor_extensions::skill::parse_skill(&package.files[file]).unwrap();
+        assert!(!text.trim().is_empty(), "{}", dir.display());
     }
 }

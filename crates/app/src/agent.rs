@@ -51,6 +51,9 @@ pub struct AiSettings {
     pub voice_auto_send: bool,
     /// Détecter la langue de la dictée (sinon : langue de l'interface).
     pub voice_detect_language: bool,
+    /// Skills choisis dans la conversation de Bob (ids), gardés d'un lancement à l'autre. Aucun
+    /// par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
+    pub skills: Vec<String>,
 }
 
 impl Default for AiSettings {
@@ -63,6 +66,7 @@ impl Default for AiSettings {
             auto_apply: false,
             voice_auto_send: false,
             voice_detect_language: false,
+            skills: Vec::new(),
         }
     }
 }
@@ -251,6 +255,9 @@ pub struct AgentAsk {
     pub references: Vec<ContextRef>,
     pub history: Vec<ChatTurn>,
     pub pending: Option<Transaction>,
+    /// Skills choisis dans la conversation (ids) ; Rust ne garde que ceux installés, activés et
+    /// compatibles, 5 au plus.
+    pub skills: Vec<String>,
 }
 
 /// Étape de l'agent, émise au fil de l'eau (texte, requête en lecture seule, nouvel essai).
@@ -324,7 +331,7 @@ pub async fn ask_agent(
     let busy = app.state::<crate::quit::Work>().begin_agent();
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = busy;
-        let skills = crate::extensions::active_skills(&app, &request.language);
+        let skills = crate::extensions::active_skills(&app, &request.language, &request.skills);
         let request = AgentRequest {
             prompt: request.prompt,
             language: request.language,
@@ -527,6 +534,15 @@ mod tests {
         assert!(!settings.auto_apply);
         assert!(!settings.voice_auto_send);
         assert!(settings.mcp_enabled);
+    }
+
+    #[test]
+    fn settings_without_a_skill_choice_give_bob_no_skill() {
+        let settings: AiSettings = serde_json::from_str("{\"auto_apply\": true}").unwrap();
+        assert!(settings.skills.is_empty());
+        let settings: AiSettings =
+            serde_json::from_str("{\"skills\": [\"someone.podcast\"]}").unwrap();
+        assert_eq!(settings.skills, vec!["someone.podcast".to_string()]);
     }
 
     #[test]

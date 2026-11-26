@@ -22,7 +22,7 @@ activer, désinstaller, thème actif, skills actifs), `Theme` (tokens vérifiés
 | --- | --- |
 | `manifest` | `Manifest::parse`, `Permission` (liste fermée), `supports(version)`, `is_safe_path`, `localized` |
 | `package` | `Package::from_dir`, `from_zip`, `digest` (SHA-256), `verify` (Ed25519, `bobine.sig`), plafonds |
-| `registry` | `Registry::install` (écriture atomique, anciennes versions retirées), `set_enabled` (un thème à la fois, 5 skills au plus), `uninstall`, `new_permissions`, `active_theme`, `active_skills` |
+| `registry` | `Registry::install` (écriture atomique, anciennes versions retirées), `set_enabled` (un thème à la fois, 5 skills au plus), `uninstall`, `new_permissions`, `active_theme`, `active_skills` (ceux choisis dans la conversation de Bob) |
 | `theme` | `Theme::parse` : `--color-*`, `--gray-hue`, `--gray-chroma`, `--radius-*`, valeurs sans injection CSS |
 | `skill` | `parse_skill` : Markdown UTF-8, 16 Ko au plus |
 | `native` | Lot P4, pur : `current_platform`, cadre des lignes JSON (`encode_request`, `parse_incoming`), `read_line` plafonnée (8 Mo), codes d'erreur |

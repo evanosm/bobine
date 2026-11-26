@@ -54,6 +54,14 @@ pub(crate) fn config() -> Option<AuthConfig> {
     })
 }
 
+/// API publique de Bobine (marketplace) : celle du build, sinon genez.app. Le catalogue se lit sans
+/// compte, et chaque paquet reste vérifié par la clé de la marketplace compilée dans l'app : un build
+/// sans services de compte (`just dev`, build depuis les sources) voit donc les plugins.
+pub(crate) fn public_api_url() -> String {
+    setting(option_env!("BOBINE_API_URL"), "BOBINE_API_URL")
+        .unwrap_or_else(|| "https://genez.app/api".to_string())
+}
+
 /// Page des offres du site, ou `None` sans adresse de site.
 fn pricing_url() -> Option<String> {
     let site = setting(option_env!("BOBINE_SITE_URL"), "BOBINE_SITE_URL")?;

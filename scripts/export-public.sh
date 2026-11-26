@@ -8,8 +8,8 @@
 #    résultat non listé dans les exceptions arrête l'export ;
 # 3. remplace le contenu du clone (sauf .git) par l'export et commite « Bobine <version> » avec l'identité
 #    publique (adresse noreply de GitHub, jamais l'e-mail personnel) ;
-# 4. pousse `main` seulement avec --push. Jamais de tag : le dépôt public les refuse (le tag de version est
-#    créé dans bobine-releases par la CI de release, déclenchée par ce push).
+# 4. pousse `main` seulement avec --push. Jamais de tag d'ici : le tag `v<version>` est
+#    créé par la CI de release du dépôt public, déclenchée par ce push.
 set -euo pipefail
 
 PUBLIC_REPO="evanosm/bobine"
@@ -166,7 +166,7 @@ fi
 # --- 4. Publication (seulement sur demande) ----------------------------------------------------------------
 if [ "$push" = true ]; then
   git -C "$clone" push origin main
-  echo "Poussé sur $PUBLIC_REPO : la CI de release publie v$version dans evanosm/bobine-releases."
+  echo "Poussé sur $PUBLIC_REPO : la CI de release publie v$version dans ses releases."
 else
   echo "Rien n'est poussé. Relire le clone, puis : git -C \"$clone\" push origin main (ou relancer avec --push)."
 fi

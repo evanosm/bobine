@@ -26,6 +26,7 @@ import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage } from "./conversation";
 import { ProposalCommands } from "./ProposalCommands";
+import { SkillPicker } from "./SkillPicker";
 import { tapAgent } from "./useAgentActions";
 
 /**
@@ -192,6 +193,14 @@ const Message = memo(function Message({
         <p className="selectable rounded-md bg-surface-raised px-2.5 py-1.5 text-sm whitespace-pre-wrap text-fg">
           {message.text}
         </p>
+        {message.skills && message.skills.length > 0 && (
+          <p className="max-w-full truncate text-2xs text-fg-subtle">
+            {t("agentSidebar.skills.used", {
+              count: message.skills.length,
+              names: message.skills.join(", "),
+            })}
+          </p>
+        )}
       </div>
     );
   }
@@ -809,23 +818,30 @@ export function AgentPanel({
               pressed={view.picking}
               onClick={() => act({ type: "picker" })}
             />
+            <SkillPicker skills={view.skills} act={act} disabled={view.running} />
+            {/* Le compteur de demandes est sur la bande du haut ; l'aide du clavier, sur « Envoyer »
+                (la place va au sélecteur de skills). */}
             <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">
-              {/* Le compteur de demandes est sur la bande du haut. */}
-              {listening ? t("voice.micOpen") : t("agentSidebar.hint")}
+              {listening && t("voice.micOpen")}
             </span>
             {view.running ? (
               <Button variant="ghost" onClick={() => act({ type: "cancel" })}>
                 {t("dialogs.cancel")}
               </Button>
             ) : (
-              <Button
-                variant={text.trim() && canAsk ? "primary" : "secondary"}
-                icon={SparklesIcon}
-                disabled={!text.trim() || !canAsk}
-                onClick={() => send()}
-              >
-                {t("agentSidebar.send")}
-              </Button>
+              <Tooltip label={t("agentSidebar.hint")}>
+                {/* Un bouton désactivé ne reçoit pas le survol : l'enveloppe le reçoit. */}
+                <span className="inline-flex">
+                  <Button
+                    variant={text.trim() && canAsk ? "primary" : "secondary"}
+                    icon={SparklesIcon}
+                    disabled={!text.trim() || !canAsk}
+                    onClick={() => send()}
+                  >
+                    {t("agentSidebar.send")}
+                  </Button>
+                </span>
+              </Tooltip>
             )}
           </div>
         </div>

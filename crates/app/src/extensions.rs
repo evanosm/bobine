@@ -306,19 +306,38 @@ pub async fn active_theme(
     })
 }
 
-/// Consignes des skills actifs pour Bob, nom dans la langue de l'interface. Une erreur de lecture
-/// ne bloque jamais une demande : Bob répond simplement sans skill.
-pub fn active_skills(app: &AppHandle, language: &str) -> Vec<editor_ai::agent::SkillPrompt> {
+/// Les tokens d'un thème installé SANS l'activer (vignettes du sélecteur de thème) ; `None` si ce
+/// n'est pas un thème ou si cette version de Bobine ne sait pas le charger.
+#[tauri::command]
+#[specta::specta]
+pub async fn extension_theme(
+    id: String,
+    app: AppHandle,
+    state: State<'_, Extensions>,
+) -> Result<Option<Theme>, ExtError> {
+    let version = app_version(&app);
+    with_registry(&app, &state, |registry| registry.theme(&id, &version))
+}
+
+/// Consignes des skills choisis dans la conversation (`chosen`) pour Bob, nom dans la langue de
+/// l'interface. Une erreur de lecture ne bloque jamais une demande : Bob répond simplement sans skill.
+pub fn active_skills(
+    app: &AppHandle,
+    language: &str,
+    chosen: &[String],
+) -> Vec<editor_ai::agent::SkillPrompt> {
     let state = app.state::<Extensions>();
     let version = app_version(app);
-    with_registry(app, &state, |registry| registry.active_skills(&version))
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(_, name, text)| editor_ai::agent::SkillPrompt {
-            name: editor_extensions::manifest::localized(&name, language).to_owned(),
-            instructions: text,
-        })
-        .collect()
+    with_registry(app, &state, |registry| {
+        registry.active_skills(&version, chosen)
+    })
+    .unwrap_or_default()
+    .into_iter()
+    .map(|(_, name, text)| editor_ai::agent::SkillPrompt {
+        name: editor_extensions::manifest::localized(&name, language).to_owned(),
+        instructions: text,
+    })
+    .collect()
 }
 
 fn changed(app: &AppHandle) {

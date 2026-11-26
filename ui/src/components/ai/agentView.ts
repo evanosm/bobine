@@ -1,5 +1,6 @@
 import { emit, listen } from "@tauri-apps/api/event";
 import { commands, events } from "../../bindings";
+import { extensionsStore, openExtensions } from "../../extensions/extensions";
 import { setAgentCollapsed } from "../../layout/store";
 import { reportIpcError } from "../../lib/ipc";
 import { createStore } from "../../lib/store";
@@ -47,6 +48,7 @@ import {
 } from "./conversation";
 import { cursorStore, pointAt, skipReplay } from "./cursor";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
+import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
 
 /**
@@ -97,6 +99,8 @@ export type AgentView = {
   winback: boolean;
   mcpClient: string | null;
   detached: boolean;
+  /** Skills qu'on peut cocher (installés, activés, compatibles) et ceux qui sont cochés (ids). */
+  skills: { available: SkillOption[]; chosen: string[] };
 };
 
 export type AgentAction =
@@ -124,7 +128,9 @@ export type AgentAction =
   | { type: "settings" }
   | { type: "signIn" }
   | { type: "undo" }
-  | { type: "buyCredits" };
+  | { type: "buyCredits" }
+  | { type: "toggleSkill"; id: string }
+  | { type: "findSkills" };
 
 /** Demande tapée sans compte : renvoyée d'elle-même dès que la connexion aboutit (audit P1-4). */
 export const pendingAsk = createStore<string | null>(null);
@@ -181,6 +187,10 @@ export function buildView(): AgentView {
     winback: winbackOffered(),
     mcpClient: mcpStatusStore.get().client ?? null,
     detached: agentDetachedStore.get(),
+    skills: {
+      available: availableSkills(extensionsStore.get()),
+      chosen: currentSkills().map((s) => s.id),
+    },
   };
 }
 
@@ -193,7 +203,7 @@ export const agentViewStore = createStore<AgentView>(buildView());
 export const voiceLevelStore = createStore(0);
 
 /** Champs de la vue reconstruits à chaque fois : comparés par valeur, les autres par identité. */
-const BY_VALUE: (keyof AgentView)[] = ["history", "selection", "voice", "proposal"];
+const BY_VALUE: (keyof AgentView)[] = ["history", "selection", "voice", "proposal", "skills"];
 
 /** Deux vues identiques : inutile de re-rendre la sidebar ni de la renvoyer. */
 export function sameView(a: AgentView, b: AgentView): boolean {
@@ -314,6 +324,12 @@ export function runAgentAction(action: AgentAction): void {
     case "buyCredits":
       void openPricing("agent", canBuyPack() ? "packs" : "plans");
       return;
+    case "toggleSkill":
+      void toggleChosenSkill(action.id);
+      return;
+    case "findSkills":
+      openExtensions("browse", "skill");
+      return;
   }
 }
 
@@ -378,6 +394,7 @@ export function startAgentViewSync(): void {
     dismissedSelection,
     agentStore,
     inputStore,
+    extensionsStore,
   ] as { subscribe: (l: () => void) => () => void }[]) {
     store.subscribe(refresh);
   }

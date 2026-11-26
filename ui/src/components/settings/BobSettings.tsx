@@ -50,7 +50,8 @@ export function BobSettings() {
   if (!draft) return null;
 
   const change = async (patch: Partial<AiSettings>) => {
-    const next = { ...draft, ...patch };
+    // Les skills se choisissent dans la conversation : garder le choix le plus récent.
+    const next = { ...draft, ...patch, skills: aiSettingsStore.get()?.skills ?? draft.skills };
     setDraft(next);
     try {
       aiSettingsStore.set(await commands.saveAiSettings(next));

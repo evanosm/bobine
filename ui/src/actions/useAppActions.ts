@@ -35,12 +35,7 @@ import {
 } from "../components/viewer/playbackQuality";
 import { setViewerZoom, stepViewerZoom } from "../components/viewer/viewerView";
 import { viewerWindowActions } from "../components/viewer/viewerWindow";
-import {
-  browseMarketplace,
-  chooseAndInspect,
-  pluginsDialogStore,
-  pluginsTabStore,
-} from "../extensions/extensions";
+import { browseMarketplace, chooseAndInspect, openExtensions } from "../extensions/extensions";
 import i18n, { LANGUAGES, type Language, setLanguage } from "../i18n";
 import {
   activeChrome,
@@ -89,6 +84,8 @@ import { type Action, useActions } from "./registry";
 
 /** Palette de commandes ouverte (Ctrl/Cmd+K). */
 export const paletteOpen = createStore(false);
+/** Recherche déjà tapée à l'ouverture de la palette (captures : `VITE_CAPTURE_OPEN=palette:<texte>`). */
+export const paletteSeed = createStore("");
 
 function sequence() {
   return activeSequence(projectStore.get().project);
@@ -170,10 +167,7 @@ export function useAppActions(): void {
       id: "plugins.manage",
       labelKey: "actions.plugins.manage",
       group: "plugins",
-      run: () => {
-        pluginsTabStore.set("installed");
-        pluginsDialogStore.set(true);
-      },
+      run: () => openExtensions("installed"),
     },
     {
       id: "plugins.browse",

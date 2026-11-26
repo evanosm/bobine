@@ -161,7 +161,8 @@
     "text": "Text",
     "transitions": "Transitions",
     "curve": "Curve",
-    "files": "Files"
+    "files": "Files",
+    "extensions": "Extensions"
   },
   "window": {
     "toggle": "{{panel}} panel",
@@ -732,6 +733,10 @@
       "browse": "Browse extensions…",
       "run": "{{plugin}}: {{command}}"
     },
+    "theme": {
+      "palette": "Theme: {{name}}",
+      "find": "Find themes…"
+    },
     "file": {
       "import": "Import media…",
       "open": "Open project…",
@@ -741,9 +746,9 @@
       "checkUpdates": "Check for updates…",
       "autoUpdates": "Check for updates automatically",
       "exportCelebration": "Export finished animation",
-      "themeDark": "Dark theme",
-      "themeLight": "Light theme",
-      "themeSystem": "System theme",
+      "themeDark": "Dark mode",
+      "themeLight": "Light mode",
+      "themeSystem": "System mode",
       "home": "Home screen",
       "new": "New project…",
       "betaUpdates": "Get beta versions",
@@ -1372,6 +1377,17 @@
       "question": "How long is the sequence?"
     },
     "hint": "Enter to send, Shift+Enter for a new line",
+    "skills": {
+      "title": "The way of editing Bob follows for your requests",
+      "none": "Style: none",
+      "one": "Style: {{name}}",
+      "many": "{{n}} styles",
+      "empty": "A skill teaches Bob a way of editing, a filmed podcast for example. Install one, then tick it here.",
+      "max": "Five skills at most at a time.",
+      "find": "Find skills…",
+      "used_one": "Style: {{names}}",
+      "used_other": "Styles: {{names}}"
+    },
     "send": "Send",
     "focus": "Write to the agent",
     "emptyConversation": "Empty conversation",
@@ -1441,9 +1457,10 @@
     "title": "Add",
     "media": "Media",
     "text": "Text",
-    "transitions": "Transi­tions",
+    "transitions": "Transitions",
     "pin": "Pin",
     "files": "Files",
+    "extensions": "Extensions",
     "phrases": "Phrases",
     "transcript": "Transcript"
   },
@@ -2403,6 +2420,15 @@
       "updates": "Updates",
       "exportAnimation": "Export finished animation",
       "exportAnimationHint": "A short animation when an export finishes."
+    },
+    "theme": {
+      "dark": "Dark",
+      "light": "Light",
+      "system": "System",
+      "palette": "Color palette",
+      "bobine": "Bobine",
+      "hint": "Every palette comes in light and dark: the thumbnails show the one for the chosen mode.",
+      "install": "Install {{name}}"
     },
     "shortcuts": {
       "preset": "Shortcut preset",

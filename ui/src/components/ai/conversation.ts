@@ -26,6 +26,7 @@ import {
   selectionChip,
 } from "./context";
 import { cursorRead, cursorThinking, hideCursor } from "./cursor";
+import { currentSkills } from "./skills";
 
 /**
  * Conversation suivie avec l'agent (V2, knowledge/12 « Sidebar agent ») : un fil par projet,
@@ -39,7 +40,14 @@ export type ChatStep = { tool: string; input: string; result: string; ok: boolea
 export type ProposalStatus = "pending" | "applied" | "cancelled" | "replaced";
 
 export type ChatMessage =
-  | { id: string; role: "user"; text: string; chips: string[] }
+  | {
+      id: string;
+      role: "user";
+      text: string;
+      chips: string[];
+      /** Noms des skills envoyés avec la demande (absent dans les conversations plus anciennes). */
+      skills?: string[] | undefined;
+    }
   | {
       id: string;
       role: "agent";
@@ -232,12 +240,14 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
   const references = referencesToSend(chips, shownSelection);
   const history = historyOf(currentConversation().messages);
   const pending = pendingAgentProposal();
+  const skills = currentSkills();
 
   const userMessage: ChatMessage = {
     id: newId(),
     role: "user",
     text,
     chips: [...chips, ...(shownSelection ? [shownSelection] : [])].map((c) => c.label),
+    skills: skills.map((s) => s.name),
   };
   const agentId = newId();
   const agentMessage: ChatMessage = {
@@ -264,6 +274,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       references,
       history,
       pending,
+      skills: skills.map((s) => s.id),
     });
     if (agentStore.get().cancelled) {
       finish(agentId, tk("agent.errors.cancelled"), true);

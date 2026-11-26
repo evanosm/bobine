@@ -10,6 +10,7 @@ import {
   type SettingContribution,
 } from "../../bindings";
 import {
+  browseKindStore,
   chooseAndInspect,
   confirmInstall,
   extensionError,
@@ -85,7 +86,7 @@ export function PluginsDialog() {
   );
 }
 
-function InstalledList() {
+export function InstalledList() {
   const { t } = useTranslation();
   const list = useStore(extensionsStore);
   const kinds = ["plugin", "theme", "skill"] as const;
@@ -116,10 +117,10 @@ function InstalledList() {
 type KindFilter = "all" | ExtensionKind;
 
 /** Catalogue de la marketplace : recherche, sorte, et pour chaque extension ce qu'elle demande. */
-function BrowseList() {
+export function BrowseList() {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<KindFilter>("all");
+  const kind = useStore(browseKindStore);
   const [state, setState] = useState<
     | { status: "loading" }
     | { status: "ready"; items: Listing[] }
@@ -149,18 +150,18 @@ function BrowseList() {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <SearchField
           label={t("extensions.browse.search")}
           value={query}
           onChange={setQuery}
-          className="flex-1"
+          className="min-w-48 flex-1"
         />
         <Segmented
           size="sm"
           label={t("extensions.browse.kind")}
           value={kind}
-          onChange={setKind}
+          onChange={(next: KindFilter) => browseKindStore.set(next)}
           options={[
             { value: "all", label: t("extensions.browse.all") },
             { value: "plugin", label: t("extensions.kinds.plugin") },

@@ -159,8 +159,8 @@
   --spacing-target-lg: 40px;
   /* Layout Montage : colonne d'icônes et rail agent, Inspector, sidebar agent. */
   --spacing-rail: 48px;
-  /* Colonne d'icônes NOMMÉES de la bibliothèque (ambiance aérée). */
-  --spacing-library-rail: 80px;
+  /* Colonne d'icônes de la bibliothèque, noms en infobulle (0.3.5). */
+  --spacing-library-rail: 60px;
   --spacing-inspector: 320px;
   --spacing-sidebar: 360px;
   --spacing-drawer: 320px;
@@ -440,7 +440,7 @@
   --spacing-panel: 16px;
   --spacing-row: 30px;
   --spacing-field: 26px;
-  --spacing-library-rail: 68px;
+  --spacing-library-rail: 56px;
   --spacing-inspector: 300px;
   --spacing-gutter: 6px;
   --spacing-viewer-inset: 8px;

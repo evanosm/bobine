@@ -7,11 +7,16 @@ Décision : `knowledge/15-open-source-et-licence.md` (AGPL-3.0-or-later, excepti
 | Dépôt | Rôle | CI |
 | :-- | :-- | :-- |
 | `evanosm/bobine-dev` (privé) | travail quotidien, historique complet, fichiers privés | CI de push (Ubuntu) ; release seulement à la main |
-| `evanosm/bobine` (public) | un commit `Bobine <version>` par version, sans historique privé | CI de push (Ubuntu) ; release à chaque push sur `main` (minutes gratuites sur les 3 OS) |
-| `evanosm/bobine-releases` (public) | installeurs, `latest.json`, canal `beta-channel`, tag `v<version>` | aucune |
+| `evanosm/bobine` (public) | un commit `Bobine <version>` par version, sans historique privé ; releases (installeurs, `latest.json`, canal `beta-channel`, tag `v<version>`) et issues `retour` | CI de push (Ubuntu) ; release à chaque push sur `main` (minutes gratuites sur les 3 OS) |
 
-Le dépôt public est protégé par des rulesets : ni force push ni suppression, aucune branche hors de `main`, aucun tag.
-Le tag de version est donc créé dans `bobine-releases` par la release.
+Le dépôt public est protégé par des rulesets : ni force push ni suppression, aucune branche hors de `main` ; seul un
+administrateur pousse sur `main` (l'export), pas le jeton de la CI ; seuls les tags `v*` et `beta-channel` se créent, et
+aucun tag ne se déplace ni ne se supprime.
+Le tag de version est créé par la release, sur le commit compilé.
+
+`evanosm/bobine-releases` (2026-11-19 au 2026-11-26) : ancien dépôt des téléchargements, abandonné quand le code est
+devenu public (un seul utilisateur, l'auteur). Les versions 0.1.0 à 0.3.4 y restent ; elles cherchent leurs mises à jour
+là, donc plus aucune : réinstaller une fois depuis le site. À archiver après la première release de `evanosm/bobine`.
 
 ## Publier une version
 
@@ -31,7 +36,7 @@ Le tag de version est donc créé dans `bobine-releases` par la release.
    l'adresse noreply de GitHub. Il s'arrête au moindre résultat non justifié.
 4. Relire le commit du clone (`git -C ../bobine-public show --stat HEAD`), puis pousser :
    `git -C ../bobine-public push origin main` (ou relancer le script avec `--push`).
-5. La release du dépôt public compile les 3 OS et publie `v<version>` dans `bobine-releases`. Un push qui ne change pas
+5. La release du dépôt public compile les 3 OS et publie `v<version>` dans ses releases. Un push qui ne change pas
    la version ne republie rien.
 
 Secours depuis le dépôt privé (payant) : `gh workflow run release.yml --repo evanosm/bobine-dev --ref main -f
@@ -45,7 +50,7 @@ ref=dev-0.3.0 -f publish=true`. Sans `publish`, le lancement préchauffe seuleme
 | :-- | :-- | :-- |
 | `TAURI_SIGNING_PRIVATE_KEY` | clé privée de l'updater (copie locale dans `~/.tauri/`) : la perdre coupe les mises à jour de toutes les versions installées | oui |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | son mot de passe (vide aujourd'hui) | si la clé en a un |
-| `RELEASES_TOKEN` | jeton fine-grained limité à `bobine-releases`, Contents en lecture et écriture | oui |
+| `RELEASES_TOKEN` | inutile ici (la release publie avec le jeton du dépôt) ; sur `bobine-dev` seulement, pour le secours : jeton fine-grained limité à `evanosm/bobine`, Contents en lecture et écriture | non |
 | `SATOSHI_WOFF2_B64_1`, `SATOSHI_WOFF2_B64_2` | police Satoshi en base64 coupé en deux : `scripts/satoshi-secrets.sh` les pose | oui (la release refuse de publier sans) |
 | `APPLE_CERTIFICATE` | `.p12` « Developer ID Application » en base64 | non (sinon signature ad hoc) |
 | `APPLE_CERTIFICATE_PASSWORD` | mot de passe du `.p12` | avec le certificat |
@@ -69,8 +74,9 @@ gh variable list --repo evanosm/bobine-dev --json name,value \
 - Aucun workflow sur `pull_request_target`. La release ne tourne que sur un push sur `main` ou à la main : le code d'une
   pull request ne voit jamais un secret. La CI (`ci.yml`) tourne sur `pull_request` sans aucun secret, avec
   `contents: read`.
-- `permissions: contents: read` par défaut dans les deux workflows ; écrire dans `bobine-releases` passe par
-  `RELEASES_TOKEN`, limité à ce dépôt.
+- `permissions: contents: read` par défaut dans les deux workflows ; seuls les jobs de release qui publient (`build`,
+  `beta-channel`, `page`) ont `contents: write`, sans garder le jeton dans git (`persist-credentials: false`). Ce jeton ne
+  peut ni pousser sur `main` ni toucher à un tag existant (rulesets).
 - Réglages GitHub à vérifier : Settings > Actions > General > « Require approval for all external contributors » et
   « Workflow permissions : Read repository contents » ; Settings > Security > « Private vulnerability reporting » activé
   (`CONTRIBUTING.md` y renvoie).

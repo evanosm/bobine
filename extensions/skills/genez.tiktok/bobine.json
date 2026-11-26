@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok",
+  "kind": "skill",
+  "name": { "fr": "Rythme TikTok", "en": "TikTok pace" },
+  "description": { "fr": "Accroche dans les 2 premières secondes, coupes serrées, zooms sur l'orateur et mots-clés animés mot par mot.", "en": "Hook in the first 2 seconds, tight cuts, punch-in zooms and key words animated word by word." },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

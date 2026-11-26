@@ -19,7 +19,7 @@ import {
   isHidden,
 } from "../../actions/registry";
 import { bindingsStore, formatCombo } from "../../actions/shortcuts";
-import { paletteOpen } from "../../actions/useAppActions";
+import { paletteOpen, paletteSeed } from "../../actions/useAppActions";
 import { tk } from "../../i18n";
 import { setAgentCollapsed } from "../../layout/store";
 import { useStore } from "../../lib/store";
@@ -90,6 +90,13 @@ export function CommandPalette() {
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Le défilement suit le clavier, pas la souris (sinon la liste fuit sous le pointeur).
   const followKeyboard = useRef(false);
+
+  useEffect(() => {
+    const seed = paletteSeed.get();
+    if (!open || !seed) return;
+    setQuery(seed);
+    paletteSeed.set("");
+  }, [open]);
 
   // « Reformuler » : rouvre la palette en mode IA avec la demande précédente.
   useEffect(() => {

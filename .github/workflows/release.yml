@@ -1,14 +1,15 @@
 name: Release
 
 # Builds installables des 3 OS, signés pour l'updater, publiés avec le manifeste `latest.json`
-# (endpoint des mises à jour, knowledge/07) dans le dépôt PUBLIC `evanosm/bobine-releases`.
+# (endpoint des mises à jour, knowledge/07) dans les releases du dépôt PUBLIC `evanosm/bobine` (2026-11-26 :
+# `bobine-releases` est abandonné, les apps qui le visent ne reçoivent plus de mise à jour).
 #
 # Un seul fichier pour deux dépôts (docs/release/open-source.md) :
 # - `evanosm/bobine` (public, export de chaque version par scripts/export-public.sh) : chaque push sur `main`
 #   publie la version lue dans crates/app/tauri.conf.json. Les minutes des 3 OS y sont gratuites.
 # - `evanosm/bobine-dev` (privé) : jamais sur un push, seulement à la main, pour ne pas payer deux fois.
-# Le tag `v<version>` est créé dans bobine-releases (le dépôt public refuse les tags). Une version déjà
-# publiée n'est pas republiée : un push sans changement de version ne fait rien.
+# Le tag `v<version>` est créé dans `evanosm/bobine` sur le commit compilé (ses rulesets n'admettent que `v*` et
+# `beta-channel`). Une version déjà publiée n'est pas republiée : un push sans changement de version ne fait rien.
 #
 # Lancement manuel, toujours depuis `main` (le cache Rust d'une autre branche n'est relu par personne) :
 #   gh workflow run release.yml --ref main -f ref=dev-0.3.0                  # préchauffe le cache, ne publie rien
@@ -16,8 +17,9 @@ name: Release
 #
 # Secrets (liste complète et rôle : docs/release/open-source.md) :
 # - TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD : clé de l'updater (jamais dans le dépôt)
-# - RELEASES_TOKEN : jeton « fine-grained » limité à bobine-releases, Contents en lecture et écriture
-#   (le GITHUB_TOKEN ne peut pas écrire ailleurs)
+# - Dépôt public : aucun jeton à poser, les jobs qui publient reçoivent `contents: write` sur leur GITHUB_TOKEN.
+# - RELEASES_TOKEN (bobine-dev seulement, pour le secours) : jeton « fine-grained » limité à evanosm/bobine,
+#   Contents en lecture et écriture (le GITHUB_TOKEN du privé ne peut pas écrire ailleurs)
 # - Signature du code (facultative : sans elle, installeurs non signés) : APPLE_CERTIFICATE (.p12 en base64),
 #   APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID,
 #   WINDOWS_CERTIFICATE (.pfx en base64), WINDOWS_CERTIFICATE_PASSWORD
@@ -55,8 +57,8 @@ concurrency:
 # Dépôt public des téléchargements et des mises à jour (lu aussi par l'app : BOBINE_RELEASE_REPO).
 env:
   RELEASES_OWNER: evanosm
-  RELEASES_NAME: bobine-releases
-  RELEASES_REPO: evanosm/bobine-releases
+  RELEASES_NAME: bobine
+  RELEASES_REPO: evanosm/bobine
   CARGO_TERM_COLOR: always
   FFMPEG_VERSION: "9.0"
   # Sources compilées sur macOS : dernière version de la branche 9.0 (BtbN suit la même branche).
@@ -103,7 +105,7 @@ jobs:
             echo "::notice::Préchauffage hors de main : cache relu par personne, rien à faire"
             build=false
           fi
-          # bobine-releases est public : le GITHUB_TOKEN suffit pour lire ses releases.
+          # evanosm/bobine est public : le GITHUB_TOKEN suffit pour lire ses releases.
           if [ "$publish" = true ] && gh release view "$tag" -R "$RELEASES_REPO" >/dev/null 2>&1; then
             if [ "$EVENT" = push ]; then
               echo "::notice::$tag est déjà publiée dans $RELEASES_REPO : rien à faire"
@@ -141,10 +143,14 @@ jobs:
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
     runs-on: ${{ matrix.os }}
+    # Publie la release (tauri-action). Le jeton n'est passé qu'au pas de publication, jamais gardé par git.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
@@ -332,8 +338,8 @@ jobs:
         if: needs.prepare.outputs.publish == 'true' && (runner.os != 'macOS' || steps.apple.outputs.signed != 'true')
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
-          # Jeton qui peut écrire dans bobine-releases (le GITHUB_TOKEN se limite à ce dépôt-ci).
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          # Dépôt public : son propre jeton. Secours depuis bobine-dev : RELEASES_TOKEN, limité à evanosm/bobine.
+          GITHUB_TOKEN: ${{ github.repository == 'evanosm/bobine' && github.token || secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Lus à la compilation (`option_env!`) : canal des mises à jour et retours des testeurs.
@@ -350,8 +356,8 @@ jobs:
         with:
           owner: ${{ env.RELEASES_OWNER }}
           repo: ${{ env.RELEASES_NAME }}
-          # Le commit de ce dépôt n'existe pas dans bobine-releases : le tag y part de sa branche main.
-          releaseCommitish: main
+          # Dépôt public : le tag part du commit compilé. Secours depuis bobine-dev : ce commit n'y existe pas, main.
+          releaseCommitish: ${{ github.repository == 'evanosm/bobine' && (inputs.ref || github.sha) || 'main' }}
           tauriScript: pnpm tauri
           args: --config ${{ github.workspace }}/crates/app/tauri.release.conf.json
           tagName: ${{ needs.prepare.outputs.tag }}
@@ -368,8 +374,8 @@ jobs:
         if: needs.prepare.outputs.publish == 'true' && runner.os == 'macOS' && steps.apple.outputs.signed == 'true'
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
         env:
-          # Jeton qui peut écrire dans bobine-releases (le GITHUB_TOKEN se limite à ce dépôt-ci).
-          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          # Dépôt public : son propre jeton. Secours depuis bobine-dev : RELEASES_TOKEN, limité à evanosm/bobine.
+          GITHUB_TOKEN: ${{ github.repository == 'evanosm/bobine' && github.token || secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -392,8 +398,8 @@ jobs:
         with:
           owner: ${{ env.RELEASES_OWNER }}
           repo: ${{ env.RELEASES_NAME }}
-          # Le commit de ce dépôt n'existe pas dans bobine-releases : le tag y part de sa branche main.
-          releaseCommitish: main
+          # Dépôt public : le tag part du commit compilé. Secours depuis bobine-dev : ce commit n'y existe pas, main.
+          releaseCommitish: ${{ github.repository == 'evanosm/bobine' && (inputs.ref || github.sha) || 'main' }}
           tauriScript: pnpm tauri
           args: --config ${{ github.workspace }}/crates/app/tauri.release.conf.json
           tagName: ${{ needs.prepare.outputs.tag }}
@@ -412,10 +418,12 @@ jobs:
     needs: [prepare, build]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Copier latest.json dans la release beta-channel
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.repository == 'evanosm/bobine' && github.token || secrets.RELEASES_TOKEN }}
           GH_REPO: ${{ env.RELEASES_REPO }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
@@ -425,19 +433,21 @@ jobs:
               --notes "Manifeste des mises à jour du canal bêta. Ne pas supprimer."
           gh release upload beta-channel latest.json --clobber
 
-  # Page du dépôt public : tableau des fichiers par système dans les notes de la release, et pour
-  # une version stable, README (cartes de téléchargement, nouveautés) régénéré depuis
-  # scripts/release-page/.
+  # Tableau des fichiers par système dans les notes de la release (scripts/release-page/). Le README du
+  # dépôt est celui du code : la CI n'y touche jamais.
   page:
     needs: [prepare, build]
     if: needs.prepare.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - name: Notes et README de bobine-releases
+          persist-credentials: false
+      - name: Tableau des fichiers dans les notes de la release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.repository == 'evanosm/bobine' && github.token || secrets.RELEASES_TOKEN }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: scripts/release-page/publish.sh "$RELEASES_REPO" "$TAG"

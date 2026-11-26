@@ -8,10 +8,12 @@ import {
   type Icon,
   PluginIcon,
   SearchIcon,
+  StoreIcon,
   TextIcon,
   TranscriptIcon,
   TransitionIcon,
 } from "../components/ui/icons";
+import { Tooltip } from "../components/ui/Tooltip";
 import { extensionsStore } from "../extensions/extensions";
 import { pluginPanels } from "../extensions/panels";
 import { tk } from "../i18n";
@@ -45,6 +47,7 @@ const TABS: Record<string, Omit<LibraryTab, "panel">> = {
   transitions: { labelKey: "rail.transitions", icon: TransitionIcon },
   // 0.3 : dossiers, clés USB, disques externes.
   files: { labelKey: "rail.files", icon: FolderIcon },
+  extensions: { labelKey: "rail.extensions", icon: StoreIcon },
 };
 
 export const LIBRARY_TABS: LibraryTab[] = LIBRARY_PANELS.flatMap((panel) => {
@@ -53,7 +56,7 @@ export const LIBRARY_TABS: LibraryTab[] = LIBRARY_PANELS.flatMap((panel) => {
 });
 
 /**
- * Bibliothèque « Ajouter » (ambiance aérée du 2026-11-24) : une colonne d'icônes NOMMÉES à
+ * Bibliothèque « Ajouter » (ambiance aérée du 2026-11-24) : une colonne d'icônes (noms en infobulle) à
  * gauche du viewer (Médias, Texte, Transcription, Effets, Fichiers) qui ouvre le
  * panneau choisi à côté, à la demande ; recliquer l'onglet ouvert le referme et le viewer reprend
  * la place. Posée par `DockLayout` à côté du groupe `center`, comme l'Inspector contextuel : la
@@ -157,8 +160,8 @@ export function Library() {
 }
 
 /**
- * Onglet de la colonne : icône ET nom dessous (les débutants lisent, ils ne devinent pas une
- * icône). Pressé = panneau ouvert sur cet onglet.
+ * Onglet de la colonne : icône seule, nom en infobulle à droite et pour les lecteurs d'écran (0.3.5 :
+ * les noms coupés sur deux lignes alourdissaient la colonne). Pressé = panneau ouvert sur cet onglet.
  */
 function TabButton({
   entry,
@@ -174,24 +177,24 @@ function TabButton({
   onChoose: (panel: string) => void;
 }) {
   const Glyph = entry.icon;
+  const label = entry.label ?? tk(entry.labelKey);
   return (
-    <button
-      id={`${listId}-${entry.panel}`}
-      type="button"
-      role="tab"
-      aria-selected={selected}
-      aria-controls={selected ? `${listId}-panel` : undefined}
-      tabIndex={focusable ? 0 : -1}
-      onClick={() => onChoose(entry.panel)}
-      className={`flex shrink-0 flex-col items-center gap-1 rounded-md px-0.5 py-2 transition-colors duration-(--dur-fast) ease-(--ease-out) ${
-        selected ? "bg-pressed text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
-      }`}
-    >
-      <Glyph size={20} aria-hidden />
-      {/* Deux lignes au plus (« Transcription ») : le nom se lit toujours en entier. */}
-      <span className="line-clamp-2 w-full text-center text-3xs font-medium break-words">
-        {entry.label ?? tk(entry.labelKey)}
-      </span>
-    </button>
+    <Tooltip label={label} side="right">
+      <button
+        id={`${listId}-${entry.panel}`}
+        type="button"
+        role="tab"
+        aria-label={label}
+        aria-selected={selected}
+        aria-controls={selected ? `${listId}-panel` : undefined}
+        tabIndex={focusable ? 0 : -1}
+        onClick={() => onChoose(entry.panel)}
+        className={`flex aspect-square shrink-0 items-center justify-center rounded-md transition-colors duration-(--dur-fast) ease-(--ease-out) ${
+          selected ? "bg-pressed text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
+        }`}
+      >
+        <Glyph size={20} aria-hidden />
+      </button>
+    </Tooltip>
   );
 }

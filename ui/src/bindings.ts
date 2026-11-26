@@ -381,6 +381,11 @@ export const commands = {
 	uninstallExtension: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("uninstall_extension", { id }, options),
 	/**  Le thème actif (tokens clairs et sombres), appliqué par l'UI ; `None` : le thème de Bobine. */
 	activeTheme: (options?: InvokeOptions) => __TAURI_INVOKE<Theme_Serialize | null>("active_theme", undefined, options),
+	/**
+	 *  Les tokens d'un thème installé SANS l'activer (vignettes du sélecteur de thème) ; `None` si ce
+	 *  n'est pas un thème ou si cette version de Bobine ne sait pas le charger.
+	 */
+	extensionTheme: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<Theme_Serialize | null>("extension_theme", { id }, options),
 	/**  Cherche dans le catalogue (texte et sorte facultatifs). */
 	marketplaceSearch: (query: string, kind: ExtensionKind | null, options?: InvokeOptions) => __TAURI_INVOKE<Listing_Serialize[]>("marketplace_search", { query, kind }, options),
 	/**
@@ -720,6 +725,11 @@ export type AgentAsk_Deserialize = {
 	references: ContextRef[],
 	history: ChatTurn[],
 	pending?: Transaction_Deserialize | null,
+	/**
+	 *  Skills choisis dans la conversation (ids) ; Rust ne garde que ceux installés, activés et
+	 *  compatibles, 5 au plus.
+	 */
+	skills: string[],
 };
 
 /**
@@ -732,6 +742,11 @@ export type AgentAsk_Serialize = {
 	references: ContextRef[],
 	history: ChatTurn[],
 	pending: Transaction_Serialize | null,
+	/**
+	 *  Skills choisis dans la conversation (ids) ; Rust ne garde que ceux installés, activés et
+	 *  compatibles, 5 au plus.
+	 */
+	skills: string[],
 };
 
 /**  Catégorie d'échec, traduite par l'UI (`agent.errors.<code>`). */
@@ -837,6 +852,11 @@ export type AiSettings_Deserialize = {
 	voice_auto_send?: boolean,
 	/**  Détecter la langue de la dictée (sinon : langue de l'interface). */
 	voice_detect_language?: boolean,
+	/**
+	 *  Skills choisis dans la conversation de Bob (ids), gardés d'un lancement à l'autre. Aucun
+	 *  par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
+	 */
+	skills?: string[],
 };
 
 /**
@@ -860,6 +880,11 @@ export type AiSettings_Serialize = {
 	voice_auto_send: boolean,
 	/**  Détecter la langue de la dictée (sinon : langue de l'interface). */
 	voice_detect_language: boolean,
+	/**
+	 *  Skills choisis dans la conversation de Bob (ids), gardés d'un lancement à l'autre. Aucun
+	 *  par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
+	 */
+	skills: string[],
 };
 
 export type AiStatusChanged = {

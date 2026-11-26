@@ -377,7 +377,7 @@ Je veux qu'un plugin ajoute ses actions, panneaux et réglages là où je travai
 Je veux que chaque plugin se mette à jour seul, sans attendre une nouvelle version de Bobine.
 - Chaque plugin, même maison, a son dépôt, sa CI et ses versions ; une nouvelle permission est redemandée.
 
-**US-13.5 Scaline et Trackine par défaut** · P0 · Trackine fait (1.0.0, non publié sur la marketplace), Scaline à faire
+**US-13.5 Scaline et Trackine par défaut** · P0 · fait (Trackine et Scaline 1.0.0 publiés, installés au premier lancement), « Appliquer » non cliqué, Windows et Linux en CI seulement
 Je veux agrandir un clip en 4K, le ralentir en douceur, suivre un point ou stabiliser un plan sans rien installer.
 - Calcul sur la machine, en tâche de fond, durée annoncée ; résultat annulable ; désactivables.
 

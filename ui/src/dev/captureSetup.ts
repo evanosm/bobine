@@ -1,5 +1,6 @@
 import { runAction } from "../actions/registry";
-import { paletteOpen } from "../actions/useAppActions";
+import { paletteOpen, paletteSeed } from "../actions/useAppActions";
+import { runAgentAction } from "../components/ai/agentView";
 import type { TourStep } from "../components/tour/steps";
 import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
 import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
@@ -47,6 +48,10 @@ export async function captureSetup(list: string): Promise<void> {
 
 async function captureOpen(open: string): Promise<void> {
   if (open === "palette") paletteOpen.set(true);
+  if (open.startsWith("palette:")) {
+    paletteSeed.set(open.slice(8));
+    paletteOpen.set(true);
+  }
   if (open.startsWith("tab:")) showLibraryTab(open.slice(4));
   // `install:<id>@<version>` : télécharge, vérifie et installe depuis la marketplace (essai sans clic).
   if (open.startsWith("install:")) {
@@ -62,6 +67,18 @@ async function captureOpen(open: string): Promise<void> {
   }
   if (open.startsWith("drawer:")) openPanel(open.slice(7));
   if (open === "agent") setAgentCollapsed(false);
+  // `agent:skills` : la conversation et le menu des skills ouverts (Entrée sur le bouton, dans la page).
+  if (open === "agent:skills") {
+    setAgentCollapsed(false);
+    // Après la mise au point du champ de Bob et le passage de la fenêtre au premier plan, qui
+    // fermeraient le menu.
+    await new Promise((resolve) => setTimeout(resolve, 25_000));
+    document
+      .querySelector("[data-skill-picker]")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  }
+  // `skills:find` : l'entrée « Trouver des skills… » (catalogue filtré sur les skills).
+  if (open === "skills:find") runAgentAction({ type: "findSkills" });
   if (open.startsWith("workspace:")) switchWorkspace(open.slice(10));
   if (open.startsWith("tour")) await captureTour(open);
   if (open === "sequence") await captureSequence();

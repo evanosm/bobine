@@ -1,12 +1,15 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   commands,
+  type ExtensionKind,
   type ExtensionPreview,
   type Theme as ExtensionTheme,
   type ExtensionView,
   events,
+  type Listing,
 } from "../bindings";
 import i18n, { tk } from "../i18n";
+import { activeChrome, showLibraryTab } from "../layout/store";
 import { reportIpcError } from "../lib/ipc";
 import { notify } from "../lib/notifications";
 import { createStore } from "../lib/store";
@@ -24,7 +27,10 @@ export const extensionsStore = createStore<ExtensionView[]>([]);
 export const pluginsDialogStore = createStore(false);
 
 /** Onglet du dialogue : extensions installées, ou catalogue de la marketplace. */
-export const pluginsTabStore = createStore<"installed" | "browse">("installed");
+export const pluginsTabStore = createStore<"installed" | "browse">("browse");
+
+/** Sorte d'extension montrée par le catalogue (« Trouver des skills… » de Bob, « Trouver des thèmes… »). */
+export const browseKindStore = createStore<"all" | ExtensionKind>("all");
 
 /**
  * Installation en attente de confirmation (ce que le paquet demande, montré avant) : depuis un
@@ -40,6 +46,12 @@ export const installStore = createStore<
 /** Mises à jour disponibles sur la marketplace (id → version). */
 export const updatesStore = createStore<Record<string, string>>({});
 
+/** Tokens des thèmes installés (id → thème), pour les vignettes du sélecteur, activés ou non. */
+export const themeTokensStore = createStore<Record<string, ExtensionTheme>>({});
+
+/** Thèmes de la marketplace pas encore installés (Réglages > Général), lus une fois par session. */
+export const marketplaceThemesStore = createStore<Listing[] | null>(null);
+
 let started = false;
 let theme: ExtensionTheme | null = null;
 
@@ -53,10 +65,75 @@ export function startExtensionsSync(): void {
 
 async function refresh(): Promise<void> {
   try {
-    extensionsStore.set(await commands.listExtensions());
+    const list = await commands.listExtensions();
+    extensionsStore.set(list);
     applyTheme(await commands.activeTheme());
+    await loadThemeTokens(list);
   } catch (error) {
     reportIpcError(error);
+  }
+}
+
+/** Tokens de chaque thème installé et compatible (relus après une installation ou une mise à jour). */
+async function loadThemeTokens(list: ExtensionView[]): Promise<void> {
+  const next: Record<string, ExtensionTheme> = {};
+  for (const view of installedThemes(list)) {
+    const tokens = await commands.extensionTheme(view.extension.id);
+    if (tokens) next[view.extension.id] = tokens;
+  }
+  themeTokensStore.set(next);
+}
+
+/** Thèmes installés que cette version de Bobine sait charger, dans l'ordre du registre. */
+export function installedThemes(list: ExtensionView[]): ExtensionView[] {
+  return list.filter((e) => e.extension.kind === "theme" && e.supported);
+}
+
+/**
+ * Le thème appliqué, comme `Registry::active_theme` : le premier thème activé, s'il est compatible ;
+ * `null` = Bobine (aucun thème, ou un thème activé trop récent pour cette version).
+ */
+export function activeThemeId(list: ExtensionView[]): string | null {
+  const enabled = list.find((e) => e.extension.kind === "theme" && e.extension.enabled);
+  return enabled?.supported ? enabled.extension.id : null;
+}
+
+/**
+ * Choisit le thème (`null` = Bobine) : un seul actif. Appliqué TOUT DE SUITE avec les tokens déjà
+ * lus (la coche et les couleurs n’attendent pas Rust), puis enregistré ; `ExtensionsChanged`
+ * confirme avec les mêmes valeurs, sans clignotement.
+ */
+export async function chooseTheme(id: string | null): Promise<void> {
+  const list = extensionsStore.get();
+  if (activeThemeId(list) === id) return;
+  const tokens = id ? themeTokensStore.get()[id] : null;
+  if (tokens !== undefined) applyTheme(tokens);
+  extensionsStore.set(
+    list.map((e) =>
+      e.extension.kind === "theme"
+        ? { ...e, extension: { ...e.extension, enabled: e.extension.id === id } }
+        : e,
+    ),
+  );
+  try {
+    if (id) await commands.setExtensionEnabled(id, true);
+    else
+      for (const e of list)
+        if (e.extension.kind === "theme" && e.extension.enabled)
+          await commands.setExtensionEnabled(e.extension.id, false);
+  } catch (error) {
+    notify("error", extensionError(error));
+    await refresh();
+  }
+}
+
+/** Thèmes du catalogue pas encore installés. Silencieux hors ligne : la liste reste vide. */
+export async function loadMarketplaceThemes(): Promise<void> {
+  if (marketplaceThemesStore.get() !== null) return;
+  try {
+    marketplaceThemesStore.set(await commands.marketplaceSearch("", "theme"));
+  } catch {
+    marketplaceThemesStore.set([]);
   }
 }
 
@@ -82,8 +159,21 @@ export async function fetchFromMarketplace(id: string, version: string): Promise
 
 /** Ouvre le dialogue sur le catalogue (palette, menu Plugins). */
 export function browseMarketplace(): void {
-  pluginsTabStore.set("browse");
-  pluginsDialogStore.set(true);
+  openExtensions("browse");
+}
+
+/**
+ * Ouvre les extensions sur l'onglet voulu : l'onglet Extensions de la bibliothèque quand l'écran en a
+ * une (Montage), sinon le dialogue « Mes extensions » (écran d'export).
+ */
+export function openExtensions(
+  tab: "installed" | "browse",
+  kind: "all" | ExtensionKind = "all",
+): void {
+  pluginsTabStore.set(tab);
+  browseKindStore.set(kind);
+  if (activeChrome().library) showLibraryTab("extensions");
+  else pluginsDialogStore.set(true);
 }
 
 /** Tokens posés par le thème actif sur `<html>`, retirés au changement de thème. */

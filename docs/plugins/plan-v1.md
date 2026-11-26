@@ -287,6 +287,32 @@ l'écran sous macOS au moins.
 - Écarts avec le §12 : pas de mémoire partagée (fichiers bruts dans le dossier de travail, assez pour Trackine) ; un appel
   à la fois par plugin ; `media.encode` (sortie d'images de Scaline) pas encore fait.
 
+**Sélecteur de thème (2026-11-26)**, demande de l'utilisateur (« un meilleur sélecteur de thème, dans les réglages et
+Ctrl+K ») :
+- Réglages > Général > Thème (`components/settings/ThemePicker.tsx`) : le mode (Sombre, Clair, Système) et la palette
+  ensemble. Une vignette par palette (Bobine, puis chaque thème installé et compatible) peinte avec ses vraies couleurs dans
+  le mode résolu (`extensions/themePalette.ts::swatchOf` : tokens de `tokens.css`, tokens du thème par-dessus, `var(--…)`
+  résolues), groupe radio au clavier, appliqué tout de suite (tokens déjà lus) et confirmé « Appliqué ». Les thèmes de la
+  marketplace pas encore installés suivent en vignettes « Installer » (dialogue d'installation existant) ; « Trouver des
+  thèmes… » ouvre Parcourir filtré sur les thèmes (`openExtensions("browse", "theme")`).
+- Ctrl+K (`extensions/themeActions.ts`) : « Thème : Bobine », « Thème : <nom> » par thème installé et compatible (coche
+  sur l'actif), « Trouver des thèmes… », plus les modes (`file.theme*`, renommés « Mode sombre / clair / du système »).
+  Pas dans le menu natif : thème et langue vivent dans Réglages (décision R-2, testée par `nativeMenu.test.ts`).
+- Rust : `Registry::theme` et la commande `extension_theme(id)` lisent les tokens d'un thème sans l'activer ; l'activation
+  était déjà exclusive (`enforce_exclusive`), désormais testée avec un skill à côté.
+- Vu dans la vraie app sous macOS (captures, Rose et Sauge installés en `dev`, Minuit proposé à l'installation) : vignettes
+  en sombre et en clair, palette Ctrl+K filtrée sur « thème » (nouvelle directive `VITE_CAPTURE_OPEN=palette:<recherche>`).
+  Un changement de thème fait à la main pendant l'essai a bien laissé un seul thème activé. Pas vu : le dialogue
+  d'installation ouvert depuis Réglages (au-dessus de la fenêtre Réglages), le clavier du groupe radio.
+
+**Sélecteur de skills dans Bob (2026-11-26, demande de l'utilisateur)** : un skill installé et activé ne part plus chez
+Bob d'office ; on le coche dans la conversation (bouton « Style : aucun » / nom du skill / « 2 styles » près du champ,
+`SkillPicker.tsx`, menu à interrupteurs, 5 au plus, entrée « Trouver des skills… » vers Parcourir filtré sur les skills).
+Le choix est gardé dans `AiSettings.skills` (`ai_settings.json`), envoyé à chaque demande (`AgentAsk.skills`) et refiltré
+par `Registry::active_skills(version, chosen)` : installé, activé, compatible, 5 au plus, id inconnu ignoré. Défaut :
+aucun skill (Bob monte à sa façon tant qu'on n'a pas choisi). Le message de l'utilisateur porte « Style : … » sous la
+bulle. Un skill désinstallé ou désactivé sort du choix sans erreur (nettoyé au prochain enregistrement).
+
 ## 12. Conception du lot P4 (programmes natifs), à valider en le codant
 
 Pour Scaline et Trackine, qui calculent lourd. Hôte codé le 2026-11-26 (état et écarts au §11, « Lot P4 ») ; Trackine fait, sortie d'images (`media.encode`) faite côté app (§11, « Lot P5 »).
@@ -393,3 +419,19 @@ Ajouts au protocole 1 (app) :
 Parcours de Scaline : clip → images du média par lots (`every_frame`) → worker (`upscale` ou `interpolate`) → images RGBA
 dans le dossier de travail → `media.encode.append` → `finish` → proposition `ReplaceClipMedia` (Appliquer / Annuler),
 avec `SetClipSpeed` 0,5 pour le ralenti fluide. L'original reste dans le projet.
+
+**Scaline 1.0.0 (2026-11-26)** : https://github.com/evanosm/bobine-scaline (public, MIT, CI et release vertes), publié sur la
+marketplace le 2026-11-26 (paquet de 19,5 Mo, `engines.bobine >=0.4.0` ; `dev-0.3.0` passé en 0.4.0 le même jour pour le
+charger en dev). Inférence WGSL sur wgpu (Real-ESRGAN `realesr-general-x4v3` et `animevideov3`, RIFE 4.25 ; poids f16 dans le
+paquet, sources dans la release `modeles-1` du dépôt). Écart à PyTorch : 4 niveaux sur 255 au plus en calcul f16. Vitesse sur
+M1 Pro : 3,8 s par image 1080p vers 4K (photo), 1,8 s (animation), 0,21 s par image intermédiaire. Commandes « Agrandir en 4K »
+et « Ralenti fluide (images intermédiaires) » (`ReplaceClipMedia`, plus `SetClipSpeed` au taux divisé par 2 ; le son lié ralentit
+avec le clip). Vu dans la vraie app sous macOS : rendus ProRes importés et proposition affichée ; « Appliquer » non cliqué ;
+Windows (WARP) et Linux (lavapipe) seulement en CI. Trackine 1.0.0 publié aussi : les deux sont installés par défaut.
+
+**SDK 0.2.0 et Trackine 1.0.1 (2026-11-26)** : le SDK (`evanosm/bobine-plugin-sdk`, 91a83ba) type `native.call`,
+`media.frames` (`every_frame`), `media.encode.*`, `ReplaceClipMedia`, tous les codes d'erreur et les plafonds de l'app ;
+`METHODS` associe désormais une LISTE de permissions (changement incompatible avec la 0.1). Toujours pas sur npm
+(organisation `bobine` à créer). Trackine 1.0.1 (`engines.bobine >=0.4.0`, plus d'adaptateur local : SDK pris en
+`file:` en local et au commit fixé en CI) : release verte, pas encore publiée sur la marketplace, pas chargée dans l'app.
+Scaline garde son adaptateur local.

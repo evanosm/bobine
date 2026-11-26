@@ -36,6 +36,7 @@ import {
   SparklesIcon,
   StarIcon,
   SunIcon,
+  SwatchIcon,
   TextIcon,
   TrashIcon,
   UndoIcon,
@@ -82,7 +83,7 @@ export function categoryOf(action: Pick<Action, "id" | "group">): Category {
   const [prefix = "", name = ""] = id.split(".");
   if (id === "file.export" || id === "file.exportCelebration") return "export";
   if (/^file\.(theme|checkUpdates|autoUpdates|betaUpdates)/.test(id)) return "preferences";
-  if (prefix === "app") return "preferences";
+  if (prefix === "app" || prefix === "theme") return "preferences";
   if (prefix === "file" || prefix === "composition" || prefix === "help") return "project";
   if (prefix === "edit") return "editing";
   if (prefix === "keyframes" || prefix === "motion") return "animation";
@@ -150,6 +151,7 @@ const ACTION_ICONS: Record<string, Icon> = {
 };
 
 export function iconOf(action: Pick<Action, "id" | "group">): Icon {
+  if (action.id.startsWith("theme.")) return SwatchIcon;
   return ACTION_ICONS[action.id] ?? CATEGORY_ICONS[categoryOf(action)];
 }
 

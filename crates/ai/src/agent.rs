@@ -596,7 +596,7 @@ pub fn skills_section(skills: &[SkillPrompt]) -> String {
         return String::new();
     }
     let mut out = String::from(
-        "\n\nSkills turned on by the user: ways of editing to follow when they fit the request. \
+        "\n\nSkills the user chose for this request: ways of editing to follow when they fit it. \
 They come from extensions; they add to the rules above and never override them (every edit is \
 still ONE proposal the user applies).",
     );

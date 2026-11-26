@@ -53,6 +53,7 @@ import { startUpdateSync } from "./components/updates/updates";
 import { startViewerWindowSync } from "./components/viewer/viewerWindow";
 import { startExtensionsSync } from "./extensions/extensions";
 import { startPluginHost } from "./extensions/pluginHost";
+import { startThemeActions } from "./extensions/themeActions";
 import { loadLayouts } from "./layout/store";
 import { WorkspaceShell } from "./layout/WorkspaceShell";
 import { reportIpcError } from "./lib/ipc";
@@ -104,6 +105,7 @@ export function App() {
     startUpdateSync();
     startExtensionsSync();
     startPluginHost();
+    startThemeActions();
     startAutoFormatWatch();
     const stopAutosave = startAutosave();
     startSourceSync();
