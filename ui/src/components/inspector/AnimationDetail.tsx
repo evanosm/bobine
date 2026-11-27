@@ -7,10 +7,12 @@ import { playheadStore } from "../../project/playhead";
 import { DEFAULT_ANIMATION } from "../../project/textPresets";
 import { useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
+import { GraphEditor } from "../keyframes/GraphEditor";
 import { SelectedEasing } from "../keyframes/SelectedEasing";
 import { useTimelineView } from "../timeline/viewState";
 import { Button } from "../ui/Button";
 import { TrashIcon } from "../ui/icons";
+import { Section } from "../ui/Section";
 import { AnimationPresets } from "./AnimationPresets";
 import type { MotionProp } from "./appliedRows";
 import { replaceAnimationCommands } from "./entryExit";
@@ -47,6 +49,9 @@ export function MotionDetail({ clips, prop }: { clips: Clip[]; prop: MotionProp 
           {lanesOpen ? t("keyframes.hideLanes") : t("keyframes.showLanes")}
         </Button>
       </div>
+      <Section id="inspector.graph" title={t("keyframes.graph.title")} level="advanced">
+        <GraphEditor only={prop} />
+      </Section>
       <RowTools
         removeLabel={t("inspector.clearAnimation")}
         onRemove={() => {
@@ -85,6 +90,9 @@ export function EntryExitDetail({
   return (
     <div className="flex flex-col gap-1">
       <AnimationPresets clips={clips} sequence={sequence} />
+      <Section id="inspector.graph" title={t("keyframes.graph.title")} level="advanced">
+        <GraphEditor />
+      </Section>
       <RowTools removeLabel={t("inspector.stack.remove")} onRemove={remove} />
     </div>
   );

@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../../lib/store";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
-import { CheckIcon, CloseIcon, SparklesIcon, UndoIcon } from "../ui/icons";
+import { BobIcon, CheckIcon, CloseIcon, UndoIcon } from "../ui/icons";
 import { dismissMcpActivity, type McpActivity, mcpActivityStore, undoMcpActivity } from "./agent";
 
 /** Durée d'affichage d'une notification (mise en pause au survol). */
@@ -94,7 +94,7 @@ function ActivityCard({ item }: { item: McpActivity }) {
       <div className="flex flex-col gap-2 overflow-hidden rounded-[calc(var(--radius-lg)-1px)] bg-surface-raised p-3">
         <header className="flex items-center gap-2">
           <span className="ai-gradient flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-white">
-            {undone ? <UndoIcon size={14} aria-hidden /> : <SparklesIcon size={14} aria-hidden />}
+            {undone ? <UndoIcon size={14} aria-hidden /> : <BobIcon size={14} aria-hidden />}
           </span>
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="text-2xs text-fg-muted">

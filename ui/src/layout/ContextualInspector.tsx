@@ -18,8 +18,9 @@ export function ContextualInspector() {
   const chrome = activeChrome(state);
   const selection = useSelection();
   const docked = panelsIn(state.current).includes("inspector");
-  // Une transition sélectionnée (sans clip) a aussi ses réglages ici.
-  const selected = selection.clips.length > 0 || selection.transition != null;
+  // Une transition sélectionnée (sans clip), ou les effets d'une piste (0.6-F), aussi.
+  const selected =
+    selection.clips.length > 0 || selection.transition != null || selection.track != null;
   const shown = chrome.contextualInspector && !docked && selected;
   const motion = useSlideMotion({ x: 24 });
   return (
@@ -29,7 +30,7 @@ export function ContextualInspector() {
           key="inspector"
           aria-label={tk("panels.inspector")}
           {...motion}
-          className="panel-card flex w-inspector shrink-0 flex-col bg-surface"
+          className="flex w-inspector shrink-0 flex-col border-l border-border bg-surface"
         >
           <InspectorPanel />
         </m.aside>

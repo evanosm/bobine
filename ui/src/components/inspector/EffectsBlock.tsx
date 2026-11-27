@@ -1,26 +1,26 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  ClipEffect,
-  Command_Deserialize,
-  EffectInfo,
-  EffectParamInfo,
-  ParamUnit,
-} from "../../bindings";
+import type { ClipEffect, EffectInfo, EffectParamInfo, ParamUnit } from "../../bindings";
 import { tk } from "../../i18n";
 import { showLibraryTab } from "../../layout/store";
-import { newId, useStore } from "../../lib/store";
+import { useStore } from "../../lib/store";
 import { run } from "../../project/dispatch";
 import {
-  effectCatalogStore,
-  effectsOf,
-  loadEffectCatalog,
-  matchingPreset,
-} from "../../project/effects";
+  duplicateCommands,
+  type EffectChange,
+  moveEffectCommand,
+  presetCommand,
+  removeEffectCommand,
+  type StackOwner,
+  setEffectCommand,
+  stackEffects,
+  stackFrozen,
+} from "../../project/effectStack";
+import { effectCatalogStore, loadEffectCatalog, matchingPreset } from "../../project/effects";
 import { effectProp } from "../../project/props";
 import { Button } from "../ui/Button";
 import { ColorInput } from "../ui/ColorInput";
-import { ChevronDownIcon, ChevronRightIcon, MoreIcon } from "../ui/icons";
+import { ChevronDownIcon, ChevronRightIcon, MoreIcon, PlusIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { NumberField } from "../ui/NumberField";
 import { Switch } from "../ui/Toggle";
@@ -30,24 +30,30 @@ import { sectionId } from "./inspectorSections";
 import { type PropContext, PropField, type Selected } from "./PropField";
 
 /**
- * Effets du clip (0.5, lot E2) : la pile, dans l'ordre où elle s'applique. Chaque ligne a son
- * interrupteur, son menu (dupliquer, monter, descendre, réinitialiser, supprimer) et se glisse
- * pour changer d'ordre ; dépliée, elle montre les préréglages, trois ou quatre réglages
- * compacts avec leurs losanges de keyframes, et le reste sous « Avancé ».
+ * Effets du clip (0.5, lot E2), d'un calque d'effets ou d'une piste (0.6-F, `owner`) : la pile,
+ * dans l'ordre où elle s'applique. Chaque ligne a son interrupteur, son menu (dupliquer, monter,
+ * descendre, réinitialiser, supprimer) et se glisse pour changer d'ordre ; dépliée, elle montre
+ * les préréglages, trois ou quatre réglages compacts avec leurs losanges de keyframes, et le reste
+ * sous « Avancé ». Une pile de piste a des valeurs fixes (pas de losanges) et se fige quand la
+ * piste est verrouillée.
  */
 export function EffectsBlock({
+  owner,
   target,
   context,
   keyframes,
 }: {
-  target: Selected;
+  owner: StackOwner;
+  /** Le clip, pour les réglages animables ; `null` pour une piste. */
+  target: Selected | null;
   context: PropContext;
   keyframes: boolean;
 }) {
   const { t } = useTranslation();
   const catalog = useStore(effectCatalogStore);
   useEffect(() => void loadEffectCatalog(), []);
-  const effects = effectsOf(target.clip);
+  const effects = stackEffects(owner);
+  const frozen = stackFrozen(owner);
   // Une ou deux lignes : dépliées ; au-delà, repliées (la pile reste lisible).
   const [open, setOpen] = useState<ReadonlySet<string>>(
     () => new Set(effects.length <= 2 ? effects.map((e) => e.id) : []),
@@ -59,18 +65,21 @@ export function EffectsBlock({
     known.current = new Set(effects.map((e) => e.id));
     if (added.length > 0) setOpen((current) => new Set([...current, ...added]));
   }, [effects]);
-  const drag = useRowDrag(target, effects);
+  const drag = useRowDrag(owner, frozen ? [] : effects);
 
   return (
     <section data-section={sectionId("effects")} className="flex flex-col pb-6">
-      <BlockTitle>{t("effects.title")}</BlockTitle>
+      {/* Sans effet : pas de section vide (Scène), une seule ligne pour en ajouter. */}
+      {effects.length > 0 && <BlockTitle>{t("effects.title")}</BlockTitle>}
       {effects.length === 0 ? (
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm text-fg-muted">{t("effects.empty")}</p>
-          <Button variant="ghost" onClick={() => showLibraryTab("effects")}>
-            {t("effects.browse")}
-          </Button>
-        </div>
+        <Button
+          variant="ghost"
+          icon={PlusIcon}
+          className="self-start"
+          onClick={() => showLibraryTab("effects")}
+        >
+          {t("effects.empty")}
+        </Button>
       ) : (
         <ol className="flex flex-col" ref={drag.list}>
           {effects.map((effect, index) => {
@@ -83,6 +92,8 @@ export function EffectsBlock({
                 className="border-b border-border last:border-b-0"
               >
                 <EffectRow
+                  owner={owner}
+                  frozen={frozen}
                   target={target}
                   effect={effect}
                   info={info}
@@ -114,7 +125,7 @@ export function EffectsBlock({
  * Glisser une ligne pour changer l'ordre de la pile : la ligne suit le pointeur (`transform`),
  * et au relâchement elle prend la place de la ligne dont elle a franchi le milieu.
  */
-function useRowDrag(target: Selected, effects: ClipEffect[]) {
+function useRowDrag(owner: StackOwner, effects: ClipEffect[]) {
   const list = useRef<HTMLOListElement>(null);
   const [moving, setMoving] = useState<{ id: string; dy: number } | null>(null);
 
@@ -149,7 +160,7 @@ function useRowDrag(target: Selected, effects: ClipEffect[]) {
       const middle = self.top + self.height / 2 + (ev.clientY - startY);
       // Nouvelle place : le nombre d'autres lignes dont le milieu est au-dessus.
       const to = boxes.filter((b) => b.id !== id && b.top + b.height / 2 < middle).length;
-      if (to !== from) void moveEffect(target, id, to);
+      if (to !== from) void moveEffect(owner, id, to);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -163,33 +174,18 @@ function useRowDrag(target: Selected, effects: ClipEffect[]) {
   return { list, start, style };
 }
 
-function moveEffect(target: Selected, effect: string, index: number) {
-  return run("effects.history.move", [{ type: "MoveEffect", clip: target.clip.id, effect, index }]);
+function moveEffect(owner: StackOwner, effect: string, index: number) {
+  return run("effects.history.move", [moveEffectCommand(owner, effect, index)]);
 }
 
-/** Commande qui change un effet (paramètres statiques, options, état). */
-function setEffect(
-  target: Selected,
-  effect: ClipEffect,
-  change: {
-    params?: Record<string, number>;
-    options?: Record<string, string>;
-    enabled?: boolean;
-    seed?: number;
-  },
-): Command_Deserialize {
-  return {
-    type: "SetEffect",
-    clips: [target.clip.id],
-    effect: effect.id,
-    params: change.params ?? {},
-    options: change.options ?? {},
-    enabled: change.enabled ?? null,
-    seed: change.seed ?? null,
-  };
+/** Change un effet (paramètres statiques, options, état) : une étape d'historique. */
+function setEffect(owner: StackOwner, effect: ClipEffect, change: EffectChange) {
+  return run("effects.history.set", [setEffectCommand(owner, effect.id, change)]);
 }
 
 function EffectRow({
+  owner,
+  frozen,
   target,
   effect,
   info,
@@ -201,7 +197,9 @@ function EffectRow({
   context,
   keyframes,
 }: {
-  target: Selected;
+  owner: StackOwner;
+  frozen: boolean;
+  target: Selected | null;
   effect: ClipEffect;
   info: EffectInfo | undefined;
   index: number;
@@ -219,25 +217,17 @@ function EffectRow({
       : tk(`effects.kinds.${effect.kind}`);
   const toggleEnabled = () =>
     void run(effect.enabled ? "effects.history.disable" : "effects.history.enable", [
-      setEffect(target, effect, { enabled: !effect.enabled }),
+      setEffectCommand(owner, effect.id, { enabled: !effect.enabled }),
     ]);
-  const remove = () =>
-    void run("effects.history.remove", [
-      { type: "RemoveEffect", clips: [target.clip.id], effect: effect.id },
-    ]);
-  const duplicate = () =>
-    void run("effects.history.duplicate", [
-      { type: "DuplicateEffect", clip: target.clip.id, effect: effect.id, new_effect: newId() },
-    ]);
+  const remove = () => void run("effects.history.remove", [removeEffectCommand(owner, effect.id)]);
+  const duplicate = () => void run("effects.history.duplicate", duplicateCommands(owner, effect));
   const reset = (preset: string) =>
-    void run("effects.history.preset", [
-      { type: "ApplyEffectPreset", clips: [target.clip.id], effect: effect.id, preset },
-    ]);
+    void run("effects.history.preset", [presetCommand(owner, effect.id, preset)]);
 
   return (
     <div className={effect.enabled ? "" : "opacity-60"}>
       <div className="flex h-row items-center gap-1">
-        <Tooltip label={t("effects.dragToReorder")}>
+        <Tooltip label={frozen ? t("effects.trackLocked") : t("effects.dragToReorder")}>
           <button
             type="button"
             onClick={onToggle}
@@ -258,8 +248,9 @@ function EffectRow({
           role="switch"
           aria-checked={effect.enabled}
           aria-label={t("effects.enabled")}
+          disabled={frozen}
           onClick={toggleEnabled}
-          className="no-press flex h-field items-center px-1"
+          className="no-press flex h-field items-center px-1 disabled:opacity-50"
         >
           <Switch on={effect.enabled} />
         </button>
@@ -267,8 +258,9 @@ function EffectRow({
           <MenuTrigger asChild>
             <button
               type="button"
+              disabled={frozen}
               aria-label={t("effects.more")}
-              className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg"
+              className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg disabled:opacity-50"
             >
               <MoreIcon size={14} aria-hidden />
             </button>
@@ -277,13 +269,13 @@ function EffectRow({
             <MenuItem onSelect={duplicate}>{t("effects.duplicate")}</MenuItem>
             <MenuItem
               disabled={index === 0}
-              onSelect={() => void moveEffect(target, effect.id, index - 1)}
+              onSelect={() => void moveEffect(owner, effect.id, index - 1)}
             >
               {t("effects.moveUp")}
             </MenuItem>
             <MenuItem
               disabled={index === count - 1}
-              onSelect={() => void moveEffect(target, effect.id, index + 1)}
+              onSelect={() => void moveEffect(owner, effect.id, index + 1)}
             >
               {t("effects.moveDown")}
             </MenuItem>
@@ -299,6 +291,8 @@ function EffectRow({
       </div>
       {open && info && (
         <EffectSettings
+          owner={owner}
+          frozen={frozen}
           target={target}
           effect={effect}
           info={info}
@@ -317,7 +311,7 @@ function currentLook(effect: ClipEffect): string | null {
 }
 
 /** Affichage d'une unité : texte, facteur, pas et décimales. */
-function unitDisplay(unit: ParamUnit): {
+export function unitDisplay(unit: ParamUnit): {
   unit: string;
   scale: number;
   step: number;
@@ -345,6 +339,8 @@ function unitDisplay(unit: ParamUnit): {
 }
 
 function EffectSettings({
+  owner,
+  frozen,
   target,
   effect,
   info,
@@ -352,7 +348,9 @@ function EffectSettings({
   keyframes,
   onPreset,
 }: {
-  target: Selected;
+  owner: StackOwner;
+  frozen: boolean;
+  target: Selected | null;
   effect: ClipEffect;
   info: EffectInfo;
   context: PropContext;
@@ -368,20 +366,41 @@ function EffectSettings({
   const hasMore = more.length > 0 || effect.kind === "shake" || color != null;
   const field = (param: EffectParamInfo) => {
     const display = unitDisplay(param.unit);
+    const bounds = {
+      unit: display.unit,
+      step: display.step,
+      precision: display.precision,
+      min: (param.min ?? 0) * display.scale,
+      max: (param.max ?? 0) * display.scale,
+      defaultValue: (param.default ?? 0) * display.scale,
+    };
+    // Piste (0.6-F) : valeur fixe, un champ simple sans losange.
+    if (!target) {
+      const anim = effect.params[param.key];
+      const value = anim?.type === "static" ? (anim.value ?? null) : null;
+      return (
+        <NumberField
+          key={param.key}
+          {...bounds}
+          label={tk(`effects.params.${param.key}`)}
+          value={value == null ? null : value * display.scale}
+          disabled={frozen}
+          compact
+          onCommit={(v) =>
+            void setEffect(owner, effect, { params: { [param.key]: v / display.scale } })
+          }
+        />
+      );
+    }
     return (
       <PropField
         key={param.key}
         {...context}
+        {...bounds}
         targets={[target]}
         prop={effectProp(effect.id, param.key)}
         label={tk(`effects.params.${param.key}`)}
-        unit={display.unit}
         scale={display.scale}
-        step={display.step}
-        precision={display.precision}
-        min={(param.min ?? 0) * display.scale}
-        max={(param.max ?? 0) * display.scale}
-        defaultValue={(param.default ?? 0) * display.scale}
         keyframes={keyframes}
         compact
       />
@@ -395,6 +414,7 @@ function EffectSettings({
           {info.presets.map((preset) => (
             <PresetChip
               key={preset.id}
+              disabled={frozen}
               selected={active === preset.id}
               onClick={() => onPreset(preset.id)}
             >
@@ -430,9 +450,7 @@ function EffectSettings({
                   <ColorInput
                     value={effect.options?.[color.key] ?? color.default}
                     onCommit={(hex) =>
-                      void run("effects.history.set", [
-                        setEffect(target, effect, { options: { [color.key]: hex.slice(0, 7) } }),
-                      ])
+                      void setEffect(owner, effect, { options: { [color.key]: hex.slice(0, 7) } })
                     }
                   />
                 </label>
@@ -444,11 +462,10 @@ function EffectSettings({
                   unit=""
                   min={0}
                   defaultValue={effect.seed}
+                  disabled={frozen}
                   compact
                   onCommit={(seed) =>
-                    void run("effects.history.set", [
-                      setEffect(target, effect, { seed: Math.max(0, Math.round(seed)) }),
-                    ])
+                    void setEffect(owner, effect, { seed: Math.max(0, Math.round(seed)) })
                   }
                 />
               )}
@@ -462,10 +479,12 @@ function EffectSettings({
 
 function PresetChip({
   selected,
+  disabled,
   onClick,
   children,
 }: {
   selected: boolean;
+  disabled: boolean;
   onClick: () => void;
   children: string;
 }) {
@@ -473,8 +492,9 @@ function PresetChip({
     <button
       type="button"
       aria-pressed={selected}
+      disabled={disabled}
       onClick={onClick}
-      className={`h-field rounded-md border px-2.5 text-left text-2xs text-fg ${
+      className={`h-field rounded-md border px-2.5 text-left text-2xs text-fg disabled:opacity-50 ${
         selected
           ? "border-accent bg-accent-subtle"
           : "border-border bg-surface-raised hover:border-border-strong"

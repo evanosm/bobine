@@ -25,6 +25,13 @@ pub enum MediaError {
 
     #[error("decoding failed: {message}")]
     Decode { message: String },
+
+    /// SVG refusé (0.6-D) : trop gros, trop complexe, trop imbriqué ou illisible.
+    #[error("SVG refused ({reason}): {path:?}")]
+    SvgRefused {
+        path: PathBuf,
+        reason: crate::vector::SvgRefusal,
+    },
 }
 
 impl MediaError {

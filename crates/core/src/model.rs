@@ -29,7 +29,10 @@ use specta::Type;
 /// 6 (0.3) : ducking des pistes (`Track.ducking`), qu'une app 0.3.2 perdrait sans le dire.
 /// 7 (0.5) : objets nuls et parenté (`ClipSource::Null`, `ClipProps.parent`). SEUL passage de
 /// la 0.5 : masques et effets y ajoutent leurs champs en `serde(default)` (docs/milestones/0.5.md).
-pub const FORMAT_VERSION: u32 = 7;
+/// 8 (0.6) : formes, caméra 2D, calques d'effets (`ClipSource::Shape` / `Camera` / `Adjustment`),
+/// comportements et lien à la caméra des clips, effets de piste, médias vectoriels. SEUL passage
+/// de la 0.6 : les lots A à F ajoutent leurs champs en `serde(default)` (docs/milestones/0.6.md).
+pub const FORMAT_VERSION: u32 = 8;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.
@@ -91,6 +94,9 @@ pub struct MediaAsset {
     /// `#[serde(default)]` : un projet enregistré avant V1 se charge avec une liste vide.
     #[serde(default)]
     pub ranges: Vec<MediaRange>,
+    /// Vector image (SVG, 0.6): what the app read in the file. `null` for any other media.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector: Option<crate::svg::VectorInfo>,
 }
 
 /// What a media range means.
@@ -276,6 +282,10 @@ pub struct Track {
     /// se charge sans transition.
     #[serde(default)]
     pub transitions: Vec<Transition>,
+    /// Video tracks (0.6): effects applied to each clip of the track, after the clip's own
+    /// effects, before the track opacity. Fixed values. See `AddTrackEffect`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::clip_effects::ClipEffect>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -308,8 +318,21 @@ impl Clip {
     pub fn media(&self) -> Option<&MediaId> {
         match &self.source {
             ClipSource::Media { id } => Some(id),
-            ClipSource::Text(_) | ClipSource::Null => None,
+            ClipSource::Text(_)
+            | ClipSource::Null
+            | ClipSource::Shape(_)
+            | ClipSource::Camera
+            | ClipSource::Adjustment
+            | ClipSource::Group(_) => None,
         }
+    }
+
+    /// Vrai pour un clip qui ne dessine rien lui-même (0.5-0.6) : nul, caméra, calque d'effets.
+    pub fn draws_nothing(&self) -> bool {
+        matches!(
+            self.source,
+            ClipSource::Null | ClipSource::Camera | ClipSource::Adjustment
+        )
     }
 
     /// Vrai pour un objet nul (0.5) : invisible, il ne sert que de parent à d'autres clips.
@@ -342,6 +365,19 @@ pub enum ClipSource {
     /// A null object (0.5, see `AddNull`): never drawn nor heard. Its position, scale and
     /// rotation (keyframes included) move the clips that have it as `parent`.
     Null,
+    /// A shape (0.6, see `AddShape`; fields of `ShapeSource` next to `type`).
+    // `Box` : comme le texte, garder `Clip` petit (piège 0.5 de `imbl`).
+    Shape(Box<crate::shapes::ShapeSource>),
+    /// A 2D camera (0.6, see `AddCamera`): draws nothing, frames the video tracks below its
+    /// own. `position` = point looked at, `scale` = zoom, `rotation` = roll.
+    Camera,
+    /// An effect layer (0.6, see `AddAdjustmentLayer`): draws nothing itself, its effects
+    /// apply to the video tracks below it.
+    Adjustment,
+    /// A group (0.6, see `AddGroup`; fields of `GroupSource` next to `type`): parent of its
+    /// children, lays them out with an auto layout, draws only its background.
+    // `Box` : garder `Clip` petit (piège 0.5 de `imbl`).
+    Group(Box<crate::groups::GroupSource>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -385,6 +421,27 @@ pub struct ClipProps {
     // Omis du JSON quand la pile est vide : un projet sans effet s'écrit comme avant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<crate::clip_effects::ClipEffect>,
+    /// Behaviors (0.6): motion without keyframes (spin, float, wiggle, overshoot), added to the
+    /// clip's transform before its parents and the camera. See `AddBehavior`. Video tracks only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub behaviors: Vec<crate::behaviors::Behavior>,
+    /// How the 2D camera moves this clip (0.6): fixed to the screen or parallax depth. See
+    /// `SetCameraLink`.
+    #[serde(default, skip_serializing_if = "crate::camera::CameraLink::is_default")]
+    pub camera: crate::camera::CameraLink,
+    /// Rules of this clip in its auto layout group (0.6): order, size, out of the layout. See
+    /// `SetLayoutItem`, `ReorderLayoutItem`.
+    // `Box` : la plupart des clips n'en ont pas, `Clip` reste petit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout_item: Option<Box<crate::groups::LayoutItem>>,
+    /// One top-level layer of an SVG media (0.6, see `SetSvgLayer`): only that layer is drawn,
+    /// at its own size, centered on the clip position. `null` = the whole picture. App only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub svg_layer: Option<u32>,
+    /// Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
+    /// where its effects apply), combined in order. See `AddMask`. App only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub masks: Vec<crate::masks::Mask>,
 }
 
 impl Default for ClipProps {
@@ -402,6 +459,11 @@ impl Default for ClipProps {
             clean_voice: 0.0,
             parent: None,
             effects: Vec::new(),
+            behaviors: Vec::new(),
+            camera: Default::default(),
+            layout_item: None,
+            svg_layer: None,
+            masks: Vec::new(),
         }
     }
 }
@@ -470,6 +532,20 @@ pub struct Keyframe<T> {
     pub value: T,
     /// Interpolation from this keyframe to the next one.
     pub easing: Easing,
+    /// Spatial tangents of a `position` keyframe (0.6, set by the app): absent = straight line.
+    /// `schemars(skip)` : hors du schéma de Bob et du MCP (plafond de la requête de base).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(skip)]
+    pub tangents: Option<Tangents>,
+}
+
+/// Spatial tangents of a position keyframe (0.6): handles RELATIVE to the keyframe's point, in
+/// sequence pixels, like `BezierPoint`. `in_handle` shapes the path arriving at the keyframe,
+/// `out_handle` the path leaving it. Both zero = straight line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct Tangents {
+    pub in_handle: Vec2,
+    pub out_handle: Vec2,
 }
 
 /// Interpolation curve between two keyframes.
@@ -578,6 +654,43 @@ pub enum PropPath {
         effect: crate::ids::EffectId,
         param: String,
     },
+    /// Shape clips (0.6): Vec2 `{x: width, y: height}` of a rectangle or an ellipse, pixels.
+    ShapeSize,
+    /// Rectangle shapes: number, corner radius in pixels.
+    CornerRadius,
+    /// Polygon and star shapes: number, outer radius in pixels.
+    ShapeRadius,
+    /// Star shapes: number, inner radius in pixels.
+    InnerRadius,
+    /// Free path shapes: the Bézier path itself. Set or keyframe it with `SetShapePath` (not
+    /// `SetClipProp` / `SetKeyframe`); the other keyframe commands work as usual.
+    ShapePath,
+    /// Shapes with an outline: number, width in pixels.
+    StrokeWidth,
+    /// Shapes: number in [0, 1], start of the drawn part of the outline.
+    TrimStart,
+    /// Shapes: number in [0, 1], end of the drawn part (0 → 1 "draws" the shape).
+    TrimEnd,
+    /// Shapes: number, shift of the drawn part, in turns.
+    TrimOffset,
+    /// A parameter of a behavior of the clip (0.6): `{behavior: {behavior: "b1", param:
+    /// "speed"}}`. Numbers, bounded by the behavior (see `AddBehavior`).
+    Behavior {
+        behavior: crate::ids::BehaviorId,
+        param: String,
+    },
+    /// Auto layout groups (0.6): number, space between children, pixels.
+    LayoutGap,
+    /// Auto layout groups: number, padding of one side, pixels: `{layout_padding: {side: "top"}}`.
+    LayoutPadding { side: crate::groups::PaddingSide },
+    /// Groups with a background: number, corner radius, pixels.
+    GroupCornerRadius,
+    /// A setting of a mask of the clip (0.6): `{mask: {mask: "m1", param: "feather"}}`. Numbers:
+    /// `feather` (px), `opacity` (0 to 1), `expansion` (px). `path`: set with `SetMaskPath`.
+    Mask {
+        mask: crate::ids::MaskId,
+        param: crate::masks::MaskParam,
+    },
 }
 
 /// Value for a property: a number or a 2D vector, depending on the `PropPath`.
@@ -606,6 +719,7 @@ impl Project {
             ducking: Default::default(),
             clips: Vector::new(),
             transitions: Vec::new(),
+            effects: Vec::new(),
         };
         let first = Sequence {
             id: sequence.clone(),

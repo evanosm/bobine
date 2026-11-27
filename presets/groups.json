@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "button",
+      "lines": [{ "text": "button", "size": 44, "weight": 700, "delay": 0 }],
+      "layout": { "padding": { "h": 40, "v": 20 } },
+      "background": { "color": "#E5484D", "radius": 16 }
+    },
+    {
+      "id": "tag",
+      "lines": [{ "text": "tag", "size": 30, "weight": 600, "delay": 0 }],
+      "layout": { "padding": { "h": 22, "v": 8 } },
+      "background": { "color": "#1F1F1FCC", "radius": 40 }
+    },
+    {
+      "id": "bullets",
+      "lines": [
+        { "text": "bullet1", "size": 48, "weight": 500, "delay": 0 },
+        { "text": "bullet2", "size": 48, "weight": 500, "delay": 0.5 },
+        { "text": "bullet3", "size": 48, "weight": 500, "delay": 1 }
+      ],
+      "layout": { "direction": "column", "align_cross": "start", "gap": 18 },
+      "background": null
+    },
+    {
+      "id": "lowerThird",
+      "lines": [
+        { "text": "name", "size": 52, "weight": 700, "delay": 0 },
+        { "text": "role", "size": 32, "weight": 400, "delay": 0 }
+      ],
+      "layout": { "direction": "column", "align_cross": "start", "gap": 6, "padding": { "h": 32, "v": 20 } },
+      "background": { "color": "#111111E6", "radius": 8 }
+    }
+  ]
+}

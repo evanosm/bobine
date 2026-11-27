@@ -13,6 +13,7 @@ import { createStore, useStore } from "../lib/store";
 import { secondsToFlicks } from "../time";
 import { type AnyKey, animatedProps, keysOf } from "./animation";
 import { run } from "./dispatch";
+import { layoutOrder } from "./groups";
 import { playheadStore } from "./playhead";
 import { sameProp } from "./props";
 import { activeSequence, projectStore } from "./useProject";
@@ -154,7 +155,20 @@ export function nudgeKeyframes(frames: number): void {
 }
 
 /**
- * Étire ou resserre autour de `pivot` (secondes de la séquence) par `num / den`. Les nouveaux
+ * Écart au pivot après un étirement par `num / den`, arrondi au flick le plus proche EXACTEMENT
+ * comme `scale_keyframes` (Rust, i128) : en entiers, sinon la sélection perdait une keyframe
+ * décalée d'un flick (pur, testé).
+ */
+export function scaledOffset(from: number, num: number, den: number): number {
+  const top = BigInt(from) * BigInt(num) * 2n + BigInt(den);
+  const bottom = BigInt(den) * 2n;
+  // Division euclidienne (vers −∞ pour un diviseur positif), comme `div_euclid`.
+  const q = top / bottom;
+  return Number(top % bottom < 0n ? q - 1n : q);
+}
+
+/**
+ * Étire ou resserre autour de `pivot` (flicks de la séquence) par `num / den`. Les nouveaux
  * instants (calculés comme dans `scale_keyframes`) gardent la sélection.
  */
 export async function scaleKeyframes(
@@ -165,17 +179,16 @@ export async function scaleKeyframes(
 ): Promise<void> {
   const { seq } = current();
   if (refs.length === 0 || num <= 0 || den <= 0 || num === den) return;
-  const pivotFlicks = secondsToFlicks(pivot);
   const ok = await run(
     "history.scaleKeyframes",
-    [{ type: "ScaleKeyframes", keys: refs, pivot: pivotFlicks, num, den }],
+    [{ type: "ScaleKeyframes", keys: refs, pivot, num, den }],
     { count: refs.length, percent: Math.round((num / den) * 100) },
   );
   if (!ok) return;
   selectKeyframes(
     shifted(refs, (r) => {
       const start = findClip(seq, r.clip)?.timeline_start ?? 0;
-      return pivotFlicks + Math.round(((start + r.time - pivotFlicks) * num) / den) - start;
+      return pivot + scaledOffset(start + r.time - pivot, num, den) - start;
     }),
   );
 }
@@ -201,16 +214,30 @@ export function copySelectedKeyframes(): void {
   if (refs.length > 0) keyframeClipboard.set(copyKeyframes(seq, refs));
 }
 
+/**
+ * Instant de collage (relatif au clip) : la tête de lecture, reculée si besoin pour que toutes
+ * les keyframes copiées tiennent dans le clip (avant la 0.6-A, un collage près de la fin était
+ * refusé par le moteur). `null` si la copie est plus longue que le clip (pur, testé).
+ */
+export function pasteTime(
+  copied: CopiedKeyframe[],
+  duration: number,
+  local: number,
+): number | null {
+  const span = Math.max(0, ...copied.map((k) => k.offset));
+  if (span > duration) return null;
+  return Math.min(Math.max(0, local), duration - span);
+}
+
 /** Colle à la tête de lecture, sur le premier clip sélectionné (temps relatifs gardés). */
 export async function pasteKeyframes(clipId: string): Promise<void> {
   const copied = keyframeClipboard.get();
   const seq = activeSequence(projectStore.get().project);
   const clip = findClip(seq, clipId);
   if (!copied || copied.length === 0 || !clip) return;
-  const at = Math.min(
-    Math.max(0, secondsToFlicks(playheadStore.get().seconds) - clip.timeline_start),
-    clip.duration,
-  );
+  const local = secondsToFlicks(playheadStore.get().seconds) - clip.timeline_start;
+  // Trop longue pour le clip : le moteur refuse et dit pourquoi.
+  const at = pasteTime(copied, clip.duration, local) ?? 0;
   const ok = await run(
     "history.pasteKeyframes",
     [{ type: "PasteKeyframes", clip: clip.id, at, keys: copied }],
@@ -280,4 +307,53 @@ export function hiddenKeyframes(clip: Clip): { before: boolean; after: boolean }
     }
   }
   return { before, after };
+}
+
+/**
+ * Ordre d'une cascade (0.6-A) : les clips choisis qui sont animés, du premier au dernier dans
+ * le temps, puis de la piste du haut à celle du bas (pur, testé) ; un groupe rangé : ses enfants dans l'ordre de la mise en page.
+ */
+export function staggerOrder(sequence: Sequence | null, ids: string[]): string[] {
+  // Groupe rangé choisi (0.6-G) : ses enfants animés, dans l'ordre de la mise en page.
+  const groups = sequence
+    ? ids
+        .map((id) => findClip(sequence, id))
+        .filter((c) => c?.source.type === "group" && c.source.layout)
+    : [];
+  if (sequence && groups.length > 0) {
+    return groups.flatMap((g) =>
+      layoutOrder(sequence, g?.id ?? "")
+        .filter((c) => animatedProps(c).length > 0)
+        .map((c) => c.id),
+    );
+  }
+  const placed = (sequence?.tracks ?? []).flatMap((track, row) =>
+    track.clips
+      .filter((c) => ids.includes(c.id) && animatedProps(c).length > 0)
+      .map((c) => ({ id: c.id, start: c.timeline_start, row })),
+  );
+  return placed.sort((a, b) => a.start - b.start || a.row - b.row).map((c) => c.id);
+}
+
+/** Pas d'une cascade en flicks : `seconds` ramené à un nombre entier d'images (une au moins). */
+export function staggerStep(seconds: number, fps: { num: number; den: number }): number {
+  const frame = (705_600_000 * fps.den) / fps.num;
+  const frames = Math.max(1, Math.round(seconds / (frame / 705_600_000)));
+  return Math.round(frames * frame);
+}
+
+/** Cascade : chaque clip animé choisi démarre un pas après le précédent (une transaction). */
+export async function staggerClips(ids: string[], seconds: number): Promise<void> {
+  const seq = activeSequence(projectStore.get().project);
+  const clips = staggerOrder(seq, ids);
+  if (!seq || clips.length < 2) return;
+  const ok = await run(
+    "history.staggerKeyframes",
+    [{ type: "StaggerKeyframes", clips, step: staggerStep(seconds, seq.fps) }],
+    { count: clips.length },
+  );
+  if (ok)
+    keyframeSelectionStore.set((list) =>
+      existingRefs(activeSequence(projectStore.get().project), list),
+    );
 }

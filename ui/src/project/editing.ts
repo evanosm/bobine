@@ -22,6 +22,7 @@ import {
 } from "../state/selection";
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../time";
 import { run } from "./dispatch";
+import { descendantIds } from "./groups";
 import {
   allClips,
   editableIds,
@@ -254,7 +255,12 @@ export function removeRange(start: number, end: number, ripple: boolean): void {
 function snapshotSelection(seq: Sequence): ClipboardGroup[] {
   const trackOf = (id: string) => seq.tracks.find((t) => t.clips.some((c) => c.id === id));
   return onePerLinkGroup(seq, editableIds(seq, selectionStore.get().clips)).flatMap((main) => {
-    const ids = [main, ...linkGroup(seq, main).filter((id) => id !== main)];
+    // Un groupe (0.6-G) est copié avec ses enfants, dans la même commande : le core rattache
+    // les copies des enfants à la copie du groupe (`remap_parent`).
+    const members = [main, ...descendantIds(seq, main)];
+    const ids = [
+      ...new Set(members.flatMap((m) => [m, ...linkGroup(seq, m).filter((id) => id !== m)])),
+    ];
     const group = ids.flatMap((id) => {
       const track = trackOf(id);
       const clip = track?.clips.find((c) => c.id === id);

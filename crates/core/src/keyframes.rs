@@ -38,6 +38,8 @@ pub const ANIMATABLE: [PropPath; 7] = [
 pub(crate) enum AnimMut<'a> {
     Number(&'a mut Animatable<f32>),
     Vec2(&'a mut Animatable<Vec2>),
+    /// Un tracé de Bézier animé en entier (0.6, `PropPath::ShapePath`).
+    Path(&'a mut Animatable<crate::path::BezierPath>),
 }
 
 pub(crate) fn anim_mut<'a>(clip: &'a mut Clip, prop: &PropPath) -> Option<AnimMut<'a>> {
@@ -78,6 +80,32 @@ pub(crate) fn anim_mut<'a>(clip: &'a mut Clip, prop: &PropPath) -> Option<AnimMu
                 .entry(param.clone())
                 .or_insert(Animatable::Static(default));
             Some(AnimMut::Number(anim))
+        }
+        // Paramètre d'un comportement (0.6), créé à sa valeur par défaut s'il manquait.
+        PropPath::Behavior { behavior, param } => {
+            crate::behaviors::anim_mut(clip, behavior, param).map(AnimMut::Number)
+        }
+        // Réglages et tracé d'un masque (0.6).
+        PropPath::Mask { mask, param } => crate::masks::anim_mut(clip, mask, *param),
+        // Propriétés d'une forme (0.6) : taille, rayons, tracé, contour, trim path.
+        PropPath::ShapeSize
+        | PropPath::CornerRadius
+        | PropPath::ShapeRadius
+        | PropPath::InnerRadius
+        | PropPath::ShapePath
+        | PropPath::StrokeWidth
+        | PropPath::TrimStart
+        | PropPath::TrimEnd
+        | PropPath::TrimOffset => match &mut clip.source {
+            ClipSource::Shape(shape) => crate::shapes::anim_mut(shape, prop),
+            _ => None,
+        },
+        // Groupes (0.6-G) : écart, marges, rayon du fond.
+        PropPath::LayoutGap | PropPath::LayoutPadding { .. } | PropPath::GroupCornerRadius => {
+            match &mut clip.source {
+                ClipSource::Group(group) => crate::groups::anim_mut(group, prop),
+                _ => None,
+            }
         }
     }
 }
@@ -141,6 +169,7 @@ fn on_group(
     g: &Group,
     on_number: impl FnOnce(&mut Animatable<f32>, Flicks) -> Result<(), CommandError>,
     on_vec2: impl FnOnce(&mut Animatable<Vec2>, Flicks) -> Result<(), CommandError>,
+    on_path: impl FnOnce(&mut Animatable<crate::path::BezierPath>, Flicks) -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
     check_prop_applies(seq, &g.clip, &g.prop)?;
     let mut result = Ok(());
@@ -149,6 +178,7 @@ fn on_group(
         result = match anim_mut(clip, &g.prop) {
             Some(AnimMut::Number(anim)) => on_number(anim, duration),
             Some(AnimMut::Vec2(anim)) => on_vec2(anim, duration),
+            Some(AnimMut::Path(anim)) => on_path(anim, duration),
             None => Err(CommandError::NotAnimatable {
                 prop: g.prop.clone(),
             }),
@@ -175,6 +205,7 @@ pub(crate) fn set_keyframe_easing(
             &g,
             |anim, _| set_easing(anim, &g, c.easing),
             |anim, _| set_easing(anim, &g, c.easing),
+            |anim, _| set_easing(anim, &g, c.easing),
         )?;
     }
     Ok(())
@@ -191,6 +222,55 @@ fn set_easing<T>(anim: &mut Animatable<T>, g: &Group, easing: Easing) -> Result<
 }
 
 // ---------------------------------------------------------------------------------------
+// Tangentes spatiales de la position (0.6)
+// ---------------------------------------------------------------------------------------
+
+/// Plus grande poignée acceptée, en pixels de séquence (bien au-delà de tout cadre 8K).
+pub const MAX_TANGENT: f32 = 100_000.0;
+
+/// Décrit pourquoi des tangentes sont invalides (`None` si elles sont valides).
+pub fn tangents_problem(t: Tangents) -> Option<&'static str> {
+    let values = [t.in_handle.x, t.in_handle.y, t.out_handle.x, t.out_handle.y];
+    if !values.iter().all(|v| v.is_finite()) {
+        Some("tangents must be finite numbers")
+    } else if values.iter().any(|v| v.abs() > MAX_TANGENT) {
+        Some("tangents must stay within 100000 px")
+    } else {
+        None
+    }
+}
+
+/// Pose (ou retire, `None`) les tangentes de la keyframe de position à `time`. Des poignées
+/// nulles valent une ligne droite : elles ne sont pas gardées.
+pub(crate) fn set_keyframe_tangents(
+    project: &mut Project,
+    c: &SetKeyframeTangents,
+) -> Result<(), CommandError> {
+    if let Some(problem) = c.tangents.and_then(tangents_problem) {
+        return Err(CommandError::out_of_range("tangents", problem));
+    }
+    let tangents = c.tangents.filter(|t| *t != Tangents::default());
+    let seq = active_mut(project)?;
+    check_prop_applies(seq, &c.clip, &PropPath::Position)?;
+    let mut found = false;
+    update_clip(seq, &c.clip, |clip| {
+        if let Animatable::Keyframed(keys) = &mut clip.props.transform.position
+            && let Some(key) = keys.iter_mut().find(|k| k.time == c.time)
+        {
+            key.tangents = tangents;
+            found = true;
+        }
+    })?;
+    if !found {
+        return Err(CommandError::KeyframeNotFound {
+            clip: c.clip.clone(),
+            prop: PropPath::Position,
+            time: c.time,
+        });
+    }
+    Ok(())
+}
+// ---------------------------------------------------------------------------------------
 // Déplacer, étirer, inverser : tous changent les instants d'une sélection
 // ---------------------------------------------------------------------------------------
 
@@ -201,6 +281,7 @@ pub(crate) fn move_keyframes(project: &mut Project, c: &MoveKeyframes) -> Result
         on_group(
             seq,
             &g,
+            |anim, d| retime(anim, &g, map, d),
             |anim, d| retime(anim, &g, map, d),
             |anim, d| retime(anim, &g, map, d),
         )?;
@@ -233,6 +314,7 @@ pub(crate) fn scale_keyframes(
             &g,
             |anim, d| retime(anim, &g, map, d),
             |anim, d| retime(anim, &g, map, d),
+            |anim, d| retime(anim, &g, map, d),
         )?;
     }
     Ok(())
@@ -249,15 +331,84 @@ pub(crate) fn reverse_keyframes(
             &g,
             |anim, _| reverse(anim, &g),
             |anim, _| reverse(anim, &g),
+            |anim, _| reverse(anim, &g),
         )?;
     }
     Ok(())
 }
 
+/// Cascade (0.6-A) : toutes les keyframes du n-ième clip cité (à partir de 0) avancent de
+/// n × `step`. Un clip cité deux fois, ou une keyframe qui sortirait de son clip : refus.
+pub(crate) fn stagger_keyframes(
+    project: &mut Project,
+    c: &StaggerKeyframes,
+) -> Result<(), CommandError> {
+    if c.clips.len() < 2 {
+        return Err(CommandError::out_of_range("clips", "at least two clips"));
+    }
+    let seq = active_mut(project)?;
+    for (index, id) in c.clips.iter().enumerate() {
+        if c.clips[..index].contains(id) {
+            return Err(CommandError::out_of_range(
+                "clips",
+                format!("clip {id} is listed twice"),
+            ));
+        }
+        // `checked_mul` : `None` si le produit dépasse un i64 (pas de débordement silencieux).
+        let delta = i64::try_from(index)
+            .ok()
+            .and_then(|n| c.step.0.checked_mul(n))
+            .map(Flicks)
+            .ok_or_else(|| CommandError::out_of_range("step", "too large"))?;
+        let props = animatable_props(clip(seq, id)?);
+        if delta == Flicks::ZERO {
+            continue;
+        }
+        let mut result = Ok(());
+        update_clip(seq, id, |clip| {
+            let duration = clip.duration;
+            for prop in &props {
+                let shifted = match anim_mut(clip, prop) {
+                    Some(AnimMut::Number(anim)) => shift_within(anim, delta, duration),
+                    Some(AnimMut::Vec2(anim)) => shift_within(anim, delta, duration),
+                    Some(AnimMut::Path(anim)) => shift_within(anim, delta, duration),
+                    None => true,
+                };
+                if !shifted {
+                    result = Err(CommandError::out_of_range(
+                        "step",
+                        format!("clip {}: keyframes must stay within the clip", clip.id),
+                    ));
+                    return;
+                }
+            }
+        })?;
+        result?;
+    }
+    Ok(())
+}
+
+/// Décale toutes les keyframes de `delta` si elles restent dans [0, `duration`] ; sinon ne
+/// touche à rien et renvoie `false`.
+fn shift_within<T>(anim: &mut Animatable<T>, delta: Flicks, duration: Flicks) -> bool {
+    let Animatable::Keyframed(keys) = anim else {
+        return true;
+    };
+    let fits = keys
+        .iter()
+        .all(|k| k.time + delta >= Flicks::ZERO && k.time + delta <= duration);
+    if fits {
+        for key in keys.iter_mut() {
+            key.time = key.time + delta;
+        }
+    }
+    fits
+}
+
 /// Change l'instant de chaque keyframe du groupe par `map`. Un keyframe déplacé remplace un
 /// keyframe NON déplacé au même instant ; deux keyframes déplacés au même instant, ou hors du
 /// clip, sont refusés.
-fn retime<T: Copy>(
+fn retime<T: Clone>(
     anim: &mut Animatable<T>,
     g: &Group,
     map: impl Fn(Flicks) -> Flicks,
@@ -299,7 +450,7 @@ fn retime<T: Copy>(
 
 /// Miroir des keyframes du groupe entre le premier et le dernier d'entre eux. Le segment qui
 /// allait de A à B va maintenant de B' à A' : son easing est porté par B' et joué à l'envers.
-fn reverse<T: Copy>(anim: &mut Animatable<T>, g: &Group) -> Result<(), CommandError> {
+fn reverse<T: Clone>(anim: &mut Animatable<T>, g: &Group) -> Result<(), CommandError> {
     check_exist(anim, g)?;
     let Animatable::Keyframed(keys) = anim else {
         return Ok(());
@@ -325,6 +476,11 @@ fn reverse<T: Copy>(anim: &mut Animatable<T>, g: &Group) -> Result<(), CommandEr
         } else {
             last_out
         };
+        // Le chemin se parcourt à l'envers : entrée et sortie des tangentes s'échangent.
+        key.tangents = key.tangents.map(|t| Tangents {
+            in_handle: t.out_handle,
+            out_handle: t.in_handle,
+        });
     }
     let times: Vec<Flicks> = selected.iter().map(|k| k.time).collect();
     // Les instants sont les mêmes qu'avant (miroir dans [first, last]) : on remplace seulement
@@ -419,6 +575,7 @@ pub(crate) fn clear_animation(
             match anim_mut(clip, prop) {
                 Some(AnimMut::Number(anim)) => freeze(anim, at),
                 Some(AnimMut::Vec2(anim)) => freeze(anim, at),
+                Some(AnimMut::Path(anim)) => freeze(anim, at),
                 None => {}
             }
         }
@@ -463,8 +620,22 @@ pub(crate) fn easings_problem(clip: &Clip) -> Option<&'static str> {
                     })
                 })
                 .or_else(|| text.path.as_ref().and_then(|p| first(&p.offset))),
+            ClipSource::Shape(shape) => shape.easing_problem(),
+            ClipSource::Group(group) => group.easing_problem(),
             _ => None,
         })
+}
+
+/// L'animation d'une propriété en JSON (constante ou keyframes), `None` si le clip ne l'a pas.
+/// Lecture seule, pour les requêtes de Bob et du MCP (0.6 : formes, comportements).
+pub fn anim_json(clip: &Clip, prop: &PropPath) -> Option<serde_json::Value> {
+    let mut copy = clip.clone();
+    let value = match anim_mut(&mut copy, prop)? {
+        AnimMut::Number(anim) => serde_json::to_value(&*anim),
+        AnimMut::Vec2(anim) => serde_json::to_value(&*anim),
+        AnimMut::Path(anim) => serde_json::to_value(&*anim),
+    };
+    value.ok()
 }
 
 /// Toutes les propriétés animables d'un clip : celles d'`ANIMATABLE` et chaque paramètre de
@@ -491,6 +662,22 @@ pub fn animatable_props(clip: &Clip) -> Vec<PropPath> {
                 param: param.clone(),
             });
         }
+    }
+    // Comportements et forme (0.6).
+    for behavior in &clip.props.behaviors {
+        for param in behavior.kind.param_keys() {
+            props.push(PropPath::Behavior {
+                behavior: behavior.id.clone(),
+                param: param.to_owned(),
+            });
+        }
+    }
+    if let ClipSource::Shape(shape) = &clip.source {
+        props.extend(crate::shapes::animatable_props(shape));
+    }
+    props.extend(crate::masks::animatable_props(clip));
+    if let ClipSource::Group(group) = &clip.source {
+        props.extend(crate::groups::animatable_props(group));
     }
     props
 }

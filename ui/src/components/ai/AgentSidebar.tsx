@@ -11,6 +11,7 @@ import { renewDate } from "../account/Usage";
 import { Button, IconButton } from "../ui/Button";
 import {
   AttachIcon,
+  BobIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -18,7 +19,6 @@ import {
   MicIcon,
   MoreIcon,
   NewChatIcon,
-  SparklesIcon,
   StopIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
@@ -71,13 +71,17 @@ export function AgentDock() {
             {...panelMotion}
             // Il sort de la pastille, en bas à droite.
             style={{ transformOrigin: "bottom right" }}
-            className="absolute top-2 right-2 bottom-2 z-40 flex w-sidebar max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-(--radius-panel) bg-surface shadow-[var(--shadow-float)]"
+            className="absolute top-2 right-2 bottom-2 z-40 flex w-sidebar max-w-[calc(100%-1rem)] flex-col overflow-hidden rounded-xl bg-surface shadow-[var(--shadow-float)]"
           >
             <AgentPanel view={view} act={runAgentAction} />
           </m.div>
         )}
       </AnimatePresence>
-      <AnimatePresence initial={false}>{!open && <AgentPill view={view} />}</AnimatePresence>
+      {/* Scène : la pilule sous l'image (`BobPill`) est l'entrée ; la pastille ne sert plus qu'à
+        ramener la fenêtre détachée. */}
+      <AnimatePresence initial={false}>
+        {!open && view.detached && <AgentPill view={view} />}
+      </AnimatePresence>
     </>
   );
 }
@@ -89,7 +93,7 @@ export function AgentDock() {
 function AgentPill({ view }: { view: AgentView }) {
   const { t } = useTranslation();
   const label = view.detached ? t("agentSidebar.detachedHint") : t("agentSidebar.expand");
-  const motion = useSlideMotion({ scale: 0.96, spring: "snappy" });
+  const motion = useSlideMotion({ scale: 0.96 });
   return (
     <m.div
       key="agent-pill"
@@ -246,7 +250,7 @@ const Message = memo(function Message({
       )}
       {message.proposal && (
         <p className="flex items-center gap-1 text-2xs text-fg-muted">
-          <SparklesIcon size={11} aria-hidden />
+          <BobIcon size={11} aria-hidden />
           <span className="truncate">{message.proposal.label}</span>
           <span>· {t(`agentSidebar.proposalStatus.${message.proposal.status}`)}</span>
           {onUndo && message.proposal.status === "applied" && (
@@ -845,7 +849,7 @@ export function AgentPanel({
                 <span className="inline-flex">
                   <Button
                     variant={text.trim() && canSend ? "primary" : "secondary"}
-                    icon={SparklesIcon}
+                    icon={BobIcon}
                     disabled={!text.trim() || !canSend}
                     onClick={() => send()}
                   >

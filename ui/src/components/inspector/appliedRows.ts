@@ -211,7 +211,8 @@ function pendingRows(sources: RowSource[], options: RowOptions, rows: AppliedRow
 export function pinAccepted(kind: PinKind, source: RowSource): boolean {
   switch (kind) {
     case "fade":
-      return true;
+      // Une caméra (0.6-C) n'a pas d'image à fondre.
+      return source.clip.source.type !== "camera";
     case "speed":
       return source.clip.source.type === "media";
   }

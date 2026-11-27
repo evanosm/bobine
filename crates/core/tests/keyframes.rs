@@ -405,3 +405,252 @@ fn a_project_with_a_spring_saves_and_reloads() {
     save_project(&path, e.project()).unwrap();
     assert_eq!(&load_project(&path).unwrap(), e.project());
 }
+
+/// Trois logos de 5 s côte à côte, chacun avec un zoom à 0 s et 1 s.
+fn three_zooms() -> Editor {
+    let mut e = editor();
+    e.dispatch(&tx(vec![
+        add_clip("a", LOGO, VIDEO_TRACK, s(0)),
+        add_clip("b", LOGO, VIDEO_TRACK, s(5)),
+        add_clip("c", LOGO, VIDEO_TRACK, s(10)),
+    ]))
+    .unwrap();
+    let mut keys = Vec::new();
+    for id in ["a", "b", "c"] {
+        keys.push(set_key(id, PropPath::Scale, s(0), 0.0, None));
+        keys.push(set_key(id, PropPath::Scale, s(1), 1.0, None));
+    }
+    e.dispatch(&tx(keys)).unwrap();
+    e
+}
+
+#[test]
+fn a_stagger_delays_each_clip_one_more_step_and_undoes_in_one_step() {
+    let mut e = three_zooms();
+    let before = e.project().clone();
+    e.dispatch(&tx(vec![Command::StaggerKeyframes(StaggerKeyframes {
+        clips: vec![ClipId::new("a"), ClipId::new("b"), ClipId::new("c")],
+        step: frames(6),
+    })]))
+    .unwrap();
+    assert_eq!(keys_of(&e, "a")[0].time, Flicks::ZERO);
+    assert_eq!(keys_of(&e, "b")[0].time, frames(6));
+    assert_eq!(keys_of(&e, "c")[0].time, frames(12));
+    assert_eq!(keys_of(&e, "c")[1].time, s(1) + frames(12));
+    e.undo().unwrap();
+    assert_eq!(e.project(), &before);
+}
+
+#[test]
+fn a_stagger_that_would_push_keyframes_out_of_a_clip_is_refused() {
+    let mut e = three_zooms();
+    let before = e.project().clone();
+    let result = e.dispatch(&tx(vec![Command::StaggerKeyframes(StaggerKeyframes {
+        clips: vec![ClipId::new("a"), ClipId::new("b"), ClipId::new("c")],
+        step: s(3),
+    })]));
+    assert!(matches!(result, Err(CommandError::OutOfRange { .. })));
+    assert_eq!(e.project(), &before);
+}
+
+#[test]
+fn a_stagger_lists_each_clip_once() {
+    let mut e = three_zooms();
+    let result = e.dispatch(&tx(vec![Command::StaggerKeyframes(StaggerKeyframes {
+        clips: vec![ClipId::new("a"), ClipId::new("b"), ClipId::new("a")],
+        step: frames(2),
+    })]));
+    assert!(result.is_err());
+}
+
+// --- Tangentes spatiales de la position (0.6) ---------------------------------------------
+
+fn set_pos(time: Flicks, x: f32, y: f32) -> Command {
+    Command::SetKeyframe(SetKeyframe {
+        clip: ClipId::new("c1"),
+        prop: PropPath::Position,
+        time,
+        value: PropValue::Vec2(Vec2 { x, y }),
+        easing: Some(Easing::Linear),
+    })
+}
+
+fn set_tangents(time: Flicks, tangents: Option<Tangents>) -> Command {
+    Command::SetKeyframeTangents(SetKeyframeTangents {
+        clip: ClipId::new("c1"),
+        time,
+        tangents,
+    })
+}
+
+fn out_right() -> Tangents {
+    Tangents {
+        in_handle: Vec2 { x: -60.0, y: 0.0 },
+        out_handle: Vec2 { x: 60.0, y: 0.0 },
+    }
+}
+
+fn in_from_top() -> Tangents {
+    Tangents {
+        in_handle: Vec2 { x: 0.0, y: -60.0 },
+        out_handle: Vec2 { x: 0.0, y: 60.0 },
+    }
+}
+
+/// La position va de (0, 0) à 1 s vers (100, 100) à 3 s, en courbe (segment de référence de
+/// `spatial.rs` et `spatial.test.ts`), easing linéaire.
+fn curved_move() -> Editor {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        set_pos(s(1), 0.0, 0.0),
+        set_pos(s(3), 100.0, 100.0),
+    ]))
+    .unwrap();
+    e.dispatch(&tx(vec![
+        set_tangents(s(1), Some(out_right())),
+        set_tangents(s(3), Some(in_from_top())),
+    ]))
+    .unwrap();
+    e
+}
+
+fn position_keys(e: &Editor, id: &str) -> Vec<Keyframe<Vec2>> {
+    match &clip(e, id).props.transform.position {
+        Animatable::Keyframed(keys) => keys.clone(),
+        Animatable::Static(_) => vec![],
+    }
+}
+
+fn rendered_position(e: &Editor, at: Flicks) -> Vec2 {
+    let seq = e.project().active().unwrap();
+    video_layers_at(seq, at)
+        .into_iter()
+        .find(|l| l.clip.0 == "c1")
+        .unwrap()
+        .position
+}
+
+#[test]
+fn position_tangents_curve_the_rendered_path_and_undo_in_one_step() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        set_pos(s(1), 0.0, 0.0),
+        set_pos(s(3), 100.0, 100.0),
+    ]))
+    .unwrap();
+    let straight = rendered_position(&e, s(2));
+    assert!((straight.x - 50.0).abs() < 0.01 && (straight.y - 50.0).abs() < 0.01);
+    e.dispatch(&tx(vec![
+        set_tangents(s(1), Some(out_right())),
+        set_tangents(s(3), Some(in_from_top())),
+    ]))
+    .unwrap();
+    // À mi-temps, linéaire : mi-chemin le long de la COURBE (point de référence 72,5 ; 27,5).
+    let curved = rendered_position(&e, s(2));
+    assert!((curved.x - 72.5).abs() < 0.01 && (curved.y - 27.5).abs() < 0.01);
+    e.undo().unwrap();
+    assert_eq!(rendered_position(&e, s(2)), straight);
+}
+
+#[test]
+fn moving_a_keyframe_point_keeps_its_tangents() {
+    let mut e = curved_move();
+    e.dispatch(&tx(vec![Command::SetKeyframe(SetKeyframe {
+        clip: ClipId::new("c1"),
+        prop: PropPath::Position,
+        time: s(3),
+        value: PropValue::Vec2(Vec2 { x: 120.0, y: 90.0 }),
+        easing: None,
+    })]))
+    .unwrap();
+    assert_eq!(position_keys(&e, "c1")[1].tangents, Some(in_from_top()));
+}
+
+#[test]
+fn zero_tangents_go_back_to_a_straight_line_and_store_nothing() {
+    let mut e = curved_move();
+    e.dispatch(&tx(vec![
+        set_tangents(s(1), Some(Tangents::default())),
+        set_tangents(s(3), None),
+    ]))
+    .unwrap();
+    assert!(position_keys(&e, "c1").iter().all(|k| k.tangents.is_none()));
+}
+
+#[test]
+fn tangents_on_a_missing_keyframe_or_out_of_bounds_are_refused() {
+    let mut e = curved_move();
+    let before = e.project().clone();
+    let missing = e.dispatch(&tx(vec![set_tangents(s(2), Some(out_right()))]));
+    assert!(matches!(
+        missing,
+        Err(CommandError::KeyframeNotFound { .. })
+    ));
+    let huge = Tangents {
+        in_handle: Vec2::ZERO,
+        out_handle: Vec2 { x: 1e9, y: 0.0 },
+    };
+    assert!(
+        e.dispatch(&tx(vec![set_tangents(s(1), Some(huge))]))
+            .is_err()
+    );
+    assert_eq!(e.project(), &before);
+}
+
+#[test]
+fn cutting_a_curved_move_keeps_the_same_path_on_both_halves() {
+    let mut e = curved_move();
+    let before: Vec<Vec2> = [1500, 2000, 2500]
+        .iter()
+        .map(|ms| rendered_position(&e, Flicks(s(1).0 * ms / 1000)))
+        .collect();
+    e.dispatch(&tx(vec![Command::SplitClip(SplitClip {
+        clip: ClipId::new("c1"),
+        at: s(2),
+        new_id: ClipId::new("r"),
+    })]))
+    .unwrap();
+    let seq = e.project().active().unwrap();
+    for (ms, expected) in [1500, 2000, 2500].iter().zip(before) {
+        let at = Flicks(s(1).0 * ms / 1000);
+        let layer = video_layers_at(seq, at).into_iter().next().unwrap();
+        assert!(
+            (layer.position.x - expected.x).abs() < 0.3
+                && (layer.position.y - expected.y).abs() < 0.3,
+            "{ms} ms : {:?} au lieu de {expected:?}",
+            layer.position
+        );
+    }
+}
+
+#[test]
+fn reversing_a_curved_move_runs_the_same_path_backwards() {
+    let mut e = curved_move();
+    let at_quarter = rendered_position(&e, Flicks(s(1).0 * 3 / 2));
+    e.dispatch(&tx(vec![Command::ReverseKeyframes(ReverseKeyframes {
+        keys: vec![
+            key("c1", PropPath::Position, s(1)),
+            key("c1", PropPath::Position, s(3)),
+        ],
+    })]))
+    .unwrap();
+    // Au trois quarts du chemin inversé : le point du premier quart d'avant.
+    let mirrored = rendered_position(&e, Flicks(s(1).0 * 5 / 2));
+    assert!((mirrored.x - at_quarter.x).abs() < 0.3 && (mirrored.y - at_quarter.y).abs() < 0.3);
+}
+
+#[test]
+fn a_project_without_tangents_saves_without_the_field_and_one_with_them_reloads() {
+    let plain = zoomed();
+    let json = serde_json::to_string(plain.project()).unwrap();
+    assert!(!json.contains("tangents"));
+    let e = curved_move();
+    let dir = std::env::temp_dir()
+        .join("editor-core-tests")
+        .join("0.6-tangents");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("project.json");
+    save_project(&path, e.project()).unwrap();
+    assert_eq!(&load_project(&path).unwrap(), e.project());
+}

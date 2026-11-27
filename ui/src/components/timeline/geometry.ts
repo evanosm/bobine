@@ -666,3 +666,70 @@ export function edgeScrollSpeed(x: number, width: number): number {
   else if (x > width - EDGE_SCROLL_ZONE) depth = x - (width - EDGE_SCROLL_ZONE);
   return Math.max(-EDGE_SCROLL_MAX, Math.min(EDGE_SCROLL_MAX, depth * 0.4));
 }
+
+// ---------------------------------------------------------------------------------------
+// Icône de groupe d'un enfant (0.6-G)
+// ---------------------------------------------------------------------------------------
+
+/** Côté de l'icône de groupe (pile) en bas à gauche d'un enfant de groupe. */
+export const GROUP_ICON_SIZE = 14;
+const GROUP_ICON_INSET = 5;
+/** Hauteur de clip (piste − 5 px) sous laquelle l'icône n'a pas la place. */
+const GROUP_ICON_MIN_HEIGHT = 30;
+
+/** Le groupe parent d'un clip (`props.parent` qui désigne un clip groupe), sinon `null`. */
+export function parentGroup(rows: Row[], clip: Clip): Clip | null {
+  const parent = clip.props.parent;
+  if (!parent) return null;
+  for (const row of rows) {
+    const found = row.track.clips.find((c) => c.id === parent);
+    if (found) return found.source.type === "group" ? found : null;
+  }
+  return null;
+}
+
+/**
+ * Carré de l'icône de groupe d'un clip, en coordonnées de la zone des pistes (comme `hitClip`) :
+ * en bas à gauche du clip, `null` si le clip est trop étroit ou trop bas pour la montrer.
+ */
+export function groupIconRect(
+  row: Row,
+  clip: Clip,
+  view: View,
+): { x: number; y: number; size: number } | null {
+  const x0 = timeToX(clipStart(clip), view);
+  const x1 = timeToX(clipEnd(clip), view);
+  const h = row.height - 5;
+  if (x1 - x0 < GROUP_ICON_SIZE + 2 * GROUP_ICON_INSET + 8 || h < GROUP_ICON_MIN_HEIGHT)
+    return null;
+  return {
+    x: x0 + GROUP_ICON_INSET,
+    y: row.top + 2 + h - GROUP_ICON_SIZE - GROUP_ICON_INSET,
+    size: GROUP_ICON_SIZE,
+  };
+}
+
+/** Icône de groupe sous le point : l'enfant et son groupe (un clic sélectionne le groupe). */
+export function hitGroupIcon(
+  rows: Row[],
+  view: View,
+  x: number,
+  y: number,
+): { clip: Clip; group: Clip } | null {
+  const row = rowAt(rows, y);
+  if (!row) return null;
+  for (const clip of row.track.clips) {
+    const rect = groupIconRect(row, clip, view);
+    if (!rect) continue;
+    // Deux pixels de marge : la cible reste attrapable sans viser au pixel.
+    const inside =
+      x >= rect.x - 2 &&
+      x <= rect.x + rect.size + 2 &&
+      y >= rect.y - 2 &&
+      y <= rect.y + rect.size + 2;
+    if (!inside) continue;
+    const group = parentGroup(rows, clip);
+    if (group) return { clip, group };
+  }
+  return null;
+}

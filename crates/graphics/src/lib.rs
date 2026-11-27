@@ -1,4 +1,4 @@
-//! Dessin vectoriel sur le CPU (V3) : texte. Voir `README.md`.
+//! Dessin vectoriel sur le CPU (V3) : texte, et formes (0.6-B). Voir `README.md`.
 //!
 //! Choix du spike de V3 (`docs/milestones/V3.md`) : Parley (mise en page, HarfRust pour la mise
 //! en forme des glyphes) et Vello CPU (rastérisation). Le résultat est une image RGBA
@@ -6,10 +6,14 @@
 //! et l'export composent exactement les mêmes pixels.
 
 mod fonts;
+mod masks;
+mod shapes;
 mod text;
 mod text_path;
 
 pub use fonts::{FontLibrary, embedded_bytes, embedded_families};
+pub use masks::{MAX_MASK_SIDE, MaskRaster, MaskRenderer, mask_scale};
+pub use shapes::{ShapeRenderer, shape_half_extent};
 pub use text::{
     Renderer, TextRequest, UnitLook, displayed_text, effect_look, pop_scale, reveal_looks,
     unit_ranges,

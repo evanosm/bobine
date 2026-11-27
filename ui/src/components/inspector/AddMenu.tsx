@@ -57,7 +57,8 @@ export function AddMenu({
   const audioClips = groups.audios.map((s) => s.clip);
 
   // Entrées et sorties : remplacent celle déjà posée de ce côté (`entryExit.ts`).
-  const animated = groups.videos.map((s) => s.clip);
+  // Une caméra (0.6-C) n'a ni entrée ni sortie : ses mouvements sont dans son Inspector.
+  const animated = groups.videos.map((s) => s.clip).filter((c) => c.source.type !== "camera");
   const isText = animated.some((c) => c.source.type === "text");
   const animations = TEXT_ANIMATIONS.filter((a) => a !== "none" && (isText || !isCascade(a)));
   const animationOptions = () => ({
@@ -86,6 +87,7 @@ export function AddMenu({
       </MenuItem>
     ));
 
+  if (audioClips.length === 0 && media.length === 0 && animated.length === 0) return null;
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
       <MenuTrigger asChild>

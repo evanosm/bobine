@@ -20,6 +20,9 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
     for media in after.media.iter() {
         media_ranges_valid(media)?;
         fingerprint_is_a_file_name(media)?;
+        if let Some(problem) = crate::svg::media_problem(media) {
+            return Err(invariant(problem));
+        }
     }
     for seq in after.sequences.iter() {
         for track in seq.tracks.iter() {
@@ -60,15 +63,60 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
                         return Err(invariant(format!("clip {}: {problem}", clip.id)));
                     }
                 }
+                // 0.6 : formes, comportements, caméra, calques d'effets (un domaine = un appel).
+                if let Some(problem) = motion_design_problem(seq, track, clip) {
+                    return Err(invariant(format!("clip {}: {problem}", clip.id)));
+                }
+                // Calque d'un SVG (0.6-D) : sur un média vectoriel, dans ses calques.
+                if let Some(problem) = crate::svg::clip_layer_problem(after, clip) {
+                    return Err(invariant(problem));
+                }
+            }
+            // Effets de piste (0.6).
+            if let Some(problem) = crate::layer_effects::track_problem(track) {
+                return Err(invariant(problem));
             }
             // Transitions (V4) : sur une coupe, une par coupe, avec assez de matière.
             crate::transitions::check_track(after, track).map_err(invariant)?;
         }
         links_are_in_sync(seq)?;
+        // Groupes (0.6-G) : enfants, profondeur, valeurs de la mise en page.
+        if let Some(problem) = crate::groups::sequence_problem(seq) {
+            return Err(invariant(problem));
+        }
         markers_sorted(seq)?;
         locked_tracks_unchanged(before, seq)?;
     }
     Ok(())
+}
+
+/// Les règles des domaines de la 0.6 pour un clip reçu ou modifié.
+fn motion_design_problem(
+    seq: &crate::model::Sequence,
+    track: &crate::model::Track,
+    clip: &crate::model::Clip,
+) -> Option<String> {
+    use crate::model::ClipSource;
+    let on_video = track.kind == TrackKind::Video;
+    let new_kind = matches!(
+        clip.source,
+        ClipSource::Shape(_) | ClipSource::Camera | ClipSource::Adjustment
+    );
+    if new_kind && !on_video {
+        return Some("shapes, cameras and effect layers are on video tracks".into());
+    }
+    if !clip.props.behaviors.is_empty() && !on_video {
+        return Some("behaviors are only allowed on video tracks".into());
+    }
+    if let ClipSource::Shape(shape) = &clip.source
+        && let Some(problem) = crate::shapes::shape_problem(shape)
+    {
+        return Some(problem);
+    }
+    crate::behaviors::list_problem(&clip.props.behaviors)
+        .or_else(|| crate::masks::clip_problem(on_video, clip))
+        .or_else(|| crate::camera::clip_problem(seq, track, clip))
+        .or_else(|| crate::layer_effects::adjustment_problem(clip))
 }
 
 fn unique_ids(project: &Project) -> Result<(), CommandError> {
@@ -148,7 +196,15 @@ fn clip_is_valid(project: &Project, clip: &Clip) -> Result<(), CommandError> {
             return keyframes_valid(clip);
         }
         // Objet nul (0.5) : ni fichier ni style.
-        ClipSource::Null => return keyframes_valid(clip),
+        // Objet nul (0.5), forme, caméra, calque d'effets (0.6) : pas de fichier ; la forme est
+        // vérifiée par `motion_design_problem`.
+        ClipSource::Null
+        | ClipSource::Shape(_)
+        | ClipSource::Camera
+        | ClipSource::Adjustment
+        | ClipSource::Group(_) => {
+            return keyframes_valid(clip);
+        }
     };
     let asset = project
         .asset(media)
@@ -231,6 +287,24 @@ fn keyframes_valid(clip: &Clip) -> Result<(), CommandError> {
     if let Some(problem) = crate::keyframes::easings_problem(clip) {
         return Err(invariant(format!("clip {}: {problem}", clip.id)));
     }
+    // Tangentes spatiales (0.6) : bornées sur la position, absentes de l'échelle non uniforme
+    // (les autres vecteurs ne passent par aucune commande qui en pose ; non finies, elles
+    // comptent pour nulles au rendu).
+    if let Animatable::Keyframed(keys) = &p.transform.position
+        && let Some(problem) = keys
+            .iter()
+            .find_map(|k| k.tangents.and_then(crate::keyframes::tangents_problem))
+    {
+        return Err(invariant(format!("clip {}: {problem}", clip.id)));
+    }
+    if let Animatable::Keyframed(keys) = &p.transform.scale_xy
+        && keys.iter().any(|k| k.tangents.is_some())
+    {
+        return Err(invariant(format!(
+            "clip {}: only position keyframes have tangents",
+            clip.id
+        )));
+    }
     Ok(())
 }
 
@@ -285,7 +359,9 @@ fn locked_tracks_unchanged(before: &Project, seq: &Sequence) -> Result<(), Comma
         let old = old_seq.tracks.iter().find(|t| t.id == track.id);
         if let Some(old) = old
             && old.locked
-            && (old.clips != track.clips || old.transitions != track.transitions)
+            && (old.clips != track.clips
+                || old.transitions != track.transitions
+                || old.effects != track.effects)
         {
             return Err(CommandError::TrackLocked {
                 track: track.id.clone(),

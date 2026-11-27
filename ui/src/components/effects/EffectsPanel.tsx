@@ -1,10 +1,13 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { runAction } from "../../actions/registry";
 import { commands } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
 import { useStoreSelector } from "../../lib/store";
+import { run } from "../../project/dispatch";
+import { trackTileCommands } from "../../project/effectLayers";
 import {
   applyTile,
   EFFECT_TILES,
@@ -20,6 +23,9 @@ import { playheadStore, seekTo, setPlaying } from "../../project/playhead";
 import { activeSequence, projectStore, useSequence } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { flicksToSeconds } from "../../time";
+import { Button } from "../ui/Button";
+import { PlusIcon } from "../ui/icons";
+import { Tooltip } from "../ui/Tooltip";
 
 /**
  * Panneau Effets (0.5, lot E2), dans la bibliothèque à côté de Transitions et sur son modèle :
@@ -27,7 +33,8 @@ import { flicksToSeconds } from "../../time";
  * `project/effectThumbs.ts`). On la GLISSE sur un clip de la timeline (événements pointer, pas de
  * drag & drop HTML5 : Tauri l'intercepte sous Windows), ou on clique dessus : elle va sur les clips
  * sélectionnés. Chaque effet arrive avec un préréglage qui marche tout de suite ; on règle ensuite
- * dans l'Inspector.
+ * dans l'Inspector. 0.6-F : glissée sur un en-tête de piste ou cliquée quand l'Inspector montre une
+ * piste, elle va sur la piste ; « Calque d'effets » pose un calque qui touche tout ce qui est dessous.
  */
 export function EffectsPanel() {
   const { t } = useTranslation();
@@ -40,6 +47,17 @@ export function EffectsPanel() {
   useEffect(() => startEffectThumbs([...EFFECT_TILES, ...LOOK_TILES], () => preview !== null), []);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <Tooltip label={t("effects.newLayerHint")}>
+        <Button
+          variant="secondary"
+          icon={PlusIcon}
+          disabled={disabled}
+          className="self-start"
+          onClick={() => runAction("effects.addLayer")}
+        >
+          {t("effects.newLayer")}
+        </Button>
+      </Tooltip>
       <div className="grid grid-cols-2 gap-2">
         {EFFECT_TILES.map((tile) => (
           <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
@@ -136,6 +154,13 @@ function EffectTileButton({ tile, disabled }: { tile: EffectTile; disabled: bool
   /** Clic ou Entrée : sur les clips sélectionnés. */
   const applyToSelection = () => {
     endEffectPreview();
+    // L'Inspector montre une piste (0.6-F) : l'effet va sur toute la piste.
+    const sequence = activeSequence(projectStore.get().project);
+    const track = sequence?.tracks.find((t) => t.id === selectionStore.get().track);
+    if (track) {
+      void run("effects.history.addTrack", trackTileCommands(tile, track));
+      return;
+    }
     const found = targets();
     if (!found || found.clips.length === 0) {
       notify("info", i18n.t("effects.noClip"));

@@ -12,6 +12,7 @@ import { useStore } from "../../lib/store";
 import { fadeCurvesFor, fadeSeconds } from "../../project/clipTiming";
 import * as editing from "../../project/editing";
 import { removeTransition, setFade } from "../../project/retouch";
+import { canDecomposeSelection } from "../../project/svgLayers";
 import { askAgentAbout } from "../ai/askAbout";
 import { PluginGlyph } from "../plugins/PluginGlyph";
 import { ChevronRightIcon, PluginIcon, TrashIcon } from "../ui/icons";
@@ -87,6 +88,8 @@ export function TimelineMenuContent({
         <ContextActionItem id="edit.paste" />
         <ContextActionItem id="timeline.toggleEnabled" />
         <ContextActionItem id="timeline.toggleLink" />
+        {/* 0.6-D : seulement sur un SVG entier à plusieurs calques. */}
+        {canDecomposeSelection() && <ContextActionItem id="timeline.decomposeSvg" />}
         <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
         <PluginItems onClip={splitAt !== null} />
         <ContextActionItem id="ai.removeSilences" />

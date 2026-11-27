@@ -391,6 +391,15 @@ impl Viewer {
         self.compositor.has_layer(key)
     }
 
+    /// Image d'alpha des masques d'un calque (0.6).
+    pub fn upload_mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+        self.compositor.upload_mask(key, width, height, alpha);
+    }
+
+    pub fn has_mask(&self, key: &str) -> bool {
+        self.compositor.has_mask(key)
+    }
+
     pub fn retain_layers(&mut self, keep: impl Fn(&str) -> bool) {
         self.compositor.retain_layers(keep);
     }
@@ -860,6 +869,8 @@ mod tests {
             look: LayerLook::default(),
             blur: 0.0,
             effects: Vec::new(),
+            adjustment: false,
+            mask: false,
         }]
     }
 

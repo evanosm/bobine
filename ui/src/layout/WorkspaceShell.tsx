@@ -103,7 +103,7 @@ function Drawer() {
           role="complementary"
           aria-label={panelTitle(def)}
           {...motion}
-          className="absolute inset-y-[calc(var(--spacing-gutter)/2)] left-[calc(var(--spacing-gutter)/2)] z-30 flex w-drawer flex-col overflow-hidden rounded-(--radius-panel) bg-surface shadow-[var(--shadow-float)]"
+          className="absolute inset-y-0 left-0 z-30 flex w-drawer flex-col overflow-hidden border-r border-border bg-surface shadow-[var(--shadow-float)]"
         >
           <header className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-panel">
             <h2 className="flex-1 truncate text-md font-semibold">{panelTitle(def)}</h2>

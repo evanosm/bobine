@@ -9,7 +9,7 @@
 #![allow(clippy::unwrap_used)] // code de test : un unwrap qui échoue fait échouer le test, c'est voulu
 
 use editor_ai::agent::{self, AgentHost, AgentRequest, SkillPrompt, UiContext};
-use editor_ai::llm::{HttpRequest, LlmConfig, LlmError, ProviderKind, Transport};
+use editor_ai::llm::{HttpRequest, HttpTransport, LlmConfig, LlmError, ProviderKind, Transport};
 use editor_ai::silences::{SilenceParams, SilencePlan};
 use editor_ai::transcript::{Segment, Transcript, Word};
 use editor_core::command::Command;
@@ -211,7 +211,7 @@ struct Part {
 
 fn measure(body: &Value) -> Vec<Part> {
     let mut parts = Vec::new();
-    let system = body["system"].as_str().unwrap_or_default();
+    let system = body["system"][0]["text"].as_str().unwrap_or_default();
     let (rules, skills) = system
         .split_once("\n\nSkills the user chose")
         .map_or((system, ""), |(a, b)| (a, b));
@@ -293,11 +293,62 @@ fn report_the_size_of_a_new_gaming_request() {
     }
 }
 
+/// Tokens EXACTS d'une requête, comptés par l'API Anthropic (`count_tokens`, gratuit).
+fn count_tokens(transport: &HttpTransport, key: &str, model: &str, body: &Value) -> u64 {
+    let request = HttpRequest {
+        url: "https://api.anthropic.com/v1/messages/count_tokens".into(),
+        headers: vec![
+            ("anthropic-version".into(), "2023-06-01".into()),
+            ("x-api-key".into(), key.into()),
+        ],
+        body: json!({"model": model, "system": body["system"], "tools": body["tools"],
+            "messages": body["messages"]}),
+    };
+    let reply = transport.send(&request).unwrap();
+    reply["input_tokens"].as_u64().unwrap()
+}
+
+/// PE-0 (perception-v1 §1) : part de la demande type relue depuis le cache. Le préfixe
+/// (système + outils) est identique d'une demande à l'autre ; le reste est hors cache.
+/// Gratuit mais en réseau, donc ignoré par défaut :
+/// `ANTHROPIC_API_KEY=… cargo test -p editor-ai --test request_size -- --ignored --nocapture`
+#[test]
+#[ignore = "réseau : appelle count_tokens avec ANTHROPIC_API_KEY"]
+fn count_the_exact_tokens_of_a_new_gaming_request() {
+    let key = std::env::var("ANTHROPIC_API_KEY").expect("ANTHROPIC_API_KEY");
+    let model =
+        std::env::var("BOBINE_LIVE_MODEL").unwrap_or_else(|_| "claude-sonnet-5-5".to_string());
+    let transport = HttpTransport::new(std::time::Duration::from_secs(30));
+    let body = gaming_request().body;
+    let full = count_tokens(&transport, &key, &model, &body);
+    // Préfixe seul : un message d'un caractère à la place de l'état de l'éditeur.
+    let mut prefix_only = body.clone();
+    prefix_only["messages"] = json!([{"role": "user", "content": "."}]);
+    let prefix = count_tokens(&transport, &key, &model, &prefix_only);
+    let fresh = full - prefix;
+    println!("\n| Modèle | Total | Préfixe en cache | Hors cache | Part en cache |");
+    println!("| --- | ---: | ---: | ---: | ---: |");
+    println!(
+        "| {model} | {full} | {prefix} | {fresh} | {:.0} % |",
+        prefix as f64 * 100.0 / full as f64
+    );
+}
+
 /// Plafond de la requête de base (conversation neuve, avant tout outil), en tokens estimés :
-/// la valeur atteinte le 2026-11-27 (6 598) + 10 %. Avant le schéma à la demande : 30 360.
+/// 7 311 le 2026-11-27 + 10 % (6 598 avant `get_outline`, `watch`, `add_captions` et `assemble`, qui
+/// remplacent des commandes écrites à la main). Avant le schéma à la demande : 30 360.
+/// 0.6-0 (2026-11-27) : 7 853 avec les 13 commandes de la fondation 0.6 (formes, comportements,
+/// caméra, calques d'effets, effets de piste), plafond inchangé ; il reste ~190 tokens.
+/// 0.6-G (2026-11-27) : 8 063 avec les 6 commandes des groupes (`AddGroup`, `SetAutoLayout`,
+/// `SetGroupBackground`, `SetLayoutItem`, `ReorderLayoutItem`, `Ungroup`) : plafond relevé à 8 250
+/// (~190 tokens de marge à nouveau).
+/// 0.6-E (2026-11-27) : 8 243 avec `apply_preset` (314 tokens, préréglages listés depuis `presets/*.json`),
+/// payés en resserrant le prompt (règle « Motion » réécrite : plus de « no camera », préréglages d'abord) et
+/// la description de `cut_list` ; plafond inchangé, il reste ~7 tokens : le prochain ajout devra économiser
+/// ailleurs ou relever le plafond après mesure.
 /// Un dépassement veut dire qu'un outil, le prompt ou l'état de l'éditeur a grossi : le
 /// mesurer (`report_the_size_of_a_new_gaming_request`) avant de relever le plafond.
-const BASE_REQUEST_CEILING: usize = 7_258;
+const BASE_REQUEST_CEILING: usize = 8_250;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

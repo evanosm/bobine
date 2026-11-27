@@ -48,13 +48,19 @@ impl ParentFrame {
     };
 
     /// Le repère qu'un clip donne à ses enfants à `local` (temps relatif à son début) : origine
-    /// à sa position, tourné et mis à l'échelle comme lui. Un nul au repos ne change rien.
+    /// à sa position, tourné et mis à l'échelle comme lui, comportements compris (0.6-B : un nul
+    /// qui tourne fait tourner ses enfants). Un nul au repos ne change rien.
     pub fn of_clip(clip: &Clip, local: Flicks) -> ParentFrame {
         let t = &clip.props.transform;
+        let m = crate::behaviors::motion_at(clip, local);
+        let position = t.position.value_at(local);
         ParentFrame {
-            offset: t.position.value_at(local),
-            scale: t.scale.value_at(local),
-            rotation: t.rotation.value_at(local),
+            offset: Vec2 {
+                x: position.x + m.dx,
+                y: position.y + m.dy,
+            },
+            scale: t.scale.value_at(local) * m.scale,
+            rotation: t.rotation.value_at(local) + m.rotation,
         }
     }
 
@@ -127,6 +133,17 @@ fn clamped_local(clip: &Clip, time: Flicks) -> Flicks {
 /// Repère donné à `clip` par la chaîne de ses parents à l'instant `time` de la séquence
 /// (identité sans parent). Un parent introuvable arrête la chaîne ; `MAX_DEPTH` la borne.
 pub fn chain_at(sequence: &Sequence, clip: &Clip, time: Flicks) -> ParentFrame {
+    chain_with_layouts(sequence, clip, time, &crate::autolayout::Layouts::default())
+}
+
+/// `chain_at` avec les places de l'autolayout (0.6-G) : un parent rangé dans un groupe a son
+/// origine décalée de sa place, comme son calque.
+pub fn chain_with_layouts(
+    sequence: &Sequence,
+    clip: &Clip,
+    time: Flicks,
+    layouts: &crate::autolayout::Layouts,
+) -> ParentFrame {
     let mut frame = ParentFrame::IDENTITY;
     let mut next = clip.props.parent.clone();
     for _ in 0..MAX_DEPTH {
@@ -134,7 +151,11 @@ pub fn chain_at(sequence: &Sequence, clip: &Clip, time: Flicks) -> ParentFrame {
         let Some(parent) = find_clip(sequence, &id) else {
             break;
         };
-        frame = frame.then(ParentFrame::of_clip(parent, clamped_local(parent, time)));
+        let mut own = ParentFrame::of_clip(parent, clamped_local(parent, time));
+        let slot = layouts.offset(&parent.id);
+        own.offset.x += slot.x;
+        own.offset.y += slot.y;
+        frame = frame.then(own);
         next = parent.props.parent.clone();
     }
     frame
@@ -151,7 +172,8 @@ fn chain_is_static(sequence: &Sequence, clip: &Clip) -> bool {
         let t = &parent.props.transform;
         let fixed = matches!(t.position, Animatable::Static(_))
             && matches!(t.scale, Animatable::Static(_))
-            && matches!(t.rotation, Animatable::Static(_));
+            && matches!(t.rotation, Animatable::Static(_))
+            && !parent.props.behaviors.iter().any(|b| b.enabled);
         if !fixed {
             return false;
         }
@@ -270,6 +292,7 @@ fn bake(clip: &mut Clip, fit: f32, fps: Rational, chain: impl Fn(Flicks) -> Pare
     for &local in &times {
         let m = chain(clip.timeline_start + local);
         position.push(Keyframe {
+            tangents: None,
             time: local,
             value: moved_position(m, t.position.value_at(local), anchor, fit),
             easing: Easing::Linear,
@@ -286,6 +309,7 @@ fn bake(clip: &mut Clip, fit: f32, fps: Rational, chain: impl Fn(Flicks) -> Pare
                 .iter()
                 .zip(values)
                 .map(|(&time, value)| Keyframe {
+                    tangents: None,
                     time,
                     value,
                     easing: Easing::Linear,
@@ -317,6 +341,24 @@ fn detach(project: &Project, sequence: &Sequence, clip: &mut Clip) {
         });
     }
     clip.props.parent = None;
+}
+
+/// Détache `clip` d'UN parent (`parent`, un groupe qu'on dissout, 0.6-G) en gardant son image :
+/// ses valeurs passent par le repère de ce parent seul. Le reste de la chaîne ne change pas.
+pub(crate) fn detach_one(project: &Project, sequence: &Sequence, clip: &mut Clip, parent: &Clip) {
+    let fit = layer_fit(project, sequence, clip);
+    let t = &parent.props.transform;
+    let fixed = matches!(t.position, Animatable::Static(_))
+        && matches!(t.scale, Animatable::Static(_))
+        && matches!(t.rotation, Animatable::Static(_))
+        && !parent.props.behaviors.iter().any(|b| b.enabled);
+    if fixed {
+        retarget(clip, fit, ParentFrame::of_clip(parent, Flicks::ZERO));
+    } else {
+        bake(clip, fit, sequence.fps, |time| {
+            ParentFrame::of_clip(parent, clamped_local(parent, time))
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------------------

@@ -4,7 +4,7 @@ import type { SilenceParams } from "../../bindings";
 import { useStore } from "../../lib/store";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { SparklesIcon } from "../ui/icons";
+import { BobIcon } from "../ui/icons";
 import { NumberField } from "../ui/NumberField";
 import { aiStatusesStore } from "./models";
 import { computeSilencePlan, silenceDialog, targetsTranscribed } from "./silences";
@@ -49,7 +49,7 @@ export function SilenceDialog() {
       title={
         <span className="flex items-center gap-2">
           <span className="ai-gradient flex h-5 w-5 items-center justify-center rounded-sm text-white">
-            <SparklesIcon size={13} aria-hidden />
+            <BobIcon size={13} aria-hidden />
           </span>
           {t("silences.title")}
         </span>

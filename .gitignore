@@ -40,3 +40,4 @@ Thumbs.db
 /.env.app
 # Paquets d'extensions fabriqués par `just pack-extensions`
 /dist/
+/bench/perception/media/

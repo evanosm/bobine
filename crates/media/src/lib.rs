@@ -16,6 +16,7 @@ mod proxy;
 mod still;
 mod tempo;
 mod thumbnail;
+mod vector;
 
 pub use analysis::{
     AudioAnalysis, Loudness, LoudnessMeter, Waveform, analyze_audio, normalization_gain_db,
@@ -36,7 +37,7 @@ pub use input::{check_local_file, is_local_file, is_remote_path};
 #[cfg(target_os = "macos")]
 pub use macos_surface::MacSurface;
 pub use probe::{
-    AudioStreamDetails, ProbeInfo, VideoStreamInfo, probe, probe_with_audio, recorded_at,
+    AudioStreamDetails, ProbeInfo, VideoStreamInfo, probe, probe_svg, probe_with_audio, recorded_at,
 };
 pub use proxy::{
     DEFAULT_PROXY_HEIGHT, ProxyCodec, ProxyPolicy, generate_proxy, proxy_size, proxy_wanted,
@@ -44,6 +45,9 @@ pub use proxy::{
 pub use still::{RgbaImage, decode_still_rgba};
 pub use tempo::Tempo;
 pub use thumbnail::{displayed_size, frame_to_rgba, nv12_to_thumbnail, scale_rgba, thumbnail};
+pub use vector::{
+    MAX_EXPANDED_NODES, Svg, SvgLayer, SvgRaster, SvgRefusal, SvgShape, is_svg, parse_svg, read_svg,
+};
 
 /// Initialise FFmpeg une fois pour tout le processus. Appels suivants sans effet.
 pub fn init() -> Result<(), MediaError> {

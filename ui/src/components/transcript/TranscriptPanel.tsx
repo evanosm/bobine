@@ -10,7 +10,7 @@ import { secondsToFlicks } from "../../time";
 import { aiStatusesStore, transcribe } from "../ai/models";
 import { baseName } from "../search/searchIndex";
 import { Button } from "../ui/Button";
-import { SparklesIcon } from "../ui/icons";
+import { BobIcon } from "../ui/icons";
 
 /**
  * Transcript d'un média : la liste de ses phrases ; cliquer une phrase ouvre le média à cet
@@ -82,7 +82,7 @@ export function TranscriptPanel() {
         {state !== "ready" && (
           <Button
             variant="secondary"
-            icon={SparklesIcon}
+            icon={BobIcon}
             disabled={running}
             onClick={() => void transcribe(media)}
           >

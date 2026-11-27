@@ -124,6 +124,9 @@ pub fn set_ui_context(context: UiContext, state: State<'_, UiContextState>) {
 
 /// L'agent et le client MCP voient l'app à travers cet hôte.
 pub struct AppHost {
+    /// Petit modèle qui fait le sommaire d'un média la première fois (`bobine-light`, même demande
+    /// que Bob) ; `None` : sommaires du cache seulement (MCP, estimation).
+    pub outline_llm: Option<LlmConfig>,
     pub app: AppHandle,
 }
 
@@ -148,6 +151,18 @@ impl AgentHost for AppHost {
         context.playhead =
             Flicks((seconds * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64);
         context
+    }
+
+    fn outline(&self, media: &str) -> Option<editor_ai::outline::Outline> {
+        ai_tasks::outline_of(
+            &self.app,
+            &MediaId(media.to_string()),
+            self.outline_llm.as_ref(),
+        )
+    }
+
+    fn signals(&self, media: &str) -> Option<editor_ai::signals::Signals> {
+        ai_tasks::signals_of(&self.app, &MediaId(media.to_string()))
     }
 
     fn transcript(&self, media: &str) -> Option<Transcript> {
@@ -293,6 +308,9 @@ pub struct AgentProgressEvent {
 
 /// Modèle demandé au proxy : c'est le serveur qui choisit le vrai modèle et décompte.
 const CREDITS_MODEL: &str = "bobine-agent";
+/// Palier du proxy qui fait les sommaires de médias (Sonnet : leurs bornes guident toutes les
+/// réponses de Bob ; une fois par média, ≈ 10 crédits pour 45 min, plan sobriété de la perception).
+const OUTLINE_MODEL: &str = "bobine-agent";
 
 /// Une session Bobine : l'API et un jeton d'accès à jour.
 struct Session {
@@ -333,6 +351,9 @@ fn agent_request(app: &AppHandle, ask: AgentAsk, settings: &AiSettings) -> Agent
         history: ask.history,
         pending: ask.pending,
         skills,
+        // `watch` attend son passage par le proxy de crédits et l'accord de l'utilisateur.
+        watch: false,
+        self_review: true,
     }
 }
 
@@ -376,7 +397,14 @@ pub async fn ask_agent(
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = busy;
         let request = agent_request(&app, request, &settings);
-        let host = AppHost { app: app.clone() };
+        let host = AppHost {
+            app: app.clone(),
+            // Sommaire fait une fois par média, décompté dans la même demande (même `demand_id`).
+            outline_llm: Some(LlmConfig {
+                model: OUTLINE_MODEL.to_string(),
+                ..config.clone()
+            }),
+        };
         // Un modèle de pointe peut réfléchir plusieurs dizaines de secondes par appel.
         let transport = HttpTransport::new(Duration::from_secs(300));
         let journal_on = settings.journal;
@@ -439,7 +467,10 @@ pub async fn estimate_agent_credits(
     let settings = load_settings(&app);
     let estimate = tauri::async_runtime::spawn_blocking(move || {
         let request = agent_request(&app, request, &settings);
-        let host = AppHost { app: app.clone() };
+        let host = AppHost {
+            app: app.clone(),
+            outline_llm: None,
+        };
         // Ni jeton ni adresse : rien ne part, seuls le modèle et le barème comptent.
         let config = credits_config(
             Session {

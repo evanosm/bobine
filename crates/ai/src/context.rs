@@ -96,6 +96,8 @@ fn prop_json(clip: &Clip, prop: &PropPath) -> Value {
             .find(|e| &e.id == effect)
             .and_then(|e| e.params.get(param))
             .map_or(Ok(Value::Null), serde_json::to_value),
+        // Formes et comportements (0.6) : lus par le cœur.
+        other => Ok(editor_core::keyframes::anim_json(clip, other).unwrap_or(Value::Null)),
     };
     value.unwrap_or(Value::Null)
 }

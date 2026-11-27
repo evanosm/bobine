@@ -415,3 +415,14 @@ export function toggleMaximized(panel: string | null = focusedPanelStore.get()):
   if (maximizedStore.get()) maximizedStore.set(null);
   else if (panel && isPanelOpen(panel)) maximizedStore.set(panel);
 }
+
+/** Panneau actuellement agrandi ET visible (un panneau fermé entre-temps ne compte pas). */
+export function hasMaximizedPanel(): boolean {
+  const panel = maximizedStore.get();
+  return panel !== null && isPanelOpen(panel);
+}
+
+/** Sortie du plein écran d'un panneau (Échap, bouton). Sans effet si rien n'est agrandi. */
+export function exitMaximized(): void {
+  maximizedStore.set(null);
+}

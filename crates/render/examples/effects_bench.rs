@@ -87,8 +87,11 @@ impl GpuTimer {
     }
 }
 
-/// Les piles mesurées : un nom et les effets, dans l'ordre.
-fn stacks() -> Vec<(&'static str, Vec<EffectDraw>)> {
+/// Les piles mesurées : un nom, les effets du clip (effets de piste compris : ils s'ajoutent à
+/// la fin de sa pile) et ceux des calques d'effets posés au-dessus (0.6-F), dans l'ordre.
+type Stack = (&'static str, Vec<EffectDraw>, Vec<Vec<EffectDraw>>);
+
+fn stacks() -> Vec<Stack> {
     let color = EffectDraw::Color(ColorValues {
         contrast: 0.12,
         vibrance: 0.15,
@@ -113,7 +116,7 @@ fn stacks() -> Vec<(&'static str, Vec<EffectDraw>)> {
         color: [1.0; 3],
         amount: 0.5,
     };
-    vec![
+    let mut list: Vec<Stack> = vec![
         ("aucun effet", vec![]),
         ("couleur", vec![color]),
         ("flou 12 px", vec![EffectDraw::Blur { radius: 12.0 }]),
@@ -141,6 +144,20 @@ fn stacks() -> Vec<(&'static str, Vec<EffectDraw>)> {
             ],
         ),
     ]
+    .into_iter()
+    .map(|(name, effects)| (name, effects, Vec::new()))
+    .collect();
+    list.push((
+        "5 effets répartis (clip 2, piste 1, deux calques d'effets)",
+        vec![look, color, vignette],
+        vec![vec![EffectDraw::Blur { radius: 12.0 }], vec![flash]],
+    ));
+    list.push((
+        "un calque d'effets (couleur) sur la vidéo",
+        vec![],
+        vec![vec![color]],
+    ));
+    list
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -214,8 +231,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     println!("image {width}×{height}, {FRAMES} images par mesure (médianes)");
-    for (name, effects) in stacks() {
-        let draws = [LayerDraw {
+    for (name, effects, layers) in stacks() {
+        let mut draws = vec![LayerDraw {
             key: "clip".into(),
             source_size: (w, h),
             pixel_size: None,
@@ -224,7 +241,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             look: LayerLook::default(),
             blur: 0.0,
             effects,
+            adjustment: false,
+            mask: false,
         }];
+        for (i, effects) in layers.into_iter().enumerate() {
+            draws.push(LayerDraw {
+                key: format!("layer{i}"),
+                effects,
+                adjustment: true,
+                mask: false,
+                ..draws[0].clone()
+            });
+        }
         let mut gpu_ms: Vec<f64> = Vec::new();
         let mut wall_ms: Vec<f64> = Vec::new();
         for n in 0..FRAMES + 10 {

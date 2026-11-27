@@ -1,4 +1,5 @@
 import { createStore } from "../lib/store";
+import type { ShapeKind } from "../project/shapes";
 import type { TitlePreset } from "../project/textAnimators";
 import type { TitleTemplate } from "../project/textPresets";
 
@@ -7,7 +8,9 @@ import type { TitleTemplate } from "../project/textPresets";
  * comme les médias (`mediaDrag.ts`) : sous Windows, Tauri intercepte le drag & drop HTML5. Le
  * panneau écrit ici ; la timeline montre la cible et pose au relâchement.
  */
-export type GraphicItem = { type: "text"; template?: TitleTemplate; animation?: TitlePreset };
+export type GraphicItem =
+  | { type: "text"; template?: TitleTemplate; animation?: TitlePreset }
+  | { type: "shape"; kind: ShapeKind };
 
 export type GraphicDrag = {
   item: GraphicItem;

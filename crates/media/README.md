@@ -32,6 +32,7 @@ FFmpeg en build **LGPL shared** (headers + bibliothèques). Sous Windows, `scrip
 | `analysis` | waveform (min/max par 10 ms) + loudness EBU R128 (LUFS intégré, true peak) |
 | `fingerprint` | empreinte rapide (taille + hash des premiers et derniers Mo) |
 | `thumbnail` | vignette RGBA d'une frame (timeline, panneau Médias), réduction en Rust pur, rotation appliquée |
+| `vector` | 0.6-D : SVG lu par resvg (pas par FFmpeg) : lecture bornée, aucune ressource externe (ni chemin, ni URL, ni police du SVG ; images `data:` PNG/JPEG vérifiées), plafonds de nœuds et de profondeur ; rendu à la taille demandée (≤ 8 192 px), calque seul, décomposition en formes de Bobine. Dépendances : resvg et usvg (Apache-2.0 OR MIT), tiny-skia (BSD-3-Clause) |
 | `tempo` | V4 : `Tempo`, vitesse du son sans changer sa hauteur (filtre `atempo` de FFmpeg, LGPL, 1 à 6 étages pour descendre à 10 %), vitesse constante |
 | `encode` | catalogue des encodeurs LGPL (matériels et logiciels) et test de ceux qui marchent ; `Muxer` : RGBA → BT.709 → encodeur, son f32 → AAC / MP3 / PCM, mux MP4 / MOV / WAV / MP3 ; ProRes par `prores_ks` (YUV 4:2:2 planaire 10 bits) ou `prores_videotoolbox` (P210, rendus des plugins) |
 
@@ -43,4 +44,6 @@ Le HDR → SDR est fait au rendu (shader de `editor-render`), à partir des mét
 cargo test -p editor-media
 # Décode un fichier et affiche les statistiques (fps de décodage, accélération utilisée) :
 cargo run -p editor-media --release --example decode_bench -- bench/media/test-4k30-h264.mp4
+# SVG : lecture, rendu 1920 / 3840 / 8192 px, décomposition (sans fichier : 500 éléments générés)
+cargo run -p editor-media --release --example svg_bench -- [logo.svg]
 ```

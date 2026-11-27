@@ -1,5 +1,7 @@
-import type { Crop } from "../../bindings";
-import { type ParentFrame, turnBack } from "../../project/parenting";
+import type { Clip, Crop } from "../../bindings";
+import { behaviorMotionAt } from "../../project/behaviors";
+import { type Motion, motionAt } from "../../project/motion";
+import { applyFrame, type ParentFrame, turnBack } from "../../project/parenting";
 import { boxLocal, boxPoint, type OrientedBox } from "../ai/pick/viewerPick";
 
 /**
@@ -221,4 +223,32 @@ export function pastDragThreshold(dx: number, dy: number): boolean {
 export function angleStep(from: number, to: number): number {
   const d = ((((to - from + 180) % 360) + 360) % 360) - 180;
   return d === -180 ? 180 : d;
+}
+
+/**
+ * Transform d'un clip tel que le rendu le dessine à `local` (0.6) : le sien plus le mouvement de
+ * ses comportements (`behaviors.rs::motion_at`, ajouté dans `layer_for`), avant les parents.
+ */
+export function shownMotion(clip: Clip, local: number): Motion {
+  const own = motionAt(clip, local);
+  const extra = behaviorMotionAt(clip, local);
+  return {
+    ...own,
+    position: { x: own.position.x + extra.dx, y: own.position.y + extra.dy },
+    scale: own.scale * extra.scale,
+    rotation: own.rotation + extra.rotation,
+  };
+}
+
+/**
+ * Le point d'ancrage (pivot de l'échelle et de la rotation) dans le repère de la séquence :
+ * `position + fit·ancre`, comportements compris, passé par les parents. Même formule que
+ * `render/layout.rs` et `viewerPick.ts`.
+ */
+export function pivotPoint(clip: Clip, local: number, fit: number, parent: ParentFrame): Point {
+  const m = shownMotion(clip, local);
+  return applyFrame(parent, {
+    x: m.position.x + fit * m.anchor.x,
+    y: m.position.y + fit * m.anchor.y,
+  });
 }

@@ -371,7 +371,10 @@ fn serve(app: &AppHandle, token: &str, mut request: tiny_http::Request) {
         current
     };
 
-    let host = AppHost { app: app.clone() };
+    let host = AppHost {
+        app: app.clone(),
+        outline_llm: None,
+    };
     let sink = AppSink { app: app.clone() };
     if message.get("method").and_then(Value::as_str) == Some("tools/call") {
         let tool = message

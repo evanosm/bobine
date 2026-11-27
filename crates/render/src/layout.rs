@@ -203,13 +203,15 @@ pub fn layer_matrix_pixels(
     )
 }
 
-fn matrix(
-    canvas: (u32, u32),
-    (sw, sh): (f32, f32),
-    fit: f32,
-    placement: &Placement,
-) -> [[f32; 4]; 4] {
-    let (cw, ch) = (canvas.0.max(1) as f32, canvas.1.max(1) as f32);
+/// Point (u, v) du calque → pixel du repère de son PARENT (avant `placement.parent`), en
+/// matrice 2×3 rangée par lignes. `size` : taille du calque dans son repère, `fit` : ajustement
+/// au cadre (1 pour un dessin). Sert au placement et au masque « rogner au cadre » (0.6-G).
+pub fn local_to_parent(size: (f32, f32), fit: f32, placement: &Placement) -> [[f32; 3]; 2] {
+    let m = own_placement(size, fit, placement);
+    [m[0], m[1]]
+}
+
+fn own_placement((sw, sh): (f32, f32), fit: f32, placement: &Placement) -> Mat3 {
     let k = fit * placement.scale;
     let (kx, ky) = (k * placement.scale_xy[0], k * placement.scale_xy[1]);
     let (sin, cos) = placement.rotation_deg.to_radians().sin_cos();
@@ -223,7 +225,17 @@ fn matrix(
     let (a, b, c, d) = (cos * kx, sin * kx, -sin * ky, cos * ky);
     let tx = px + fit * ax - (a * ax + c * ay);
     let ty = py + fit * ay - (b * ax + d * ay);
-    let placed = mul3(&affine3([a, b, c, d, tx, ty]), &to_local);
+    mul3(&affine3([a, b, c, d, tx, ty]), &to_local)
+}
+
+fn matrix(
+    canvas: (u32, u32),
+    (sw, sh): (f32, f32),
+    fit: f32,
+    placement: &Placement,
+) -> [[f32; 4]; 4] {
+    let (cw, ch) = (canvas.0.max(1) as f32, canvas.1.max(1) as f32);
+    let placed = own_placement((sw, sh), fit, placement);
     // Parents (0.5) : leur repère s'applique au calque déjà placé.
     let parent = &placement.parent;
     let (psin, pcos) = parent.rotation_deg.to_radians().sin_cos();

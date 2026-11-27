@@ -352,3 +352,20 @@ fn a_text_on_a_path_is_drawn_around_the_path_origin() {
     let again = animated(&mut Renderer::new(), "en pente", &style, &[], Some(&path));
     assert_eq!(sloped, again);
 }
+
+#[test]
+fn the_baseline_is_measured_on_the_font_below_the_middle_of_one_line() {
+    let mut renderer = Renderer::new();
+    let style = TextStyle {
+        font_size: 100.0,
+        ..Default::default()
+    };
+    let one = renderer.measure_baseline("Hxg", &style);
+    // Sous le milieu d'une ligne (l'ascendante dépasse la descendante), dans la ligne.
+    assert!(one > 5.0 && one < 50.0, "{one}");
+    // Deux lignes : la PREMIÈRE ligne compte, donc la ligne de base remonte d'une demi-ligne.
+    let two = renderer.measure_baseline("Hxg\nHxg", &style);
+    let (_, h1) = renderer.measure_text("Hxg", &style);
+    let (_, h2) = renderer.measure_text("Hxg\nHxg", &style);
+    assert!((one - two - (h2 - h1) / 2.0).abs() < 1.0, "{one} {two}");
+}

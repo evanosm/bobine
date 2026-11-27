@@ -27,6 +27,8 @@ fn layer(effects: Vec<EffectDraw>) -> LayerDraw {
         look: LayerLook::default(),
         blur: 0.0,
         effects,
+        adjustment: false,
+        mask: false,
     }
 }
 

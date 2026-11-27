@@ -9,7 +9,10 @@
 //! jeton, et le petit binaire stdio `bobine-mcp`) est dans l'app.
 
 use crate::agent::{self, AgentHost, PROPOSE, ToolOutput, ValidProposal};
+use crate::assemble::ASSEMBLE;
+use crate::captions::ADD_CAPTIONS;
 use crate::cut_list::CUT_LIST;
+use crate::presets::APPLY_PRESET;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -59,7 +62,7 @@ pub fn tools() -> Vec<Value> {
                     ),
                     "inputSchema": t.input_schema,
                 })
-            } else if t.name == CUT_LIST {
+            } else if [CUT_LIST, ADD_CAPTIONS, ASSEMBLE, APPLY_PRESET].contains(&t.name.as_str()) {
                 json!({
                     "name": t.name,
                     "description": format!(
@@ -88,7 +91,7 @@ pub fn tools() -> Vec<Value> {
 
 /// Instructions données au client à l'initialisation (règles de l'agent intégré).
 fn instructions() -> String {
-    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction, or cut_list for an edit made of cuts (ranges to keep or remove per clip). Times you read are frame numbers at the active sequence frame rate (`*_f`). In commands, write a time as \"<frames>f\" (\"125f\") or as integer flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The commands are listed in apply_transaction; describe_commands gives the exact schema of the ones you name (`all: true` for every command). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
+    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction, or cut_list for an edit made of cuts (ranges to keep or remove per clip), or apply_preset for motion design presets (entries, exits, camera moves, groups). Times you read are frame numbers at the active sequence frame rate (`*_f`). In commands, write a time as \"<frames>f\" (\"125f\") or as integer flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The commands are listed in apply_transaction; describe_commands gives the exact schema of the ones you name (`all: true` for every command). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
         .to_string()
 }
 
@@ -156,7 +159,31 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
         // Coupes construites par Bobine, appliquées comme `apply_transaction`.
         CUT_LIST => {
             let prefix = format!("mcp-{}", editor_core::ids::new_id());
-            let proposed = agent::propose_cuts(&host.project(), input, &prefix);
+            let proposed =
+                agent::propose_cuts_on_words(&host.project(), input, &prefix, &|media| {
+                    host.transcript(media).map(|t| t.words())
+                });
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        ADD_CAPTIONS => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed = agent::propose_captions(&host.project(), input, &prefix, &|media| {
+                host.transcript(media).map(|t| t.words())
+            });
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        ASSEMBLE => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed = agent::propose_assembly(&host.project(), input, &prefix, &|media| {
+                host.transcript(media).map(|t| t.words())
+            });
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        // Préréglages de motion design (0.6-E), construits par Bobine, appliqués directement.
+        APPLY_PRESET => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let playhead = host.ui_context().playhead;
+            let proposed = agent::propose_preset(&host.project(), input, &prefix, playhead);
             apply(sink, proposed.map(|(valid, _)| valid))
         }
         "get_transaction_status" => {

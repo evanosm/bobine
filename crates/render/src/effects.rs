@@ -59,6 +59,35 @@ pub(crate) fn spread(effects: &[EffectDraw]) -> f32 {
         .sum()
 }
 
+/// Mouvement d'un calque d'effets (0.6-F) appliqué à l'image composée : position, échelle et
+/// rotation autour du centre (tremblement compris), le vide découvert reste noir. Vide quand le
+/// placement ne bouge rien. Les parents ne comptent pas : un calque d'effets n'en a pas.
+pub(crate) fn plan_motion(placement: &crate::Placement, geo: &LayerGeo) -> Vec<PassSpec> {
+    let sx = placement.scale * placement.scale_xy[0];
+    let sy = placement.scale * placement.scale_xy[1];
+    let [x, y] = placement.position;
+    let still = x.abs() < 1e-3
+        && y.abs() < 1e-3
+        && placement.rotation_deg.abs() < 1e-4
+        && (sx - 1.0).abs() < 1e-5
+        && (sy - 1.0).abs() < 1e-5;
+    if still || sx.abs() < 1e-4 || sy.abs() < 1e-4 {
+        return vec![];
+    }
+    let mut v = [0.0; 16];
+    v[..5].copy_from_slice(&[
+        x * geo.ratio,
+        y * geo.ratio,
+        placement.rotation_deg.to_radians(),
+        sx,
+        sy,
+    ]);
+    vec![PassSpec::Pixel {
+        shader: PixelShader::Transform,
+        v,
+    }]
+}
+
 /// Les passes GPU des effets, dans l'ordre de la pile.
 pub(crate) fn plan(effects: &[EffectDraw], geo: &LayerGeo) -> Vec<PassSpec> {
     let mut passes = Vec::new();
@@ -194,6 +223,7 @@ mod tests {
                     PixelShader::Vignette => "vignette",
                     PixelShader::Color => "color",
                     PixelShader::Flash => "flash",
+                    PixelShader::Transform => "transform",
                 },
             })
             .collect();

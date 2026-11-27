@@ -16,6 +16,8 @@
 //! - `mcp` : les mêmes outils exposés en JSON-RPC à un client MCP externe.
 
 pub mod agent;
+pub mod assemble;
+pub mod captions;
 pub mod commands;
 pub mod context;
 pub mod cut_list;
@@ -24,11 +26,16 @@ pub mod llm;
 pub mod look;
 pub mod mcp;
 pub mod models;
+pub mod outline;
+pub mod presets;
 pub mod queries;
 pub mod retakes;
+pub mod review;
+pub mod signals;
 pub mod silences;
 pub mod transcript;
 pub mod vad;
+pub mod watch;
 
 /// Envoie les messages de whisper.cpp dans les logs de l'app (`tracing`) au lieu de la
 /// console. À appeler une fois au démarrage.

@@ -432,7 +432,10 @@ fn anthropic_request(
     let mut body = json!({
         "model": config.model,
         "max_tokens": MAX_OUTPUT_TOKENS,
-        "system": system,
+        // Règles et outils (le préfixe, identique d'une demande à l'autre) gardés une heure en cache :
+        // deux demandes à plus de 5 min d'écart ne les réécrivent plus (plan sobriété, perception §8.1).
+        "system": [{"type": "text", "text": system,
+            "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
         "tools": tools,
         "messages": messages,
         // Cache de prompt : les outils, le prompt système et le début de la conversation sont
@@ -821,7 +824,8 @@ mod tests {
         );
         assert_eq!(request.body["fallbacks"], "default");
         assert_eq!(request.body["cache_control"]["type"], "ephemeral");
-        assert_eq!(request.body["system"], "sys");
+        assert_eq!(request.body["system"][0]["text"], "sys");
+        assert_eq!(request.body["system"][0]["cache_control"]["ttl"], "1h");
     }
 
     #[test]

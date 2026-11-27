@@ -15,6 +15,7 @@ use editor_core::{Editor, Flicks, Rational};
 
 fn key(time: Flicks, value: f32, easing: Easing) -> Keyframe<f32> {
     Keyframe {
+        tangents: None,
         time,
         value,
         easing,

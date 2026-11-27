@@ -6,6 +6,7 @@
 use editor_core::command::{AddClip, AddTrack, ImportMedia, ImportedAsset, SetMediaInfo};
 use editor_core::ids::{ClipId, MediaId, TrackId, new_id};
 use editor_core::model::{MediaInfo, MediaKind, Project, TrackKind};
+use editor_core::svg::{SetMediaVector, VectorInfo};
 use editor_core::{Command, Origin, Transaction};
 
 /// Transaction qui importe `path` et le place en fin de séquence. Les pistes manquantes
@@ -15,6 +16,18 @@ pub fn import_and_append(
     path: &str,
     fingerprint: &str,
     info: MediaInfo,
+) -> Transaction {
+    import_and_append_with(project, path, fingerprint, info, None)
+}
+
+/// `import_and_append`, avec le descriptif d'un SVG (0.6-D) envoyé dans la même transaction,
+/// comme le fait l'import du panneau Médias.
+pub fn import_and_append_with(
+    project: &Project,
+    path: &str,
+    fingerprint: &str,
+    info: MediaInfo,
+    vector: Option<VectorInfo>,
 ) -> Transaction {
     let media = MediaId::new(new_id());
     let mut commands = vec![
@@ -30,6 +43,12 @@ pub fn import_and_append(
             info: info.clone(),
         }),
     ];
+    if let Some(vector) = vector {
+        commands.push(Command::SetMediaVector(SetMediaVector {
+            media: media.clone(),
+            vector,
+        }));
+    }
 
     let tracks: Vec<(TrackId, TrackKind)> = project
         .active()
@@ -120,6 +139,22 @@ mod tests {
         e.dispatch(&tx).unwrap();
     }
 
+    #[test]
+    fn an_opened_svg_keeps_its_vector_description() {
+        let mut e = editor();
+        let info = MediaInfo {
+            kind: MediaKind::Image,
+            ..video(0, 0)
+        };
+        let vector = VectorInfo {
+            nodes: 4,
+            group_depth: 1,
+            layers: 2,
+        };
+        let tx = import_and_append_with(e.project(), "/logo.svg", "fp", info, Some(vector));
+        e.dispatch(&tx).unwrap();
+        assert_eq!(e.project().media[0].vector, Some(vector));
+    }
     #[test]
     fn opened_files_are_placed_one_after_the_other() {
         let mut e = editor();

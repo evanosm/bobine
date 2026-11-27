@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "fade_in",
+      "kind": "entry",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 1, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_up_in",
+      "kind": "entry",
+      "duration": 0.5,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0.08 }, "easing": { "type": "ease_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 0.6, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_down_in",
+      "kind": "entry",
+      "duration": 0.5,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": -0.08 }, "easing": { "type": "ease_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 0.6, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_left_in",
+      "kind": "entry",
+      "duration": 0.5,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0.12, "y": 0 }, "easing": { "type": "ease_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 0.6, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_right_in",
+      "kind": "entry",
+      "duration": 0.5,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": -0.12, "y": 0 }, "easing": { "type": "ease_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 0.6, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "pop_in",
+      "kind": "entry",
+      "duration": 0.45,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 0.6, "easing": { "type": "bezier", "x1": 0.34, "y1": 1.56, "x2": 0.64, "y2": 1 } },
+        { "prop": "scale", "at": 1, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.3, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "zoom_in",
+      "kind": "entry",
+      "duration": 0.6,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1.4, "easing": { "type": "ease_out" } },
+        { "prop": "scale", "at": 1, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "ease_out" } },
+        { "prop": "opacity", "at": 0.5, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "spin_in",
+      "kind": "entry",
+      "duration": 0.6,
+      "keys": [
+        { "prop": "rotation", "at": 0, "value": -90, "easing": { "type": "spring", "bounce": 0.3 } },
+        { "prop": "rotation", "at": 1, "value": 0, "easing": { "type": "linear" } },
+        { "prop": "scale", "at": 0, "value": 0.5, "easing": { "type": "ease_out" } },
+        { "prop": "scale", "at": 1, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.4, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "fade_out",
+      "kind": "exit",
+      "duration": 0.3,
+      "keys": [
+        { "prop": "opacity", "at": 0, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_up_out",
+      "kind": "exit",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_in" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": -0.08 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.4, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_down_out",
+      "kind": "exit",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_in" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0.08 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.4, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_left_out",
+      "kind": "exit",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_in" } },
+        { "prop": "position", "at": 1, "value": { "x": -0.12, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.4, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slide_right_out",
+      "kind": "exit",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_in" } },
+        { "prop": "position", "at": 1, "value": { "x": 0.12, "y": 0 }, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.4, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "pop_out",
+      "kind": "exit",
+      "duration": 0.35,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "ease_out" } },
+        { "prop": "scale", "at": 0.35, "value": 1.1, "easing": { "type": "ease_in" } },
+        { "prop": "scale", "at": 1, "value": 0.6, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.6, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "zoom_out",
+      "kind": "exit",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "scale", "at": 1, "value": 1.4, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.3, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "spin_out",
+      "kind": "exit",
+      "duration": 0.45,
+      "keys": [
+        { "prop": "rotation", "at": 0, "value": 0, "easing": { "type": "ease_in" } },
+        { "prop": "rotation", "at": 1, "value": 90, "easing": { "type": "linear" } },
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "ease_in" } },
+        { "prop": "scale", "at": 1, "value": 0.5, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.5, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "pulse",
+      "kind": "emphasis",
+      "duration": 0.5,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "ease_out" } },
+        { "prop": "scale", "at": 0.4, "value": 1.12, "easing": { "type": "ease_in_out" } },
+        { "prop": "scale", "at": 1, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "shake",
+      "kind": "emphasis",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 0.2, "value": { "x": -0.015, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 0.4, "value": { "x": 0.015, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 0.6, "value": { "x": -0.01, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 0.8, "value": { "x": 0.005, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "bounce",
+      "kind": "emphasis",
+      "duration": 0.6,
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": 0, "y": 0 }, "easing": { "type": "ease_out" } },
+        { "prop": "position", "at": 0.35, "value": { "x": 0, "y": -0.05 }, "easing": { "type": "spring", "bounce": 0.5 } },
+        { "prop": "position", "at": 1, "value": { "x": 0, "y": 0 }, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "blink",
+      "kind": "emphasis",
+      "duration": 0.4,
+      "keys": [
+        { "prop": "opacity", "at": 0, "value": 1, "easing": { "type": "hold" } },
+        { "prop": "opacity", "at": 0.25, "value": 0, "easing": { "type": "hold" } },
+        { "prop": "opacity", "at": 0.5, "value": 1, "easing": { "type": "hold" } },
+        { "prop": "opacity", "at": 0.75, "value": 0, "easing": { "type": "hold" } },
+        { "prop": "opacity", "at": 1, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "wobble",
+      "kind": "emphasis",
+      "duration": 0.6,
+      "keys": [
+        { "prop": "rotation", "at": 0, "value": 0, "easing": { "type": "ease_in_out" } },
+        { "prop": "rotation", "at": 0.25, "value": -6, "easing": { "type": "ease_in_out" } },
+        { "prop": "rotation", "at": 0.5, "value": 5, "easing": { "type": "ease_in_out" } },
+        { "prop": "rotation", "at": 0.75, "value": -2, "easing": { "type": "ease_in_out" } },
+        { "prop": "rotation", "at": 1, "value": 0, "easing": { "type": "linear" } }
+      ]
+    }
+  ]
+}

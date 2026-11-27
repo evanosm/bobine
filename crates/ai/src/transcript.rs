@@ -121,8 +121,50 @@ pub enum TranscribeError {
     Cancelled,
 }
 
+/// Amorce qui pousse whisper à garder les hésitations (« euh », mots repris) : sans elle, il les
+/// efface et rien ne peut plus les couper (aucune sur 45 min de `podcast-1`, 2026-11-27).
+fn verbatim_prompt(language: Option<&str>) -> Option<&'static str> {
+    match language {
+        Some(l) if l.starts_with("fr") => {
+            Some("Euh, alors... euh, bon, hum, voilà. Je, je pense que... euh, tu vois.")
+        }
+        Some(l) if l.starts_with("en") => {
+            Some("Um, so... uh, well, hmm. I, I think that... uh, you know.")
+        }
+        _ => None,
+    }
+}
+
+/// Longueur visée d'une tranche (secondes). L'amorce ne vaut que pour la première fenêtre de
+/// 30 s : ensuite whisper se conditionne sur son propre texte, redevenu propre (mesuré : 4
+/// « euh » sur un extrait de 70 s, 0 sur 45 min d'un seul tenant). whisper-rs 0.16 n'expose pas
+/// `carry_initial_prompt` : on recommence l'amorce à chaque tranche.
+const CHUNK_S: usize = 60;
+
+/// Bornes des tranches (échantillons), coupées dans le passage le plus calme (0,3 s) entre 45 et
+/// 75 s après le début de la tranche. Un son de moins de 75 s reste d'un seul tenant.
+fn chunk_bounds(samples: &[f32]) -> Vec<(usize, usize)> {
+    let rate = SAMPLE_RATE as usize;
+    let (window, step) = (rate * 3 / 10, rate / 10);
+    let mut bounds = Vec::new();
+    let mut from = 0;
+    while samples.len() - from > (CHUNK_S + 15) * rate {
+        let search = (from + (CHUNK_S - 15) * rate)..(from + (CHUNK_S + 15) * rate - window);
+        let energy = |at: usize| samples[at..at + window].iter().map(|s| s * s).sum::<f32>();
+        let quietest = search
+            .step_by(step)
+            .min_by(|a, b| energy(*a).total_cmp(&energy(*b)))
+            .map_or(from + CHUNK_S * rate, |at| at + window / 2);
+        bounds.push((from, quietest));
+        from = quietest;
+    }
+    bounds.push((from, samples.len()));
+    bounds
+}
+
 /// Transcrit `samples` (16 kHz mono). `progress` reçoit l'avancement dans [0, 1] ;
-/// `cancelled` interrompt le calcul. `language` : `None` = détection automatique.
+/// `cancelled` interrompt le calcul. `language` : `None` = détection automatique (d'un seul
+/// tenant, sans amorce) ; connue, par tranches d'une minute avec l'amorce mot pour mot.
 pub fn transcribe(
     model: &Path,
     samples: &[f32],
@@ -140,32 +182,72 @@ pub fn transcribe(
     }
     let context = WhisperContext::new_with_params(model, context_params)?;
     let mut state = context.create_state()?;
-    let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
-    params.set_language(language.or(Some("auto")));
-    params.set_token_timestamps(true);
-    params.set_print_progress(false);
-    params.set_print_realtime(false);
-    params.set_print_special(false);
-    params.set_print_timestamps(false);
-    params.set_n_threads(background_threads() as i32);
-    let mut progress = progress;
-    params.set_progress_callback_safe(move |percent: i32| progress(percent as f32 / 100.0));
-    // Bug de whisper-rs 0.16 : `set_abort_callback_safe` relit le pointeur comme `F` alors qu'il
-    // a stocké une `Box<dyn FnMut>`. Une closure qui capture (notre `Arc<AtomicBool>`) lit alors
-    // n'importe quoi et interrompt l'encodage (« failed to encode », code -6). Passer une
-    // `Box<dyn FnMut>` rend `F` identique au type stocké.
-    let cancelled: Box<dyn FnMut() -> bool> = Box::new(cancelled);
-    params.set_abort_callback_safe(cancelled);
+    let prompt = verbatim_prompt(language);
+    let chunks = if prompt.is_some() {
+        chunk_bounds(samples)
+    } else {
+        vec![(0, samples.len())]
+    };
+    // Partagés par les rappels de chaque tranche (`Rc` : tout reste sur ce thread).
+    let progress = std::rc::Rc::new(std::cell::RefCell::new(progress));
+    let cancelled = std::rc::Rc::new(cancelled);
+    let total = chunks.len() as f32;
+    let mut segments = Vec::new();
+    let mut detected = None;
+    for (n, (from, to)) in chunks.iter().enumerate() {
+        if cancelled() {
+            return Err(TranscribeError::Cancelled);
+        }
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(language.or(Some("auto")));
+        params.set_token_timestamps(true);
+        if let Some(prompt) = prompt {
+            params.set_initial_prompt(prompt);
+        }
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_special(false);
+        params.set_print_timestamps(false);
+        params.set_n_threads(background_threads() as i32);
+        let shared = std::rc::Rc::clone(&progress);
+        params.set_progress_callback_safe(move |percent: i32| {
+            (shared.borrow_mut())((n as f32 + percent as f32 / 100.0) / total)
+        });
+        // Bug de whisper-rs 0.16 : `set_abort_callback_safe` relit le pointeur comme `F` alors
+        // qu'il a stocké une `Box<dyn FnMut>`. Une closure qui capture lit alors n'importe quoi et
+        // interrompt l'encodage (« failed to encode », code -6). Passer une `Box<dyn FnMut>` rend
+        // `F` identique au type stocké.
+        let stop = std::rc::Rc::clone(&cancelled);
+        let stop: Box<dyn FnMut() -> bool> = Box::new(move || stop());
+        params.set_abort_callback_safe(stop);
+        state.full(params, &samples[*from..*to]).map_err(|e| {
+            // L'interruption remonte comme une erreur de whisper.cpp.
+            tracing::info!(error = %e, "transcription interrompue ou en échec");
+            TranscribeError::Whisper(e)
+        })?;
+        detected.get_or_insert_with(|| {
+            whisper_rs::get_lang_str(state.full_lang_id_from_state())
+                .unwrap_or("?")
+                .to_owned()
+        });
+        segments.extend(read_segments(&state, *from as f64 / SAMPLE_RATE as f64)?);
+    }
+    Ok(Transcript {
+        language: detected.unwrap_or_else(|| "?".into()),
+        model: model
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        segments,
+    })
+}
 
-    state.full(params, samples).map_err(|e| {
-        // L'interruption remonte comme une erreur de whisper.cpp.
-        tracing::info!(error = %e, "transcription interrompue ou en échec");
-        TranscribeError::Whisper(e)
-    })?;
-
-    let language = whisper_rs::get_lang_str(state.full_lang_id_from_state())
-        .unwrap_or("?")
-        .to_owned();
+/// Phrases et mots de la dernière passe de `state`, décalés de `offset` secondes (début de la
+/// tranche dans le média).
+fn read_segments(
+    state: &whisper_rs::WhisperState,
+    offset: f64,
+) -> Result<Vec<Segment>, TranscribeError> {
     let mut segments = Vec::new();
     for segment in state.as_iter() {
         let text = segment.to_str_lossy()?.into_owned();
@@ -182,8 +264,8 @@ pub fn transcribe(
             let data = token.token_data();
             // Les temps de whisper.cpp sont en centièmes de seconde. Avec l'alignement DTW, le
             // début du jeton est `t_dtw` (bien plus juste que `t0`) ; -1 = non calculé.
-            let t0 = if data.t_dtw >= 0 { data.t_dtw } else { data.t0 } as f64 / 100.0;
-            let t1 = data.t1 as f64 / 100.0;
+            let t0 = offset + if data.t_dtw >= 0 { data.t_dtw } else { data.t0 } as f64 / 100.0;
+            let t1 = offset + data.t1 as f64 / 100.0;
             let starts_word = piece.starts_with(' ') || words.is_empty();
             match words.last_mut() {
                 Some(last) if !starts_word => {
@@ -202,19 +284,12 @@ pub fn transcribe(
         tighten_word_ends(&mut words);
         segments.push(Segment {
             text: text.trim().to_owned(),
-            start: segment.start_timestamp() as f64 / 100.0,
-            end: segment.end_timestamp() as f64 / 100.0,
+            start: offset + segment.start_timestamp() as f64 / 100.0,
+            end: offset + segment.end_timestamp() as f64 / 100.0,
             words,
         });
     }
-    Ok(Transcript {
-        language,
-        model: model
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        segments,
-    })
+    Ok(segments)
 }
 
 /// Réglage DTW du modèle d'après son fichier (`ggml-small.bin` → `Small`). `None` : modèle
@@ -282,6 +357,24 @@ pub fn align_to_speech(transcript: &mut Transcript, speech: &[crate::silences::S
 mod tests {
     use super::*;
     use crate::silences::Span;
+
+    #[test]
+    fn long_audio_is_split_about_every_minute_in_its_quietest_moment() {
+        let rate = SAMPLE_RATE as usize;
+        // 150 s de « parole » (signal constant), un silence à 62 s, un autre à 118 s.
+        let mut samples = vec![0.2f32; 150 * rate];
+        for s in [62, 118] {
+            samples[s * rate..s * rate + rate / 2].fill(0.0);
+        }
+        let bounds = chunk_bounds(&samples);
+        assert_eq!(bounds.len(), 3, "{bounds:?}");
+        let cut = bounds[0].1 as f64 / rate as f64;
+        assert!((62.0..62.5).contains(&cut), "{cut}");
+        assert_eq!(bounds[1].0, bounds[0].1);
+        assert_eq!(bounds[2].1, samples.len());
+        // Moins de 75 s : un seul morceau.
+        assert_eq!(chunk_bounds(&samples[..70 * rate]), vec![(0, 70 * rate)]);
+    }
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word {

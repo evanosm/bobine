@@ -23,6 +23,8 @@ export type SelectionGroups = {
   /** Ce qui dessine une image : média ou texte. */
   videos: Selected[];
   texts: Clip[];
+  /** Formes (0.6) : leur bloc Style montre la géométrie, le remplissage, le contour. */
+  shapes: Clip[];
   audios: Selected[];
   /** Un seul clip, ou une vidéo et son audio liés : réglages fins (keyframes, effets). */
   single: boolean;
@@ -36,6 +38,7 @@ export function groupSelection(selected: Selected[]): SelectionGroups {
     visuals,
     videos,
     texts: videos.filter((s) => s.clip.source.type === "text").map((s) => s.clip),
+    shapes: videos.filter((s) => s.clip.source.type === "shape").map((s) => s.clip),
     audios,
     single:
       selected.length === 1 ||
@@ -48,7 +51,7 @@ export function blocksFor(selected: Selected[]): InspectorBlock[] {
   if (selected.length === 0) return [];
   const g = groupSelection(selected);
   const shown: Record<InspectorBlock, boolean> = {
-    style: g.texts.length > 0,
+    style: g.texts.length > 0 || g.shapes.length === 1,
     frame: g.visuals.length > 0,
     sound: g.audios.length > 0,
   };

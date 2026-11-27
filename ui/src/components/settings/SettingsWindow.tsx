@@ -143,7 +143,7 @@ function Nav({
         <span
           ref={pill}
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 rounded-md bg-pressed opacity-0 transition-transform duration-(--dur-spring-panel) ease-(--spring-panel)"
+          className="pointer-events-none absolute inset-x-0 top-0 rounded-md bg-pressed opacity-0 transition-transform duration-(--dur-slide) ease-(--ease-out)"
         />
         {sections.map((id) => (
           <button

@@ -162,9 +162,22 @@ export function onePerLinkGroup(sequence: Sequence, clipIds: string[]): string[]
   const clips = allClips(sequence);
   const seen = new Set<string>();
   const result: string[] = [];
+  // Un groupe (0.6-G) emmène ses enfants : un enfant d'un groupe aussi déplacé est sauté.
+  const listed = new Set(clipIds);
+  const insideListedGroup = (clip: (typeof clips)[number]) => {
+    let parent = clip.props.parent ?? null;
+    for (let depth = 0; parent && depth < 16; depth++) {
+      const found = clips.find((c) => c.id === parent);
+      if (found?.source.type !== "group") return false;
+      if (listed.has(found.id)) return true;
+      parent = found.props.parent ?? null;
+    }
+    return false;
+  };
   for (const id of clipIds) {
     const clip = clips.find((c) => c.id === id);
     if (!clip) continue;
+    if (insideListedGroup(clip)) continue;
     const group = clip.link ?? clip.id;
     if (seen.has(group)) continue;
     seen.add(group);

@@ -3,7 +3,7 @@
 //! Toute modification du projet passe par `project::apply` (IPC `dispatch`, knowledge/02).
 //! Ici : le transport (lecture, pause, seek), le viewer et les mesures.
 
-use crate::import::import_and_append;
+use crate::import::import_and_append_with;
 use crate::media_tasks::{MediaStatus, MediaTasks};
 use crate::playback_quality::PlaybackQuality;
 use crate::player::{PlaybackStats, Player};
@@ -84,13 +84,14 @@ pub async fn sort_by_recording(paths: Vec<String>) -> Vec<String> {
 pub async fn open_media(path: String, app: AppHandle) -> Result<ProbeInfo, MediaError> {
     // Le probe et l'empreinte lisent le disque : hors du thread principal.
     let probe_path = PathBuf::from(&path);
-    let (info, fingerprint) = tauri::async_runtime::spawn_blocking(move || {
-        let info = editor_media::probe(&probe_path)?;
+    let (info, vector, fingerprint) = tauri::async_runtime::spawn_blocking(move || {
+        // Même sonde que l'import du panneau Médias (un SVG garde son descriptif).
+        let (info, vector) = crate::library::probe_for_import(&probe_path)?;
         let fingerprint = editor_media::fingerprint(&probe_path).map_err(|e| MediaError::Open {
             path: probe_path.clone(),
             message: e.to_string(),
         })?;
-        Ok::<_, MediaError>((info, fingerprint))
+        Ok::<_, MediaError>((info, vector, fingerprint))
     })
     .await
     .map_err(|e| MediaError::Decode {
@@ -100,7 +101,13 @@ pub async fn open_media(path: String, app: AppHandle) -> Result<ProbeInfo, Media
     let transaction = {
         let state = app.state::<ProjectState>();
         let editor = state.0.lock().unwrap_or_else(|p| p.into_inner());
-        import_and_append(editor.project(), &path, &fingerprint, info.to_media_info())
+        import_and_append_with(
+            editor.project(),
+            &path,
+            &fingerprint,
+            info.to_media_info(),
+            vector,
+        )
     };
     project::apply(&app, &transaction).map_err(|e| MediaError::Decode {
         message: e.to_string(),

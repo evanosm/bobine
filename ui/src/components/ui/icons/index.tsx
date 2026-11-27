@@ -110,7 +110,8 @@ export const SearchIcon = pair(Micro.MagnifyingGlassIcon, Mini.MagnifyingGlassIc
 export const SkipBackIcon = pair(Micro.BackwardIcon, Mini.BackwardIcon);
 export const SkipForwardIcon = pair(Micro.ForwardIcon, Mini.ForwardIcon);
 /** Réservé à l'IA (knowledge/11) : bouton agent, propositions, réflexion. */
-export const SparklesIcon = pair(Micro.SparklesIcon, Mini.SparklesIcon);
+/** Bob et les actions de l'IA : le signe de la bobine, jamais des étincelles (Scène, 2026-11-27). */
+export const BobIcon = single(Custom.BobGlyph);
 export const StarIcon = pair(Micro.StarIcon, Mini.StarIcon);
 export const StatsIcon = pair(Micro.ChartBarIcon, Mini.ChartBarIcon);
 export const StopIcon = pair(Micro.StopIcon, Mini.StopIcon);

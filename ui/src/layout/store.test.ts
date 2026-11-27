@@ -18,6 +18,8 @@ vi.mock("../bindings", () => ({
   events: {},
 }));
 
+import defaults from "../actions/default-shortcuts.json";
+import { actionsForCombo } from "../actions/shortcuts";
 import { commands } from "../bindings";
 import { playheadStore } from "../project/playhead";
 import { projectStore } from "../project/useProject";
@@ -26,8 +28,11 @@ import {
   closePanel,
   customizeStore,
   drawerStore,
+  exitMaximized,
+  hasMaximizedPanel,
   isPanelOpen,
   layoutStore,
+  maximizedStore,
   openPanel,
   parseLayoutFile,
   resetLayout,
@@ -238,5 +243,17 @@ describe("layouts de travail (V0)", () => {
   it("un layout inconnu n'est jamais activé", () => {
     const state = layoutStore.get();
     expect(withWorkspace(state, "user:inexistant")).toBe(state);
+  });
+});
+
+describe("plein écran d'un panneau", () => {
+  it("Échap sort du plein écran avant de désélectionner", () => {
+    // `edit.deselect` a aussi Échap : l'action de sortie doit passer la première.
+    expect(actionsForCombo(defaults, "escape")[0]).toBe("window.exitMaximized");
+    maximizedStore.set("viewer");
+    expect(hasMaximizedPanel()).toBe(true);
+    exitMaximized();
+    expect(maximizedStore.get()).toBeNull();
+    expect(hasMaximizedPanel()).toBe(false);
   });
 });

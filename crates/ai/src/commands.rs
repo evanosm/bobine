@@ -20,7 +20,23 @@ use std::sync::OnceLock;
 pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 
 /// Commandes réservées à l'application : l'agent n'importe aucun fichier.
-pub const FORBIDDEN: [&str; 3] = ["ImportMedia", "SetMediaInfo", "ImportFonts"];
+/// `SetMediaVector` (0.6) : le descriptif d'un SVG vient de la lecture du fichier par l'app.
+/// `SetSvgLayer` (0.6-D) : posé par « Décomposer en calques » (catalogue de Bob inchangé).
+/// `SetKeyframeTangents` (0.6) : poignées du chemin de mouvement, geste du viewer seulement.
+/// Masques (0.6) : dessinés dans le viewer ; la requête de base de Bob n'a plus la place de leurs
+/// quatre lignes de catalogue (plafond de `request_size.rs`).
+pub const FORBIDDEN: [&str; 10] = [
+    "ImportMedia",
+    "SetMediaInfo",
+    "ImportFonts",
+    "SetMediaVector",
+    "SetSvgLayer",
+    "SetKeyframeTangents",
+    "AddMask",
+    "RemoveMask",
+    "SetMask",
+    "SetMaskPath",
+];
 
 /// Longueur maximale du résumé d'une commande dans le catalogue, en caractères.
 const SUMMARY_CHARS: usize = 100;

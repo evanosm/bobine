@@ -125,6 +125,7 @@ impl SpeedPreset {
                 // Deux points sur la même image (clip très court) : on garde le premier.
                 if keys.last().is_none_or(|k| k.time < time) {
                     keys.push(Keyframe {
+                        tangents: None,
                         time,
                         value: rate,
                         easing: Easing::EaseInOut,
@@ -620,6 +621,7 @@ mod tests {
 
     fn key(time: f64, value: f32, easing: Easing) -> Keyframe<f32> {
         Keyframe {
+            tangents: None,
             time: seconds(time),
             value,
             easing,

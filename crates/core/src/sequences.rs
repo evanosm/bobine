@@ -260,6 +260,7 @@ pub(crate) fn create_sequence(
         ducking: Default::default(),
         clips: Vector::new(),
         transitions: Vec::new(),
+        effects: Vec::new(),
     };
     let sequence = Sequence {
         id: c.id.clone(),

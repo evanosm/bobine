@@ -29,9 +29,11 @@ import {
   CUE_INSET,
   clipDetail,
   clipStart,
+  groupIconRect,
   LANE_HEIGHT,
   markerAnchor,
   markerClip,
+  parentGroup,
   type Row,
   RULER_HEIGHT,
   rowSpan,
@@ -42,6 +44,7 @@ import {
   VOLUME_RANGE,
   volumeToY,
 } from "./geometry";
+import { BLOCK_EDGE_GAP } from "./keyScale";
 import type { ProposalPreview } from "./proposalPreview";
 import { glidedStart, type Settle } from "./settle";
 
@@ -924,6 +927,12 @@ export function clipColor(p: Palette, trackKind: Row["track"]["kind"], clip: Cli
   if (trackKind === "audio") return p.clipAudio;
   // Objet nul (0.5) : invisible à l'image, donc sans couleur de contenu (hachures, `drawClip`).
   if (clip.source.type === "null") return p.surface;
+  // Calque d'effets (0.6-F) : sans image non plus, rayé à l'horizontale (`drawClip`).
+  if (clip.source.type === "adjustment") return p.surface;
+  // Groupe (0.6-G) : pas d'image à lui non plus, pointillés (`drawClip`).
+  if (clip.source.type === "group") return p.surface;
+  // Caméra (0.6-C) : sans image, rayée à la verticale (`drawClip`).
+  if (clip.source.type === "camera") return p.surface;
   if (clip.source.type !== "media") return p.clipGraphic;
   return p.clipVideo;
 }
@@ -973,6 +982,52 @@ function drawClip(
     ctx.globalAlpha *= 0.5;
     ctx.strokeStyle = p.fgSubtle;
     hatch(ctx, x, y, w, h, 8);
+    ctx.restore();
+  }
+  if (clip.source.type === "camera") {
+    // Fines lignes verticales : le nul est rayé en biais, le calque d'effets à l'horizontale.
+    ctx.save();
+    ctx.globalAlpha *= 0.4;
+    ctx.strokeStyle = p.fgSubtle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    // Rayures attachées au clip (elles défilent avec lui), dessinées sur la partie visible.
+    const first = x + 3.5 + Math.max(0, Math.ceil((-x - 3.5) / 5)) * 5;
+    for (let lx = first; lx < Math.min(x + w, width); lx += 5) {
+      ctx.moveTo(lx, y);
+      ctx.lineTo(lx, y + h);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (clip.source.type === "adjustment") {
+    // Fines lignes horizontales : une couche posée sur les pistes du dessous.
+    ctx.save();
+    ctx.globalAlpha *= 0.4;
+    ctx.strokeStyle = p.fgSubtle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const from = Math.max(x, 0);
+    const to = Math.min(x + w, width);
+    for (let ly = y + 3.5; ly < y + h; ly += 4) {
+      ctx.moveTo(from, ly);
+      ctx.lineTo(to, ly);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (clip.source.type === "group") {
+    // Groupe (0.6-G) : deux traits comme une pile de calques, sur le bord gauche.
+    ctx.save();
+    ctx.globalAlpha *= 0.5;
+    ctx.strokeStyle = p.fgSubtle;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const dy of [h * 0.35, h * 0.55]) {
+      ctx.moveTo(x + 6, y + dy + 0.5);
+      ctx.lineTo(x + 14, y + dy + 0.5);
+    }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1047,12 +1102,20 @@ function drawClip(
   // Badges monochromes en bas à droite (vitesse, effets) ; sur une piste basse, ils partagent
   // la rangée du nom, qui leur laisse la place.
   const badgesWidth = w > 40 ? drawBadges(ctx, p, clip, x, y, w, h, visibleEnd) : 0;
+  if (!ghost) drawGroupIcon(ctx, scene, row, clip);
 
   // Nom du média sans extension sur un dégradé sombre en haut du clip (ambiance du
   // 2026-11-24, plus de bandeau noir) : lisible sur n'importe quelle vignette.
   const raw = media?.name ?? graphic;
   const repeated = isAudio && linkedToVideo(scene.rows, clip);
-  const label = repeated ? null : media ? withoutExtension(raw ?? "") : raw;
+  // Calque seul d'un SVG (0.6-D) : son numéro après le nom du fichier.
+  const layer = clip.props.svg_layer;
+  const named = media ? withoutExtension(raw ?? "") : raw;
+  const label = repeated
+    ? null
+    : layer != null
+      ? `${named} · ${i18n.t("svgLayers.layer", { index: layer + 1 })}`
+      : named;
   if (w > 24 && label) {
     const textX = Math.max(x, 0) + LABEL_PAD;
     const reserved = h < 40 && badgesWidth > 0 ? badgesWidth + 6 : 0;
@@ -1105,6 +1168,15 @@ function drawClip(
     ctx.lineWidth = 1;
   }
   ctx.stroke();
+  // Enfant d'un groupe sélectionné (0.6-G) : contour pointillé d'accent, on voit ce qu'il range.
+  if (!selected && !ghost && inSelectedGroup(scene, clip)) {
+    ctx.save();
+    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = p.accent;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
   // Clip ajouté ou modifié par une proposition de l'IA : bleu à 25 % (knowledge/11).
   if (scene.proposal?.changed.has(clip.id)) {
     ctx.globalAlpha = 0.25;
@@ -1612,13 +1684,66 @@ function drawKeySummary(
   }
 }
 
+/**
+ * Étendue (secondes de la séquence) des keyframes choisies, aperçu d'un glissement compris :
+ * là où se dessinent les poignées de bord du bloc (0.6-A). `null` sous deux instants.
+ */
+function shownBlock(scene: Scene): { first: number; last: number } | null {
+  const chosen = scene.selectedKeys;
+  if (!chosen || chosen.size < 2) return null;
+  let first = Number.POSITIVE_INFINITY;
+  let last = Number.NEGATIVE_INFINITY;
+  for (const row of scene.rows) {
+    for (const prop of row.lanes) {
+      for (const clip of row.track.clips) {
+        if (!scene.expanded?.has(clip.id)) continue;
+        for (const k of keysOf(clip, prop)) {
+          if (!chosen.has(refKey({ clip: clip.id, prop, time: k.time }))) continue;
+          const at = flicksToSeconds(clip.timeline_start) + shownKeyTime(scene, clip, prop, k.time);
+          first = Math.min(first, at);
+          last = Math.max(last, at);
+        }
+      }
+    }
+  }
+  return last > first ? { first, last } : null;
+}
+
+/** Poignées `[` et `]` du bloc choisi dans une ligne qui porte une keyframe choisie. */
+function drawBlockEdges(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  block: { first: number; last: number },
+  top: number,
+) {
+  const p = scene.palette;
+  const y0 = top + 4;
+  const y1 = top + LANE_HEIGHT - 5;
+  ctx.strokeStyle = p.accent;
+  ctx.lineWidth = 2;
+  for (const [x, dir] of [
+    [timeToX(block.first, scene.view) - BLOCK_EDGE_GAP, 1],
+    [timeToX(block.last, scene.view) + BLOCK_EDGE_GAP, -1],
+  ] as const) {
+    ctx.beginPath();
+    ctx.moveTo(x + 3 * dir, y0);
+    ctx.lineTo(x, y0);
+    ctx.lineTo(x, y1);
+    ctx.lineTo(x + 3 * dir, y1);
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1;
+}
+
 /** Lignes des propriétés animées des clips dépliés, sous la zone des clips de la piste. */
 function drawLanes(ctx: CanvasRenderingContext2D, scene: Scene, row: Row, width: number): void {
   if (row.lanes.length === 0) return;
   const { view, palette: p } = scene;
   const base = RULER_HEIGHT + row.top - scene.view.scrollY + row.height;
+  const block = shownBlock(scene);
   row.lanes.forEach((prop, index) => {
     const top = base + index * LANE_HEIGHT;
+    let laneChosen = false;
     const mid = top + LANE_HEIGHT / 2;
     ctx.fillStyle = p.surface;
     ctx.fillRect(0, top, width, LANE_HEIGHT - 1);
@@ -1655,6 +1780,7 @@ function drawLanes(ctx: CanvasRenderingContext2D, scene: Scene, row: Row, width:
       for (const { k, t } of keys) {
         const kx = x0 + t * view.pxPerSecond;
         const chosen = scene.selectedKeys?.has(refKey({ clip: clip.id, prop, time: k.time }));
+        if (chosen) laneChosen = true;
         keyPath(ctx, keyShape(k.easing), kx, mid, 5);
         ctx.fillStyle = chosen ? p.accent : p.fg;
         ctx.fill();
@@ -1662,6 +1788,7 @@ function drawLanes(ctx: CanvasRenderingContext2D, scene: Scene, row: Row, width:
         ctx.stroke();
       }
     }
+    if (block && laneChosen) drawBlockEdges(ctx, scene, block, top);
   });
 }
 
@@ -1696,4 +1823,45 @@ function easingSegment(
     else ctx.lineTo(xa + u * width, y);
   }
   ctx.stroke();
+}
+
+/**
+ * Couleur de l'icône de groupe : celle du fond du groupe s'il est uni, sinon l'accent (un
+ * groupe sans fond n'a pas de couleur propre ; même accent que ses enfants cernés).
+ */
+export function groupIconColor(group: Clip, accent: string): string {
+  if (group.source.type !== "group") return accent;
+  const fill = group.source.background?.fill;
+  return fill?.type === "solid" ? fill.color : accent;
+}
+
+/** Icône de groupe (pile de deux calques) en bas à gauche d'un enfant de groupe (0.6-G). */
+function drawGroupIcon(ctx: CanvasRenderingContext2D, scene: Scene, row: Row, clip: Clip): void {
+  const group = parentGroup(scene.rows, clip);
+  const rect = group ? groupIconRect(row, clip, scene.view) : null;
+  if (!group || !rect) return;
+  const { palette: p, view } = scene;
+  const x = rect.x;
+  const y = rect.y + RULER_HEIGHT - view.scrollY;
+  const s = rect.size;
+  ctx.save();
+  ctx.fillStyle = p.labelBand;
+  roundRect(ctx, x, y, s, s, 4);
+  ctx.fill();
+  ctx.strokeStyle = groupIconColor(group, p.accent);
+  ctx.lineWidth = 1.25;
+  // Deux calques décalés, comme le clip groupe lui-même.
+  roundRect(ctx, x + 3.5, y + 3.5, s - 8, s - 8, 1.5);
+  ctx.stroke();
+  roundRect(ctx, x + 5.5, y + 5.5, s - 8, s - 8, 1.5);
+  ctx.stroke();
+  ctx.restore();
+}
+/** Vrai si le parent de `clip` est un groupe sélectionné (0.6-G). */
+function inSelectedGroup(scene: Scene, clip: Clip): boolean {
+  const parent = clip.props.parent;
+  if (!parent || !scene.selected.has(parent)) return false;
+  return scene.rows.some((r) =>
+    r.track.clips.some((c) => c.id === parent && c.source.type === "group"),
+  );
 }

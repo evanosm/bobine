@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { commands, type HistoryEntry_Serialize } from "../../bindings";
 import { reportIpcError } from "../../lib/ipc";
 import { useProject } from "../../project/useProject";
-import { PluginIcon, SparklesIcon, UserIcon } from "../ui/icons";
+import { BobIcon, PluginIcon, UserIcon } from "../ui/icons";
 import { scrollToShow, visibleRows } from "./window";
 
 /** Hauteur d'une ligne (`h-7`) : la liste ne rend que les lignes visibles. */
@@ -121,7 +121,7 @@ function OriginIcon({ origin }: { origin: HistoryEntry_Serialize["origin"] }) {
         title={t("history.originAi")}
         className="ai-gradient flex h-4 w-4 items-center justify-center rounded-sm text-white"
       >
-        <SparklesIcon size={12} aria-hidden />
+        <BobIcon size={12} aria-hidden />
       </span>
     );
   }

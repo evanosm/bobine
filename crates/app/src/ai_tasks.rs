@@ -333,6 +333,8 @@ pub fn transcribe_media(
                         "transcription terminée"
                     );
                     set_status(&app, &media, TaskState::Ready);
+                    // Signaux mesurés d'avance (même thread de fond) : Bob les trouve prêts.
+                    signals_of(&app, &media);
                 }
                 Err(message) => {
                     tracing::warn!(message, "transcription en échec");
@@ -529,9 +531,168 @@ pub fn compute_silence_plan(
     Ok(plan)
 }
 
+/// Signaux d'un média (`editor_ai::signals` : plans, mouvement, volume, rythme), gardés à côté de
+/// son transcript par empreinte.
+fn signals_path(app: &AppHandle, fingerprint: &str) -> Result<PathBuf, String> {
+    Ok(cache_dir(app)?.join(format!("{}.signals.json", file_key(fingerprint))))
+}
+
+/// Image réduite en niveaux de gris (`signals::FRAME_WIDTH` × `FRAME_HEIGHT`), moyenne de chaque
+/// bloc du plan Y.
+fn shrink_luma(frame: &editor_media::VideoFrame) -> Vec<u8> {
+    use editor_ai::signals::{FRAME_HEIGHT, FRAME_WIDTH};
+    let (w, h) = (frame.width.max(1) as usize, frame.height.max(1) as usize);
+    let bytes = frame.layout.bytes_per_sample() as usize;
+    let mut out = Vec::with_capacity((FRAME_WIDTH * FRAME_HEIGHT) as usize);
+    for by in 0..FRAME_HEIGHT as usize {
+        let y0 = by * h / FRAME_HEIGHT as usize;
+        let y1 = ((by + 1) * h / FRAME_HEIGHT as usize).max(y0 + 1);
+        for bx in 0..FRAME_WIDTH as usize {
+            let x0 = bx * w / FRAME_WIDTH as usize;
+            let x1 = ((bx + 1) * w / FRAME_WIDTH as usize).max(x0 + 1);
+            let (mut sum, mut n) = (0u64, 0u64);
+            // Un pixel sur deux dans chaque sens : assez pour une moyenne, deux fois moins de lectures.
+            for y in (y0..y1.min(h)).step_by(2) {
+                for x in (x0..x1.min(w)).step_by(2) {
+                    // Échantillon 16 bits (P010) : l'octet de poids fort suffit.
+                    let at = (y * w + x) * bytes + bytes - 1;
+                    if let Some(v) = frame.y.get(at) {
+                        sum += u64::from(*v);
+                        n += 1;
+                    }
+                }
+            }
+            out.push((sum / n.max(1)) as u8);
+        }
+    }
+    out
+}
+
+/// Décode le média une fois (image à `signals::FRAME_RATE` par seconde, son en 16 kHz) et mesure
+/// ses signaux. Un média sans image ou sans son garde l'autre moitié.
+fn measure_signals(path: &Path) -> Result<editor_ai::signals::Signals, String> {
+    use editor_ai::signals;
+    let samples = decode_speech_audio(path, 0).unwrap_or_default();
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    if let Ok(mut decoder) =
+        editor_media::VideoDecoder::open(path, editor_media::DecoderOptions::default())
+    {
+        let step = editor_core::Flicks(
+            (editor_core::time::FLICKS_PER_SECOND as f64 / signals::FRAME_RATE) as i64,
+        );
+        let mut next: Option<editor_core::Flicks> = None;
+        while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
+            let due = *next.get_or_insert(frame.pts);
+            if frame.pts < due {
+                continue;
+            }
+            let frame = frame.into_cpu().map_err(|e| e.to_string())?;
+            let small = shrink_luma(&frame);
+            // Une image par pas de temps, même si la vidéo saute (débit variable).
+            let mut at = due;
+            while at <= frame.pts {
+                frames.push(small.clone());
+                at = at + step;
+            }
+            next = Some(at);
+        }
+    }
+    if frames.is_empty() && samples.is_empty() {
+        return Err("no picture nor sound to measure".into());
+    }
+    Ok(signals::measure(&frames, &samples, SAMPLE_RATE))
+}
+
+/// Les signaux du média : lus dans le cache, sinon mesurés (en local, sans modèle) et gardés.
+/// Bloquant (environ une minute pour 45 min de vidéo) : fait d'avance après la transcription.
+pub fn signals_of(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signals::Signals> {
+    let project = project::current_project(app);
+    let asset = project.asset(media)?.clone();
+    let path = signals_path(app, &asset.fingerprint).ok()?;
+    let saved: Option<editor_ai::signals::Signals> = read_json(&path);
+    if let Some(saved) = saved.filter(|s| s.version == editor_ai::signals::VERSION) {
+        return Some(saved);
+    }
+    let started = std::time::Instant::now();
+    let measured = measure_signals(Path::new(&asset.path))
+        .inspect_err(|e| tracing::warn!(error = %e, "signaux du média non mesurés"))
+        .ok()?;
+    tracing::info!(
+        seconds = started.elapsed().as_secs_f64(),
+        shots = measured.shots.len(),
+        "signaux du média mesurés"
+    );
+    if let Err(e) = write_json(&path, &measured) {
+        tracing::warn!(error = %e, "signaux du média non gardés");
+    }
+    Some(measured)
+}
+
+/// Sommaire d'un média (`editor_ai::outline`), gardé à côté de son transcript par empreinte.
+fn outline_path(app: &AppHandle, fingerprint: &str) -> Result<PathBuf, String> {
+    Ok(cache_dir(app)?.join(format!("{}.outline.json", file_key(fingerprint))))
+}
+
+/// Le sommaire du média : lu dans le cache, sinon fait par `config` (un petit modèle, une fois
+/// par média) et gardé. Sans `config` (MCP, estimation), seulement le cache.
+pub fn outline_of(
+    app: &AppHandle,
+    media: &MediaId,
+    config: Option<&editor_ai::llm::LlmConfig>,
+) -> Option<editor_ai::outline::Outline> {
+    let project = project::current_project(app);
+    let asset = project.asset(media)?;
+    let path = outline_path(app, &asset.fingerprint).ok()?;
+    let saved: Option<editor_ai::outline::Outline> = read_json(&path);
+    if let Some(saved) = saved.filter(|o| o.version == editor_ai::outline::VERSION) {
+        return Some(saved);
+    }
+    let transcript = transcript_of(app, media)?;
+    let transport = editor_ai::llm::HttpTransport::new(std::time::Duration::from_secs(120));
+    let config = config?;
+    let measured = signals_of(app, media);
+    let (outline, _) =
+        editor_ai::outline::generate(config, &transport, &transcript, measured.as_ref())
+            .inspect_err(|e| tracing::warn!(error = %e, "sommaire du média non fait"))
+            .ok()?;
+    if let Ok(json) = serde_json::to_vec(&outline)
+        && let Err(e) = std::fs::write(&path, json)
+    {
+        tracing::warn!(error = %e, "sommaire du média non gardé");
+    }
+    Some(outline)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_is_shrunk_to_the_signal_size_by_averaging_its_luma() {
+        // 128 × 72, moitié gauche noire, moitié droite blanche.
+        let (w, h) = (128u32, 72u32);
+        let y: Vec<u8> = (0..w * h)
+            .map(|i| if i % w < w / 2 { 0 } else { 255 })
+            .collect();
+        let frame = editor_media::VideoFrame {
+            pts: editor_core::Flicks(0),
+            width: w,
+            height: h,
+            layout: editor_media::PixelLayout::Nv12,
+            y,
+            uv: Vec::new(),
+            color: editor_media::ColorInfo::default(),
+            rotation_degrees: 0,
+            surface: None,
+        };
+        let small = shrink_luma(&frame);
+        let width = editor_ai::signals::FRAME_WIDTH as usize;
+        assert_eq!(
+            small.len(),
+            width * editor_ai::signals::FRAME_HEIGHT as usize
+        );
+        assert_eq!((small[0], small[width - 1]), (0, 255));
+    }
 
     #[test]
     fn a_fingerprint_from_a_shared_project_never_leaves_the_cache_folder() {

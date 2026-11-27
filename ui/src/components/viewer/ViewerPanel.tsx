@@ -22,6 +22,7 @@ import {
 import { SAFE_ZONES } from "../../project/textPresets";
 import { activeSequence, projectStore, useProject, useSequence } from "../../project/useProject";
 import { FLICKS_PER_SECOND, flicksToSeconds, formatTimecode } from "../../time";
+import { BobPill } from "../ai/BobPill";
 import { registerPickSurface } from "../ai/pick/picker";
 import { layerAt, viewerLayers } from "../ai/pick/viewerPick";
 import { ActionItem } from "../ui/ActionItem";
@@ -243,9 +244,10 @@ export function ViewerPanel() {
         {/* Transport SOUS l'image (ambiance aérée) : il ne couvre plus rien, il reste donc visible
           pendant la lecture. Fond `viewer-surround` (le même que la scène) : ce bandeau est sous
           la scène, jamais sous l'image. Le reste (zoom, magnétisme, zones sûres, qualité) est
-          dans « … ». `@container` : un viewer étroit garde lecture, timecode et menu. */}
-        <div className="@container flex shrink-0 justify-center bg-viewer-surround px-3 pb-3">
-          <div className="flex min-w-0 items-center gap-1 rounded-full px-1 py-0.5 text-sm">
+          dans « … ». `@container` : un viewer étroit garde lecture, timecode et menu. Scène
+          (2026-11-27) : la pilule de Bob à droite, sur la même ligne que la lecture. */}
+        <div className="@container flex shrink-0 items-center gap-4 bg-viewer-surround px-(--spacing-viewer-inset) pb-4">
+          <div className="flex min-w-0 items-center gap-1 text-sm">
             {sourceAsset && (
               <span className="flex @max-[24rem]:hidden">
                 <IconButton
@@ -315,6 +317,9 @@ export function ViewerPanel() {
               canvas={hasContent ? canvas : null}
               source={sourceAsset != null}
             />
+          </div>
+          <div className="flex min-w-0 flex-1 justify-end @max-[30rem]:hidden">
+            <BobPill />
           </div>
         </div>
       </div>

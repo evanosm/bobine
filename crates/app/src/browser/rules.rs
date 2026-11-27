@@ -41,7 +41,10 @@ const AUDIO: [&str; 16] = [
     "wav", "mp3", "m4a", "aac", "flac", "aif", "aiff", "caf", "ogg", "oga", "opus", "wma", "ac3",
     "eac3", "w64", "bwf",
 ];
-const IMAGE: [&str; 8] = ["png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "heic"];
+// `svg`, `svgz` (0.6-D) : lus par resvg, pas par FFmpeg (`editor_media::vector`).
+const IMAGE: [&str; 10] = [
+    "png", "jpg", "jpeg", "bmp", "tif", "tiff", "webp", "heic", "svg", "svgz",
+];
 
 /// Genre d'un fichier d'après son extension (sans l'ouvrir).
 pub fn kind_of(path: &Path) -> FileKind {

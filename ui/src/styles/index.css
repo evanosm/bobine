@@ -826,14 +826,15 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 /*
- * Cadre de l'image du viewer (ambiance du 2026-11-24), posé PAR-DESSUS la surface wgpu au
- * rectangle de `frameRect` : un liseré seul, angles droits (décisions de l'utilisateur : pas
- * d'arrondi sur l'image, plus d'ombre chaude depuis le 2026-11-26). Rien n'est peint sous
- * l'image : l'intérieur du cadre reste transparent.
+ * Image de la Scène (2026-11-27, remplace le liseré à angles droits du 2026-11-26) : posé
+ * PAR-DESSUS la surface wgpu au rectangle de `frameRect`, un cadre transparent aux angles de
+ * `--radius-xl` dont l'ombre pleine, couleur du fond de scène, masque les coins de l'image.
+ * Aperçu seulement : l'export garde l'image entière. Les poignées passent au-dessus (`hole`).
  */
 @layer components {
   .viewer-frame {
-    box-shadow: 0 0 0 1px var(--color-border-strong);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 0 0 100vmax var(--color-viewer-surround);
   }
 }
 

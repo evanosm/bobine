@@ -31,6 +31,19 @@ export const ANIMATION_PREFS: readonly PrefDef[] = [
     unitKey: "units.seconds",
   },
   {
+    // Cascade (0.6-A) : décalage entre deux clips, ramené à un nombre entier d'images.
+    key: "animation.staggerStep",
+    section: "animation",
+    level: "advanced",
+    labelKey: "prefs.animation.staggerStep",
+    type: "number",
+    default: 0.1,
+    min: 0.02,
+    max: 2,
+    step: 0.02,
+    unitKey: "units.seconds",
+  },
+  {
     // Rejouer le mouvement déplace la tête de lecture le temps du survol : certains le refusent.
     key: "animation.hoverPreview",
     section: "animation",

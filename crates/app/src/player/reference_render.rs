@@ -1,4 +1,4 @@
-//! T4 : images de référence du rendu. Onze montages types sont rendus hors écran par le chemin
+//! T4 : images de référence du rendu. Seize montages types sont rendus hors écran par le chemin
 //! de l'EXPORT (`ExportFrames`, images décodées copiées sur le CPU) puis comparés :
 //! 1. aux autres chemins qui doivent donner la même image : export en zéro-copie (macOS),
 //!    lecteur (`VideoPool` comme dans l'app, zéro-copie sous macOS), cache du lecteur (image
@@ -31,7 +31,7 @@
 use crate::export::{ExportFrames, yuv_color};
 use crate::graphics_layers::{GraphicLayers, LayerSize, Upload};
 use crate::media_tasks::ProxySource;
-use crate::player::layer_draw;
+use crate::player::{adjustment_draw, layer_draw};
 use crate::timeline::Timeline;
 use crate::video_pool::{ClipFrame, VideoPool, zero_copy_enabled};
 use editor_core::command::*;
@@ -41,7 +41,7 @@ use editor_core::ids::{ClipId, MediaId, ProjectId, SequenceId, TrackId, Transiti
 use editor_core::model::{
     Animatable, Easing, Keyframe, Project, PropPath, PropValue, TrackKind, Vec2,
 };
-use editor_core::playback::video_layers_at;
+use editor_core::playback::{video_layers_at, video_layers_measured};
 use editor_core::text_animators::{SelectorShape, TextAnimator};
 use editor_core::transitions::TransitionKind;
 use editor_core::{Command, Editor, Flicks, Origin, Rational, Transaction};
@@ -352,6 +352,224 @@ fn effects_stack() -> Option<Case> {
     case("11-effects-stack", &montage, 0.2)
 }
 
+/// 0.6-F : un effet de piste (vignette) sur la vidéo du dessous, un calque d'effets (noir et
+/// blanc) au-dessus d'elle, et un titre posé plus haut qui garde sa couleur.
+fn effect_layers() -> Option<Case> {
+    use editor_core::clip_effects::EffectKind;
+    use editor_core::ids::EffectId;
+    let mut montage = Montage::new();
+    montage
+        .import("m", &fixture("camera-1080p-h264-aac.mp4")?)
+        .text("Bobine")
+        .run(vec![
+            Command::AddTrack(AddTrack {
+                id: TrackId::new("fx"),
+                kind: TrackKind::Video,
+                index: Some(1),
+                name: None,
+            }),
+            Command::AddTrack(AddTrack {
+                id: TrackId::new("under"),
+                kind: TrackKind::Video,
+                index: Some(2),
+                name: None,
+            }),
+        ])
+        .clip("v", "m", "under", 0.0, 1.0)
+        .run(vec![
+            Command::AddTrackEffect(AddTrackEffect {
+                track: TrackId::new("under"),
+                effect: EffectId::new("vignette"),
+                kind: EffectKind::Vignette,
+                preset: Some("tunnel".into()),
+                index: None,
+            }),
+            Command::AddAdjustmentLayer(AddAdjustmentLayer {
+                id: ClipId::new("layer"),
+                track: TrackId::new("fx"),
+                at: Flicks::ZERO,
+                duration: Some(seconds(1.0)),
+                mode: None,
+            }),
+            Command::AddEffect(AddEffect {
+                clips: vec![ClipId::new("layer")],
+                effect: EffectId::new("mono"),
+                kind: EffectKind::Filter,
+                preset: Some("mono".into()),
+                index: None,
+            }),
+        ]);
+    case("12-effect-layers", &montage, 0.5)
+}
+
+/// 0.6 : masques. La vidéo n'est visible que dans une ellipse adoucie (40 px), trouée d'un
+/// rectangle (soustraction) ; un titre au-dessus n'a que sa moitié gauche ; un calque d'effets
+/// noir et blanc n'agit que dans un rectangle à droite, élargi de 20 px.
+fn masks() -> Option<Case> {
+    use editor_core::clip_effects::EffectKind;
+    use editor_core::ids::{EffectId, MaskId};
+    use editor_core::masks::{MaskMode, MaskParam};
+    use editor_core::model::{PropPath, PropValue, Vec2};
+    use editor_core::path::{BezierPath, BezierPoint};
+    use editor_core::shapes::{ShapeGeometry, geometry_path};
+    let ellipse = geometry_path(
+        &ShapeGeometry::Ellipse {
+            size: editor_core::model::Animatable::Static(Vec2 {
+                x: 1400.0,
+                y: 900.0,
+            }),
+        },
+        Flicks::ZERO,
+    );
+    let rect = |x0: f32, y0: f32, x1: f32, y1: f32| BezierPath {
+        points: vec![
+            BezierPoint::corner(x0, y0),
+            BezierPoint::corner(x1, y0),
+            BezierPoint::corner(x1, y1),
+            BezierPoint::corner(x0, y1),
+        ],
+        closed: true,
+    };
+    let add = |clip: &str, mask: &str, path: BezierPath, mode: MaskMode| {
+        Command::AddMask(AddMask {
+            clip: ClipId::new(clip),
+            mask: MaskId::new(mask),
+            path,
+            mode: Some(mode),
+        })
+    };
+    let set = |clip: &str, mask: &str, param: MaskParam, value: f32| {
+        Command::SetClipProp(SetClipProp {
+            clip: ClipId::new(clip),
+            prop: PropPath::Mask {
+                mask: MaskId::new(mask),
+                param,
+            },
+            value: PropValue::Number(value),
+        })
+    };
+    let mut montage = Montage::new();
+    montage
+        .import("m", &fixture("camera-1080p-h264-aac.mp4")?)
+        .text("Bobine")
+        .run(vec![
+            Command::AddTrack(AddTrack {
+                id: TrackId::new("fx"),
+                kind: TrackKind::Video,
+                index: Some(1),
+                name: None,
+            }),
+            Command::AddTrack(AddTrack {
+                id: TrackId::new("under"),
+                kind: TrackKind::Video,
+                index: Some(2),
+                name: None,
+            }),
+        ])
+        .clip("v", "m", "under", 0.0, 1.0)
+        .run(vec![
+            add("v", "oval", ellipse, MaskMode::Add),
+            set("v", "oval", MaskParam::Feather, 40.0),
+            add(
+                "v",
+                "hole",
+                rect(-150.0, -100.0, 150.0, 100.0),
+                MaskMode::Subtract,
+            ),
+            add(
+                "t",
+                "left",
+                rect(-2000.0, -2000.0, 0.0, 2000.0),
+                MaskMode::Add,
+            ),
+            Command::AddAdjustmentLayer(AddAdjustmentLayer {
+                id: ClipId::new("layer"),
+                track: TrackId::new("fx"),
+                at: Flicks::ZERO,
+                duration: Some(seconds(1.0)),
+                mode: None,
+            }),
+            Command::AddEffect(AddEffect {
+                clips: vec![ClipId::new("layer")],
+                effect: EffectId::new("mono"),
+                kind: EffectKind::Filter,
+                preset: Some("mono".into()),
+                index: None,
+            }),
+            add(
+                "layer",
+                "zone",
+                rect(200.0, -400.0, 800.0, 400.0),
+                MaskMode::Add,
+            ),
+            set("layer", "zone", MaskParam::Expansion, 20.0),
+        ]);
+    case("17-masks", &montage, 0.5)
+}
+
+/// 0.6-C : une caméra animée (travelling, zoom, roulis) cadre la vidéo du dessous ; un titre
+/// posé AU-DESSUS de la caméra reste fixé à l'écran ; une image en profondeur 2 bouge trois
+/// fois moins que la vidéo (parallaxe).
+fn camera() -> Option<Case> {
+    use editor_core::camera::{AddCamera, SetCameraLink};
+    let add_track = |id: &str, index: u32| {
+        Command::AddTrack(AddTrack {
+            id: TrackId::new(id),
+            kind: TrackKind::Video,
+            index: Some(index),
+            name: None,
+        })
+    };
+    let key = |prop: PropPath, time: f64, value: PropValue| {
+        Command::SetKeyframe(SetKeyframe {
+            clip: ClipId::new("cam"),
+            prop,
+            time: seconds(time),
+            value,
+            easing: Some(Easing::EaseInOut),
+        })
+    };
+    let mut montage = Montage::new();
+    montage
+        .import("m", &fixture("camera-1080p-h264-aac.mp4")?)
+        .import("logo", &fixture("logo-alpha.png")?)
+        .text("Bobine")
+        .run(vec![
+            add_track("rig", 1),
+            add_track("far", 2),
+            add_track("under", 3),
+        ])
+        .clip("v", "m", "under", 0.0, 1.0)
+        .clip("l", "logo", "far", 0.0, 0.0)
+        .run(vec![
+            Command::AddCamera(AddCamera {
+                id: ClipId::new("cam"),
+                track: TrackId::new("rig"),
+                at: Flicks::ZERO,
+                duration: Some(seconds(1.0)),
+            }),
+            key(PropPath::Position, 0.0, PropValue::Vec2(Vec2::ZERO)),
+            key(
+                PropPath::Position,
+                1.0,
+                PropValue::Vec2(Vec2 {
+                    x: 320.0,
+                    y: -120.0,
+                }),
+            ),
+            key(PropPath::Scale, 0.0, PropValue::Number(1.0)),
+            key(PropPath::Scale, 1.0, PropValue::Number(1.8)),
+            key(PropPath::Rotation, 0.0, PropValue::Number(0.0)),
+            key(PropPath::Rotation, 1.0, PropValue::Number(8.0)),
+            Command::SetCameraLink(SetCameraLink {
+                clips: vec![ClipId::new("l")],
+                screen_fixed: None,
+                depth: Some(2.0),
+            }),
+        ]);
+    case("14-camera", &montage, 0.6)
+}
+
 fn simple_text() -> Option<Case> {
     let mut montage = Montage::new();
     montage.text("Bobine");
@@ -366,11 +584,13 @@ fn animated_text() -> Option<Case> {
     animator.end = Animatable::Static(30.0);
     animator.offset = Animatable::Keyframed(vec![
         Keyframe {
+            tangents: None,
             time: Flicks::ZERO,
             value: -30.0,
             easing: Easing::Linear,
         },
         Keyframe {
+            tangents: None,
             time: Flicks::from_seconds(1),
             value: 100.0,
             easing: Easing::Linear,
@@ -414,6 +634,314 @@ fn blur_transition() -> Option<Case> {
     case("10-blur-transition-midway", &montage, 1.0)
 }
 
+/// 0.6-B : formes et comportements, sans média. Rectangle arrondi en dégradé linéaire, ellipse
+/// au contour seul dont le trim path s'anime (0 → 1 en 1 s, décalé), étoile en dégradé radial
+/// au contour en pointe qui tourne (comportement), hexagone enfant d'un nul qui tourne, rendus
+/// à 0,5 s.
+fn shapes_and_behaviors() -> Option<Case> {
+    use editor_core::behaviors::BehaviorKind;
+    use editor_core::ids::BehaviorId;
+    use editor_core::shapes::{
+        GradientStop, LineCap, LineJoin, ShapeGeometry, ShapePaint, ShapeSource, ShapeStroke,
+        TrimPath,
+    };
+    let stops = |a: &str, b: &str| {
+        vec![
+            GradientStop {
+                offset: 0.0,
+                color: a.into(),
+            },
+            GradientStop {
+                offset: 1.0,
+                color: b.into(),
+            },
+        ]
+    };
+    let solid = |c: &str| ShapePaint::Solid { color: c.into() };
+    let stroke = |c: &str, width: f32, join: LineJoin, cap: LineCap| ShapeStroke {
+        paint: solid(c),
+        width: Animatable::Static(width),
+        join,
+        cap,
+    };
+    let track = |n: usize| TrackId::new(format!("s.v{n}"));
+    let add = |id: &str, n: usize, x: f32, y: f32, shape: ShapeSource| {
+        Command::AddShape(AddShape {
+            id: ClipId::new(id),
+            track: track(n),
+            at: Flicks::ZERO,
+            duration: Some(seconds(2.0)),
+            shape,
+            position: Some(Vec2 { x, y }),
+            mode: None,
+        })
+    };
+    let mut commands: Vec<Command> = (2..=6)
+        .map(|n| {
+            Command::AddTrack(AddTrack {
+                id: track(n),
+                kind: TrackKind::Video,
+                index: Some(0),
+                name: None,
+            })
+        })
+        .collect();
+    commands.extend([
+        add(
+            "rect",
+            1,
+            -500.0,
+            -220.0,
+            ShapeSource {
+                geometry: ShapeGeometry::Rectangle {
+                    size: Animatable::Static(Vec2 { x: 520.0, y: 300.0 }),
+                    corner_radius: Animatable::Static(60.0),
+                },
+                fill: Some(ShapePaint::LinearGradient {
+                    start: Vec2 { x: -260.0, y: 0.0 },
+                    end: Vec2 { x: 260.0, y: 0.0 },
+                    stops: stops("#E5484D", "#3E63DD"),
+                }),
+                stroke: None,
+                trim: TrimPath::default(),
+            },
+        ),
+        add(
+            "ring",
+            2,
+            420.0,
+            -200.0,
+            ShapeSource {
+                geometry: ShapeGeometry::Ellipse {
+                    size: Animatable::Static(Vec2 { x: 360.0, y: 360.0 }),
+                },
+                fill: None,
+                stroke: Some(stroke("#FFD60A", 40.0, LineJoin::Round, LineCap::Round)),
+                trim: TrimPath {
+                    offset: Animatable::Static(0.125),
+                    ..TrimPath::default()
+                },
+            },
+        ),
+        add(
+            "star",
+            3,
+            -420.0,
+            250.0,
+            ShapeSource {
+                geometry: ShapeGeometry::Star {
+                    points: 5,
+                    radius: Animatable::Static(220.0),
+                    inner_radius: Animatable::Static(90.0),
+                },
+                fill: Some(ShapePaint::RadialGradient {
+                    center: Vec2 { x: 0.0, y: 0.0 },
+                    radius: 220.0,
+                    stops: stops("#FFFFFF", "#30A46C"),
+                }),
+                stroke: Some(stroke("#FFFFFF", 12.0, LineJoin::Miter, LineCap::Butt)),
+                trim: TrimPath::default(),
+            },
+        ),
+        add(
+            "hexagon",
+            4,
+            200.0,
+            0.0,
+            ShapeSource {
+                geometry: ShapeGeometry::Polygon {
+                    sides: 6,
+                    radius: Animatable::Static(150.0),
+                },
+                fill: Some(solid("#8E4EC6CC")),
+                stroke: Some(stroke("#FFFFFF", 8.0, LineJoin::Bevel, LineCap::Butt)),
+                trim: TrimPath::default(),
+            },
+        ),
+        Command::AddNull(AddNull {
+            id: ClipId::new("pivot"),
+            track: track(5),
+            at: Flicks::ZERO,
+            duration: Some(seconds(2.0)),
+        }),
+        Command::SetParent(SetParent {
+            clips: vec![ClipId::new("hexagon")],
+            parent: ClipId::new("pivot"),
+            at: None,
+        }),
+    ]);
+    let key = |time: f64, value: f32| {
+        Command::SetKeyframe(SetKeyframe {
+            clip: ClipId::new("ring"),
+            prop: PropPath::TrimEnd,
+            time: seconds(time),
+            value: PropValue::Number(value),
+            easing: Some(Easing::Linear),
+        })
+    };
+    let spin = |clip: &str, id: &str, speed: f32| {
+        Command::AddBehavior(AddBehavior {
+            clips: vec![ClipId::new(clip)],
+            behavior: BehaviorId::new(id),
+            kind: BehaviorKind::Spin,
+            params: [("speed".to_owned(), speed)].into_iter().collect(),
+        })
+    };
+    commands.extend([
+        key(0.0, 0.0),
+        key(1.0, 1.0),
+        spin("star", "b-star", 90.0),
+        spin("pivot", "b-pivot", 60.0),
+    ]);
+    let mut montage = Montage::new();
+    montage.run(commands);
+    case("13-shapes-and-behaviors", &montage, 0.5)
+}
+
+/// Autolayout (0.6-G) : un texte et deux formes rangés en ligne dans un groupe à fond arrondi et
+/// marges, imbriqué dans une colonne avec une troisième forme. Le texte est mesuré par le moteur
+/// (lecteur et export : `GraphicLayers::measure`).
+fn autolayout_group() -> Option<Case> {
+    use editor_core::groups::{AutoLayout, GroupBackground, LayoutAlign, LayoutDirection, Padding};
+    use editor_core::shapes::{ShapeGeometry, ShapePaint, ShapeSource, TrimPath};
+    let track = |n: usize| TrackId::new(format!("s.v{n}"));
+    let solid = |c: &str| ShapePaint::Solid { color: c.into() };
+    let shape = |id: &str, n: usize, size: f32, color: &str| {
+        Command::AddShape(AddShape {
+            id: ClipId::new(id),
+            track: track(n),
+            at: Flicks::ZERO,
+            duration: Some(seconds(2.0)),
+            shape: ShapeSource {
+                geometry: ShapeGeometry::Rectangle {
+                    size: Animatable::Static(Vec2 { x: size, y: size }),
+                    corner_radius: Animatable::Static(size / 5.0),
+                },
+                fill: Some(solid(color)),
+                stroke: None,
+                trim: TrimPath::default(),
+            },
+            position: Some(Vec2 {
+                x: size * 2.0,
+                y: -size,
+            }),
+            mode: None,
+        })
+    };
+    let px = |v: f32| Animatable::Static(v);
+    let mut commands: Vec<Command> = (2..=6)
+        .map(|n| {
+            Command::AddTrack(AddTrack {
+                id: track(n),
+                kind: TrackKind::Video,
+                index: Some(n as u32 - 1),
+                name: None,
+            })
+        })
+        .collect();
+    commands.extend([
+        Command::AddTextClip(AddTextClip {
+            id: ClipId::new("label"),
+            track: track(1),
+            at: Flicks::ZERO,
+            duration: Some(seconds(2.0)),
+            text: "Bobine".into(),
+            style: Some(TextStylePatch {
+                font_size: Some(110.0),
+                ..Default::default()
+            }),
+            position: None,
+            mode: None,
+        }),
+        shape("a", 2, 120.0, "#FFD60A"),
+        shape("b", 3, 80.0, "#3E63DD"),
+        shape("c", 5, 160.0, "#30A46C"),
+        Command::AddGroup(AddGroup {
+            id: ClipId::new("row"),
+            track: track(4),
+            clips: vec![ClipId::new("label"), ClipId::new("a"), ClipId::new("b")],
+            layout: Some(AutoLayout {
+                gap: px(40.0),
+                padding: Padding {
+                    top: px(30.0),
+                    right: px(60.0),
+                    bottom: px(30.0),
+                    left: px(60.0),
+                },
+                ..AutoLayout::default()
+            }),
+            guess: false,
+            text_sizes: Vec::new(),
+        }),
+        Command::SetGroupBackground(SetGroupBackground {
+            group: ClipId::new("row"),
+            background: Some(GroupBackground {
+                fill: Some(solid("#E5484D")),
+                stroke: None,
+                corner_radius: px(36.0),
+            }),
+        }),
+        Command::AddGroup(AddGroup {
+            id: ClipId::new("column"),
+            track: track(6),
+            clips: vec![ClipId::new("row"), ClipId::new("c")],
+            layout: Some(AutoLayout {
+                direction: LayoutDirection::Column,
+                gap: px(50.0),
+                align_cross: LayoutAlign::Start,
+                ..AutoLayout::default()
+            }),
+            guess: false,
+            text_sizes: Vec::new(),
+        }),
+    ]);
+    let mut montage = Montage::new();
+    montage.run(commands);
+    case("15-autolayout-group", &montage, 0.5)
+}
+
+/// 0.6 : un logo dont la position suit un chemin COURBE (tangentes spatiales) : à mi-temps, en
+/// linéaire, il est au sommet de l'arc, bien au-dessus de la ligne droite entre ses keyframes.
+fn curved_motion_path() -> Option<Case> {
+    let key = |time: f64, x: f32| {
+        Command::SetKeyframe(SetKeyframe {
+            clip: ClipId::new("l"),
+            prop: PropPath::Position,
+            time: seconds(time),
+            value: PropValue::Vec2(Vec2 { x, y: 300.0 }),
+            easing: Some(Easing::Linear),
+        })
+    };
+    let arc = |time: f64, in_x: f32, out_x: f32| {
+        Command::SetKeyframeTangents(SetKeyframeTangents {
+            clip: ClipId::new("l"),
+            time: seconds(time),
+            tangents: Some(editor_core::model::Tangents {
+                in_handle: Vec2 { x: in_x, y: -700.0 },
+                out_handle: Vec2 {
+                    x: out_x,
+                    y: -700.0,
+                },
+            }),
+        })
+    };
+    let mut montage = Montage::new();
+    montage
+        .import("m", &fixture("camera-1080p-h264-aac.mp4")?)
+        .import("logo", &fixture("logo-alpha.png")?)
+        .run(vec![Command::AddTrack(AddTrack {
+            id: TrackId::new("top"),
+            kind: TrackKind::Video,
+            index: Some(0),
+            name: None,
+        })])
+        .clip("v", "m", "s.v1", 0.0, 1.0)
+        .clip("l", "logo", "top", 0.0, 0.0)
+        .run(vec![key(0.0, -600.0), key(1.0, 600.0)])
+        .run(vec![arc(0.0, 0.0, 0.0), arc(1.0, 0.0, 0.0)]);
+    case("16-curved-motion-path", &montage, 0.5)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Chemins de rendu
 
@@ -426,6 +954,12 @@ impl Upload for Sink<'_> {
     }
     fn has(&self, key: &str) -> bool {
         self.0.has_layer(key)
+    }
+    fn mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+        self.0.upload_mask(key, width, height, alpha);
+    }
+    fn has_mask(&self, key: &str) -> bool {
+        self.0.has_mask(key)
     }
 }
 
@@ -502,7 +1036,13 @@ fn viewer_frame(
     from_cache: bool,
 ) -> Vec<u8> {
     let timeline = &case.timeline;
-    let layers = video_layers_at(&timeline.sequence, case.time);
+    // Autolayout (0.6-G) : mêmes mesures que le lecteur (`Player::advance`).
+    let mut graphics = GraphicLayers::new();
+    let layers = video_layers_measured(
+        &timeline.sequence,
+        case.time,
+        &mut graphics.measure(timeline),
+    );
     let provisional = pool.seek(timeline, case.time, true);
     let mut ready: HashSet<String> = HashSet::new();
     if from_cache {
@@ -513,7 +1053,7 @@ fn viewer_frame(
     }
     let wanted: Vec<_> = layers
         .iter()
-        .filter(|l| !GraphicLayers::handles(l))
+        .filter(|l| !GraphicLayers::handles(l, timeline) && !l.is_adjustment())
         .collect();
     // Une image fixe n'est envoyée qu'une fois par le pool : au second seek, elle est déjà là.
     for layer in &wanted {
@@ -541,10 +1081,13 @@ fn viewer_frame(
         "{} : images manquantes",
         case.name
     );
-    let mut graphics = GraphicLayers::new();
     let mut draws = Vec::new();
     for layer in &layers {
-        let size = if GraphicLayers::handles(layer) {
+        if layer.is_adjustment() {
+            draws.push(adjustment_draw(layer));
+            continue;
+        }
+        let size = if GraphicLayers::handles(layer, timeline) {
             graphics
                 .prepare(layer, timeline, &mut Sink(renderer.compositor()))
                 .unwrap()
@@ -554,6 +1097,13 @@ fn viewer_frame(
         };
         draws.push(layer_draw(layer, size));
     }
+    let canvas = (timeline.sequence.width, timeline.sequence.height);
+    graphics.prepare_masks(
+        &layers,
+        &mut draws,
+        canvas,
+        &mut Sink(renderer.compositor()),
+    );
     render(renderer, timeline, &draws)
 }
 
@@ -728,7 +1278,7 @@ fn check(case: &Case, with_proxy: bool) -> String {
 
     let has_video = video_layers_at(&case.timeline.sequence, case.time)
         .iter()
-        .any(|l| !GraphicLayers::handles(l));
+        .any(|l| !GraphicLayers::handles(l, &case.timeline));
     if cfg!(target_os = "macos") && has_video {
         let zero_copy = export_frame(case, true);
         failures += &compare(
@@ -782,7 +1332,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
     if renderer().is_none() {
         return;
     }
-    let cases: [(BuildCase, bool); 11] = [
+    let cases: [(BuildCase, bool); 17] = [
         (video_1080p, true),
         (vertical_in_horizontal, false),
         (hdr_hlg, false),
@@ -794,6 +1344,12 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
         (crossfade, false),
         (blur_transition, false),
         (effects_stack, false),
+        (effect_layers, false),
+        (shapes_and_behaviors, false),
+        (camera, false),
+        (autolayout_group, false),
+        (curved_motion_path, false),
+        (masks, false),
     ];
     let mut failures = String::new();
     for (build, with_proxy) in cases {

@@ -32,6 +32,10 @@ pub fn fit_within(width: u32, height: u32, max_side: u32) -> (u32, u32) {
 
 /// Décode la première image du fichier en RGBA.
 pub fn decode_still_rgba(path: &Path) -> Result<RgbaImage, MediaError> {
+    // SVG (0.6-D) : dessiné par resvg, lu de façon sûre (`vector.rs`). FFmpeg ne le lit pas.
+    if crate::vector::is_svg(path) {
+        return crate::vector::render_still(path);
+    }
     crate::init()?;
     let mut input = crate::input::open_input(path)?;
     let stream = input

@@ -85,6 +85,7 @@ export function useGraphicDrag(item: GraphicItem, onClick: () => void, disabled:
 
 /** Libellé court de ce qu'on porte. */
 function labelOf(item: GraphicItem, fallback: string): string {
+  if (item.type === "shape") return tk(`shape.kinds.${item.kind}`);
   return item.template ? tk(`text.templates.${item.template}`) : fallback;
 }
 

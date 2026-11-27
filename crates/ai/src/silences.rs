@@ -513,6 +513,7 @@ mod tests {
                 ducking: Default::default(),
                 clips: Vector::from(vec![c]),
                 transitions: Vec::new(),
+                effects: Vec::new(),
             })
             .collect();
         Sequence {

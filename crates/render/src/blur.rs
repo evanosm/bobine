@@ -34,6 +34,8 @@ pub(crate) enum PixelShader {
     Color,
     Vignette,
     Flash,
+    /// Mouvement d'un calque d'effets (0.6-F).
+    Transform,
 }
 
 impl PixelShader {
@@ -42,6 +44,7 @@ impl PixelShader {
             PixelShader::Color => "fs_color",
             PixelShader::Vignette => "fs_vignette",
             PixelShader::Flash => "fs_flash",
+            PixelShader::Transform => "fs_transform",
         }
     }
 }
@@ -172,6 +175,8 @@ pub(crate) struct BlurEngine {
     shaders: Option<Shaders>,
     place: Option<PlaceGpu>,
     targets: HashMap<String, Targets>,
+    /// Groupe 1 du placement : le masque du calque (0.6), celui du compositing.
+    mask_layout: wgpu::BindGroupLayout,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -245,7 +250,12 @@ fn pass_params(geo: &LayerGeo, p: &PassSpec) -> Vec<u8> {
 }
 
 impl BlurEngine {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        mask_layout: &wgpu::BindGroupLayout,
+    ) -> Self {
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("blur"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -260,6 +270,7 @@ impl BlurEngine {
             shaders: None,
             place: None,
             targets: HashMap::new(),
+            mask_layout: mask_layout.clone(),
         }
     }
 
@@ -352,7 +363,7 @@ impl BlurEngine {
             .device
             .create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("blur place"),
-                bind_group_layouts: &[Some(&layout)],
+                bind_group_layouts: &[Some(&layout), Some(&self.mask_layout)],
                 immediate_size: 0,
             });
         let pipeline = self
@@ -431,8 +442,10 @@ impl BlurEngine {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
+                    // COPY_DST : un calque d'effets (0.6-F) y copie l'image composée.
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -444,6 +457,11 @@ impl BlurEngine {
     /// Vue d'une texture de travail du calque (la 0 reçoit le calque aplati).
     pub fn view(&self, key: &str, index: usize) -> Option<&wgpu::TextureView> {
         self.targets.get(key)?.textures.get(index).map(|t| &t.1)
+    }
+
+    /// Texture de travail du calque (un calque d'effets copie l'image composée dans la 0).
+    pub fn texture(&self, key: &str, index: usize) -> Option<&wgpu::Texture> {
+        self.targets.get(key)?.textures.get(index).map(|t| &t.0)
     }
 
     /// Exécute les passes à la suite, à partir de la texture 0. Renvoie l'index de la texture

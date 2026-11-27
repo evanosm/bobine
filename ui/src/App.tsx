@@ -59,6 +59,7 @@ import { startAutosave } from "./project/autosave";
 import { homeStore, leaveHome, startFromFiles } from "./project/files";
 import { startGraphicSizes } from "./project/graphicSizes";
 import { importPaths } from "./project/importFiles";
+import { startLayoutBoxes } from "./project/layoutBoxes";
 import { startMediaAssetsSync } from "./project/mediaAssets";
 import { startMigrationNotices } from "./project/migrated";
 import { startPlayheadSync } from "./project/playhead";
@@ -67,6 +68,7 @@ import { startSourceSync } from "./project/source";
 import { startProjectSync } from "./project/useProject";
 import { mediaDragStore } from "./state/mediaDrag";
 import { osDragStore, osDropPoint, whenMediaReady } from "./state/osDrop";
+import { DUR, EASE_OUT } from "./styles/motion";
 
 /**
  * Coquille de l'app : barre du haut, puis le layout de travail (V0) : colonne d'icônes, arbre
@@ -95,6 +97,7 @@ export function App() {
     startConversationSync();
     startVoiceSync();
     startGraphicSizes();
+    startLayoutBoxes();
     startAgentViewSync();
     startViewerWindowSync();
     startUpdateSync();
@@ -195,7 +198,7 @@ export function App() {
 
   return (
     <LazyMotion features={domAnimation} strict>
-      <MotionConfig reducedMotion="user">
+      <MotionConfig reducedMotion="user" transition={{ duration: DUR.base, ease: EASE_OUT }}>
         <TooltipProvider>
           <div className="flex h-full flex-col">
             <TopBar />

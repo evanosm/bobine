@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { syncPlayingClass } from "../project/playhead";
 import { DUR, EASE_OUT } from "./motion";
-import { SPRING, type SpringName, springDurationMs, springLinear } from "./springs";
 
 /**
  * Règles de mouvement de V0 (knowledge/12, « Tokens ») vérifiées sur les sources : on ne peut
@@ -57,20 +56,18 @@ describe("tokens de mouvement", () => {
     expect(tokens).toContain(`--ease-out: cubic-bezier(${EASE_OUT.join(", ")})`);
   });
 
-  it("les ressorts CSS (linear) sont la même courbe que ceux de motion", () => {
-    // Biome replie `linear(…)` sur plusieurs lignes : comparaison sans les blancs.
-    const flat = tokens.replace(/\s+/g, "");
-    for (const name of Object.keys(SPRING) as SpringName[]) {
-      expect(tokens).toContain(`--dur-spring-${name}: ${springDurationMs(name)}ms;`);
-      expect(flat).toContain(`--spring-${name}:${springLinear(name).replace(/\s+/g, "")};`);
+  it("l'interface n'a aucun ressort ni rebond (refonte Scène) : les keyframes de l'utilisateur gardent les leurs", () => {
+    for (const [path, text] of Object.entries(sources)) {
+      // Les easings des keyframes sont du contenu (choisis par l'utilisateur), pas l'interface.
+      if (
+        path.includes("/keyframes/") ||
+        path.includes("easings") ||
+        path.includes("textAnimators")
+      )
+        continue;
+      if (path.endsWith("bindings.ts")) continue;
+      expect(text, path).not.toMatch(/type:\s*"spring"|stiffness:|--spring-/);
     }
-  });
-
-  it("le ressort des panneaux ne dépasse pas sa cible et reste sous 300 ms", () => {
-    const linear = springLinear("panel");
-    const values = linear.slice("linear(".length, -1).split(", ").map(Number);
-    expect(Math.max(...values)).toBeLessThanOrEqual(1);
-    expect(springDurationMs("panel")).toBeLessThanOrEqual(300);
   });
 
   it("définissent les espacements, cibles et tailles de texte du brief", () => {

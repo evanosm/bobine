@@ -111,14 +111,14 @@ export function Library() {
       <nav
         data-library-rail
         aria-label={t("rail.title")}
-        className="panel-card flex w-library-rail shrink-0 flex-col bg-surface"
+        className="flex w-library-rail shrink-0 flex-col bg-bg"
       >
         <div
           role="tablist"
           aria-orientation="vertical"
           aria-label={t("rail.title")}
           onKeyDown={onKeyDown}
-          className="flex min-h-0 flex-1 flex-col items-stretch gap-1 overflow-y-auto px-1.5 pt-3"
+          className="flex min-h-0 flex-1 flex-col items-stretch gap-1.5 overflow-y-auto px-1.5 pt-3"
         >
           {tabs.map((entry, index) => (
             <Fragment key={entry.panel}>
@@ -154,7 +154,7 @@ export function Library() {
             aria-labelledby={`${listId}-${tab}`}
             {...motion}
             onPointerDownCapture={() => focusedPanelStore.set(tab)}
-            className="panel-card flex w-drawer shrink-0 flex-col bg-surface"
+            className="flex w-drawer shrink-0 flex-col border-x border-border bg-surface"
           >
             {(def || plugin) && (
               <h2 className="shrink-0 truncate px-panel pt-4 pb-1 text-md font-semibold text-fg">
@@ -176,8 +176,9 @@ export function Library() {
 }
 
 /**
- * Onglet de la colonne : icône seule, nom en infobulle à droite et pour les lecteurs d'écran (0.3.5 :
- * les noms coupés sur deux lignes alourdissaient la colonne). Pressé = panneau ouvert sur cet onglet.
+ * Bouton d'ajout de la Scène (2026-11-27) : icône et nom dessous, posé sur le fond de la fenêtre,
+ * sans carte autour (l'audit relevait un rail d'icônes muettes). Le nom complet reste en infobulle
+ * quand il est coupé. Pressé = panneau ouvert sur cet onglet.
  */
 function TabButton({
   entry,
@@ -205,15 +206,20 @@ function TabButton({
         aria-controls={selected ? `${listId}-panel` : undefined}
         tabIndex={focusable ? 0 : -1}
         onClick={() => onChoose(entry.panel)}
-        className={`flex aspect-square shrink-0 items-center justify-center rounded-md transition-colors duration-(--dur-fast) ease-(--ease-out) ${
+        className={`press flex h-15 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors duration-(--dur-fast) ease-(--ease-out) ${
           selected ? "bg-pressed text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
         }`}
       >
-        {entry.plugin ? (
-          <PluginGlyph extension={entry.plugin.extension} icon={entry.plugin.icon} size={20} />
-        ) : (
-          <Glyph size={20} aria-hidden />
-        )}
+        <span className="flex text-fg">
+          {entry.plugin ? (
+            <PluginGlyph extension={entry.plugin.extension} icon={entry.plugin.icon} size={20} />
+          ) : (
+            <Glyph size={20} aria-hidden />
+          )}
+        </span>
+        <span aria-hidden className="max-w-full truncate text-3xs font-medium">
+          {label}
+        </span>
       </button>
     </Tooltip>
   );

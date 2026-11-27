@@ -216,7 +216,8 @@ export function NumberField({
     <input
       ref={inputRef}
       aria-label={label}
-      className="tabular min-w-0 flex-1 bg-transparent px-1.5 text-right text-fg outline-none disabled:text-fg-subtle"
+      // Valeur animée en accent (0.6-A) : la changer pose une keyframe (auto-key).
+      className={`tabular min-w-[calc(4ch+0.75rem)] flex-1 bg-transparent px-1.5 text-right outline-none disabled:text-fg-subtle ${animated ? "text-accent" : "text-fg"}`}
       value={text}
       disabled={disabled}
       onChange={(e) => setDraft(e.target.value)}
@@ -244,7 +245,7 @@ export function NumberField({
     const scrubLabel = (
       // biome-ignore lint/a11y/noStaticElementInteractions: glisser et double-clic sont des raccourcis, la valeur se tape aussi dans le champ
       <span
-        className={`shrink-0 cursor-ew-resize truncate pl-2.5 text-2xs ${animated ? "text-fg" : "text-fg-muted"}`}
+        className={`min-w-0 cursor-ew-resize truncate pl-2.5 text-2xs ${animated ? "text-fg" : "text-fg-muted"}`}
         {...scrubProps}
         onDoubleClick={reset}
       >

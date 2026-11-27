@@ -722,14 +722,8 @@ pub fn extent(animators: &[TextAnimator]) -> AnimatorExtent {
     out
 }
 
-/// Un point d'un tracé évalué : position et poignées (décalages depuis la position), en
-/// pixels de séquence.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BezierPoint {
-    pub position: Vec2,
-    pub in_handle: Vec2,
-    pub out_handle: Vec2,
-}
+/// Un point d'un tracé évalué : le type de tracé commun (0.6, `path.rs`).
+pub use crate::path::BezierPoint;
 /// Un tracé de texte à un instant : points évalués et décalage le long du tracé.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PathFrame {
@@ -899,11 +893,13 @@ mod tests {
         let mut a = TextAnimator::new("a");
         a.position = Animatable::Keyframed(vec![
             Keyframe {
+                tangents: None,
                 time: Flicks::ZERO,
                 value: Vec2 { x: 0.0, y: 120.0 },
                 easing: Easing::Linear,
             },
             Keyframe {
+                tangents: None,
                 time: Flicks(1000),
                 value: Vec2 { x: -40.0, y: 0.0 },
                 easing: Easing::Linear,

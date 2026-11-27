@@ -1,5 +1,6 @@
-import type { Animatable, Clip } from "../bindings";
+import type { Animatable, Clip, Keyframe } from "../bindings";
 import { ease } from "./easings";
+import { interpolate } from "./spatial";
 
 /**
  * Valeurs animées d'un clip (V7), évaluées comme `crates/core/src/animation.rs`. Repère : pixels
@@ -7,12 +8,15 @@ import { ease } from "./easings";
  */
 export type Point = { x: number; y: number };
 
-/** Valeur d'une propriété à l'instant `t` (flicks, relatif au clip), interpolation linéaire. */
-function lerpAt<T, V>(
+/**
+ * Valeur d'une propriété à l'instant `t` (flicks, relatif au clip). `mix` reçoit aussi les deux
+ * keyframes : une position suit ses tangentes spatiales (0.6).
+ */
+export function lerpAt<T, V>(
   anim: Animatable<T>,
   t: number,
   read: (v: T) => V,
-  mix: (a: V, b: V, k: number) => V,
+  mix: (a: V, b: V, k: number, ka: Keyframe<T>, kb: Keyframe<T>) => V,
   fallback: V,
 ): V {
   if (anim.type === "static") return read(anim.value);
@@ -27,7 +31,7 @@ function lerpAt<T, V>(
     // Même courbe que le rendu (`animation.rs`) : l'easing de la keyframe de départ. Sans elle,
     // le rectangle de sélection décrochait de l'image pendant un mouvement animé.
     const progress = (t - a.time) / Math.max(1, b.time - a.time);
-    return mix(read(a.value), read(b.value), ease(a.easing, progress));
+    return mix(read(a.value), read(b.value), ease(a.easing, progress), a, b);
   }
   return read((keys.at(-1) ?? first).value);
 }
@@ -43,13 +47,13 @@ export function numberAt(anim: Animatable<number | null>, t: number): number {
   );
 }
 
-/** Vecteur animé (position). */
+/** Vecteur animé (position : sur sa courbe spatiale s'il a des tangentes, 0.6). */
 export function vecAt(anim: Animatable<{ x: number | null; y: number | null }>, t: number): Point {
   return lerpAt(
     anim,
     t,
     (v): Point => ({ x: v.x ?? 0, y: v.y ?? 0 }),
-    (a, b, k) => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }),
+    (a, b, k, ka, kb) => interpolate(a, ka.tangents, b, kb.tangents, k),
     { x: 0, y: 0 },
   );
 }

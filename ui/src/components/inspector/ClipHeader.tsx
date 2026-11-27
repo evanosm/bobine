@@ -7,6 +7,7 @@ import { assetsVersion, thumbnail } from "../../project/mediaAssets";
 import { useProject } from "../../project/useProject";
 import { flicksToSeconds } from "../../time";
 import { shortTime } from "../ai/context";
+import { graphicLabel } from "../timeline/timelineModel";
 import { MusicIcon } from "../ui/icons";
 import type { Selected } from "./PropField";
 
@@ -28,7 +29,11 @@ export function ClipHeader({ selected, single }: { selected: Selected[]; single:
     ? t("inspector.multiple", { count: selected.length })
     : file
       ? withoutExtension(file)
-      : graphicTitle(first.clip, t("text.untitled"), t("timeline.nullClip"));
+      : first.clip.source.type === "adjustment"
+        ? t("timeline.effectLayer")
+        : first.clip.source.type === "camera"
+          ? t("timeline.cameraClip")
+          : graphicTitle(first.clip, t("text.untitled"), t("timeline.nullClip"));
   const kind = asset?.info?.kind;
   return (
     <header className="flex items-center gap-3.5 pb-5">
@@ -93,9 +98,9 @@ function withoutExtension(file: string): string {
   return dot > 0 ? file.slice(0, dot) : file;
 }
 
-/** Titre d'un clip texte (son début) ou d'un objet nul (0.5), à défaut de nom de fichier. */
+/** Titre d'un clip texte (son début), d'un objet nul (0.5) ou d'une forme (0.6-B), à défaut de nom de fichier. */
 function graphicTitle(clip: Clip, untitled: string, nullName: string): string {
   if (clip.source.type === "text") return clip.source.text.split("\n")[0] || untitled;
   if (clip.source.type === "null") return nullName;
-  return clip.id;
+  return graphicLabel(clip) || clip.id;
 }

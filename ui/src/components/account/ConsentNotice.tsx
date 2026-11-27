@@ -1,12 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { useStore } from "../../lib/store";
+import { homeStore } from "../../project/files";
 import { exportStatusStore, isExporting } from "../export/exportStore";
 import { Button } from "../ui/Button";
 import { updateNoticeShown, updateStore } from "../updates/updates";
 import { consentStore, openAccount, setConsent } from "./account";
 
 /**
- * Question sur la mesure d'usage (V8, knowledge/13 §9), posée une fois, en bas à gauche : une
+ * Question sur la mesure d'usage (V8, knowledge/13 §9), posée une fois, SUR L'ACCUEIL seulement
+ * (Scène, 2026-11-27 : elle cachait les têtes de piste pendant le montage), en bas à gauche : une
  * carte qui ne bloque rien. Elle s'efface devant un export en cours et la notification de
  * mise à jour, puis revient. Sans réponse, rien n'est mesuré.
  */
@@ -15,7 +17,8 @@ export function ConsentNotice() {
   const consent = useStore(consentStore);
   const exporting = isExporting(useStore(exportStatusStore));
   const update = useStore(updateStore);
-  if (consent !== null || exporting || updateNoticeShown(update)) return null;
+  const home = useStore(homeStore);
+  if (!home || consent !== null || exporting || updateNoticeShown(update)) return null;
   return (
     <section
       aria-label={t("consent.title")}

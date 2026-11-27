@@ -51,7 +51,8 @@ pub(crate) fn add_effect(project: &mut Project, c: &AddEffect) -> Result<(), Com
     for id in &c.clips {
         let target = video_clip(seq, id)?;
         // Un nul (0.5) n'a pas de pixels : pas d'effet d'image (il peut porter un zoom d'impact).
-        if target.is_null() {
+        // Une caméra (0.6) non plus ; un calque d'effets, si : c'est son rôle.
+        if target.is_null() || matches!(target.source, ClipSource::Camera) {
             return Err(CommandError::WrongClipKind {
                 clip: id.clone(),
                 expected: "video or text".into(),

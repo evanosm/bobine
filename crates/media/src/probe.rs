@@ -63,10 +63,38 @@ pub fn probe(path: &Path) -> Result<ProbeInfo, MediaError> {
     probe_with_audio(path).map(|(info, _)| info)
 }
 
+/// Sondage d'un SVG (0.6-D) : une image fixe à la taille de son cadre (`viewBox` ou
+/// `width` / `height`), et son descriptif (`SetMediaVector`). Le fichier est lu et vérifié en
+/// entier (`vector::read_svg`) : un SVG refusé ne s'importe pas.
+pub fn probe_svg(path: &Path) -> Result<(ProbeInfo, editor_core::svg::VectorInfo), MediaError> {
+    let svg = crate::vector::read_svg(path)?;
+    let (width, height) = svg.pixel_size();
+    let info = ProbeInfo {
+        duration: Flicks::ZERO,
+        video: Some(VideoStreamInfo {
+            width,
+            height,
+            fps: Rational::new_unchecked(30, 1),
+            codec: "svg".into(),
+            pixel_format: "rgba".into(),
+            rotation_degrees: 0,
+            variable_frame_rate: false,
+            hdr: false,
+            color: ColorInfo::default(),
+        }),
+        audio_stream_count: 0,
+    };
+    Ok((info, svg.info))
+}
+
 /// Comme `probe`, avec en plus le détail du meilleur flux audio (`None` sans son).
 pub fn probe_with_audio(
     path: &Path,
 ) -> Result<(ProbeInfo, Option<AudioStreamDetails>), MediaError> {
+    // SVG (0.6-D) : sa taille vient du fichier lu par resvg (FFmpeg ne le lit pas).
+    if crate::vector::is_svg(path) {
+        return probe_svg(path).map(|(info, _)| (info, None));
+    }
     crate::init()?;
     let input = crate::input::open_input(path)?;
 
@@ -166,7 +194,7 @@ fn video_info(
 }
 
 /// Codecs d'images fixes : une seule image, pas de durée propre.
-const STILL_IMAGE_CODECS: [&str; 5] = ["png", "mjpeg", "bmp", "tiff", "webp"];
+const STILL_IMAGE_CODECS: [&str; 6] = ["png", "mjpeg", "bmp", "tiff", "webp", "svg"];
 
 impl ProbeInfo {
     /// Résumé stocké dans le projet (`SetMediaInfo`). Le détail (codec, rotation, HDR…) sert

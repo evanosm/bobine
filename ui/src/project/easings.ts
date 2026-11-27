@@ -144,6 +144,49 @@ export function spring(bounce: number, t: number): number {
   return 1 - deviation * (1 - x ** 4);
 }
 
+/**
+ * Pente de la courbe à la progression `t` : vitesse relative (1 = celle d'un mouvement linéaire
+ * sur le même segment). Même calcul que `ease_slope` (`animation.rs`), valeurs testées des deux
+ * côtés : le graphe de vitesse montre ce que l'export rendra.
+ */
+export function easeSlope(easing: Easing, t: number): number {
+  if (easing.type === "hold") return 0;
+  const h = 1e-3;
+  const a = Math.max(0, t - h);
+  const b = Math.min(1, t + h);
+  return (ease(easing, b) - ease(easing, a)) / (b - a);
+}
+
+/**
+ * Poignées d'influence d'une Bézier (graphe de vitesse, façon After Effects) : part du segment
+ * couverte par chaque poignée (0 à 1) et pente relative au départ et à l'arrivée.
+ */
+export type Influence = {
+  outInfluence: number;
+  outSlope: number;
+  inInfluence: number;
+  inSlope: number;
+};
+
+/** Même calcul qu'`influence_of` (`animation.rs`) ; `null` pour le maintien et le ressort. */
+export function influenceOf(easing: Easing): Influence | null {
+  const b = asBezier(easing);
+  if (!b) return null;
+  return {
+    outInfluence: b.x1,
+    outSlope: b.x1 > 1e-4 ? b.y1 / b.x1 : easeSlope(easing, 0),
+    inInfluence: 1 - b.x2,
+    inSlope: 1 - b.x2 > 1e-4 ? (1 - b.y2) / (1 - b.x2) : easeSlope(easing, 1),
+  };
+}
+
+/** Inverse d'`influenceOf` (même calcul que `bezier_from_influence`) : toujours valide. */
+export function bezierFromInfluence(i: Influence): Easing {
+  const out = Math.min(1, Math.max(0, i.outInfluence));
+  const inn = Math.min(1, Math.max(0, i.inInfluence));
+  return bezier(out, i.outSlope * out, 1 - inn, 1 - i.inSlope * inn);
+}
+
 /** Points de contrôle de l'easing, ou `null` (maintien, ressort : pas de courbe de Bézier). */
 export function asBezier(easing: Easing): Bezier | null {
   if (easing.type === "bezier")

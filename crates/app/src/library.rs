@@ -44,8 +44,32 @@ pub struct ImportReport {
 /// Ce que l'import fait d'un chemin : média déjà connu, à créer, ou fichier illisible.
 enum Probed {
     Known(MediaId),
-    New(String, editor_media::ProbeInfo, String),
+    /// Chemin, sondage, empreinte et, pour un SVG (0.6-D), son descriptif.
+    New(
+        String,
+        editor_media::ProbeInfo,
+        String,
+        Option<editor_core::svg::VectorInfo>,
+    ),
     Failed(String, MediaError),
+}
+
+/// Sonde un fichier à importer : un SVG (0.6-D) est lu et vérifié en entier, son descriptif
+/// part avec l'import (`SetMediaVector`). Le même chemin pour tous les imports.
+pub fn probe_for_import(
+    file: &std::path::Path,
+) -> Result<
+    (
+        editor_media::ProbeInfo,
+        Option<editor_core::svg::VectorInfo>,
+    ),
+    MediaError,
+> {
+    if editor_media::is_svg(file) {
+        editor_media::probe_svg(file).map(|(info, vector)| (info, Some(vector)))
+    } else {
+        editor_media::probe(file).map(|info| (info, None))
+    }
 }
 
 /// Importe des fichiers dans le projet. `label` est le libellé de l'historique, traduit par
@@ -103,10 +127,10 @@ pub async fn import_files(
             if seen.contains(&fingerprint) {
                 continue;
             }
-            match editor_media::probe(&file) {
-                Ok(info) => {
+            match probe_for_import(&file) {
+                Ok((info, vector)) => {
                     seen.push(fingerprint.clone());
-                    out.push(Probed::New(path, info, fingerprint));
+                    out.push(Probed::New(path, info, fingerprint, vector));
                 }
                 Err(error) => out.push(Probed::Failed(path, error)),
             }
@@ -132,7 +156,7 @@ pub async fn import_files(
                 }
                 report.ordered.push(id);
             }
-            Probed::New(path, info, fingerprint) => {
+            Probed::New(path, info, fingerprint, vector) => {
                 let id = MediaId::new(new_id());
                 assets.push(ImportedAsset {
                     id: id.clone(),
@@ -143,6 +167,12 @@ pub async fn import_files(
                     media: id.clone(),
                     info: info.to_media_info(),
                 }));
+                if let Some(vector) = vector {
+                    infos.push(Command::SetMediaVector(editor_core::svg::SetMediaVector {
+                        media: id.clone(),
+                        vector,
+                    }));
+                }
                 report.imported.push(id.clone());
                 report.ordered.push(id);
             }

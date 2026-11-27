@@ -1,15 +1,26 @@
-//! Calques dessinés par Bobine (V3) : le texte. Le MÊME code sert au
+//! Calques dessinés par Bobine (V3) : le texte, et les formes (0.6-B). Le MÊME code sert au
 //! lecteur (`player.rs`) et à l'export (`export.rs`) : à un instant donné, les mêmes pixels
 //! partent vers le compositing partagé. C'est ce qui garantit « export = preview ».
 
 use crate::project;
+use crate::svg_layers::{SvgLayers, fit_scale, svg_raster_scale};
 use crate::timeline::Timeline;
+use editor_core::autolayout::LayoutMeasure;
 use editor_core::graphics::{TextSource, TextStyle};
-use editor_core::ids::ClipId;
-use editor_core::model::{ClipSource, Project};
+use editor_core::groups::ClipSize;
+use editor_core::ids::{ClipId, MediaId};
+use editor_core::model::{Clip, ClipSource, Project, Vec2};
+use editor_core::{Command, Transaction};
+
+use editor_core::masks::MaskFrame;
 use editor_core::playback::{LayerContent, VideoLayer};
+use editor_core::shapes::ShapeFrame;
 use editor_core::text_animators::{AnimatorFrame, PathFrame};
-use editor_graphics::{Renderer, TextRequest, UnitLook, raster_scale, reveal_looks, unit_ranges};
+use editor_graphics::{
+    MaskRenderer, Renderer, ShapeRenderer, TextRequest, UnitLook, mask_scale, raster_scale,
+    reveal_looks, unit_ranges,
+};
+use editor_render::LayerDraw;
 use serde::Serialize;
 use specta::Type;
 use std::collections::HashMap;
@@ -20,6 +31,7 @@ use tauri::{AppHandle, Manager};
 /// Ce qu'on a envoyé au GPU pour un calque. On ne redessine que si ça change : un titre fixe
 /// est dessiné une fois, un titre animé à chaque image de son animation.
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)] // un seul `Sent` par calque : la taille ne compte pas
 enum Sent {
     Text {
         text: TextSource,
@@ -29,6 +41,38 @@ enum Sent {
         path: Option<PathFrame>,
         scale: f32,
     },
+    /// Forme évaluée (0.6-B) : redessinée seulement si sa géométrie, ses peintures ou son trim
+    /// changent (un comportement ou une keyframe de position ne la redessinent pas).
+    Shape { frame: ShapeFrame, scale: f32 },
+    /// SVG (0.6-D) : tout le fichier ou un calque, à la taille en pixels voulue.
+    Vector {
+        path: PathBuf,
+        layer: Option<u32>,
+        width: u32,
+        height: u32,
+    },
+}
+
+/// Mesures de l'autolayout (0.6-G) : texte par le moteur de ce `GraphicLayers`, médias par la
+/// timeline. Lecteur et export s'en servent de la même façon (`video_layers_measured`).
+pub struct TimelineMeasure<'a> {
+    graphics: &'a mut GraphicLayers,
+    timeline: &'a Timeline,
+}
+
+impl LayoutMeasure for TimelineMeasure<'_> {
+    fn text_size(&mut self, clip: &Clip, text: &TextSource) -> Option<Vec2> {
+        Some(self.graphics.text_size(&clip.id, text))
+    }
+
+    fn text_baseline(&mut self, clip: &Clip, text: &TextSource) -> Option<f32> {
+        Some(self.graphics.text_baseline(&clip.id, text))
+    }
+
+    fn media_size(&mut self, media: &MediaId) -> Option<(u32, u32)> {
+        let info = &self.timeline.source(media)?.info;
+        Some((info.width, info.height))
+    }
 }
 
 /// Où envoyer une image : le viewer ou le rendu hors écran de l'export.
@@ -37,6 +81,10 @@ pub trait Upload {
     fn premultiplied(&mut self, key: &str, width: u32, height: u32, pixels: &[u8]);
     /// Vrai si le calque a déjà une image sur le GPU.
     fn has(&self, key: &str) -> bool;
+    /// Image d'alpha des masques d'un calque (0.6).
+    fn mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]);
+    /// Vrai si le calque a déjà une image de masques sur le GPU.
+    fn has_mask(&self, key: &str) -> bool;
 }
 
 /// Taille d'un calque pour la composition.
@@ -52,9 +100,26 @@ pub struct GraphicLayers {
     /// Créé au premier texte : un projet sans texte ne charge pas les
     /// polices (RAM au repos inchangée).
     renderer: Option<Renderer>,
+    /// Créé à la première forme (sans police).
+    shapes: Option<ShapeRenderer>,
     sent: HashMap<String, Sent>,
     /// Taille du dernier dessin de chaque calque (elle ne change que si le contenu change).
     sizes: HashMap<String, LayerSize>,
+    /// Taille de chaque texte pour l'autolayout (0.6-G), avec le texte et le style mesurés.
+    text_sizes: HashMap<String, (String, TextStyle, Vec2, f32)>,
+    /// Images vectorielles (0.6-D) : fichiers lus et images par taille.
+    svgs: SvgLayers,
+    /// Masques (0.6) : moteur créé au premier masque, et ce qui a été envoyé par calque.
+    masks: Option<MaskRenderer>,
+    sent_masks: HashMap<String, SentMask>,
+}
+
+/// Masques envoyés pour un calque : redessinés seulement s'ils changent.
+#[derive(Debug, Clone, PartialEq)]
+struct SentMask {
+    masks: Vec<MaskFrame>,
+    base: (f32, f32),
+    scale: f32,
 }
 
 impl Default for GraphicLayers {
@@ -67,14 +132,96 @@ impl GraphicLayers {
     pub fn new() -> GraphicLayers {
         GraphicLayers {
             renderer: None,
+            shapes: None,
             sent: HashMap::new(),
             sizes: HashMap::new(),
+            text_sizes: HashMap::new(),
+            svgs: SvgLayers::default(),
+            masks: None,
+            sent_masks: HashMap::new(),
         }
     }
 
-    /// Vrai si ce calque est un texte, dessiné ici plutôt que par un décodeur.
-    pub fn handles(layer: &VideoLayer) -> bool {
-        matches!(layer.content, LayerContent::Text { .. })
+    /// Pour le lecteur : les SVG sont lus et rastérisés sur un fil à part, jamais sur celui du
+    /// rendu. L'export garde `new` (il attend la bonne échelle : mêmes pixels à chaque fois).
+    pub fn live() -> GraphicLayers {
+        GraphicLayers {
+            svgs: SvgLayers::in_background(),
+            ..GraphicLayers::new()
+        }
+    }
+
+    /// Vrai si une image de SVG demandée n'est pas encore prête (le lecteur repasse bientôt).
+    pub fn pending(&self) -> bool {
+        self.svgs.pending()
+    }
+
+    /// Lecteur : fait lire en arrière-plan les SVG de la timeline (polices comprises).
+    pub fn preload_vectors(&mut self, timeline: &Timeline) {
+        self.svgs.preload(
+            timeline
+                .media
+                .values()
+                .filter(|m| m.vector)
+                .map(|m| m.path.as_path()),
+        );
+    }
+
+    /// Vrai si ce calque est un texte, une forme ou un SVG, dessiné ici plutôt que par un
+    /// décodeur.
+    pub fn handles(layer: &VideoLayer, timeline: &Timeline) -> bool {
+        match &layer.content {
+            LayerContent::Text { .. } | LayerContent::Shape(_) => true,
+            LayerContent::Media { media, .. } => timeline.source(media).is_some_and(|s| s.vector),
+            LayerContent::Adjustment => false,
+        }
+    }
+
+    /// Ce qu'il faut dessiner d'un SVG (0.6-D) pour le montrer net à l'échelle de `layer`, et
+    /// la taille du calque : tout le SVG est ajusté au cadre comme une image ; un calque seul
+    /// (`svg_layer`) a sa taille propre en pixels de séquence, centré sur la position du clip.
+    fn vector_wanted(
+        &mut self,
+        layer: &VideoLayer,
+        timeline: &Timeline,
+    ) -> Option<(Sent, LayerSize)> {
+        let LayerContent::Media {
+            media, svg_layer, ..
+        } = &layer.content
+        else {
+            return None;
+        };
+        let source = timeline.source(media).filter(|s| s.vector)?;
+        let (w, h) = (source.info.width, source.info.height);
+        let sequence = (timeline.sequence.width, timeline.sequence.height);
+        let fit = fit_scale(sequence, (w, h));
+        let scale = fit * svg_raster_scale(layer.raster_scale());
+        let side = |v: f32| (v * scale).ceil().max(1.0) as u32;
+        let (width, height, size) = match svg_layer {
+            None => (side(w as f32), side(h as f32), LayerSize::Source(w, h)),
+            Some(index) => {
+                let [_, _, bw, bh] = self.svgs.svg(&source.path)?.layer_bounds(*index)?;
+                (side(bw), side(bh), LayerSize::Pixels([bw * fit, bh * fit]))
+            }
+        };
+        let sent = Sent::Vector {
+            path: source.path.clone(),
+            layer: *svg_layer,
+            width,
+            height,
+        };
+        Some((sent, size))
+    }
+
+    /// Taille d'un calque de SVG seul (pixels de séquence), pour l'overlay du viewer.
+    fn svg_layer_size(
+        &mut self,
+        path: &std::path::Path,
+        index: u32,
+        fit: f32,
+    ) -> Option<(f32, f32)> {
+        let [_, _, bw, bh] = self.svgs.svg(path)?.layer_bounds(index)?;
+        Some((bw * fit, bh * fit))
     }
 
     /// Prépare un calque à l'instant de `layer` : le dessine si son contenu a changé et
@@ -89,6 +236,40 @@ impl GraphicLayers {
             self.register_fonts(timeline);
         }
         let key = layer.clip.0.as_str();
+        if matches!(layer.content, LayerContent::Media { .. }) {
+            let (wanted, size) = self.vector_wanted(layer, timeline)?;
+            if self.sent.get(key) != Some(&wanted) || !upload.has(key) {
+                let Sent::Vector {
+                    path,
+                    layer: svg_layer,
+                    width,
+                    height,
+                } = &wanted
+                else {
+                    return None;
+                };
+                match self.svgs.raster(path, *svg_layer, *width, *height) {
+                    Some(raster) => {
+                        upload.premultiplied(key, raster.width, raster.height, &raster.pixels);
+                        self.sent.insert(key.to_owned(), wanted);
+                    }
+                    // Lecteur, image pas encore prête : celle d'une autre échelle reste au GPU
+                    // (la taille du calque n'en dépend pas), sinon rien n'est dessiné.
+                    None => {
+                        let shown = matches!(
+                            self.sent.get(key),
+                            Some(Sent::Vector { path: p, layer: l, .. })
+                                if p == path && l == svg_layer
+                        ) && upload.has(key);
+                        if !shown {
+                            return None;
+                        }
+                    }
+                }
+            }
+            self.sizes.insert(key.to_owned(), size);
+            return Some(size);
+        }
         let wanted = match &layer.content {
             LayerContent::Text {
                 text,
@@ -102,7 +283,11 @@ impl GraphicLayers {
                 path: path.clone(),
                 scale: raster_scale(layer.raster_scale()),
             },
-            LayerContent::Media { .. } => return None,
+            LayerContent::Shape(frame) => Sent::Shape {
+                frame: frame.clone(),
+                scale: raster_scale(layer.raster_scale()),
+            },
+            LayerContent::Media { .. } | LayerContent::Adjustment => return None,
         };
         let up_to_date = self.sent.get(key) == Some(&wanted) && upload.has(key);
         if !up_to_date {
@@ -117,11 +302,110 @@ impl GraphicLayers {
     pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
         self.sent.retain(|key, _| keep(key));
         self.sizes.retain(|key, _| keep(key));
+        self.sent_masks.retain(|key, _| keep(key));
+    }
+
+    /// Masques (0.6) des calques à composer : dessinés s'ils ont changé, envoyés à `upload`, puis
+    /// `draw.mask` posé. Taille du masque = taille du calque à l'échelle 1 en pixels de séquence
+    /// (média ajusté au cadre, dessin à sa taille, calque d'effets = le cadre). Le lecteur, l'export
+    /// et les images de référence appellent ce même code après avoir rempli `draws`.
+    pub fn prepare_masks(
+        &mut self,
+        layers: &[VideoLayer],
+        draws: &mut [LayerDraw],
+        canvas: (u32, u32),
+        upload: &mut dyn Upload,
+    ) {
+        for draw in draws.iter_mut() {
+            let Some(layer) = layers.iter().find(|l| l.clip.0 == draw.key) else {
+                continue;
+            };
+            if layer.masks.is_empty() {
+                continue;
+            }
+            let (cw, ch) = (canvas.0.max(1) as f32, canvas.1.max(1) as f32);
+            let base = if draw.adjustment {
+                (cw, ch)
+            } else if let Some(px) = draw.pixel_size {
+                (px[0], px[1])
+            } else {
+                let (sw, sh) = (
+                    draw.source_size.0.max(1) as f32,
+                    draw.source_size.1.max(1) as f32,
+                );
+                let fit = (cw / sw).min(ch / sh);
+                (sw * fit, sh * fit)
+            };
+            // Échelle arrondie au quart (`raster_scale`) : un zoom animé ne redessine pas à chaque image.
+            let wanted = if draw.adjustment {
+                1.0
+            } else {
+                raster_scale(layer.raster_scale())
+            };
+            let sent = SentMask {
+                masks: layer.masks.clone(),
+                base,
+                scale: mask_scale(&layer.masks, base, wanted),
+            };
+            let key = draw.key.as_str();
+            if self.sent_masks.get(key) != Some(&sent) || !upload.has_mask(key) {
+                let raster = self.masks.get_or_insert_with(MaskRenderer::new).render(
+                    &sent.masks,
+                    sent.base,
+                    sent.scale,
+                );
+                upload.mask(key, raster.width, raster.height, &raster.alpha);
+                self.sent_masks.insert(key.to_owned(), sent);
+            }
+            draw.mask = true;
+        }
     }
 
     /// Vrai si ce calque a été préparé ici (le lecteur ne doit pas le libérer).
     pub fn has(&self, key: &str) -> bool {
         self.sent.contains_key(key)
+    }
+
+    /// Taille d'un texte entièrement révélé, sans marge d'animateur (autolayout, 0.6-G).
+    pub fn text_size(&mut self, clip: &ClipId, text: &TextSource) -> Vec2 {
+        self.text_metrics(clip, text).0
+    }
+
+    /// Ligne de base de la première ligne d'un texte, depuis le milieu de son bloc (alignement
+    /// « ligne de base » de l'autolayout).
+    pub fn text_baseline(&mut self, clip: &ClipId, text: &TextSource) -> f32 {
+        self.text_metrics(clip, text).1
+    }
+
+    /// Taille et ligne de base d'un texte, mesurées une fois par contenu : à chaque image, seule
+    /// la comparaison du texte et du style coûte.
+    fn text_metrics(&mut self, clip: &ClipId, text: &TextSource) -> (Vec2, f32) {
+        if let Some((content, style, size, baseline)) = self.text_sizes.get(&clip.0)
+            && *content == text.text
+            && *style == text.style
+        {
+            return (*size, *baseline);
+        }
+        let (width, height) = self.renderer().measure_text(&text.text, &text.style);
+        let baseline = self.renderer().measure_baseline(&text.text, &text.style);
+        let size = Vec2 {
+            x: width,
+            y: height,
+        };
+        self.text_sizes.insert(
+            clip.0.clone(),
+            (text.text.clone(), text.style.clone(), size, baseline),
+        );
+        (size, baseline)
+    }
+
+    /// Les mesures de l'autolayout pour cette timeline (lecteur, export : le même code).
+    pub fn measure<'a>(&'a mut self, timeline: &'a Timeline) -> TimelineMeasure<'a> {
+        self.register_fonts(timeline);
+        TimelineMeasure {
+            graphics: self,
+            timeline,
+        }
     }
 
     fn renderer(&mut self) -> &mut Renderer {
@@ -168,6 +452,16 @@ impl GraphicLayers {
                 upload.premultiplied(key, raster.width, raster.height, &raster.pixels);
                 Some(LayerSize::Pixels([raster.size.0, raster.size.1]))
             }
+            Sent::Shape { frame, scale } => {
+                let raster = self
+                    .shapes
+                    .get_or_insert_with(ShapeRenderer::new)
+                    .render(frame, *scale);
+                upload.premultiplied(key, raster.width, raster.height, &raster.pixels);
+                Some(LayerSize::Pixels([raster.size.0, raster.size.1]))
+            }
+            // Préparé à part (`prepare`) : jamais ici.
+            Sent::Vector { .. } => None,
         }
     }
 }
@@ -245,7 +539,31 @@ pub async fn measure_graphics(app: AppHandle) -> Vec<GraphicSize> {
                                 path.as_ref(),
                             )
                         }
-                        ClipSource::Media { .. } | ClipSource::Null => {
+                        // Forme (0.6-B) : taille du calque au début du clip (l'overlay du
+                        // viewer la recalcule à chaque instant, `project/shapes.ts`).
+                        ClipSource::Shape(shape) => {
+                            let frame =
+                                editor_core::shapes::shape_at(shape, editor_core::Flicks::ZERO);
+                            let (hx, hy) = editor_graphics::shape_half_extent(&frame);
+                            (2.0 * hx, 2.0 * hy)
+                        }
+                        // Calque d'un SVG (0.6-D) : sa taille propre (le SVG entier est
+                        // ajusté au cadre comme une image, l'UI le sait).
+                        ClipSource::Media { id } => {
+                            let index = clip.props.svg_layer?;
+                            let asset = project.asset(id).filter(|a| a.vector.is_some())?;
+                            let info = asset.info.as_ref()?;
+                            let fit = fit_scale(
+                                (sequence.width, sequence.height),
+                                (info.width, info.height),
+                            );
+                            engine.svg_layer_size(std::path::Path::new(&asset.path), index, fit)?
+                        }
+                        // Caméra, calque d'effets (0.6) : lots C et F.
+                        ClipSource::Null
+                        | ClipSource::Camera
+                        | ClipSource::Adjustment
+                        | ClipSource::Group(_) => {
                             return None;
                         }
                     };
@@ -260,6 +578,138 @@ pub async fn measure_graphics(app: AppHandle) -> Vec<GraphicSize> {
     })
     .await
     .unwrap_or_default()
+}
+
+// ---------------------------------------------------------------------------------------
+// Autolayout (0.6-G) : places des enfants pour l'overlay du viewer, tailles des textes pour
+// les commandes qui groupent ou dégroupent
+// ---------------------------------------------------------------------------------------
+
+/// Mesures du moteur partagé (IPC) : textes par ce moteur, médias par le projet.
+struct ProjectMeasure<'a> {
+    engine: &'a mut GraphicLayers,
+    project: &'a Project,
+}
+
+impl LayoutMeasure for ProjectMeasure<'_> {
+    fn text_size(&mut self, clip: &Clip, text: &TextSource) -> Option<Vec2> {
+        Some(self.engine.text_size(&clip.id, text))
+    }
+
+    fn text_baseline(&mut self, clip: &Clip, text: &TextSource) -> Option<f32> {
+        Some(self.engine.text_baseline(&clip.id, text))
+    }
+
+    fn media_size(&mut self, media: &MediaId) -> Option<(u32, u32)> {
+        let info = self.project.asset(media)?.info.as_ref()?;
+        Some((info.width, info.height))
+    }
+}
+
+/// Place d'un enfant rangé : décalage de son origine (ajouté à sa position, avant le repère du
+/// groupe), pixels de séquence.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct LayoutOffset {
+    pub clip: ClipId,
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Mises en page de la séquence active à un instant : le MÊME calcul que le rendu.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct LayoutBoxes {
+    pub offsets: Vec<LayoutOffset>,
+    /// Taille de la boîte de chaque groupe.
+    pub groups: Vec<GraphicSize>,
+}
+
+/// Places des enfants rangés et boîtes des groupes à `time` (overlay du viewer : l'UI ne
+/// refait pas le calcul).
+#[tauri::command]
+#[specta::specta]
+pub async fn layout_boxes(time: editor_core::Flicks, app: AppHandle) -> LayoutBoxes {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_engine(&app, |engine, project| {
+            let Some(sequence) = project.active() else {
+                return LayoutBoxes {
+                    offsets: Vec::new(),
+                    groups: Vec::new(),
+                };
+            };
+            let mut measure = ProjectMeasure { engine, project };
+            let layouts = editor_core::autolayout::layouts_at(sequence, time, &mut measure);
+            LayoutBoxes {
+                offsets: layouts
+                    .offsets
+                    .into_iter()
+                    .map(|(clip, v)| LayoutOffset {
+                        clip,
+                        x: v.x,
+                        y: v.y,
+                    })
+                    .collect(),
+                groups: layouts
+                    .sizes
+                    .into_iter()
+                    .map(|(clip, v)| GraphicSize {
+                        clip,
+                        width: v.x,
+                        height: v.y,
+                    })
+                    .collect(),
+            }
+        })
+    })
+    .await
+    .unwrap_or(LayoutBoxes {
+        offsets: Vec::new(),
+        groups: Vec::new(),
+    })
+}
+
+/// Remplit les tailles des textes des commandes qui groupent ou dégroupent (`text_sizes`) :
+/// `apply` reste pur (aucune police lue pendant une commande) et le journal rejoue la
+/// transaction telle qu'elle a été appliquée, tailles comprises.
+pub fn with_text_sizes(app: &AppHandle, transaction: &Transaction) -> Option<Transaction> {
+    let wants = transaction.commands.iter().any(|c| match c {
+        Command::AddGroup(g) => g.text_sizes.is_empty(),
+        Command::Ungroup(u) => u.text_sizes.is_empty(),
+        _ => false,
+    });
+    if !wants {
+        return None;
+    }
+    let sizes = with_engine(app, |engine, project| {
+        let Some(sequence) = project.active() else {
+            return Vec::new();
+        };
+        sequence
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter_map(|clip| match &clip.source {
+                ClipSource::Text(text) => {
+                    let size = engine.text_size(&clip.id, text);
+                    Some(ClipSize {
+                        clip: clip.id.clone(),
+                        width: size.x,
+                        height: size.y,
+                        baseline: Some(engine.text_baseline(&clip.id, text)),
+                    })
+                }
+                _ => None,
+            })
+            .collect::<Vec<ClipSize>>()
+    });
+    let mut filled = transaction.clone();
+    for command in &mut filled.commands {
+        match command {
+            Command::AddGroup(g) if g.text_sizes.is_empty() => g.text_sizes = sizes.clone(),
+            Command::Ungroup(u) if u.text_sizes.is_empty() => u.text_sizes = sizes.clone(),
+            _ => {}
+        }
+    }
+    Some(filled)
 }
 
 /// Aperçu d'une animation de texte (0.3, préréglages de titres) : `frames` images réparties
@@ -379,6 +829,12 @@ mod tests {
         }
         fn has(&self, key: &str) -> bool {
             self.0.has_layer(key)
+        }
+        fn mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+            self.0.upload_mask(key, width, height, alpha);
+        }
+        fn has_mask(&self, key: &str) -> bool {
+            self.0.has_mask(key)
         }
     }
 
@@ -510,11 +966,13 @@ mod tests {
         a.end = Animatable::Static(30.0);
         a.offset = Animatable::Keyframed(vec![
             Keyframe {
+                tangents: None,
                 time: Flicks::ZERO,
                 value: -30.0,
                 easing: Easing::Linear,
             },
             Keyframe {
+                tangents: None,
                 time: Flicks::from_seconds(1),
                 value: 100.0,
                 easing: Easing::Linear,

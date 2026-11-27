@@ -48,6 +48,9 @@ pub fn apply_transaction(project: &Project, tx: &Transaction) -> Result<Applied,
     transitions::normalize(&mut next);
     // Marqueurs de clip qui suivent leur clip, marqueurs dont la piste ou le clip a disparu.
     crate::markers::normalize(project, &mut next);
+    // Groupes (0.6-G) : les enfants d'un groupe rangé supprimé gardent leur place ; la durée
+    // d'un groupe suit ses enfants. AVANT la parenté, qui détache ensuite les orphelins.
+    crate::groups::normalize(project, &mut next);
     // Enfants d'un parent disparu : ils gardent leur image (0.5).
     crate::parenting::normalize(project, &mut next);
     invariants::check(project, &next)?;
@@ -86,10 +89,12 @@ fn apply_command(
         Command::SetKeyframe(c) => set_keyframe(project, c),
         Command::RemoveKeyframe(c) => remove_keyframe(project, c),
         Command::SetKeyframeEasing(c) => keyframes::set_keyframe_easing(project, c),
+        Command::SetKeyframeTangents(c) => keyframes::set_keyframe_tangents(project, c),
         Command::MoveKeyframes(c) => keyframes::move_keyframes(project, c),
         Command::ScaleKeyframes(c) => keyframes::scale_keyframes(project, c),
         Command::PasteKeyframes(c) => keyframes::paste_keyframes(project, c),
         Command::ReverseKeyframes(c) => keyframes::reverse_keyframes(project, c),
+        Command::StaggerKeyframes(c) => keyframes::stagger_keyframes(project, c),
         Command::ClearAnimation(c) => keyframes::clear_animation(project, c),
         Command::AddTrack(c) => add_track(project, c),
         Command::RemoveTrack(c) => remove_track(project, c),
@@ -136,6 +141,31 @@ fn apply_command(
         Command::SetSpeedSound(c) => clip_commands::set_speed_sound(project, c),
         Command::FreezeFrame(c) => clip_commands::freeze_frame(project, c),
         Command::ReverseClip(c) => clip_commands::reverse_clip(project, c),
+        Command::AddShape(c) => crate::shapes::add_shape(project, c),
+        Command::SetShape(c) => crate::shapes::set_shape(project, c),
+        Command::SetShapePath(c) => crate::shapes::set_shape_path(project, c),
+        Command::AddBehavior(c) => crate::behaviors::add_behavior(project, c),
+        Command::RemoveBehavior(c) => crate::behaviors::remove_behavior(project, c),
+        Command::SetBehavior(c) => crate::behaviors::set_behavior(project, c),
+        Command::AddCamera(c) => crate::camera::add_camera(project, c),
+        Command::SetCameraLink(c) => crate::camera::set_camera_link(project, c),
+        Command::AddAdjustmentLayer(c) => crate::layer_effects::add_adjustment_layer(project, c),
+        Command::AddTrackEffect(c) => crate::layer_effects::add_track_effect(project, c),
+        Command::RemoveTrackEffect(c) => crate::layer_effects::remove_track_effect(project, c),
+        Command::SetTrackEffect(c) => crate::layer_effects::set_track_effect(project, c),
+        Command::MoveTrackEffect(c) => crate::layer_effects::move_track_effect(project, c),
+        Command::SetMediaVector(c) => crate::svg::set_media_vector(project, c),
+        Command::AddGroup(c) => crate::groups::add_group(project, c),
+        Command::SetAutoLayout(c) => crate::groups::set_auto_layout(project, c),
+        Command::SetGroupBackground(c) => crate::groups::set_group_background(project, c),
+        Command::SetLayoutItem(c) => crate::groups::set_layout_item(project, c),
+        Command::ReorderLayoutItem(c) => crate::groups::reorder_layout_item(project, c),
+        Command::Ungroup(c) => crate::groups::ungroup(project, c),
+        Command::SetSvgLayer(c) => crate::svg::set_svg_layer(project, c),
+        Command::AddMask(c) => crate::masks::add_mask(project, c),
+        Command::RemoveMask(c) => crate::masks::remove_mask(project, c),
+        Command::SetMask(c) => crate::masks::set_mask(project, c),
+        Command::SetMaskPath(c) => crate::masks::set_mask_path(project, c),
         Command::ImportFonts(c) => {
             for path in &c.paths {
                 if path.trim().is_empty() {
@@ -171,6 +201,7 @@ fn import_media(
             fingerprint: asset.fingerprint.clone(),
             info: None,
             ranges: Vec::new(),
+            vector: None,
         });
         effects.push(SideEffect::ProbeMedia {
             media: asset.id.clone(),
@@ -260,6 +291,8 @@ fn add_clip(project: &mut Project, c: &AddClip) -> Result<(), CommandError> {
         .ok_or_else(|| CommandError::MediaNotReady {
             media: c.media.clone(),
         })?;
+    // Un SVG (0.6-D) n'a pas de taille en pixels à lui : il ne règle pas la séquence.
+    let vector = asset.vector.is_some();
     let still_image_duration = project.settings.still_image_duration;
     let seq = active_mut(project)?;
 
@@ -278,7 +311,7 @@ fn add_clip(project: &mut Project, c: &AddClip) -> Result<(), CommandError> {
     // Réglage par défaut : la séquence vide prend la résolution et la cadence du premier
     // clip vidéo (knowledge/02).
     let sequence_is_empty = seq.tracks.iter().all(|t| t.clips.is_empty());
-    if seq.auto_settings && sequence_is_empty && info.has_video() {
+    if seq.auto_settings && sequence_is_empty && info.has_video() && !vector {
         // Un panorama de 20 000 px ne fait pas une séquence de 20 000 px : taille gardée.
         if (1..=MAX_SEQUENCE_SIDE).contains(&info.width)
             && (1..=MAX_SEQUENCE_SIDE).contains(&info.height)
@@ -471,7 +504,16 @@ fn move_clip(project: &mut Project, c: &MoveClip) -> Result<(), CommandError> {
     let at = snap(non_negative(c.at, "at")?, seq.fps);
     let delta = at - clip(seq, &c.clip)?.timeline_start;
 
-    for id in link_group(seq, &c.clip)? {
+    // Un groupe (0.6-G) emmène ses enfants (et leurs groupes, de proche en proche).
+    let mut moved = link_group(seq, &c.clip)?;
+    for descendant in crate::groups::descendants(seq, &c.clip) {
+        for id in link_group(seq, &descendant)? {
+            if !moved.contains(&id) {
+                moved.push(id);
+            }
+        }
+    }
+    for id in moved {
         update_clip(seq, &id, |clip| {
             clip.timeline_start = clip.timeline_start + delta
         })?;
@@ -554,6 +596,10 @@ fn trim(project: &mut Project, c: &TrimClip, to_media_edge: bool) -> Result<(), 
             }
             // Les fondus raccourcissent avec le clip (invariant fade_in + fade_out ≤ durée).
             clamp_fades(clip);
+            // Groupe rogné à la main (0.6-G) : il garde sa durée au lieu de suivre ses enfants.
+            if let ClipSource::Group(group) = &mut clip.source {
+                group.timing = crate::groups::GroupTiming::Manual;
+            }
         })?;
     }
     let trimmed = clip(seq, &c.clip)?;
@@ -1050,6 +1096,24 @@ pub(crate) fn check_prop_applies(
             }
             Ok(())
         }
+        // Formes et comportements (0.6) : la propriété doit exister sur ce clip.
+        PropPath::Behavior { .. } => match crate::behaviors::prop_problem(target, prop, None) {
+            Some(problem) => Err(CommandError::out_of_range("behavior", problem)),
+            None => Ok(()),
+        },
+        PropPath::Mask { .. } => match crate::masks::prop_problem(target, prop, None) {
+            Some(problem) => Err(CommandError::out_of_range("mask", problem)),
+            None => Ok(()),
+        },
+        // Groupes (0.6-G) : écart et marges d'un groupe rangé, rayon d'un fond.
+        p if crate::groups::is_group_prop(p) => match crate::groups::prop_problem(target, p) {
+            Some(problem) => Err(CommandError::out_of_range("group", problem)),
+            None => Ok(()),
+        },
+        p if crate::shapes::is_shape_prop(p) => match crate::shapes::prop_problem(target, p) {
+            Some(problem) => Err(CommandError::out_of_range("shape", problem)),
+            None => Ok(()),
+        },
         _ => Ok(()),
     }
 }
@@ -1070,6 +1134,18 @@ fn check_effect_value(
         && let Some(problem) = crate::clip_effects::value_problem(found.kind, param, v)
     {
         return Err(CommandError::out_of_range("effect", problem));
+    }
+    // Paramètre d'un comportement (0.6) : bornes selon son type.
+    if let (PropPath::Behavior { .. }, PropValue::Number(v)) = (prop, value)
+        && let Some(problem) = crate::behaviors::prop_problem(clip(seq, id)?, prop, Some(v))
+    {
+        return Err(CommandError::out_of_range("behavior", problem));
+    }
+    // Réglage d'un masque (0.6) : bornes selon le réglage.
+    if let (PropPath::Mask { .. }, PropValue::Number(v)) = (prop, value)
+        && let Some(problem) = crate::masks::prop_problem(clip(seq, id)?, prop, Some(v))
+    {
+        return Err(CommandError::out_of_range("mask", problem));
     }
     Ok(())
 }
@@ -1116,6 +1192,7 @@ fn remove_keyframe(project: &mut Project, c: &RemoveKeyframe) -> Result<(), Comm
         found = match anim_mut(clip, &c.prop) {
             Some(AnimMut::Number(anim)) => remove_key(anim, c.time),
             Some(AnimMut::Vec2(anim)) => remove_key(anim, c.time),
+            Some(AnimMut::Path(anim)) => remove_key(anim, c.time),
             None => false,
         };
     })?;
@@ -1140,8 +1217,25 @@ pub(crate) fn validate_value(prop: &PropPath, value: PropValue) -> Result<(), Co
             "must be a finite number",
         ));
     }
+    // Un tracé (0.6) n'est ni un nombre ni un vecteur : il passe par `SetShapePath`.
+    if *prop == PropPath::ShapePath {
+        return Err(CommandError::WrongValueType {
+            prop: prop.clone(),
+            expected: "a Bézier path: use SetShapePath".into(),
+        });
+    }
+    if let PropPath::Mask {
+        param: crate::masks::MaskParam::Path,
+        ..
+    } = prop
+    {
+        return Err(CommandError::WrongValueType {
+            prop: prop.clone(),
+            expected: "a Bézier path: use SetMaskPath".into(),
+        });
+    }
     let wants_vec2 = match prop {
-        PropPath::Position | PropPath::ScaleXy | PropPath::Anchor => true,
+        PropPath::Position | PropPath::ScaleXy | PropPath::Anchor | PropPath::ShapeSize => true,
         PropPath::TextAnimator { param, .. } => crate::text_animators::param_is_vec2(param),
         _ => false,
     };
@@ -1179,13 +1273,32 @@ pub(crate) fn validate_value(prop: &PropPath, value: PropValue) -> Result<(), Co
                 None => Ok(()),
             }
         }
+        (p, PropValue::Number(v)) if crate::groups::is_group_prop(p) => {
+            match crate::groups::number_problem(v) {
+                Some(problem) => Err(CommandError::out_of_range("group", problem)),
+                None => Ok(()),
+            }
+        }
+        // Formes (0.6) : tailles, rayons, contour, trim path bornés.
+        (p, PropValue::Number(v)) if crate::shapes::is_shape_prop(p) => {
+            match crate::shapes::number_problem(p, v) {
+                Some(problem) => Err(CommandError::out_of_range("shape", problem)),
+                None => Ok(()),
+            }
+        }
+        (p, PropValue::Vec2(v)) if crate::shapes::is_shape_prop(p) => {
+            match crate::shapes::vec2_problem(p, v) {
+                Some(problem) => Err(CommandError::out_of_range("shape", problem)),
+                None => Ok(()),
+            }
+        }
         _ => Ok(()),
     }
 }
 
 /// Pose ou remplace le keyframe à `time`. Sans easing donné : celui du keyframe remplacé
 /// (modifier une valeur ne change pas la courbe), sinon `default`.
-pub(crate) fn upsert_key<T: Copy>(
+pub(crate) fn upsert_key<T: Clone>(
     anim: &mut Animatable<T>,
     time: Flicks,
     value: T,
@@ -1193,13 +1306,15 @@ pub(crate) fn upsert_key<T: Copy>(
     default: Easing,
 ) {
     let replaced = match anim {
-        Animatable::Keyframed(keys) => keys.iter().find(|k| k.time == time).map(|k| k.easing),
+        Animatable::Keyframed(keys) => keys.iter().find(|k| k.time == time),
         Animatable::Static(_) => None,
     };
+    // Une keyframe remplacée garde son easing (s'il n'est pas donné) et ses tangentes (0.6).
     let key = Keyframe {
         time,
         value,
-        easing: easing.or(replaced).unwrap_or(default),
+        easing: easing.or(replaced.map(|k| k.easing)).unwrap_or(default),
+        tangents: replaced.and_then(|k| k.tangents),
     };
     match anim {
         Animatable::Static(_) => *anim = Animatable::Keyframed(vec![key]),
@@ -1212,7 +1327,7 @@ pub(crate) fn upsert_key<T: Copy>(
 }
 
 /// Retire le keyframe à `time`. Renvoie `false` s'il n'existe pas.
-fn remove_key<T: Copy>(anim: &mut Animatable<T>, time: Flicks) -> bool {
+fn remove_key<T: Clone>(anim: &mut Animatable<T>, time: Flicks) -> bool {
     let Animatable::Keyframed(keys) = anim else {
         return false;
     };
@@ -1242,7 +1357,12 @@ pub(crate) fn shift_keyframes(clip: &mut Clip, delta: Flicks) {
     }
     // Courbe de vitesse (E1) : ses keyframes suivent le contenu comme les autres.
     p.speed = p.speed.shifted(delta);
+    // Comportements (0.6) : leurs paramètres animés suivent aussi.
+    crate::behaviors::shift(&mut p.behaviors, delta);
+    crate::masks::shift(&mut p.masks, delta);
     match &mut clip.source {
+        ClipSource::Shape(shape) => **shape = shape.shifted(delta),
+        ClipSource::Group(group) => **group = group.shifted(delta),
         ClipSource::Text(text) => {
             text.reveal = text.reveal.shifted(delta);
             // Animateurs et tracé (0.3) : mêmes repères que les autres keyframes.
@@ -1251,7 +1371,10 @@ pub(crate) fn shift_keyframes(clip: &mut Clip, delta: Flicks) {
             }
             text.path = text.path.as_ref().map(|p| p.shifted(delta));
         }
-        ClipSource::Media { .. } | ClipSource::Null => {}
+        ClipSource::Media { .. }
+        | ClipSource::Null
+        | ClipSource::Camera
+        | ClipSource::Adjustment => {}
     }
 }
 
@@ -1421,6 +1544,7 @@ fn add_track(project: &mut Project, c: &AddTrack) -> Result<(), CommandError> {
             ducking: Default::default(),
             clips: Default::default(),
             transitions: Vec::new(),
+            effects: Vec::new(),
         },
     );
     Ok(())
@@ -1794,6 +1918,25 @@ fn cut(clip: &Clip, offset: Flicks, right_id: ClipId, right_link: Option<LinkId>
         }
     }
     (l.speed, r.speed) = p.speed.split_at(offset);
+    // Comportements et forme (0.6) : même mouvement, même dessin de part et d'autre.
+    crate::behaviors::split(&p.behaviors, &mut l.behaviors, &mut r.behaviors, offset);
+    crate::masks::split(&p.masks, &mut l.masks, &mut r.masks, offset);
+    if let (ClipSource::Shape(whole), ClipSource::Shape(l), ClipSource::Shape(r)) =
+        (&clip.source, &mut left.source, &mut right.source)
+    {
+        let (a, b) = whole.split_at(offset);
+        (**l, **r) = (a, b);
+    }
+    // Groupe (0.6-G) : ses enfants restent à la moitié gauche ; les deux moitiés gardent leur
+    // durée (`manual`), sinon la gauche voudrait reprendre toute celle des enfants.
+    if let (ClipSource::Group(whole), ClipSource::Group(l), ClipSource::Group(r)) =
+        (&clip.source, &mut left.source, &mut right.source)
+    {
+        let (a, b) = whole.split_at(offset);
+        (**l, **r) = (a, b);
+        l.timing = crate::groups::GroupTiming::Manual;
+        r.timing = crate::groups::GroupTiming::Manual;
+    }
     if let (ClipSource::Text(whole), ClipSource::Text(l), ClipSource::Text(r)) =
         (&clip.source, &mut left.source, &mut right.source)
     {

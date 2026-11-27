@@ -103,7 +103,6 @@
   "topbar": {
     "untitled": "Sans titre",
     "unsaved": "Modifications non enregistrées",
-    "palette": "Demander à Bob ou chercher",
     "edited": "Modifié {{when}}",
     "editedNow": "Modifié à l'instant",
     "lengthSeconds": "{{s}} s",
@@ -185,7 +184,9 @@
     "toggle": "Panneau {{panel}}",
     "close": "Fermer {{panel}}",
     "resize": "Redimensionner {{before}} / {{after}}",
-    "dragCancel": "Échap pour annuler"
+    "dragCancel": "Échap pour annuler",
+    "exitMaximized": "Quitter le plein écran",
+    "exitMaximizedHint": "Échap"
   },
   "layouts": {
     "save": "Enregistrer le layout…",
@@ -198,6 +199,7 @@
     "deleteCurrent": "Supprimer l’espace de travail actuel"
   },
   "viewer": {
+    "askBob": "Demander à Bob",
     "emptyTitle": "Prêt à monter",
     "emptyHint": "Glisse tes médias ici",
     "play": "Lecture",
@@ -248,7 +250,16 @@
       "attach": "Rattacher",
       "failed": "Fenêtre impossible à ouvrir.",
       "fullscreen": "Double-clic ou F : plein écran"
-    }
+    },
+    "autoKey": "Calque animé : un geste pose une keyframe",
+    "autoKeyHere": "Sur une keyframe : un geste la modifie",
+    "motionPath": "Chemin de mouvement",
+    "pathKey": "Keyframe de position à {{time}} s",
+    "pathKeyHint": "Glisser : déplacer. Alt+glisser : courber le chemin. Double-clic : chemin droit",
+    "pathTangent": "Tangente du chemin (Alt : casser la symétrie)",
+    "cameraFrame": "Glisser : cadrer · Maj : sur un axe",
+    "cameraZoom": "Zoomer (vers l'extérieur : plus près)",
+    "cameraRoll": "Tourner la caméra (Maj : par 15°)"
   },
   "stats": {
     "displayFps": "Affichage",
@@ -477,7 +488,12 @@
     "markerNumber": "Marqueur {{n}}",
     "noNextMarker": "Aucun marqueur après la tête de lecture.",
     "noPreviousMarker": "Aucun marqueur avant la tête de lecture.",
-    "nullClip": "Objet nul"
+    "nullClip": "Objet nul",
+    "effectLayer": "Calque d'effets",
+    "groupClip": "Groupe",
+    "autoLayoutClip": "Autolayout",
+    "cameraClip": "Caméra",
+    "groupIconTip": "Sélectionner le groupe : {{name}}"
   },
   "inspector": {
     "empty": "Sélectionne un clip",
@@ -562,7 +578,6 @@
     },
     "stack": {
       "title": "Appliqué",
-      "empty": "Aucun réglage.",
       "add": "Ajouter…",
       "expand": "Afficher le réglage",
       "collapse": "Masquer le réglage",
@@ -599,7 +614,18 @@
     },
     "parent": "Parent",
     "parentNone": "Aucun",
-    "parentNull": "Objet nul {{n}}"
+    "parentNull": "Objet nul {{n}}",
+    "effectLayerAmount": "Intensité",
+    "camera": {
+      "frame": "Cadre de la caméra",
+      "zoom": "Zoom",
+      "moves": "Mouvements",
+      "follow": "Caméra",
+      "screenFixed": "Fixé à l'écran",
+      "screenFixedHint": "La caméra ne bouge pas ce calque (titre, logo)",
+      "depth": "Profondeur",
+      "depthHint": "0 suit la caméra, 1 bouge deux fois moins, 3 quatre fois moins ; négatif passe devant"
+    }
   },
   "history": {
     "initial": "Ouverture du projet",
@@ -698,12 +724,38 @@
     "resizeRange": "Ajuster une plage",
     "addTransformKeys": "Poser un keyframe de transformation",
     "editKeyframe": "Modifier un keyframe",
+    "smoothSpeed": "Lisser la vitesse",
+    "motionPath": "Courber le chemin de mouvement",
     "overwrite": "Remplacer",
     "textAnimators": "Texte animé : {{name}}",
     "textPath": "Texte sur un tracé : {{name}}",
     "addNull": "Ajouter un objet nul",
     "setParent": "Lier à un parent",
-    "clearParent": "Détacher du parent"
+    "clearParent": "Détacher du parent",
+    "staggerKeyframes_one": "Cascade de {{count}} clip",
+    "staggerKeyframes_other": "Cascade de {{count}} clips",
+    "addEffectLayer": "Ajouter un calque d'effets",
+    "addShape": "Ajouter une forme",
+    "editShape": "Modifier la forme",
+    "addBehavior": "Ajouter un comportement",
+    "editBehavior": "Régler un comportement",
+    "removeBehavior": "Retirer un comportement",
+    "group": "Grouper",
+    "autoLayout": "Grouper avec autolayout",
+    "ungroup": "Dégrouper",
+    "editGroup": "Régler le groupe",
+    "editLayoutItem": "Régler un élément du groupe",
+    "addGroupPreset": "Ajouter {{name}}",
+    "addCamera": "Ajouter une caméra",
+    "cameraPreset": "Caméra : {{name}}",
+    "cameraLink": "Régler le calque pour la caméra",
+    "cameraFrame": "Cadrer la caméra",
+    "decomposeSvg": "Décomposer en calques",
+    "addMask": "Ajouter un masque",
+    "editMask": "Modifier un masque",
+    "removeMask": "Retirer un masque",
+    "drawPath": "Dessiner un tracé",
+    "editPath": "Modifier un tracé"
   },
   "file": {
     "saved": "Projet enregistré",
@@ -839,7 +891,8 @@
       "nextMarker": "Marqueur suivant",
       "previousMarker": "Marqueur précédent",
       "extendEdit": "Bord le plus proche à la tête",
-      "speed": "Vitesse du clip"
+      "speed": "Vitesse du clip",
+      "decomposeSvg": "Décomposer en calques"
     },
     "media": {
       "place": "Placer le média à la tête de lecture",
@@ -862,6 +915,7 @@
       "customizeLayout": "Personnaliser le layout",
       "toggleLibrary": "Bibliothèque « Ajouter »",
       "maximize": "Agrandir le panneau",
+      "exitMaximized": "Quitter le plein écran",
       "detachViewer": "Détacher le viewer",
       "attachViewer": "Rattacher le viewer"
     },
@@ -913,7 +967,8 @@
       "delete": "Supprimer les keyframes",
       "selectClip": "Choisir tous les keyframes du clip",
       "toggleLanes": "Déplier les propriétés animées",
-      "addTransform": "Poser un keyframe sur toute la transformation"
+      "addTransform": "Poser un keyframe sur toute la transformation",
+      "stagger": "Cascade des animations"
     },
     "help": {
       "feedback": "Envoyer un retour…",
@@ -936,6 +991,27 @@
     },
     "audio": {
       "ducking": "Baisser la musique sous la voix"
+    },
+    "effects": {
+      "addLayer": "Ajouter un calque d'effets",
+      "trackEffects": "Effets de la piste ciblée"
+    },
+    "shape": {
+      "add": {
+        "rectangle": "Ajouter un rectangle",
+        "ellipse": "Ajouter une ellipse",
+        "polygon": "Ajouter un polygone",
+        "star": "Ajouter une étoile"
+      },
+      "pen": "Plume"
+    },
+    "group": {
+      "autoLayout": "Grouper avec autolayout",
+      "group": "Grouper",
+      "ungroup": "Dégrouper"
+    },
+    "camera": {
+      "add": "Ajouter une caméra"
     }
   },
   "errors": {
@@ -945,7 +1021,13 @@
       "no_video_stream": "Ce fichier ne contient pas de vidéo.",
       "no_audio_stream": "Ce fichier ne contient pas de son.",
       "unsupported_codec": "Ce codec n'est pas pris en charge ({{codec}}).",
-      "decode": "Erreur de décodage."
+      "decode": "Erreur de décodage.",
+      "svg_refused": {
+        "too_big": "SVG refusé : il dépasse 16 Mo. Retirez les images incrustées ou simplifiez-le, puis réessayez.",
+        "too_complex": "SVG refusé : plus de 10 000 éléments. Fusionnez ses tracés dans votre logiciel de dessin, puis réessayez.",
+        "too_deep": "SVG refusé : ses groupes sont trop imbriqués. Dégroupez-les dans votre logiciel de dessin, puis réessayez.",
+        "unreadable": "Ce SVG est illisible : fichier abîmé ou pas un SVG. Exportez-le de nouveau."
+      }
     },
     "command": {
       "sequence_not_found": "Aucune séquence active.",
@@ -1276,7 +1358,18 @@
       "rotation": "Rotation",
       "anchor": "Point d'ancrage",
       "text_reveal": "Révélation du texte",
-      "text_path_offset": "Position sur le tracé"
+      "text_path_offset": "Position sur le tracé",
+      "shape_size": "Taille",
+      "corner_radius": "Arrondi des coins",
+      "shape_radius": "Rayon",
+      "inner_radius": "Rayon intérieur",
+      "shape_path": "Tracé",
+      "stroke_width": "Épaisseur du contour",
+      "trim_start": "Début du tracé",
+      "trim_end": "Fin du tracé",
+      "trim_offset": "Décalage du tracé",
+      "layout_gap": "Écart",
+      "group_corner_radius": "Rayon du fond"
     },
     "SetSequenceFormat": "Passer la composition en {{width}}×{{height}} ({{conform}})",
     "SetSequenceRate": "Passer la composition à {{fps}} i/s",
@@ -1335,7 +1428,33 @@
     "ApplyEffectPreset": "Appliquer un préréglage d'effet à {{clips}}",
     "MoveEffect": "Changer l'ordre des effets de {{clip}}",
     "DuplicateEffect": "Dupliquer un effet de {{clip}}",
-    "PunchIn": "Zoom d'impact sur {{clip}}"
+    "PunchIn": "Zoom d'impact sur {{clip}}",
+    "StaggerKeyframes_one": "Cascade de {{count}} clip, pas de {{delta}}",
+    "StaggerKeyframes_other": "Cascade de {{count}} clips, pas de {{delta}}",
+    "AddTextClip": "Ajouter le texte {{text}} à {{at}}",
+    "SetTextStyle": "Changer le style du texte de {{clips}}",
+    "AddShape": "Ajouter une forme à {{at}}",
+    "SetShape": "Modifier une forme",
+    "AddBehavior": "Ajouter le comportement {{kind}} à {{clips}}",
+    "SetBehavior": "Régler un comportement de {{clips}}",
+    "RemoveBehavior": "Retirer un comportement de {{clips}}",
+    "AddNull": "Ajouter un nul à {{at}}",
+    "SetParent": "Attacher {{clips}} à {{parent}}",
+    "ClearParent": "Détacher {{clips}}",
+    "AddCamera": "Ajouter une caméra à {{at}}",
+    "SetCameraLink": "Régler la profondeur de {{clips}} sous la caméra",
+    "SetCameraLinkFixed": "Fixer {{clips}} à l'écran",
+    "AddAdjustmentLayer": "Ajouter un calque d'effets à {{at}}",
+    "AddTrackEffect": "Ajouter l'effet {{kind}} à la piste {{track}}",
+    "SetTrackEffect": "Régler un effet de la piste {{track}}",
+    "RemoveTrackEffect": "Retirer un effet de la piste {{track}}",
+    "AddGroup": "Grouper {{clips}}",
+    "AddLayoutGroup": "Grouper et ranger {{clips}}",
+    "SetAutoLayout": "Régler la mise en page du groupe",
+    "ClearAutoLayout": "Arrêter la mise en page du groupe",
+    "SetGroupBackground": "Changer le fond du groupe",
+    "SetLayoutItem": "Régler la place de {{clip}} dans son groupe",
+    "Ungroup": "Dégrouper"
   },
   "aiSettings": {
     "title": "Réglages de Bob",
@@ -1402,6 +1521,9 @@
     "pill": "Bob",
     "greeting": "Que veux-tu changer ?",
     "examplesTitle": "Pour commencer",
+    "privacyNotice": "Tes demandes, le contexte du projet et jusqu'à 6 images fixes de la timeline (768 px) partent par l'API de Bobine chez Anthropic, aux États-Unis. Anthropic les garde 30 jours au plus et ne s'en sert pas pour entraîner ses modèles. Jamais tes fichiers d'origine ni le son.",
+    "privacyLink": "Confidentialité",
+    "privacyOk": "Compris",
     "proposalWaiting": "Proposition, en attente de ton choix",
     "examples": {
       "silences": "Retire les silences de plus d'une seconde",
@@ -1560,7 +1682,6 @@
     "newProject": "Nouveau projet",
     "open": "Ouvrir…",
     "recents": "Reprendre",
-    "startTitle": "Commencer autre chose",
     "reveal": "Afficher dans le dossier",
     "forget": "Retirer de la liste",
     "missingFile": "Ce fichier projet est introuvable.",
@@ -1574,14 +1695,10 @@
     "colorSpaceValue": "Rec. 709, lumière linéaire",
     "create": "Créer",
     "version": "Version {{version}}",
-    "newProjectHint": "Réglé d'après le premier clip",
     "openFailedCard": "Introuvable ou illisible",
     "moreOptions": "Options de « {{name}} »",
-    "greetingHint": "Reprends un projet ou dépose tes rushs.",
     "welcomeBack": "Bon retour",
     "welcome": "Bienvenue",
-    "lastEdit": "Reprendre « {{name}} »",
-    "resume": "Reprendre le montage",
     "chooseFiles": "Choisir des fichiers",
     "recoveryTitle": "Reprendre ton travail",
     "recoveryHint": "Copie de secours retrouvée.",
@@ -1650,7 +1767,16 @@
     "search_transcripts": "cherche dans les transcripts",
     "get_silences": "détecte les silences",
     "describe_commands": "relit le détail des commandes",
-    "other": "lit le projet"
+    "other": "lit le projet",
+    "get_outline": "lit le sommaire du média",
+    "get_retakes": "cherche les prises ratées",
+    "look_sequence": "regarde le montage",
+    "watch": "regarde et écoute un passage",
+    "self_review": "relit sa proposition",
+    "cut_list": "prépare les coupes",
+    "add_captions": "pose les sous-titres sur les mots",
+    "assemble": "monte les passages en phrases entières",
+    "apply_preset": "prépare l'animation"
   },
   "agentCursor": {
     "thinking": "réflexion…",
@@ -1897,13 +2023,26 @@
     "showLanes": "Déplier sur la timeline",
     "hideLanes": "Replier sur la timeline",
     "graph": {
-      "title": "Valeur dans le temps",
+      "title": "Courbes",
       "label": "Courbe de {{prop}} dans le temps",
       "empty": "Choisis un clip animé.",
       "props": "Propriété",
       "key": "Keyframe à {{time}} : {{value}}",
       "handle": "Poignée de courbe",
-      "hint": "Maj : garde l'instant"
+      "hint": "Maj+clic : plusieurs · rectangle sur le fond · Maj en glissant : garde l'instant",
+      "mode": "Courbe affichée",
+      "modes": {
+        "value": "Valeur",
+        "speed": "Vitesse"
+      },
+      "speedLabel": "Vitesse de {{prop}} dans le temps",
+      "perSecond": "{{value}}/s",
+      "outHandle": "Influence en sortie",
+      "inHandle": "Influence en entrée",
+      "influenceHint": "Longueur : influence · hauteur : vitesse · Maj : garde la vitesse · Alt : délie une keyframe lissée",
+      "smooth": "Lisser",
+      "smoothHint": "Même vitesse de part et d'autre des keyframes choisies : le mouvement ne marque plus d'à-coup. Double-clic sur une keyframe du graphe : pareil.",
+      "keyMark": "Keyframe à {{time}} s"
     }
   },
   "easings": {
@@ -2038,7 +2177,7 @@
   },
   "consent": {
     "title": "Partager des mesures d'usage ?",
-    "body": "Bobine note les fonctions utilisées, les exports et les erreurs. Rien ne part sans ton accord.",
+    "body": "Si tu acceptes, Bobine envoie un identifiant d'installation aléatoire (relié à ton compte si tu es connecté), la version, le système, ton offre et les étapes d'usage (import, export, erreurs). Jamais de chemin, de nom de fichier, de texte ni de média. Données hébergées chez PostHog, dans l'Union européenne. Rien ne part sans ton accord.",
     "details": "En savoir plus",
     "accept": "Partager",
     "decline": "Ne pas partager"
@@ -2074,7 +2213,8 @@
       "refused": "Connexion refusée : lien expiré ou annulé. Réessaie.",
       "timeout": "Le navigateur n'a pas répondu. Relance la connexion.",
       "server": "Problème côté serveur. Réessaie.",
-      "cancelled": "Connexion arrêtée."
+      "cancelled": "Connexion arrêtée.",
+      "unavailable": "Achat indisponible pour le moment. Réessaie plus tard."
     },
     "referral": {
       "title": "Parrainage",
@@ -2171,13 +2311,18 @@
       "usageSimple": "une coupe simple",
       "usageEveryday": "une retouche",
       "usageBig": "le montage d'une heure de rushs",
-      "neverExpire": "N'expirent jamais",
+      "validity": "Valables 24 mois",
+      "legalLead": "En payant, tu acceptes les",
+      "terms": "conditions générales de vente",
+      "legalAnd": "et la",
+      "privacy": "politique de confidentialité",
       "allModels": "Utilisables avec tous les modèles",
       "pay": "Payer {{amount}}",
       "opening": "Ouverture du paiement…",
       "costSimple": "1 crédit",
       "costEveryday": "≈ 5 crédits",
-      "costBig": "60 à 100 crédits"
+      "costBig": "60 à 100 crédits",
+      "neverExpire": "N'expirent jamais"
     }
   },
   "keys": {
@@ -2395,7 +2540,9 @@
       "hoverPreviewHint": "Replace la tête de lecture ensuite.",
       "hoverMotion": "Rejouer le mouvement",
       "hoverStill": "Image à la tête de lecture",
-      "hoverOff": "Aucun"
+      "hoverOff": "Aucun",
+      "staggerStep": "Pas de la cascade",
+      "staggerStepHint": "Décalage entre deux clips animés, arrondi à l’image."
     },
     "editing": {
       "deleteCloses": "Suppr referme le trou",
@@ -2587,8 +2734,7 @@
     "title": "Effets",
     "filters": "Filtres",
     "noClip": "Sélectionnez d'abord un clip vidéo ou un titre.",
-    "empty": "Aucun effet sur ce clip.",
-    "browse": "Parcourir",
+    "empty": "Ajouter un effet",
     "dragToReorder": "Glisser pour changer l'ordre",
     "enabled": "Activer l'effet",
     "more": "Plus d'options",
@@ -2672,7 +2818,246 @@
       "remove": "Supprimer un effet",
       "duplicate": "Dupliquer un effet",
       "preset": "Appliquer un préréglage d'effet",
-      "set": "Régler un effet"
+      "set": "Régler un effet",
+      "addTrack": "Ajouter un effet à la piste"
+    },
+    "trackLocked": "Piste verrouillée : ses effets sont figés.",
+    "trackScope": "Sur chaque clip de la piste",
+    "trackDone": "Fermer",
+    "trackEffects": "Effets de la piste",
+    "newLayer": "Calque d'effets",
+    "newLayerHint": "Ses effets touchent tout ce qui est en dessous",
+    "dropOnTrack": "Sur toute la piste"
+  },
+  "behaviors": {
+    "kinds": {
+      "spin": "Rotation continue",
+      "float": "Flotter",
+      "wiggle": "Tremblement",
+      "overshoot": "Dépassement"
+    },
+    "params": {
+      "speed": "Vitesse",
+      "amplitude": "Amplitude",
+      "period": "Période",
+      "rotation": "Rotation",
+      "frequency": "Fréquence",
+      "scale": "Échelle",
+      "amount": "Intensité",
+      "decay": "Amortissement"
+    },
+    "title": "Comportements",
+    "add": "Ajouter un comportement",
+    "empty": "Un mouvement continu, sans keyframes.",
+    "enabled": "Actif",
+    "more": "Plus d'options",
+    "reseed": "Autre tirage",
+    "remove": "Supprimer"
+  },
+  "shape": {
+    "heading": "Formes",
+    "kinds": {
+      "rectangle": "Rectangle",
+      "ellipse": "Ellipse",
+      "polygon": "Polygone",
+      "star": "Étoile",
+      "path": "Tracé"
+    },
+    "width": "Largeur",
+    "height": "Hauteur",
+    "cornerRadius": "Arrondi",
+    "sides": "Côtés",
+    "points": "Branches",
+    "radius": "Rayon",
+    "innerRadius": "Creux",
+    "fill": "Remplissage",
+    "stroke": "Contour",
+    "strokeWidth": "Épaisseur",
+    "solid": "Couleur",
+    "linear": "Dégradé",
+    "radial": "Radial",
+    "color": "Couleur",
+    "from": "De",
+    "to": "Vers",
+    "angle": "Angle",
+    "join": "Angles",
+    "joins": {
+      "miter": "Pointus",
+      "round": "Ronds",
+      "bevel": "Coupés"
+    },
+    "cap": "Bouts",
+    "caps": {
+      "butt": "Plats",
+      "round": "Ronds",
+      "square": "Carrés"
+    },
+    "trim": "Tracé progressif",
+    "trimStart": "Début",
+    "trimEnd": "Fin",
+    "trimOffset": "Décalage"
+  },
+  "animationPresets": {
+    "emphasis": "Emphase",
+    "names": {
+      "fade_in": "Fondu",
+      "slide_up_in": "Monte",
+      "slide_down_in": "Descend",
+      "slide_left_in": "Par la droite",
+      "slide_right_in": "Par la gauche",
+      "pop_in": "Pop",
+      "zoom_in": "Zoom",
+      "spin_in": "Tourne",
+      "fade_out": "Fondu",
+      "slide_up_out": "Monte",
+      "slide_down_out": "Descend",
+      "slide_left_out": "Vers la gauche",
+      "slide_right_out": "Vers la droite",
+      "pop_out": "Pop",
+      "zoom_out": "Zoom",
+      "spin_out": "Tourne",
+      "pulse": "Pulsation",
+      "shake": "Secousse",
+      "bounce": "Rebond",
+      "blink": "Clin",
+      "wobble": "Balancement"
+    }
+  },
+  "group": {
+    "autoLayout": "Autolayout",
+    "addLayout": "Ranger automatiquement",
+    "direction": {
+      "row": "En ligne",
+      "column": "En colonne",
+      "wrap": "Retour à la ligne"
+    },
+    "align": "Alignement",
+    "alignCell": "Aligner {{main}}, {{cross}}",
+    "alignNames": {
+      "start": "au début",
+      "center": "au centre",
+      "end": "à la fin"
+    },
+    "gap": "Écart",
+    "autoGap": "Auto",
+    "padding": {
+      "horizontal": "Marge H",
+      "vertical": "Marge V",
+      "top": "Marge haut",
+      "right": "Marge droite",
+      "bottom": "Marge bas",
+      "left": "Marge gauche",
+      "sides": "Marges par côté"
+    },
+    "width": "Largeur",
+    "height": "Hauteur",
+    "sizing": {
+      "fixed": "Fixe",
+      "hug": "Contenu",
+      "fill": "Remplir"
+    },
+    "advanced": "Avancé",
+    "presence": "Élément absent",
+    "presenceNames": {
+      "reserve": "Garde sa place",
+      "collapse": "Se replie"
+    },
+    "reflow": "Glissement",
+    "frames": "images",
+    "lineGap": "Entre les lignes",
+    "item": "Dans le groupe",
+    "absolute": "Hors autolayout",
+    "background": "Fond",
+    "radius": "Rayon",
+    "children_one": "{{count}} élément",
+    "children_other": "{{count}} éléments",
+    "presets": {
+      "heading": "Groupes",
+      "button": "Bouton",
+      "tag": "Étiquette",
+      "bullets": "Liste à puces",
+      "lowerThird": "Bas de vignette"
+    },
+    "samples": {
+      "button": "S'abonner",
+      "tag": "Nouveau",
+      "bullet1": "• Premier point",
+      "bullet2": "• Deuxième point",
+      "bullet3": "• Troisième point",
+      "name": "Camille Martin",
+      "role": "Réalisatrice"
+    },
+    "clip": "Rogner au cadre",
+    "firstOnTop": "Premier au-dessus",
+    "baseline": "Aligner les lignes de base"
+  },
+  "camera": {
+    "presets": {
+      "travelling": {
+        "name": "Travelling",
+        "hint": "Glisse de gauche à droite sur tout le clip"
+      },
+      "slow_zoom": {
+        "name": "Zoom lent",
+        "hint": "Avance doucement jusqu'à 115 % sur tout le clip"
+      },
+      "impact_zoom": {
+        "name": "Zoom d'impact",
+        "hint": "Zoome d'un coup à la tête de lecture"
+      },
+      "shake": {
+        "name": "Secousse",
+        "hint": "Une demi-seconde de secousse à la tête de lecture"
+      },
+      "handheld": {
+        "name": "Caméra à main",
+        "hint": "Léger flottement de caméra tenue à la main, toujours le même"
+      }
+    }
+  },
+  "svgLayers": {
+    "done_one": "{{count}} calque séparé, rattaché à un nul.",
+    "done_other": "{{count}} calques séparés, tous rattachés à un nul.",
+    "layer": "calque {{index}}",
+    "errors": {
+      "not_svg": "Seule une image SVG entière se décompose.",
+      "no_layers": "Ce SVG n'a qu'un calque, ou plus de 256 : rien à séparer.",
+      "unreadable": "Le fichier SVG est introuvable ou a changé. Retrouvez-le, puis réessayez.",
+      "refused": "Décomposition impossible ici : la piste est peut-être verrouillée."
+    }
+  },
+  "pen": {
+    "hint": "Plume : clic pour un coin, glisser pour une courbe, Maj à 45°, clic sur le premier point pour fermer, Entrée ou Échap pour finir",
+    "handle": "Tangente : glisser, Alt pour la séparer de l’autre",
+    "point": "Point : glisser pour le déplacer, double-clic pour une courbe ou un coin"
+  },
+  "masks": {
+    "title": "Masques",
+    "name": "Masque {{n}}",
+    "add": "Ajouter un masque",
+    "empty": "Montrer une partie du calque seulement.",
+    "emptyAdjustment": "Limiter les effets à une zone.",
+    "rectangle": "Rectangle",
+    "ellipse": "Ellipse",
+    "pen": "Dessiner à la plume",
+    "modes": {
+      "add": "Ajouter",
+      "subtract": "Soustraire",
+      "intersect": "Intersection"
+    },
+    "mode": "Mode",
+    "inverted": "Inverser",
+    "enabled": "Actif",
+    "edit": "Modifier le tracé dans le viewer",
+    "remove": "Retirer",
+    "more": "Plus d’options",
+    "moveUp": "Monter",
+    "moveDown": "Descendre",
+    "params": {
+      "path": "Tracé",
+      "feather": "Adoucir",
+      "opacity": "Opacité",
+      "expansion": "Expansion"
     }
   }
 }

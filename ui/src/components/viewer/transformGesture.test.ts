@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
+import type { Clip } from "../../bindings";
+import { clip, s } from "../../project/fixtures.test-utils";
 import { boxPoint, croppedBox, type OrientedBox } from "../ai/pick/viewerPick";
 import {
   angleStep,
   cropFromHandle,
   moveAnchor,
   pastDragThreshold,
+  pivotPoint,
   scaleFromHandle,
+  shownMotion,
   snapMove,
   snapTargetsOf,
 } from "./transformGesture";
@@ -212,5 +216,39 @@ describe("seuil de déplacement", () => {
   it("un vrai glissement transforme le calque", () => {
     expect(pastDragThreshold(3, 0)).toBe(true);
     expect(pastDragThreshold(-4, 5)).toBe(true);
+  });
+});
+
+describe("pivot affiché (0.6)", () => {
+  it("le pivot suit la position, l'ancre et le mouvement des comportements, puis les parents", () => {
+    const base = clip("c", "m", 0, 10);
+    const c: Clip = {
+      ...base,
+      props: {
+        ...base.props,
+        transform: {
+          ...base.props.transform,
+          position: { type: "static", value: { x: 100, y: 50 } },
+          anchor: { x: 20, y: -10 },
+        },
+        behaviors: [
+          {
+            id: "b1",
+            kind: "float",
+            enabled: true,
+            seed: 7,
+            params: { rotation: { type: "static", value: 8 } },
+          },
+        ],
+      },
+    };
+    // Flotter (graine 7) à 500 ms : dy = 8,836615 (valeur de référence partagée avec Rust).
+    const p = pivotPoint(c, s(0.5), 0.5, { offset: { x: 0, y: 0 }, scale: 1, rotation: 0 });
+    expect(p.x).toBeCloseTo(110, 3);
+    expect(p.y).toBeCloseTo(50 - 5 + 8.836615, 3);
+    expect(shownMotion(c, s(0.5)).rotation).toBeCloseTo(-3.217138, 3);
+    // Un parent décalé de 10 px et deux fois plus grand.
+    const parented = pivotPoint(c, 0, 0.5, { offset: { x: 10, y: 0 }, scale: 2, rotation: 0 });
+    expect(parented.x).toBeCloseTo(230, 3);
   });
 });

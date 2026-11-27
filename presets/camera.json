@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "travelling",
+      "window": "clip",
+      "keys": [
+        { "prop": "position", "at": 0, "value": { "x": -0.1, "y": 0 }, "easing": { "type": "ease_in_out" } },
+        { "prop": "position", "at": 1, "value": { "x": 0.1, "y": 0 }, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "slow_zoom",
+      "window": "clip",
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "ease_in_out" } },
+        { "prop": "scale", "at": 1, "value": 1.15, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "impact_zoom",
+      "window": "playhead",
+      "duration": 0.2,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 1, "easing": { "type": "bezier", "x1": 0.2, "y1": 0.9, "x2": 0.3, "y2": 1 } },
+        { "prop": "scale", "at": 1, "value": 1.3, "easing": { "type": "linear" } }
+      ]
+    },
+    {
+      "id": "shake",
+      "window": "playhead",
+      "duration": 0.5,
+      "noise": { "seed": 11, "rate": 24, "position": 0.025, "rotation": 1.5, "decay": true }
+    },
+    {
+      "id": "handheld",
+      "window": "clip",
+      "noise": { "seed": 7, "rate": 3, "position": 0.008, "rotation": 0.5, "decay": false }
+    }
+  ]
+}

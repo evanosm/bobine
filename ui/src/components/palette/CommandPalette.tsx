@@ -29,14 +29,7 @@ import { agentDraft, agentStore, aiSettingsStore, cancelAgent } from "../ai/agen
 import { agentAccess } from "../ai/agentAccess";
 import { sendToAgent } from "../ai/conversation";
 import { Button } from "../ui/Button";
-import {
-  CheckIcon,
-  FilmIcon,
-  type Icon,
-  SearchIcon,
-  SparklesIcon,
-  TranscriptIcon,
-} from "../ui/icons";
+import { BobIcon, CheckIcon, FilmIcon, type Icon, SearchIcon, TranscriptIcon } from "../ui/icons";
 import { CATEGORIES, type Category, categoryOf, iconOf, normalize, score } from "./categories";
 import { RESULT_SOURCES, type SearchResult } from "./projectSearch";
 
@@ -281,7 +274,7 @@ export function CommandPalette() {
           <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
             {ai ? (
               <span className="ai-gradient flex size-6 shrink-0 items-center justify-center rounded-md text-white">
-                <SparklesIcon size={14} aria-hidden />
+                <BobIcon size={14} aria-hidden />
               </span>
             ) : (
               <span className="flex size-6 shrink-0 items-center justify-center text-fg-muted">
@@ -424,7 +417,7 @@ export function CommandPalette() {
                     className="relative z-10 flex h-10 w-full items-center gap-3 rounded-lg px-2.5 text-left text-sm text-fg"
                   >
                     <span className="ai-gradient flex size-7 shrink-0 items-center justify-center rounded-md text-white">
-                      <SparklesIcon size={14} aria-hidden />
+                      <BobIcon size={14} aria-hidden />
                     </span>
                     <span className="min-w-0 flex-1 truncate">
                       {t("palette.askAi", { query: query.trim() })}

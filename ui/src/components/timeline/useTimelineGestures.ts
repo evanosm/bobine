@@ -32,6 +32,7 @@ import {
 } from "../../project/keyframes";
 import { linkGroup, onePerLinkGroup } from "../../project/placement";
 import { seekTo } from "../../project/playhead";
+import { sameProp } from "../../project/props";
 import { setFade } from "../../project/retouch";
 import { closeSource } from "../../project/source";
 import { projectStore } from "../../project/useProject";
@@ -74,8 +75,16 @@ import {
   xToTime,
 } from "./geometry";
 import type { MediaSeconds } from "./gestureBounds";
+import { blockEdgeAt, boundedRatio, keyBlock } from "./keyScale";
 import { markLanded } from "./landed";
-import { type Drag, type MenuTarget, timelineHead, volumeAt } from "./timelineModel";
+import {
+  type Drag,
+  groupIconPress,
+  groupIconTip,
+  type MenuTarget,
+  timelineHead,
+  volumeAt,
+} from "./timelineModel";
 import { startTransitionEdge, transitionEdgeCommands } from "./transitionEdge";
 import { setView, type Tool, timelineStore, toggleExpanded } from "./viewState";
 
@@ -208,6 +217,12 @@ export function useTimelineGestures(ctx: GestureContext) {
     const laneMarker = l.tool === "select" ? laneMarkerAt(l.sequence, l.rows, l.view, x, ty) : null;
     if (laneMarker) {
       startMarkerDrag(laneMarker, x);
+      return;
+    }
+    // Icône de groupe d'un enfant (0.6-G) : sélectionne le groupe, avant le clip dessous.
+    const groupId = groupIconPress(l.rows, l.view, x, ty, l.tool);
+    if (groupId) {
+      selectClips([groupId]);
       return;
     }
     const hit = hitClip(l.rows, l.view, x, ty);
@@ -377,6 +392,47 @@ export function useTimelineGestures(ctx: GestureContext) {
     }
   };
 
+  /** Étirement du bloc de keyframes `refs` par son bord `edge` (l'autre bord reste en place). */
+  const startKeyScale = (refs: KeyframeRef[], edge: "first" | "last", x: number) => {
+    const block = keyBlock(latest.current.sequence, refs);
+    if (!block) return;
+    const [pivot, grabbed] =
+      edge === "first" ? [block.last, block.first] : [block.first, block.last];
+    drag.current = {
+      kind: "keyScale",
+      refs,
+      pivot: flicksToSeconds(pivot),
+      edge: flicksToSeconds(grabbed),
+      pivotFlicks: pivot,
+      span: grabbed - pivot,
+      startX: x,
+      factor: 1,
+      bounds: [0, Number.POSITIVE_INFINITY],
+      moved: false,
+    };
+  };
+
+  /**
+   * Poignée de bord du bloc choisi sous `x`, dans une ligne qui porte une keyframe choisie
+   * (0.6-A : `[` et `]` dessinés de part et d'autre des keyframes extrêmes).
+   */
+  const blockEdgeIn = (
+    lane: { row: { track: { clips: { id: string }[] } }; prop: KeyframeRef["prop"] },
+    x: number,
+  ): "first" | "last" | null => {
+    const l = latest.current;
+    const block = keyBlock(l.sequence, l.keySelection);
+    if (!block) return null;
+    const ids = new Set(lane.row.track.clips.map((c) => c.id));
+    const inLane = l.keySelection.some((r) => ids.has(r.clip) && sameProp(r.prop, lane.prop));
+    if (!inLane) return null;
+    return blockEdgeAt(
+      timeToX(flicksToSeconds(block.first), l.view),
+      timeToX(flicksToSeconds(block.last), l.view),
+      x,
+    );
+  };
+
   /** Clic dans une ligne de propriété (V5) : keyframe, segment, ou rectangle de sélection. */
   const onLaneDown = (
     e: PointerEvent<HTMLCanvasElement>,
@@ -389,6 +445,12 @@ export function useTimelineGestures(ctx: GestureContext) {
     const refOf = (k: KeyAt): KeyframeRef => ({ clip: k.clip.id, prop: k.prop, time: k.time });
     // Popover sous la ligne : il ne cache pas le point cliqué.
     const below = { x, y: RULER_HEIGHT + hit.lane.top - l.view.scrollY + LANE_HEIGHT };
+    // Poignée de bord du bloc choisi (0.6-A) : étirer sans modificateur.
+    const edge = !toggle ? blockEdgeIn(hit.lane, x) : null;
+    if (edge) {
+      startKeyScale(l.keySelection, edge, x);
+      return;
+    }
     if (hit.key) {
       const ref = refOf(hit.key);
       const key = refKey(ref);
@@ -402,25 +464,10 @@ export function useTimelineGestures(ctx: GestureContext) {
       }
       if (!refs.some((r) => refKey(r) === key)) return; // retirée par Maj+clic
       // Alt sur un bord de la sélection : étirer ou resserrer le groupe autour de l'autre bord.
-      const seconds = (r: KeyframeRef) => {
-        const clip = l.sequence?.tracks.flatMap((t) => t.clips).find((c) => c.id === r.clip);
-        return flicksToSeconds((clip?.timeline_start ?? 0) + r.time);
-      };
-      const times = refs.map(seconds);
-      const first = Math.min(...times);
-      const last = Math.max(...times);
-      const at = seconds(ref);
-      if (e.altKey && refs.length > 1 && last > first && (at === first || at === last)) {
-        drag.current = {
-          kind: "keyScale",
-          refs,
-          pivot: at === first ? last : first,
-          edge: at,
-          startX: x,
-          factor: 1,
-          bounds: [0, Number.POSITIVE_INFINITY],
-          moved: false,
-        };
+      const block = keyBlock(l.sequence, refs);
+      const at = hit.key.clip.timeline_start + hit.key.time;
+      if (e.altKey && block && (at === block.first || at === block.last)) {
+        startKeyScale(refs, at === block.first ? "first" : "last", x);
         return;
       }
       drag.current = {
@@ -595,6 +642,7 @@ export function useTimelineGestures(ctx: GestureContext) {
     let bladeAt: number | null = null;
     let hoverCut: Overlay["hoverCut"] = null;
     let hoverTransition: string | null = null;
+    let groupTip: string | null = null;
     if (y < RULER_HEIGHT) {
       cursor = markerAt(x) ? "grab" : "text";
     } else if (l.tool === "select" && laneMarkerAt(l.sequence, l.rows, l.view, x, trackY(y))) {
@@ -606,8 +654,13 @@ export function useTimelineGestures(ctx: GestureContext) {
       const lane = l.tool === "select" ? hitLane(l.rows, l.view, x, ty, l.expanded) : null;
       const cutHere = l.tool === "select" ? rollCut(ty, x) : null;
       const edgeHit = l.tool === "select" ? hitTransitionEdge(l.rows, l.view, x, ty) : null;
-      if (l.tool === "select" && hitChevron(l.rows, l.view, x, ty)) {
+      groupTip = l.tool === "select" ? groupIconTip(l.rows, l.view, x, ty) : null;
+      if (groupTip) {
         cursor = "pointer";
+      } else if (l.tool === "select" && hitChevron(l.rows, l.view, x, ty)) {
+        cursor = "pointer";
+      } else if (lane && blockEdgeIn(lane.lane, x)) {
+        cursor = "ew-resize";
       } else if (lane?.key) {
         cursor = "grab";
       } else if (lane?.segment) {
@@ -641,6 +694,8 @@ export function useTimelineGestures(ctx: GestureContext) {
       }
     }
     canvas.style.cursor = cursor;
+    // Infobulle native du canvas : le nom du groupe sur son icône (0.6-G).
+    if (canvas.title !== (groupTip ?? "")) canvas.title = groupTip ?? "";
     const previous = overlay.current;
     // Le survol d'un clip montre ses poignées de fondu (V4).
     let hoverClip: string | null = null;
@@ -767,11 +822,11 @@ export function useTimelineGestures(ctx: GestureContext) {
         break;
       case "keyScale": {
         if (!d.moved || Math.abs(d.factor - 1) < 1e-3) break;
-        // Facteur en millièmes, arrondi du côté qui garde les keyframes dans leur clip.
-        let num = Math.max(1, Math.round(d.factor * 1000));
-        if (num / 1000 > d.bounds[1]) num = Math.floor(d.bounds[1] * 1000);
-        if (num / 1000 < d.bounds[0]) num = Math.ceil(d.bounds[0] * 1000);
-        void scaleKeyframes(d.refs, d.pivot, num, 1000);
+        // Rapport en images entières quand le bloc en est fait (le bord retombe sur une image),
+        // ramené dans les bornes qui gardent chaque keyframe dans son clip.
+        const frame = secondsToFlicks(frameSeconds(latest.current.sequence?.fps ?? fps));
+        const ratio = boundedRatio(d.span, d.factor, d.bounds, frame);
+        if (ratio) void scaleKeyframes(d.refs, d.pivotFlicks, ratio.num, ratio.den);
         break;
       }
       case "segment":

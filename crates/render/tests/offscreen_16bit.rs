@@ -24,6 +24,8 @@ fn a_sixteen_bit_offscreen_render_draws_the_layer_like_the_eight_bit_one() {
         look: LayerLook::default(),
         blur: 0.0,
         effects: Vec::new(),
+        adjustment: false,
+        mask: false,
     };
     let image = vec![200u8; 64 * 64 * 4];
     eight.compositor().upload_rgba("clip", 64, 64, &image);

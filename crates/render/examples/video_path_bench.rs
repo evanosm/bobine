@@ -142,6 +142,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 look: LayerLook::default(),
                 blur: 0.0,
                 effects: Vec::new(),
+                adjustment: false,
+                mask: false,
             });
         }
         let t = Instant::now();

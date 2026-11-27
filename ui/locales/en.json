@@ -103,7 +103,6 @@
   "topbar": {
     "untitled": "Untitled",
     "unsaved": "Unsaved changes",
-    "palette": "Ask Bob or search",
     "edited": "Edited {{when}}",
     "editedNow": "Edited just now",
     "lengthSeconds": "{{s}} s",
@@ -185,7 +184,9 @@
     "toggle": "{{panel}} panel",
     "close": "Close {{panel}}",
     "resize": "Resize {{before}} / {{after}}",
-    "dragCancel": "Esc to cancel"
+    "dragCancel": "Esc to cancel",
+    "exitMaximized": "Exit full screen",
+    "exitMaximizedHint": "Esc"
   },
   "layouts": {
     "save": "Save layout…",
@@ -198,6 +199,7 @@
     "deleteCurrent": "Delete the current workspace"
   },
   "viewer": {
+    "askBob": "Ask Bob",
     "emptyTitle": "Ready to edit",
     "emptyHint": "Drop your media here",
     "play": "Play",
@@ -248,7 +250,16 @@
       "attach": "Reattach",
       "failed": "Couldn't open the window.",
       "fullscreen": "Double-click or F: full screen"
-    }
+    },
+    "autoKey": "Animated layer: a gesture sets a keyframe",
+    "autoKeyHere": "On a keyframe: a gesture changes it",
+    "motionPath": "Motion path",
+    "pathKey": "Position keyframe at {{time}} s",
+    "pathKeyHint": "Drag: move. Alt+drag: curve the path. Double-click: straight path",
+    "pathTangent": "Path tangent (Alt: break the symmetry)",
+    "cameraFrame": "Drag: frame · Shift: one axis",
+    "cameraZoom": "Zoom (outward: closer)",
+    "cameraRoll": "Roll the camera (Shift: 15° steps)"
   },
   "stats": {
     "displayFps": "Display",
@@ -477,7 +488,12 @@
     "markerNumber": "Marker {{n}}",
     "noNextMarker": "No marker after the playhead.",
     "noPreviousMarker": "No marker before the playhead.",
-    "nullClip": "Null object"
+    "nullClip": "Null object",
+    "effectLayer": "Effect layer",
+    "groupClip": "Group",
+    "autoLayoutClip": "Auto layout",
+    "cameraClip": "Camera",
+    "groupIconTip": "Select the group: {{name}}"
   },
   "inspector": {
     "empty": "Select a clip",
@@ -562,7 +578,6 @@
     },
     "stack": {
       "title": "Applied",
-      "empty": "No settings.",
       "add": "Add…",
       "expand": "Show the setting",
       "collapse": "Hide the setting",
@@ -599,7 +614,18 @@
     },
     "parent": "Parent",
     "parentNone": "None",
-    "parentNull": "Null object {{n}}"
+    "parentNull": "Null object {{n}}",
+    "effectLayerAmount": "Amount",
+    "camera": {
+      "frame": "Camera frame",
+      "zoom": "Zoom",
+      "moves": "Moves",
+      "follow": "Camera",
+      "screenFixed": "Fixed to the screen",
+      "screenFixedHint": "The camera does not move this layer (title, logo)",
+      "depth": "Depth",
+      "depthHint": "0 follows the camera, 1 moves half as much, 3 a quarter; negative comes forward"
+    }
   },
   "history": {
     "initial": "Project opened",
@@ -698,12 +724,38 @@
     "resizeRange": "Adjust a range",
     "addTransformKeys": "Add a transform keyframe",
     "editKeyframe": "Edit a keyframe",
+    "smoothSpeed": "Smooth the speed",
+    "motionPath": "Curve the motion path",
     "overwrite": "Replace",
     "textAnimators": "Animated text: {{name}}",
     "textPath": "Text on a path: {{name}}",
     "addNull": "Add a null object",
     "setParent": "Set the parent",
-    "clearParent": "Detach from the parent"
+    "clearParent": "Detach from the parent",
+    "staggerKeyframes_one": "Stagger {{count}} clip",
+    "staggerKeyframes_other": "Stagger {{count}} clips",
+    "addEffectLayer": "Add an effect layer",
+    "addShape": "Add a shape",
+    "editShape": "Edit shape",
+    "addBehavior": "Add a behavior",
+    "editBehavior": "Adjust a behavior",
+    "removeBehavior": "Remove a behavior",
+    "group": "Group",
+    "autoLayout": "Group with auto layout",
+    "ungroup": "Ungroup",
+    "editGroup": "Edit the group",
+    "editLayoutItem": "Edit a group item",
+    "addGroupPreset": "Add {{name}}",
+    "addCamera": "Add a camera",
+    "cameraPreset": "Camera: {{name}}",
+    "cameraLink": "Set the layer for the camera",
+    "cameraFrame": "Frame the camera",
+    "decomposeSvg": "Split into layers",
+    "addMask": "Add a mask",
+    "editMask": "Edit a mask",
+    "removeMask": "Remove a mask",
+    "drawPath": "Draw a path",
+    "editPath": "Edit a path"
   },
   "file": {
     "saved": "Project saved",
@@ -839,7 +891,8 @@
       "nextMarker": "Next marker",
       "previousMarker": "Previous marker",
       "extendEdit": "Nearest edge to playhead",
-      "speed": "Clip speed"
+      "speed": "Clip speed",
+      "decomposeSvg": "Split into layers"
     },
     "media": {
       "place": "Place media at playhead",
@@ -862,6 +915,7 @@
       "customizeLayout": "Customize layout",
       "toggleLibrary": "“Add” library",
       "maximize": "Maximize panel",
+      "exitMaximized": "Exit full screen",
       "detachViewer": "Detach viewer",
       "attachViewer": "Reattach viewer"
     },
@@ -913,7 +967,8 @@
       "delete": "Delete the keyframes",
       "selectClip": "Choose every keyframe of the clip",
       "toggleLanes": "Expand animated properties",
-      "addTransform": "Add a keyframe on the whole transform"
+      "addTransform": "Add a keyframe on the whole transform",
+      "stagger": "Stagger animations"
     },
     "help": {
       "feedback": "Send feedback…",
@@ -936,6 +991,27 @@
     },
     "audio": {
       "ducking": "Lower the music under the voice"
+    },
+    "effects": {
+      "addLayer": "Add an effect layer",
+      "trackEffects": "Effects of the targeted track"
+    },
+    "shape": {
+      "add": {
+        "rectangle": "Add a rectangle",
+        "ellipse": "Add an ellipse",
+        "polygon": "Add a polygon",
+        "star": "Add a star"
+      },
+      "pen": "Pen"
+    },
+    "group": {
+      "autoLayout": "Group with auto layout",
+      "group": "Group",
+      "ungroup": "Ungroup"
+    },
+    "camera": {
+      "add": "Add a camera"
     }
   },
   "errors": {
@@ -945,7 +1021,13 @@
       "no_video_stream": "This file has no video.",
       "no_audio_stream": "This file has no sound.",
       "unsupported_codec": "This codec is not supported ({{codec}}).",
-      "decode": "Decoding error."
+      "decode": "Decoding error.",
+      "svg_refused": {
+        "too_big": "SVG refused: it is larger than 16 MB. Remove embedded images or simplify it, then try again.",
+        "too_complex": "SVG refused: more than 10,000 elements. Merge its paths in your drawing app, then try again.",
+        "too_deep": "SVG refused: its groups are nested too deeply. Ungroup them in your drawing app, then try again.",
+        "unreadable": "This SVG cannot be read: the file is damaged or not an SVG. Export it again."
+      }
     },
     "command": {
       "sequence_not_found": "No active sequence.",
@@ -1276,7 +1358,18 @@
       "rotation": "Rotation",
       "anchor": "Anchor point",
       "text_reveal": "Text reveal",
-      "text_path_offset": "Position on the path"
+      "text_path_offset": "Position on the path",
+      "shape_size": "Size",
+      "corner_radius": "Corner radius",
+      "shape_radius": "Radius",
+      "inner_radius": "Inner radius",
+      "shape_path": "Path",
+      "stroke_width": "Outline width",
+      "trim_start": "Trim start",
+      "trim_end": "Trim end",
+      "trim_offset": "Trim offset",
+      "layout_gap": "Gap",
+      "group_corner_radius": "Background radius"
     },
     "SetSequenceFormat": "Set the composition to {{width}}×{{height}} ({{conform}})",
     "SetSequenceRate": "Set the composition to {{fps}} fps",
@@ -1335,7 +1428,33 @@
     "ApplyEffectPreset": "Apply an effect preset to {{clips}}",
     "MoveEffect": "Reorder the effects of {{clip}}",
     "DuplicateEffect": "Duplicate an effect of {{clip}}",
-    "PunchIn": "Punch-in on {{clip}}"
+    "PunchIn": "Punch-in on {{clip}}",
+    "StaggerKeyframes_one": "Stagger {{count}} clip by {{delta}}",
+    "StaggerKeyframes_other": "Stagger {{count}} clips by {{delta}}",
+    "AddTextClip": "Add the text {{text}} at {{at}}",
+    "SetTextStyle": "Change the text style of {{clips}}",
+    "AddShape": "Add a shape at {{at}}",
+    "SetShape": "Change a shape",
+    "AddBehavior": "Add the {{kind}} behavior to {{clips}}",
+    "SetBehavior": "Adjust a behavior of {{clips}}",
+    "RemoveBehavior": "Remove a behavior from {{clips}}",
+    "AddNull": "Add a null at {{at}}",
+    "SetParent": "Attach {{clips}} to {{parent}}",
+    "ClearParent": "Detach {{clips}}",
+    "AddCamera": "Add a camera at {{at}}",
+    "SetCameraLink": "Set the camera depth of {{clips}}",
+    "SetCameraLinkFixed": "Fix {{clips}} to the screen",
+    "AddAdjustmentLayer": "Add an effect layer at {{at}}",
+    "AddTrackEffect": "Add the {{kind}} effect to track {{track}}",
+    "SetTrackEffect": "Adjust an effect of track {{track}}",
+    "RemoveTrackEffect": "Remove an effect from track {{track}}",
+    "AddGroup": "Group {{clips}}",
+    "AddLayoutGroup": "Group and lay out {{clips}}",
+    "SetAutoLayout": "Set the group layout",
+    "ClearAutoLayout": "Stop the group layout",
+    "SetGroupBackground": "Change the group background",
+    "SetLayoutItem": "Set the place of {{clip}} in its group",
+    "Ungroup": "Ungroup"
   },
   "aiSettings": {
     "title": "Bob settings",
@@ -1401,6 +1520,9 @@
     "pill": "Bob",
     "greeting": "What should we change?",
     "examplesTitle": "To get started",
+    "privacyNotice": "Your requests, the project context and up to 6 still images from the timeline (768 px) go through the Bobine API to Anthropic, in the United States. Anthropic keeps them 30 days at most and does not use them to train its models. Never your original files or the sound.",
+    "privacyLink": "Privacy policy",
+    "privacyOk": "Got it",
     "proposalWaiting": "Proposal, waiting for your call",
     "examples": {
       "silences": "Remove silences longer than one second",
@@ -1559,7 +1681,6 @@
     "newProject": "New project",
     "open": "Open…",
     "recents": "Pick up where you left off",
-    "startTitle": "Start something else",
     "reveal": "Show in folder",
     "forget": "Remove from the list",
     "missingFile": "This project file cannot be found.",
@@ -1573,14 +1694,10 @@
     "colorSpaceValue": "Rec. 709, linear light",
     "create": "Create",
     "version": "Version {{version}}",
-    "newProjectHint": "Set from the first clip",
     "openFailedCard": "Missing or unreadable",
     "moreOptions": "Options for “{{name}}”",
-    "greetingHint": "Pick up a project or drop your footage.",
     "welcomeBack": "Welcome back",
     "welcome": "Welcome",
-    "lastEdit": "Resume “{{name}}”",
-    "resume": "Resume editing",
     "chooseFiles": "Choose files",
     "recoveryTitle": "Pick up where you left off",
     "recoveryHint": "Backup copy found.",
@@ -1649,7 +1766,16 @@
     "search_transcripts": "searches the transcripts",
     "get_silences": "detects silences",
     "describe_commands": "reads the command details",
-    "other": "reads the project"
+    "other": "reads the project",
+    "get_outline": "reads the media outline",
+    "get_retakes": "looks for failed takes",
+    "look_sequence": "looks at the edit",
+    "watch": "watches and listens to a passage",
+    "self_review": "checks its proposal",
+    "cut_list": "prepares the cuts",
+    "add_captions": "times captions on the words",
+    "assemble": "assembles passages in whole sentences",
+    "apply_preset": "prepares the animation"
   },
   "agentCursor": {
     "thinking": "thinking…",
@@ -1896,13 +2022,26 @@
     "showLanes": "Expand on the timeline",
     "hideLanes": "Collapse on the timeline",
     "graph": {
-      "title": "Value over time",
+      "title": "Curves",
       "label": "{{prop}} curve over time",
       "empty": "Pick an animated clip.",
       "props": "Property",
       "key": "Keyframe at {{time}}: {{value}}",
       "handle": "Curve handle",
-      "hint": "Shift: keep the time"
+      "hint": "Shift+click: several · drag a box on the background · Shift while dragging: keep the time",
+      "mode": "Curve shown",
+      "modes": {
+        "value": "Value",
+        "speed": "Speed"
+      },
+      "speedLabel": "{{prop}} speed over time",
+      "perSecond": "{{value}}/s",
+      "outHandle": "Outgoing influence",
+      "inHandle": "Incoming influence",
+      "influenceHint": "Length: influence · height: speed · Shift: keep the speed · Alt: unlink a smoothed keyframe",
+      "smooth": "Smooth",
+      "smoothHint": "Same speed on both sides of the chosen keyframes: no more jolt in the motion. Double-click a keyframe in the graph: same.",
+      "keyMark": "Keyframe at {{time}} s"
     }
   },
   "easings": {
@@ -2037,7 +2176,7 @@
   },
   "consent": {
     "title": "Share usage data?",
-    "body": "Bobine records the features used, exports and errors. Nothing is sent without your consent.",
+    "body": "If you accept, Bobine sends a random installation ID (linked to your account if you are signed in), the version, the system, your plan and usage steps (import, export, errors). Never a path, a file name, a text or any media. Data is hosted by PostHog in the European Union. Nothing is sent without your consent.",
     "details": "Learn more",
     "accept": "Share",
     "decline": "Don't share"
@@ -2073,7 +2212,8 @@
       "refused": "Sign-in refused: link expired or cancelled. Try again.",
       "timeout": "The browser didn't answer. Start signing in again.",
       "server": "Server problem. Try again.",
-      "cancelled": "Sign-in stopped."
+      "cancelled": "Sign-in stopped.",
+      "unavailable": "Purchases are unavailable right now. Try again later."
     },
     "referral": {
       "title": "Referral",
@@ -2170,13 +2310,18 @@
       "usageSimple": "a simple cut",
       "usageEveryday": "an everyday edit",
       "usageBig": "editing an hour of footage",
-      "neverExpire": "Never expire",
+      "validity": "Valid for 24 months",
+      "legalLead": "By paying, you accept the",
+      "terms": "terms of sale",
+      "legalAnd": "and the",
+      "privacy": "privacy policy",
       "allModels": "Work with every model",
       "pay": "Pay {{amount}}",
       "opening": "Opening checkout…",
       "costSimple": "1 credit",
       "costEveryday": "≈ 5 credits",
-      "costBig": "60 to 100 credits"
+      "costBig": "60 to 100 credits",
+      "neverExpire": "Never expire"
     }
   },
   "keys": {
@@ -2394,7 +2539,9 @@
       "hoverPreviewHint": "Puts the playhead back afterwards.",
       "hoverMotion": "Replay the motion",
       "hoverStill": "Frame at the playhead",
-      "hoverOff": "None"
+      "hoverOff": "None",
+      "staggerStep": "Stagger step",
+      "staggerStepHint": "Offset between two animated clips, rounded to a frame."
     },
     "editing": {
       "deleteCloses": "Delete closes the gap",
@@ -2586,8 +2733,7 @@
     "title": "Effects",
     "filters": "Filters",
     "noClip": "Select a video clip or a title first.",
-    "empty": "No effects on this clip.",
-    "browse": "Browse",
+    "empty": "Add an effect",
     "dragToReorder": "Drag to reorder",
     "enabled": "Effect on",
     "more": "More options",
@@ -2671,7 +2817,246 @@
       "remove": "Delete effect",
       "duplicate": "Duplicate effect",
       "preset": "Apply effect preset",
-      "set": "Change effect"
+      "set": "Change effect",
+      "addTrack": "Add an effect to the track"
+    },
+    "trackLocked": "Locked track: its effects are frozen.",
+    "trackScope": "On every clip of the track",
+    "trackDone": "Close",
+    "trackEffects": "Track effects",
+    "newLayer": "Effect layer",
+    "newLayerHint": "Its effects reach everything below it",
+    "dropOnTrack": "On the whole track"
+  },
+  "behaviors": {
+    "kinds": {
+      "spin": "Spin",
+      "float": "Float",
+      "wiggle": "Wiggle",
+      "overshoot": "Overshoot"
+    },
+    "params": {
+      "speed": "Speed",
+      "amplitude": "Amplitude",
+      "period": "Period",
+      "rotation": "Rotation",
+      "frequency": "Frequency",
+      "scale": "Scale",
+      "amount": "Amount",
+      "decay": "Decay"
+    },
+    "title": "Behaviors",
+    "add": "Add a behavior",
+    "empty": "Continuous motion, no keyframes.",
+    "enabled": "On",
+    "more": "More options",
+    "reseed": "New draw",
+    "remove": "Delete"
+  },
+  "shape": {
+    "heading": "Shapes",
+    "kinds": {
+      "rectangle": "Rectangle",
+      "ellipse": "Ellipse",
+      "polygon": "Polygon",
+      "star": "Star",
+      "path": "Path"
+    },
+    "width": "Width",
+    "height": "Height",
+    "cornerRadius": "Roundness",
+    "sides": "Sides",
+    "points": "Points",
+    "radius": "Radius",
+    "innerRadius": "Inner radius",
+    "fill": "Fill",
+    "stroke": "Outline",
+    "strokeWidth": "Width",
+    "solid": "Color",
+    "linear": "Gradient",
+    "radial": "Radial",
+    "color": "Color",
+    "from": "From",
+    "to": "To",
+    "angle": "Angle",
+    "join": "Corners",
+    "joins": {
+      "miter": "Sharp",
+      "round": "Round",
+      "bevel": "Cut"
+    },
+    "cap": "Ends",
+    "caps": {
+      "butt": "Flat",
+      "round": "Round",
+      "square": "Square"
+    },
+    "trim": "Trim path",
+    "trimStart": "Start",
+    "trimEnd": "End",
+    "trimOffset": "Offset"
+  },
+  "animationPresets": {
+    "emphasis": "Emphasis",
+    "names": {
+      "fade_in": "Fade",
+      "slide_up_in": "Rise",
+      "slide_down_in": "Drop",
+      "slide_left_in": "From right",
+      "slide_right_in": "From left",
+      "pop_in": "Pop",
+      "zoom_in": "Zoom",
+      "spin_in": "Spin",
+      "fade_out": "Fade",
+      "slide_up_out": "Rise",
+      "slide_down_out": "Drop",
+      "slide_left_out": "To the left",
+      "slide_right_out": "To the right",
+      "pop_out": "Pop",
+      "zoom_out": "Zoom",
+      "spin_out": "Spin",
+      "pulse": "Pulse",
+      "shake": "Shake",
+      "bounce": "Bounce",
+      "blink": "Blink",
+      "wobble": "Wobble"
+    }
+  },
+  "group": {
+    "autoLayout": "Auto layout",
+    "addLayout": "Lay out automatically",
+    "direction": {
+      "row": "Row",
+      "column": "Column",
+      "wrap": "Wrap"
+    },
+    "align": "Alignment",
+    "alignCell": "Align {{main}}, {{cross}}",
+    "alignNames": {
+      "start": "start",
+      "center": "center",
+      "end": "end"
+    },
+    "gap": "Gap",
+    "autoGap": "Auto",
+    "padding": {
+      "horizontal": "Padding H",
+      "vertical": "Padding V",
+      "top": "Top padding",
+      "right": "Right padding",
+      "bottom": "Bottom padding",
+      "left": "Left padding",
+      "sides": "Padding per side"
+    },
+    "width": "Width",
+    "height": "Height",
+    "sizing": {
+      "fixed": "Fixed",
+      "hug": "Hug",
+      "fill": "Fill"
+    },
+    "advanced": "Advanced",
+    "presence": "Missing item",
+    "presenceNames": {
+      "reserve": "Keeps its place",
+      "collapse": "Collapses"
+    },
+    "reflow": "Slide",
+    "frames": "frames",
+    "lineGap": "Between lines",
+    "item": "In the group",
+    "absolute": "Ignore auto layout",
+    "background": "Background",
+    "radius": "Radius",
+    "children_one": "{{count}} item",
+    "children_other": "{{count}} items",
+    "presets": {
+      "heading": "Groups",
+      "button": "Button",
+      "tag": "Tag",
+      "bullets": "Bullet list",
+      "lowerThird": "Lower third"
+    },
+    "samples": {
+      "button": "Subscribe",
+      "tag": "New",
+      "bullet1": "• First point",
+      "bullet2": "• Second point",
+      "bullet3": "• Third point",
+      "name": "Camille Martin",
+      "role": "Director"
+    },
+    "clip": "Clip content",
+    "firstOnTop": "First on top",
+    "baseline": "Align text baselines"
+  },
+  "camera": {
+    "presets": {
+      "travelling": {
+        "name": "Tracking shot",
+        "hint": "Glides left to right over the whole clip"
+      },
+      "slow_zoom": {
+        "name": "Slow zoom",
+        "hint": "Pushes in gently to 115% over the whole clip"
+      },
+      "impact_zoom": {
+        "name": "Impact zoom",
+        "hint": "Snaps in at the playhead"
+      },
+      "shake": {
+        "name": "Shake",
+        "hint": "Half a second of shake at the playhead"
+      },
+      "handheld": {
+        "name": "Handheld",
+        "hint": "Light handheld drift, always the same"
+      }
+    }
+  },
+  "svgLayers": {
+    "done_one": "{{count}} layer split out, attached to a null.",
+    "done_other": "{{count}} layers split out, all attached to a null.",
+    "layer": "layer {{index}}",
+    "errors": {
+      "not_svg": "Only a whole SVG image can be split.",
+      "no_layers": "This SVG has a single layer, or more than 256: nothing to split.",
+      "unreadable": "The SVG file is missing or has changed. Locate it, then try again.",
+      "refused": "Cannot split here: the track may be locked."
+    }
+  },
+  "pen": {
+    "hint": "Pen: click for a corner, drag for a curve, Shift for 45°, click the first point to close, Enter or Esc to finish",
+    "handle": "Handle: drag, Alt to break it from the other",
+    "point": "Point: drag to move, double-click for a curve or a corner"
+  },
+  "masks": {
+    "title": "Masks",
+    "name": "Mask {{n}}",
+    "add": "Add a mask",
+    "empty": "Show only part of the layer.",
+    "emptyAdjustment": "Keep the effects inside an area.",
+    "rectangle": "Rectangle",
+    "ellipse": "Ellipse",
+    "pen": "Draw with the pen",
+    "modes": {
+      "add": "Add",
+      "subtract": "Subtract",
+      "intersect": "Intersect"
+    },
+    "mode": "Mode",
+    "inverted": "Invert",
+    "enabled": "On",
+    "edit": "Edit the path in the viewer",
+    "remove": "Remove",
+    "more": "More options",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "params": {
+      "path": "Path",
+      "feather": "Feather",
+      "opacity": "Opacity",
+      "expansion": "Expansion"
     }
   }
 }

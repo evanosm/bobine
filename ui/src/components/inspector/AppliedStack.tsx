@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { Sequence } from "../../bindings";
 import { tk } from "../../i18n";
 import { formatNumber } from "../../lib/format";
+import { isCamera } from "../../project/camera";
 import { rateLabel } from "../../project/clipTiming";
 import { run } from "../../project/dispatch";
 import { ChevronDownIcon } from "../ui/icons";
@@ -45,10 +46,8 @@ export function AppliedStack({
   const { t } = useTranslation();
   return (
     <section data-section="inspector.applied" className="flex flex-col pb-2">
-      <BlockTitle>{t("inspector.stack.title")}</BlockTitle>
-      {rows.length === 0 && (
-        <p className="pb-1 text-2xs text-fg-subtle">{t("inspector.stack.empty")}</p>
-      )}
+      {/* Rien d'appliqué : pas de titre ni de « aucun », seulement « Ajouter » (Scène). */}
+      {rows.length > 0 && <BlockTitle>{t("inspector.stack.title")}</BlockTitle>}
       <ul className="flex flex-col">
         {rows.map((row) => (
           <StackRow
@@ -87,7 +86,14 @@ function StackRow({
   sequence: Sequence;
 }) {
   const { t, i18n } = useTranslation();
-  const { title, summary } = describeRow(row, (key, values) => tk(key, values), i18n.language);
+  // Le `scale` d'une caméra est son zoom : la ligne le dit (comme le Cadre de la caméra).
+  const camera = selected.some((s) => row.clips.includes(s.clip.id) && isCamera(s.clip));
+  const { title, summary } = describeRow(
+    row,
+    (key, values) => tk(key, values),
+    i18n.language,
+    camera,
+  );
   const detail = rowDetail(row, { selected, sequence });
   const name = summary ? `${title} · ${summary}` : title;
   return (
@@ -136,6 +142,7 @@ export function describeRow(
   row: AppliedRow,
   t: Translate,
   locale: string,
+  camera = false,
 ): { title: string; summary: string } {
   const seconds = (s: number) =>
     t("inspector.stack.seconds", { value: formatNumber(s, 1, locale) });
@@ -147,7 +154,10 @@ export function describeRow(
       return { title: t(`inspector.stack.kinds.${row.kind}`), summary: seconds(row.seconds) };
     case "motion":
       return {
-        title: t(`inspector.stack.props.${row.prop}`),
+        title:
+          camera && row.prop === "scale"
+            ? t("inspector.camera.zoom")
+            : t(`inspector.stack.props.${row.prop}`),
         summary: t("inspector.stack.points", { count: row.points }),
       };
     case "fade": {

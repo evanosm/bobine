@@ -5,12 +5,16 @@
 //! propriétés. Le rendu suit ainsi exactement le modèle, et c'est testable sans média.
 
 use crate::animation::ease;
+use crate::autolayout::{LayoutMeasure, Layouts, layouts_at};
+use crate::behaviors::motion_at;
+use crate::camera::{ActiveCamera, active_camera, camera_frame};
 use crate::clip_effects::{ImageEffect, evaluate_stack};
 use crate::crop::Crop;
 use crate::graphics::TextSource;
 use crate::ids::{ClipId, MediaId, TrackId};
 use crate::model::{Clip, ClipSource, Sequence, Track, TrackKind, Vec2};
-use crate::parenting::{ParentFrame, chain_at};
+use crate::parenting::{ParentFrame, chain_with_layouts};
+use crate::shapes::{ShapeFrame, shape_at};
 use crate::text_animators::{AnimatorFrame, PathFrame, active_animators, evaluate_path};
 use crate::time::Flicks;
 use crate::transitions::{
@@ -24,6 +28,8 @@ use crate::transitions::{
 pub enum LayerContent {
     Media {
         media: MediaId,
+        /// Calque d'un SVG (0.6-D) dessiné seul, `None` = toute l'image.
+        svg_layer: Option<u32>,
         /// Instant à afficher dans le fichier source.
         source_time: Flicks,
     },
@@ -36,6 +42,12 @@ pub enum LayerContent {
         /// Tracé évalué (0.3), si le texte suit un tracé.
         path: Option<PathFrame>,
     },
+    /// Calque d'effets (0.6-F) : aucune image. Ses `effects` (et son mouvement : position,
+    /// échelle, rotation, tremblements) s'appliquent à l'image composée de tout ce qui est
+    /// dessiné avant lui, c'est-à-dire sous sa piste ; son opacité dose le mélange.
+    Adjustment,
+    /// Forme (0.6-B), évaluée à l'instant demandé (tracé, peintures, trim path).
+    Shape(ShapeFrame),
 }
 
 /// Un calque vidéo à composer, avec ses propriétés évaluées à l'instant demandé.
@@ -67,6 +79,22 @@ pub struct VideoLayer {
     /// Effets d'image de la pile du clip (0.5), évalués, dans l'ordre, appliqués aux pixels du clip
     /// (avant le repère des parents). Vide = dessin direct.
     pub effects: Vec<ImageEffect>,
+    /// Masques évalués (0.6), dans l'ordre : repère du calque (pixels de séquence à l'échelle 1,
+    /// origine au centre du calque ; le cadre pour un calque d'effets). Vide = aucun.
+    pub masks: Vec<crate::masks::MaskFrame>,
+    /// Rogner au cadre d'un groupe (0.6-G) : le rendu masque tout ce qui sort de cette zone.
+    pub clip_box: Option<ClipBox>,
+}
+
+/// Zone d'un groupe « rogner au cadre » (0.6-G), dans le repère du PARENT du calque (celui de
+/// sa `position`) : rectangle centré sur l'origine, coins arrondis comme le fond du groupe. Le
+/// rendu la masque au pixel (shader), quel que soit le placement du calque : rotation, ancre,
+/// étirement compris.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipBox {
+    pub half: Vec2,
+    /// Rayon des coins, pixels du repère du groupe (au plus la moitié du petit côté).
+    pub radius: f32,
 }
 
 impl VideoLayer {
@@ -93,21 +121,56 @@ pub struct AudioSource {
 /// Durée des micro-fondus anti-clic aux bords des clips audio (V4).
 pub const MICRO_FADE: Flicks = Flicks(crate::time::FLICKS_PER_SECOND * 3 / 1000);
 
+/// Ce qu'il faut pour évaluer le calque d'un clip d'une piste à un instant.
+#[derive(Clone, Copy)]
+struct LayerContext<'a> {
+    sequence: &'a Sequence,
+    track: &'a Track,
+    /// Index de la piste dans `sequence.tracks` (la caméra cadre les index plus grands).
+    index: usize,
+    camera: Option<&'a ActiveCamera>,
+    /// Places de l'autolayout à cet instant (0.6-G).
+    layouts: &'a Layouts,
+    time: Flicks,
+}
+
 /// Calques visibles à `time`, **du dessous vers le dessus** (ordre de dessin).
 /// Les pistes sont rangées dans l'ordre d'affichage : la plus haute à l'écran passe
 /// au-dessus (knowledge/03). Une piste masquée (`muted`) ou un clip désactivé ne sont pas rendus.
 /// Sans transition en cours, un clip donne un calque ; pendant une, deux.
 pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
+    video_layers_measured(sequence, time, &mut crate::autolayout::Estimate)
+}
+
+/// `video_layers_at` avec les mesures de l'appelant (texte, médias) pour l'autolayout (0.6-G) :
+/// le lecteur et l'export passent par ici, avec les mêmes mesures.
+pub fn video_layers_measured(
+    sequence: &Sequence,
+    time: Flicks,
+    measure: &mut dyn LayoutMeasure,
+) -> Vec<VideoLayer> {
+    let layouts = layouts_at(sequence, time, measure);
     let mut layers: Vec<VideoLayer> = Vec::new();
+    // Caméra 2D (0.6-C) : évaluée une fois pour toute l'image.
+    let camera = active_camera(sequence, time);
     // Pistes parcourues de haut en bas (ordre d'affichage), dessinées de bas en haut : on
     // empile chaque piste à l'envers, puis on retourne tout à la fin.
-    for track in sequence
+    for (index, track) in sequence
         .tracks
         .iter()
-        .filter(|t| t.kind == TrackKind::Video && !t.muted)
+        .enumerate()
+        .filter(|(_, t)| t.kind == TrackKind::Video && !t.muted)
     {
+        let at = LayerContext {
+            sequence,
+            track,
+            index,
+            camera: camera.as_ref(),
+            layouts: &layouts,
+            time,
+        };
         match moment_at(track, time) {
-            Some(TrackMoment::Clip(clip)) => layers.extend(layer_for(sequence, clip, time)),
+            Some(TrackMoment::Clip(clip)) => layers.extend(layer_for(&at, clip)),
             Some(TrackMoment::Transition {
                 transition,
                 from,
@@ -117,10 +180,7 @@ pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
                 let eased = ease(transition.easing, progress);
                 let size = (sequence.width as f32, sequence.height as f32);
                 // Un nul (0.5) n'a pas de calque : seul l'autre côté de la transition est dessiné.
-                match (
-                    layer_for(sequence, from, time),
-                    layer_for(sequence, to, time),
-                ) {
+                match (layer_for(&at, from), layer_for(&at, to)) {
                     (Some(mut outgoing), Some(mut incoming)) => {
                         apply_transition(transition, eased, size, &mut outgoing, &mut incoming);
                         // Ordre inverse (retourné à la fin) : celui qui arrive est dessiné au-dessus.
@@ -135,18 +195,44 @@ pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
     }
     layers.retain(|layer| layer.opacity > 0.0);
     layers.reverse();
+    for stack in &layouts.stacks {
+        restack(&mut layers, stack);
+    }
     layers
 }
 
 /// Le calque d'un clip à `time` (éventuellement hors du clip, dans les poignées d'une
 /// transition : les valeurs aux bords sont prolongées).
-/// `None` pour un objet nul (0.5) : il n'est jamais dessiné.
-fn layer_for(sequence: &Sequence, clip: &Clip, time: Flicks) -> Option<VideoLayer> {
+/// `None` pour un objet nul (0.5) ou une caméra (0.6) : ils ne sont jamais dessinés. Un groupe
+/// (0.6-G) ne dessine que son fond ; un enfant rangé est décalé à sa place (`layouts`).
+fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
+    let LayerContext {
+        sequence,
+        track,
+        time,
+        layouts,
+        ..
+    } = *at;
+    if layouts.hidden.contains(&clip.id) {
+        return None;
+    }
     let local = time - clip.timeline_start;
     let content = match &clip.source {
-        ClipSource::Null => return None,
+        // Un nul et une caméra n'ont pas de pixels (la caméra cadre les autres calques).
+        ClipSource::Null | ClipSource::Camera => return None,
+        // Groupe (0.6-G) : un rectangle de la taille de sa boîte, s'il a un fond.
+        ClipSource::Group(group) => {
+            let background = group.background.as_ref()?;
+            let size = layouts.sizes.get(&clip.id).copied()?;
+            LayerContent::Shape(background_frame(background, size, local))
+        }
+        // Calque d'effets (0.6-F) : sa pile s'applique à l'image composée dessous.
+        ClipSource::Adjustment => LayerContent::Adjustment,
+        // Forme (0.6-B) : son tracé évalué, dessiné par `editor-graphics`.
+        ClipSource::Shape(shape) => LayerContent::Shape(shape_at(shape, local)),
         ClipSource::Media { id } => LayerContent::Media {
             media: id.clone(),
+            svg_layer: clip.props.svg_layer,
             // Vitesse constante (V4).
             source_time: clip.source_time_at(local),
         },
@@ -160,26 +246,122 @@ fn layer_for(sequence: &Sequence, clip: &Clip, time: Flicks) -> Option<VideoLaye
     let opacity = clip.props.opacity.value_at(local).clamp(0.0, 1.0) * clip.fade_factor(local);
     let t = &clip.props.transform;
     // Pile d'effets (0.5) : les tremblements s'ajoutent au transform du clip, le reste se dessine.
-    let (motion, effects) = evaluate_stack(&clip.props.effects, local, sequence.fps);
+    // Ordre (décision 8 de la 0.6) : effets du clip, puis ceux de sa piste (0.6-F, temps local
+    // du clip). Un calque d'effets n'a pas de pixels à lui : la pile de sa piste ne le touche pas.
+    let (mut motion, mut effects) = evaluate_stack(&clip.props.effects, local, sequence.fps);
+    if !matches!(clip.source, ClipSource::Adjustment) && !track.effects.is_empty() {
+        let (track_motion, track_effects) = evaluate_stack(&track.effects, local, sequence.fps);
+        motion.dx += track_motion.dx;
+        motion.dy += track_motion.dy;
+        motion.rotation += track_motion.rotation;
+        motion.scale *= track_motion.scale;
+        effects.extend(track_effects);
+    }
+    // Comportements (0.6-B) : eux aussi s'ajoutent au transform propre, avant les parents. Même
+    // calcul dans l'overlay du viewer (`ui/src/project/behaviors.ts`).
+    let behavior = motion_at(clip, local);
+    // Place donnée par l'autolayout (0.6-G) : ses keyframes de position s'y ajoutent.
+    let slot = layouts.offset(&clip.id);
     let position = t.position.value_at(local);
-    Some(VideoLayer {
-        parent: chain_at(sequence, clip, time),
+    let mut layer = VideoLayer {
+        // Parents d'abord (places de l'autolayout comprises), caméra ensuite (0.6-C) : le calque
+        // est posé dans la scène, puis vu.
+        parent: chain_with_layouts(sequence, clip, time, layouts)
+            .then(camera_frame(at.camera, at.index, clip)),
         clip: clip.id.clone(),
         content,
-        opacity,
+        // Groupes (0.6-G) : l'opacité de chaque groupe parent passe à ses enfants.
+        opacity: opacity * groups_opacity(sequence, clip, time),
         position: Vec2 {
-            x: position.x + motion.dx,
-            y: position.y + motion.dy,
+            x: slot.x + position.x + motion.dx + behavior.dx,
+            y: slot.y + position.y + motion.dy + behavior.dy,
         },
-        scale: t.scale.value_at(local) * motion.scale,
+        scale: t.scale.value_at(local) * motion.scale * behavior.scale,
         scale_xy: t.scale_xy.value_at(local),
-        rotation: t.rotation.value_at(local) + motion.rotation,
+        rotation: t.rotation.value_at(local) + motion.rotation + behavior.rotation,
         anchor: t.anchor,
         crop: clip.props.crop,
         tint: [0.0; 4],
         blur: 0.0,
         effects,
-    })
+        masks: crate::masks::active_masks(&clip.props.masks, local),
+        clip_box: None,
+    };
+    clip_to_group(sequence, clip, layouts, time, &mut layer);
+    Some(layer)
+}
+
+/// Produit des opacités (fondus compris) des groupes parents d'un clip (0.6-G), 1 sans groupe.
+fn groups_opacity(sequence: &Sequence, clip: &Clip, time: Flicks) -> f32 {
+    let mut product = 1.0;
+    let mut next = clip.props.parent.clone();
+    for _ in 0..crate::parenting::MAX_DEPTH {
+        let Some(id) = next else { break };
+        let Some(parent) = crate::parenting::find_clip(sequence, &id) else {
+            break;
+        };
+        if matches!(parent.source, ClipSource::Group(_)) {
+            let local = (time - parent.timeline_start).clamp(Flicks::ZERO, parent.duration);
+            product *=
+                parent.props.opacity.value_at(local).clamp(0.0, 1.0) * parent.fade_factor(local);
+        }
+        next = parent.props.parent.clone();
+    }
+    product
+}
+
+/// « Rogner au cadre » d'un groupe (0.6-G) : la boîte du groupe, coins arrondis de son fond
+/// compris, devient la zone de masque de l'enfant (`clip_box`, appliquée au pixel par le rendu,
+/// enfant tourné, ancré ou étiré compris). Un enfant droit entièrement dehors n'est pas dessiné.
+/// Seuls les enfants DIRECTS sont rognés (pas ceux d'un groupe imbriqué).
+fn clip_to_group(
+    sequence: &Sequence,
+    clip: &Clip,
+    layouts: &Layouts,
+    time: Flicks,
+    layer: &mut VideoLayer,
+) {
+    let Some(parent) = clip.props.parent.as_ref() else {
+        return;
+    };
+    let Some(group) = crate::parenting::find_clip(sequence, parent) else {
+        return;
+    };
+    let ClipSource::Group(source) = &group.source else {
+        return;
+    };
+    let Some(box_size) = layouts.sizes.get(parent) else {
+        return;
+    };
+    if !source.layout.as_ref().is_some_and(|l| l.clip) {
+        return;
+    }
+    let half = Vec2 {
+        x: box_size.x.max(0.0) / 2.0,
+        y: box_size.y.max(0.0) / 2.0,
+    };
+    let radius = source.background.as_ref().map_or(0.0, |b| {
+        b.corner_radius
+            .value_at(time - group.timeline_start)
+            .max(0.0)
+    });
+    layer.clip_box = Some(ClipBox {
+        half,
+        radius: radius.min(half.x.min(half.y)),
+    });
+    // Entièrement dehors (enfant droit, sans ancre) : rien à dessiner.
+    let Some(raw) = layouts.raw.get(&clip.id) else {
+        return;
+    };
+    if layer.rotation.abs() > 1e-3 || layer.anchor != Vec2::ZERO {
+        return;
+    }
+    let w = raw.x * (layer.scale * layer.scale_xy.x).abs() / 2.0;
+    let h = raw.y * (layer.scale * layer.scale_xy.y).abs() / 2.0;
+    let (p, q) = (layer.position, half);
+    if p.x + w <= -q.x || p.x - w >= q.x || p.y + h <= -q.y || p.y - h >= q.y {
+        layer.opacity = 0.0;
+    }
 }
 
 /// Ce que fait une transition aux deux calques, à la progression `p` (easing appliqué).
@@ -412,11 +594,70 @@ fn audible_tracks(sequence: &Sequence) -> impl Iterator<Item = &Track> {
 }
 
 impl VideoLayer {
+    /// Un calque d'effets (0.6-F) : rien à décoder ni à dessiner, sa pile travaille l'image dessous.
+    pub fn is_adjustment(&self) -> bool {
+        matches!(self.content, LayerContent::Adjustment)
+    }
+
     /// Le média affiché, `None` pour un texte ou une forme.
     pub fn media(&self) -> Option<&MediaId> {
         match &self.content {
             LayerContent::Media { media, .. } => Some(media),
             _ => None,
         }
+    }
+}
+
+/// Le fond d'un groupe (0.6-G) à `local` : un rectangle à coins arrondis de la taille de sa
+/// boîte, peint comme une forme (même dessin, `editor-graphics`).
+fn background_frame(
+    background: &crate::groups::GroupBackground,
+    size: Vec2,
+    local: Flicks,
+) -> ShapeFrame {
+    let radius = background.corner_radius.value_at(local).max(0.0);
+    ShapeFrame {
+        path: crate::shapes::rectangle_path(size, radius),
+        fill: background.fill.clone(),
+        stroke: background
+            .stroke
+            .as_ref()
+            .map(|s| crate::shapes::StrokeFrame {
+                paint: s.paint.clone(),
+                width: s.width.value_at(local).max(0.0),
+                join: s.join,
+                cap: s.cap,
+            }),
+        trim_start: 0.0,
+        trim_end: 1.0,
+        trim_offset: 0.0,
+    }
+}
+
+/// « Premier au-dessus » (0.6-G) : les calques des enfants d'un groupe reprennent les places
+/// qu'ils occupaient entre eux, réordonnés pour que le premier de la mise en page soit dessiné en
+/// dernier (au-dessus). Les autres calques ne bougent pas.
+fn restack(layers: &mut [VideoLayer], order: &[ClipId]) {
+    let places: Vec<usize> = layers
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| order.contains(&l.clip))
+        .map(|(i, _)| i)
+        .collect();
+    if places.len() < 2 {
+        return;
+    }
+    let mut picked: Vec<VideoLayer> = places.iter().map(|&i| layers[i].clone()).collect();
+    // Du dessous vers le dessus : le dernier de la mise en page d'abord.
+    picked.sort_by_key(|l| {
+        std::cmp::Reverse(
+            order
+                .iter()
+                .position(|id| *id == l.clip)
+                .unwrap_or(usize::MAX),
+        )
+    });
+    for (slot, layer) in places.into_iter().zip(picked) {
+        layers[slot] = layer;
     }
 }

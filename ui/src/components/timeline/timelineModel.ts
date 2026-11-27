@@ -1,9 +1,11 @@
 import type { Animatable, Clip, KeyframeRef, Rational } from "../../bindings";
-import i18n from "../../i18n";
+import i18n, { tk } from "../../i18n";
+import { groupCount } from "../../project/groups";
 import { playheadStore } from "../../project/playhead";
 import { sourceStore } from "../../project/source";
+import { activeSequence, projectStore } from "../../project/useProject";
 import { formatTimecode } from "../../time";
-import type { Row } from "./geometry";
+import { hitGroupIcon, type Row, type View } from "./geometry";
 import { isLanded, landedProgress, landedStore } from "./landed";
 import { settleProgress, settleStore } from "./settle";
 
@@ -79,9 +81,12 @@ export type Drag =
   | {
       kind: "keyScale";
       refs: KeyframeRef[];
-      /** Bord fixe et bord saisi (secondes de la séquence). */
+      /** Bord fixe et bord saisi (secondes de la séquence, aperçu). */
       pivot: number;
       edge: number;
+      /** Bord fixe (flicks de la séquence) et écart du bord saisi : la commande, exacte. */
+      pivotFlicks: number;
+      span: number;
       startX: number;
       factor: number;
       /** Facteurs extrêmes qui gardent chaque keyframe dans son clip. */
@@ -169,10 +174,25 @@ export function allEmpty(sequence: { tracks: { clips: unknown[] }[] }): boolean 
   return sequence.tracks.every((t) => t.clips.length === 0);
 }
 
-/** Étiquette d'un clip texte (sa première ligne) (V3) ou d'un objet nul (0.5). */
+/**
+ * Étiquette d'un clip texte (sa première ligne) (V3), d'un objet nul (0.5), d'une forme (0.6-B), d'une
+ * caméra (0.6-C) ou d'un calque d'effets (0.6-F, suivi de ses effets).
+ */
 export function graphicLabel(clip: Clip): string {
   if (clip.source.type === "text") return clip.source.text.split("\n")[0] ?? "";
   if (clip.source.type === "null") return i18n.t("timeline.nullClip");
+  // Groupe (0.6-G) : son nom et le nombre de ses éléments (lu dans la séquence active).
+  if (clip.source.type === "group") {
+    const name = i18n.t(clip.source.layout ? "timeline.autoLayoutClip" : "timeline.groupClip");
+    const count = groupCount(activeSequence(projectStore.get().project), clip.id);
+    return `${name} · ${i18n.t("group.children", { count })}`;
+  }
+  if (clip.source.type === "camera") return i18n.t("timeline.cameraClip");
+  if (clip.source.type === "adjustment") {
+    const names = (clip.props.effects ?? []).map((e) => tk(`effects.kinds.${e.kind}`));
+    return [i18n.t("timeline.effectLayer"), names.join(", ")].filter(Boolean).join(" · ");
+  }
+  if (clip.source.type === "shape") return i18n.t(`shape.kinds.${clip.source.geometry.kind}`);
   return "";
 }
 
@@ -185,4 +205,25 @@ export function timelineHead(): number {
 /** Décalage signé en timecode (« +00:00:00:12 », « −00:00:00:05 ») pour les étiquettes de geste. */
 export function signedTimecode(seconds: number, fps: Rational): string {
   return `${seconds < 0 ? "−" : "+"}${formatTimecode(Math.abs(seconds), fps)}`;
+}
+
+/**
+ * Clic sur l'icône de groupe d'un enfant (0.6-G), outil Sélection seulement : l'id du groupe à
+ * sélectionner, `null` si le clic ne la vise pas (il suit alors son chemin habituel).
+ */
+export function groupIconPress(
+  rows: Row[],
+  view: View,
+  x: number,
+  y: number,
+  tool: string,
+): string | null {
+  if (tool !== "select") return null;
+  return hitGroupIcon(rows, view, x, y)?.group.id ?? null;
+}
+
+/** Infobulle de l'icône de groupe sous le pointeur (nom du groupe), sinon `null`. */
+export function groupIconTip(rows: Row[], view: View, x: number, y: number): string | null {
+  const hit = hitGroupIcon(rows, view, x, y);
+  return hit ? i18n.t("timeline.groupIconTip", { name: graphicLabel(hit.group) }) : null;
 }

@@ -15,6 +15,8 @@ export type Selection = {
   transition?: string | null;
   /** Espace vide d'une piste (flicks), avant un clip : Suppr le referme. */
   gap?: Gap | null;
+  /** Piste dont l'Inspector montre les effets (0.6-F), choisie depuis son en-tête. */
+  track?: string | null;
 };
 
 export type Gap = { track: string; start: number; end: number };
@@ -25,6 +27,7 @@ export const selectionStore = createStore<Selection>({
   media: [],
   transition: null,
   gap: null,
+  track: null,
 });
 
 /** Sélectionne un espace vide : le reste de la sélection de la timeline est vidé. */
@@ -35,6 +38,7 @@ export function selectGap(gap: Gap | null): void {
     clips: gap ? [] : s.clips,
     marker: gap ? null : s.marker,
     transition: gap ? null : (s.transition ?? null),
+    track: gap ? null : (s.track ?? null),
   }));
 }
 
@@ -49,6 +53,7 @@ export function selectClips(clips: string[]): void {
     marker: null,
     transition: null,
     gap: null,
+    track: null,
   }));
 }
 
@@ -59,6 +64,7 @@ export function selectMarker(marker: string | null): void {
     clips: marker ? [] : s.clips,
     transition: marker ? null : (s.transition ?? null),
     gap: marker ? null : (s.gap ?? null),
+    track: marker ? null : (s.track ?? null),
   }));
 }
 
@@ -70,6 +76,19 @@ export function selectTransition(transition: string | null): void {
     clips: transition ? [] : s.clips,
     marker: transition ? null : s.marker,
     gap: transition ? null : (s.gap ?? null),
+    track: transition ? null : (s.track ?? null),
+  }));
+}
+
+/** Montre les effets d'une piste dans l'Inspector (0.6-F) : le reste de la timeline est désélectionné. */
+export function selectTrack(track: string | null): void {
+  selectionStore.set((s) => ({
+    ...s,
+    track,
+    clips: track ? [] : s.clips,
+    marker: track ? null : s.marker,
+    transition: track ? null : (s.transition ?? null),
+    gap: track ? null : (s.gap ?? null),
   }));
 }
 

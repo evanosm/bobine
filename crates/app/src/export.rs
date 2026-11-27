@@ -11,13 +11,13 @@ use crate::export_settings::{
 };
 use crate::graphics_layers::{GraphicLayers, LayerSize, Upload};
 use crate::mixer::{BLOCK_FRAMES, SequenceMix};
-use crate::player::layer_draw;
+use crate::player::{adjustment_draw, layer_draw};
 use crate::project;
 use crate::timeline::Timeline;
 use crate::video_pool::{FRAME_TOLERANCE, REVERSE_CHUNK, decode_chunk};
 use editor_core::Flicks;
 use editor_core::model::Project;
-use editor_core::playback::{LayerContent, video_layers_at};
+use editor_core::playback::{LayerContent, video_layers_measured};
 use editor_media::{
     AudioEncodeConfig, ColorInfo, ColorMatrix, DecoderOptions, EncoderInfo, LoudnessMeter, Muxer,
     PixelLayout, RgbaImage, Transfer, VideoDecoder, VideoEncodeConfig, VideoFrame,
@@ -490,9 +490,12 @@ impl ExportFrames {
         renderer: &mut OffscreenRenderer,
     ) -> Result<Vec<LayerDraw>, String> {
         let sequence = &timeline.sequence;
-        let mut layers = video_layers_at(sequence, time);
+        // Autolayout (0.6-G) : mêmes mesures que le lecteur (`GraphicLayers::measure`).
+        let mut layers =
+            video_layers_measured(sequence, time, &mut self.graphics.measure(timeline));
         if media_at != time {
-            let held = video_layers_at(sequence, media_at);
+            let held =
+                video_layers_measured(sequence, media_at, &mut self.graphics.measure(timeline));
             for layer in &mut layers {
                 let held_time =
                     held.iter()
@@ -515,8 +518,12 @@ impl ExportFrames {
             .retain(|key| layers.iter().any(|l| l.clip.0 == key));
         let mut draws = Vec::new();
         for layer in &layers {
+            if layer.is_adjustment() {
+                draws.push(adjustment_draw(layer));
+                continue;
+            }
             // Texte : le même code que le viewer (`graphics_layers`).
-            if GraphicLayers::handles(layer) {
+            if GraphicLayers::handles(layer, timeline) {
                 let mut sink = CompositorUpload(renderer.compositor());
                 if let Some(size) = self.graphics.prepare(layer, timeline, &mut sink) {
                     draws.push(layer_draw(layer, size));
@@ -574,6 +581,14 @@ impl ExportFrames {
             let size = LayerSize::Source(source.info.width, source.info.height);
             draws.push(layer_draw(layer, size));
         }
+        // Masques (0.6) : le même code que le lecteur.
+        let canvas = (sequence.width, sequence.height);
+        self.graphics.prepare_masks(
+            &layers,
+            &mut draws,
+            canvas,
+            &mut CompositorUpload(renderer.compositor()),
+        );
         renderer
             .compositor()
             .retain_layers(|key| layers.iter().any(|l| l.clip.0 == key));
@@ -781,6 +796,12 @@ impl Upload for CompositorUpload<'_> {
 
     fn has(&self, key: &str) -> bool {
         self.0.has_layer(key)
+    }
+    fn mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+        self.0.upload_mask(key, width, height, alpha);
+    }
+    fn has_mask(&self, key: &str) -> bool {
+        self.0.has_mask(key)
     }
 }
 
@@ -1582,7 +1603,7 @@ mod v4_render_tests {
         timeline: &Timeline,
         time: Flicks,
     ) -> Vec<u8> {
-        let layers = video_layers_at(&timeline.sequence, time);
+        let layers = editor_core::playback::video_layers_at(&timeline.sequence, time);
         pool.seek(timeline, time, true);
         let mut uploaded: Vec<String> = Vec::new();
         let started = Instant::now();
@@ -1656,7 +1677,7 @@ mod v4_render_tests {
             c.timeline_start + seconds(0.6),
         ];
         for time in times {
-            let layers = video_layers_at(&timeline.sequence, time);
+            let layers = editor_core::playback::video_layers_at(&timeline.sequence, time);
             assert!(!layers.is_empty());
             let expected = {
                 let draws = frames.draws(&timeline, time, &mut exported).unwrap();

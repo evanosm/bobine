@@ -9,7 +9,13 @@ import { onePerLinkGroup } from "../../project/placement";
 import { seekTo } from "../../project/playhead";
 import { projectStore } from "../../project/useProject";
 import { selectClips } from "../../state/selection";
-import { flicksToSeconds, formatTimecode, frameSeconds, snapToFrame } from "../../time";
+import {
+  flicksToSeconds,
+  formatTimecode,
+  frameSeconds,
+  secondsToFlicks,
+  snapToFrame,
+} from "../../time";
 import { EMPTY_OVERLAY, type Ghost, type Overlay } from "./draw";
 import {
   clipEnd,
@@ -29,6 +35,7 @@ import {
   clampTrimToNeighbors,
   type MediaSeconds,
 } from "./gestureBounds";
+import { scaleBounds } from "./keyScale";
 import { type Drag, signedTimecode, volumeAt } from "./timelineModel";
 import { moveTransitionEdge, transitionTip } from "./transitionEdge";
 import type { TimelineLatest } from "./useTimelineGestures";
@@ -407,24 +414,14 @@ export function previewDrag(
     case "keyScale": {
       d.moved = d.moved || Math.abs(x - d.startX) > 3;
       if (!d.moved || !seq) return false;
-      const clips = seq.tracks.flatMap((tr) => tr.clips);
-      // Bornes du facteur : chaque keyframe reste dans son clip.
-      let low = 0.01;
-      let high = Number.POSITIVE_INFINITY;
-      for (const r of d.refs) {
-        const clip = clips.find((c) => c.id === r.clip);
-        if (!clip) continue;
-        const start = clipStart(clip);
-        const from = start + flicksToSeconds(r.time) - d.pivot;
-        if (Math.abs(from) < 1e-9) continue;
-        const a = (start - d.pivot) / from;
-        const b = (clipEnd(clip) - d.pivot) / from;
-        low = Math.max(low, Math.min(a, b));
-        high = Math.min(high, Math.max(a, b));
-      }
+      // Bornes du facteur : chaque keyframe reste dans son clip, à une image de ses voisines.
+      const frame = secondsToFlicks(frameSeconds(seq.fps));
+      const [low, high] = scaleBounds(seq, d.refs, d.pivotFlicks, frame);
       let edge = d.edge + dt;
       const s = e.shiftKey ? null : snap([edge], new Set());
       if (s) edge += s.offset;
+      // Le bord tombe sur une image : l'aperçu montre ce que la commande fera.
+      edge = snapToFrame(edge, seq.fps);
       const wanted = (edge - d.pivot) / (d.edge - d.pivot);
       d.bounds = [low, high];
       d.factor = Math.min(high, Math.max(low, wanted));

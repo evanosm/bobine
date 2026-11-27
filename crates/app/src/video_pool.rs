@@ -279,6 +279,10 @@ impl VideoPool {
             let Some(source) = timeline.source(media) else {
                 continue;
             };
+            // SVG (0.6-D) : dessiné à l'échelle d'affichage par `graphics_layers`, pas décodé.
+            if source.vector {
+                continue;
+            }
             // Lecture inverse (E1) : le proxy (toutes images clés) s'il existe, même si les
             // originaux sont demandés : reculer dans un original coûte cher.
             let file = VideoFile::choose(source, self.use_proxies || clip.props.reversed);

@@ -67,4 +67,33 @@ describe("describeCommands", () => {
     expect(line).toBe("Disable 2 clips");
     await i18n.changeLanguage("fr");
   });
+
+  it("tells the motion design commands of apply_preset in plain words (0.6)", () => {
+    const lines = describeCommands(
+      [
+        { type: "AddTrack", id: "ai-1-camera.track", kind: "video", index: 0, name: null },
+        { type: "AddCamera", id: "ai-1-camera", track: "ai-1-camera.track", at: 0, duration: null },
+        {
+          type: "AddGroup",
+          id: "ai-1-group",
+          track: "s.a1",
+          clips: ["m1", "m2", "m3"],
+          layout: null,
+        },
+        { type: "SetGroupBackground", group: "ai-1-group", background: null },
+        { type: "SetTextStyle", clips: ["m1"], style: { reveal_unit: "letter" } },
+        { type: "AddTextClip", id: "t", track: "s.a1", at: SECOND, text: "Bobine  0.6" },
+        { type: "AddBehavior", clips: ["m1"], behavior: "b1", kind: "wiggle" },
+      ],
+      project,
+    );
+    expect(lines.slice(1)).toEqual([
+      "Ajouter une caméra à 0 s",
+      "Grouper 3 clips",
+      "Changer le fond du groupe",
+      "Changer le style du texte de Musique.mp3",
+      "Ajouter le texte « Bobine 0.6 » à 1 s",
+      "Ajouter le comportement Tremblement à Musique.mp3",
+    ]);
+  });
 });

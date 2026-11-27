@@ -317,3 +317,37 @@ fn word_timings_stay_inside_speech() {
     );
     assert!(aligned > 0.95, "{aligned}");
 }
+
+/// PE-0 (perception-v1 §1) : transcrit un média du jeu d'essai pour écrire ses questions.
+/// Entrée : PCM brut 16 kHz mono s16le (`ffmpeg -i <média> -ac 1 -ar 16000 -f s16le <fichier>`),
+/// sortie : JSON du transcript à côté (`<fichier>.json`).
+/// `BOBINE_TRANSCRIBE=<fichier.pcm> cargo test --release -p editor-ai --test local_models -- --ignored --nocapture transcribe_a_bench_media`
+#[test]
+#[ignore]
+fn transcribe_a_bench_media() {
+    let input = PathBuf::from(std::env::var("BOBINE_TRANSCRIBE").expect("BOBINE_TRANSCRIBE"));
+    let bytes = std::fs::read(&input).unwrap();
+    let samples: Vec<f32> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
+        .collect();
+    let started = Instant::now();
+    let text = transcript::transcribe(
+        &model(ModelId::WhisperLargeTurbo),
+        &samples,
+        Some("fr"),
+        |_| {},
+        || false,
+    )
+    .unwrap();
+    let output = input.with_extension("json");
+    std::fs::write(&output, serde_json::to_string(&text).unwrap()).unwrap();
+    println!(
+        "{} segments en {:.0} s → {}",
+        text.segments.len(),
+        started.elapsed().as_secs_f64(),
+        output.display()
+    );
+}

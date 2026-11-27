@@ -1,6 +1,6 @@
 # editor-graphics
 
-**Rôle** : dessiner sur le CPU ce que Bobine crée lui-même (V3) : texte. Mise en page
+**Rôle** : dessiner sur le CPU ce que Bobine crée lui-même : texte (V3) et formes (0.6-B). Mise en page
 avec **Parley** (HarfRust pour la mise en forme des glyphes, polices système), rastérisation
 vectorielle avec **Vello CPU**. Choix tranché par le spike de V3 ([docs/milestones/V3.md](../../docs/milestones/V3.md)).
 Brief : [knowledge/12-milestones-v1.md](../../knowledge/12-milestones-v1.md), section V3.
@@ -66,6 +66,22 @@ remplissage (contours supplémentaires = anneaux autour du principal).
   prolongé en ligne droite. Calque centré sur l'origine du tracé (centre du clip). Pas de fond sur
   un tracé.
 - Planche à l'œil : `cargo run -p editor-graphics --release --example textanim -- <dossier>`.
+
+## Formes (0.6-B)
+
+`ShapeRenderer::new().render(&frame, scale)` dessine une `editor_core::shapes::ShapeFrame` (venue de
+`shape_at` : tout est déjà un `BezierPath`, le moteur ne connaît pas le type de forme). Moteur à part,
+sans police : un projet sans texte ne charge toujours pas les polices.
+
+- Image CENTRÉE sur l'origine de la forme (le centre du clip), côtés pairs ; demi-taille =
+  `shape_half_extent` (points ET poignées, plus ce que le contour ajoute : ×4 la demi-épaisseur en
+  pointe, √2 en bout carré, plus 1 px). Au plus 8192 px de côté (l'échelle baisse, rien n'est coupé).
+- Remplissage (couleur, dégradé linéaire ou radial, points en pixels de séquence depuis l'origine)
+  puis contour (joints, bouts, limite de pointe 4).
+- Trim path : sur le contour SEUL. Ligne brisée (tolérance 0,2 px de rastérisation), morceau
+  `start..end` décalé de `offset` tours ; sur un tracé fermé, un morceau qui passe par le départ
+  reste d'un tenant, sur un tracé ouvert il devient deux morceaux. Trim complet = courbes intactes.
+- Mesure : `cargo run -p editor-graphics --release --example shapes_bench`.
 
 ## Polices
 

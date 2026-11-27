@@ -666,6 +666,15 @@ fn migrate(project: &mut Project, from: u32) {
     if from < 7 {
         project.format_version = 7;
     }
+    // 7 → 8 (0.6) : formes, caméra, calques d'effets, comportements, lien à la caméra, effets de
+    // piste, médias vectoriels : tous absents d'un projet 7 (champs en `serde(default)`, rien à
+    // transformer) ; une app 0.5 refuse un projet 8 au lieu de perdre ses formes. Seul passage
+    // de la 0.6 (docs/milestones/0.6.md). Un projet du tag `avant-refresh` (format 4) passe
+    // toujours par `strip_removed_domains` : ses formes, caméras et calques de réglage (anciens
+    // champs) sont retirés et signalés, jamais relus comme ceux de la 0.6.
+    if from < 8 {
+        project.format_version = 8;
+    }
 }
 
 /// Une action de l'utilisateur ou de l'IA, telle qu'enregistrée dans le journal.

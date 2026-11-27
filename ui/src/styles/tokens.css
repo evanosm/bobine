@@ -111,7 +111,7 @@
   /* Viewer : l'image (fond de la composition) reste noire ; autour, un gris neutre SANS teinte
    * la distingue du panneau sans fausser la perception des couleurs. */
   --color-viewer: #000000;
-  --color-viewer-surround: oklch(21% 0 0);
+  --color-viewer-surround: oklch(15.5% 0 0);
   /* Au-dessus de l'image (même noire dans les deux thèmes) : poignées, croix, champ d'édition. */
   --color-viewer-handle: #000000;
   --color-viewer-chip: rgb(0 0 0 / 0.7);
@@ -159,27 +159,28 @@
   --spacing-target-lg: 40px;
   /* Layout Montage : colonne d'icônes et rail agent, Inspector, sidebar agent. */
   --spacing-rail: 48px;
-  /* Colonne d'icônes de la bibliothèque, noms en infobulle (0.3.5). */
-  --spacing-library-rail: 60px;
+  /* Boutons d'ajout de la Scène (icône et nom dessous), posés sur le fond de la fenêtre. */
+  --spacing-library-rail: 88px;
   --spacing-inspector: 320px;
   --spacing-sidebar: 360px;
   --spacing-drawer: 320px;
-  /* Gouttière entre les cartes de panneau (fond de fenêtre visible) ; la marge de la fenêtre
-   * autour des cartes vaut la même chose (bordure de `DockLayout`). */
-  --spacing-gutter: 14px;
+  /* Scène (2026-11-27) : plus de cartes ni de gouttière ; les zones sont ancrées bord à bord et
+   * séparées par un filet. Gardé à 0 pour les calculs qui le lisent encore. */
+  --spacing-gutter: 0px;
   /* Marge autour de l'image dans le viewer : zone peinte par wgpu (`viewer-surround`). */
-  --spacing-viewer-inset: 20px;
+  --spacing-viewer-inset: 24px;
   /* Barre du haut : nom et couverture du projet en grand. */
-  --spacing-topbar: 60px;
+  --spacing-topbar: 52px;
 
   /* --- Formes ----------------------------------------------------------------------------- */
-  /* 4 px : cases ; 9 px : boutons, champs, éléments de menu ; 18 px : panneaux (cartes) ;
-   * 12 px : menus, popovers, dialogs, palette (rayons concentriques : contenu = conteneur − marge). */
-  /* 2 px : poignées du viewer. */
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 9px;
-  --radius-panel: 18px;
+  /* Six rayons (Scène, 2026-11-27) : 4 repères et touches, 6 vignettes, 8 ce qu'on touche (boutons,
+   * champs, clips), 12 ce qui flotte (menus, tuiles, onglets), 16 l'image et les grands flottants,
+   * pilule pour Bob et les interrupteurs. Les zones ancrées n'ont aucun rayon (`--radius-panel`). */
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-panel: 0px;
   --radius-lg: 12px;
   /* 16 px : palette et dialogs (grands éléments flottants). */
   --radius-xl: 16px;
@@ -225,57 +226,9 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   /* Enfoncement d'un bouton (`scale(0.97)` sur `:active`, index.css). */
   --dur-press: 100ms;
-  /* Ressorts (refonte UI) pour ce qui se déplace en CSS : même courbe que `SPRING` de
-   * `styles/springs.ts` (pour `motion`), échantillonnée. Toujours avec sa durée :
-   * `transition: translate var(--dur-spring-panel) var(--spring-panel)`. */
-  --dur-spring-panel: 300ms;
-  --spring-panel: linear(
-    0,
-    0.055,
-    0.173,
-    0.31,
-    0.442,
-    0.559,
-    0.657,
-    0.737,
-    0.801,
-    0.85,
-    0.888,
-    0.917,
-    0.939,
-    0.955,
-    0.967,
-    0.976,
-    0.983,
-    0.987,
-    0.991,
-    0.993,
-    1
-  );
-  --dur-spring-snappy: 280ms;
-  --spring-snappy: linear(
-    0,
-    0.057,
-    0.187,
-    0.346,
-    0.505,
-    0.647,
-    0.765,
-    0.856,
-    0.924,
-    0.97,
-    1,
-    1.017,
-    1.025,
-    1.027,
-    1.025,
-    1.021,
-    1.017,
-    1.013,
-    1.009,
-    1.006,
-    1
-  );
+  /* Ce qui glisse (bibliothèque, Inspector, tiroir, conversation) : ease-out, jamais de ressort ni
+   * de rebond dans l'interface (décision du 2026-11-27, refonte Scène). */
+  --dur-slide: 240ms;
 }
 
 :root {
@@ -408,7 +361,7 @@
   --color-tag-purple: oklch(54% 0.15 300);
   --color-tag-gray: oklch(56% 0.01 70);
   /* L'image reste noire ; autour, un gris neutre moyen sans teinte (jugement des couleurs). */
-  --color-viewer-surround: oklch(84% 0 0);
+  --color-viewer-surround: oklch(91.8% 0 0);
 
   --shadow-float:
     0 0 0 1px oklch(30% 0.02 50 / 0.09), inset 0 1px 0 oklch(100% 0 0 / 0.6),
@@ -438,13 +391,13 @@
   --spacing-panel: 16px;
   --spacing-row: 30px;
   --spacing-field: 26px;
-  --spacing-library-rail: 56px;
+  --spacing-library-rail: 80px;
   --spacing-inspector: 300px;
-  --spacing-gutter: 6px;
+  --spacing-gutter: 0px;
   --spacing-viewer-inset: 8px;
   --spacing-topbar: 44px;
-  --radius-md: 7px;
-  --radius-panel: 10px;
+  --radius-md: 6px;
+  --radius-panel: 0px;
 }
 
 /*

@@ -22,13 +22,13 @@ import { secondsToFlicks } from "../../time";
 import { ActionItem } from "../ui/ActionItem";
 import {
   BladeIcon,
+  BobIcon,
   EyeOffIcon,
   type Icon,
   MarkInIcon,
   MarkOutIcon,
   MoreIcon,
   SkipForwardIcon,
-  SparklesIcon,
   TextIcon,
   TransitionIcon,
   TrashIcon,
@@ -68,7 +68,7 @@ const COMMON: Entry[] = [
   {
     kind: "action",
     id: "ai.removeSilences",
-    icon: SparklesIcon,
+    icon: BobIcon,
     short: "contextBar.silences",
     ai: true,
   },
@@ -236,7 +236,7 @@ export function ContextBar() {
       role="toolbar"
       aria-label={t("contextBar.title")}
       // Jamais plus large que sa place : elle ne recouvre pas les boutons de zoom voisins.
-      className="flex h-9 min-w-0 max-w-full items-center gap-0.5 overflow-hidden rounded-lg bg-surface-raised px-1 shadow-[var(--shadow-float)]"
+      className="flex h-9 min-w-0 max-w-full items-center gap-0.5 overflow-hidden"
     >
       {common.map(renderEntry)}
       <span className="mx-0.5 h-4 w-px bg-border-strong" />
@@ -427,9 +427,9 @@ function BarButton({
         className="press flex h-8 max-w-56 shrink-0 items-center gap-1.5 rounded-md px-2.5 text-sm text-fg hover:bg-hover disabled:pointer-events-none disabled:opacity-40 @max-[40rem]:px-2"
       >
         {ai ? (
-          // Action IA : son icône porte le dégradé IA (réservé à l'IA, knowledge/11).
-          <span className="ai-gradient flex h-4 w-4 items-center justify-center rounded-sm text-white">
-            <Glyph size={12} aria-hidden />
+          // Action de Bob : icône en rouge Bobine, sans dégradé ni étincelle (Scène, 2026-11-27).
+          <span className="flex text-accent">
+            <Glyph size={16} aria-hidden />
           </span>
         ) : (
           <Glyph size={16} className="text-fg-muted" aria-hidden />

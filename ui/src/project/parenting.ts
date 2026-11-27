@@ -1,6 +1,7 @@
 import type { Clip, Command_Deserialize, CopiedKeyframe, Project, Sequence } from "../bindings";
 import { newId } from "../lib/store";
 import { secondsToFlicks, snapToFrame } from "../time";
+import { behaviorMotionAt } from "./behaviors";
 import { freeVideoTrack } from "./graphics";
 import { numberAt, type Point, vecAt } from "./motion";
 import { activeSequence } from "./useProject";
@@ -17,6 +18,8 @@ export const IDENTITY: ParentFrame = { offset: { x: 0, y: 0 }, scale: 1, rotatio
 
 /** Profondeur maximale d'une chaîne de parents (`parenting::MAX_DEPTH`). */
 export const MAX_DEPTH = 16;
+
+const NO_SLOTS: ReadonlyMap<string, Point> = new Map();
 
 /** Partie linéaire du repère (échelle et rotation, horaire avec y vers le bas). */
 export function turn(frame: ParentFrame, v: Point): Point {
@@ -40,8 +43,8 @@ export function turnBack(frame: ParentFrame, v: Point): Point {
   return turn({ offset: IDENTITY.offset, scale: 1 / scale, rotation: -frame.rotation }, v);
 }
 
-/** `first` puis `next`. */
-function then(first: ParentFrame, next: ParentFrame): ParentFrame {
+/** `first` puis `next` (`ParentFrame::then` ; pas nommé `then` : un module qui exporte `then` devient « thenable »). */
+export function thenFrame(first: ParentFrame, next: ParentFrame): ParentFrame {
   return {
     offset: applyFrame(next, first.offset),
     scale: first.scale * next.scale,
@@ -58,7 +61,13 @@ function findClip(sequence: Sequence, id: string): Clip | undefined {
 }
 
 /** Repère donné à `clip` par la chaîne de ses parents à `now` (flicks de la séquence). */
-export function parentFrameAt(sequence: Sequence, clip: Clip, now: number): ParentFrame {
+export function parentFrameAt(
+  sequence: Sequence,
+  clip: Clip,
+  now: number,
+  /** Places de l'autolayout (0.6-G, IPC `layout_boxes`) : un parent rangé est décalé de la sienne. */
+  slots: ReadonlyMap<string, Point> = NO_SLOTS,
+): ParentFrame {
   let frame = IDENTITY;
   let next = clip.props.parent ?? null;
   for (let depth = 0; depth < MAX_DEPTH && next; depth++) {
@@ -66,10 +75,16 @@ export function parentFrameAt(sequence: Sequence, clip: Clip, now: number): Pare
     if (!parent) break;
     const local = Math.min(Math.max(now - parent.timeline_start, 0), parent.duration);
     const t = parent.props.transform;
-    frame = then(frame, {
-      offset: vecAt(t.position, local),
-      scale: numberAt(t.scale, local),
-      rotation: numberAt(t.rotation, local),
+    // Comportements du parent compris (0.6-B), comme `ParentFrame::of_clip`.
+    const extra = behaviorMotionAt(parent, local);
+    const at = vecAt(t.position, local);
+    frame = thenFrame(frame, {
+      offset: {
+        x: at.x + extra.dx + (slots.get(parent.id)?.x ?? 0),
+        y: at.y + extra.dy + (slots.get(parent.id)?.y ?? 0),
+      },
+      scale: numberAt(t.scale, local) * extra.scale,
+      rotation: numberAt(t.rotation, local) + extra.rotation,
     });
     next = parent.props.parent ?? null;
   }

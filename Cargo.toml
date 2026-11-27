@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.5.2"
+version = "0.6.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"
@@ -53,6 +53,13 @@ naga = { version = "30.0.2", features = ["wgsl-in"] }
 ebur128 = "0.1.11"
 # Réduction de bruit (V6) : RNNoise porté en Rust (licence BSD-3-Clause), sans dépendance C.
 nnnoiseless = { version = "0.5.2", default-features = false }
+# Images vectorielles (0.6-D) : resvg (Apache-2.0 OR MIT) sur usvg (Apache-2.0 OR MIT) et tiny-skia
+# (BSD-3-Clause). Sans `svgz` (décompression sans limite dans usvg : `.svgz` décompressé par nous,
+# borné) ni `memmap-fonts`. `system-fonts` : polices du système seulement (aucune police lue depuis
+# un chemin du SVG). `raster-images` : images `data:` PNG et JPEG incrustées (taille vérifiée avant).
+resvg = { version = "0.50.0", default-features = false, features = ["text", "system-fonts", "raster-images"] }
+# Décompression bornée des `.svgz` (déjà tirée par d'autres crates).
+flate2 = "1.1.11"
 # Zéro-copie macOS (0.3) : image VideoToolbox (CVPixelBuffer) lue par wgpu comme texture Metal,
 # sans repasser par le CPU. Mêmes versions que celles tirées par wgpu-hal (Metal).
 objc2 = "0.6.5"
@@ -77,6 +84,8 @@ tiny_http = "0.12.0"
 # Comptes (V8) : signature Ed25519 du jeton de droits (ring, déjà tiré par rustls) et base64url.
 ring = "0.17.14"
 base64 = "0.23.1"
+# FFT (signaux de Bob : flux spectral pour le rythme), déjà tirée par d'autres crates.
+realfft = "3.5"
 form_urlencoded = "1.2.2"
 
 # Extensions (plugins, thèmes, skills) : versions des manifestes et archives `.bobine-ext`.

@@ -17,6 +17,10 @@ describe("blocs fixes de l'Inspector", () => {
     expect(blocksFor([pick("v", "media")])).toEqual(["frame"]);
   });
 
+  it("une forme seule commence par son Style (géométrie, couleurs), puis son Cadre", () => {
+    expect(blocksFor([pick("s", "shape")])).toEqual(["style", "frame"]);
+  });
+
   it("un texte commence par son Style, puis son Cadre", () => {
     expect(blocksFor([pick("t", "text")])).toEqual(["style", "frame"]);
   });

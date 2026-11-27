@@ -12,6 +12,7 @@ avec son `bobine.json`, installé dans Bobine par « Installer depuis un fichier
 | `skills/genez.tiktok` | Rythme TikTok : accroche, coupes serrées, zooms, mots-clés animés mot par mot |
 | `skills/genez.gaming` | YouTube gaming : temps morts retirés, passages calmes accélérés, réactions, chapitres |
 | `skills/genez.titres` | Titres animés : durées, courbes et style constant d'un titre à l'autre |
+| `skills/genez.motion` | Motion design (0.6) : entrées, sorties, caméra, formes dessinées et groupes par les préréglages (`apply_preset`) |
 
 Un skill = des consignes en anglais pour Bob (`skill.md`, 16 Ko au plus), qui ne citent que ce que Bob sait faire
 (commandes et outils de `crates/ai/src/agent.rs`). Bob ne voit pas l'image : ses repères viennent de la transcription.

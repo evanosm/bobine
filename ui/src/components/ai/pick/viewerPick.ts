@@ -1,7 +1,10 @@
 import type { Clip, Crop, MediaAsset, Sequence } from "../../../bindings";
+import { behaviorMotionAt } from "../../../project/behaviors";
+import { activeCamera, cameraFrame } from "../../../project/camera";
 import { mediaOf } from "../../../project/clipSource";
 import { motionAt, numberAt } from "../../../project/motion";
-import { applyFrame, type ParentFrame, parentFrameAt } from "../../../project/parenting";
+import { applyFrame, type ParentFrame, parentFrameAt, thenFrame } from "../../../project/parenting";
+import { shapeBounds } from "../../../project/shapes";
 import { FIT_VIEW, type ViewerView, frameRect as viewFrameRect } from "../../viewer/viewerView";
 import type { Rect } from "./timelinePick";
 
@@ -25,7 +28,7 @@ export type Layer = {
   trackIndex: number;
   /** Taille du calque dans le repère de ses masques (0.3) : pixels source, ou de séquence pour un dessin. */
   base: { width: number; height: number };
-  /** Repère de ses parents (0.5) : identité sans parent. Les gestes y ramènent leurs déplacements. */
+  /** Repère de ses parents (0.5) puis de la caméra (0.6-C) : identité sans eux. Les gestes y ramènent leurs déplacements. */
   parent: ParentFrame;
 };
 
@@ -110,11 +113,14 @@ export function viewerLayers(
   dpr = 1,
   /** Objets nuls (0.5) à montrer : invisibles à l'image, ils n'ont de poignées que sélectionnés. */
   nulls: ReadonlySet<string> = new Set(),
+  /** Autolayout (0.6-G) : places des enfants rangés et boîtes des groupes, calculées par Rust. */
+  layout: LayoutView = NO_LAYOUT,
 ): Layer[] {
   const frame = frameRect(sequence, area, view, dpr);
   const toScreen = frame.width / sequence.width;
   const now = Math.round(seconds * flicksPerSecond);
   const layers: Layer[] = [];
+  const camera = activeCamera(sequence, now);
   // Pistes vidéo, dans l'ordre d'affichage.
   for (const [trackIndex, track] of sequence.tracks.entries()) {
     if (track.kind !== "video" || track.muted) continue;
@@ -126,19 +132,39 @@ export function viewerLayers(
     if (isNull && !nulls.has(clip.id)) continue;
     // Média : ajusté au cadre. Texte ou forme (V3) : taille propre, en pixels de séquence.
     // Nul : un carré fixe, mis à l'échelle et tourné comme lui.
-    const mediaId = mediaOf(clip);
+    // Calque seul d'un SVG (0.6-D) : taille propre mesurée par Rust, comme un texte.
+    const mediaId = clip.props.svg_layer == null ? mediaOf(clip) : null;
     const nullSide = Math.round(Math.min(sequence.width, sequence.height) * NULL_SIZE);
+    const local = now - clip.timeline_start;
+    // Forme (0.6) : sa boîte à l'instant (une taille animée suit l'image), calculée ici.
     const info = isNull
       ? { width: nullSide, height: nullSide }
       : mediaId
         ? media.find((m) => m.id === mediaId)?.info
-        : graphics.get(clip.id);
+        : clip.source.type === "group"
+          ? layout.groups.get(clip.id)
+          : clip.source.type === "shape"
+            ? shapeBounds(clip.source, local)
+            : graphics.get(clip.id);
     if (!info || info.width === 0 || info.height === 0) continue;
-    const local = now - clip.timeline_start;
     if (!isNull && numberAt(clip.props.opacity, local) <= 0) continue;
-    const parent = parentFrameAt(sequence, clip, now);
-    const motion = motionAt(clip, local);
-    const { scale, rotation, position, anchor, scaleXy } = motion;
+    // Parents (places de l'autolayout comprises), puis caméra (0.6-C), comme `VideoLayer.parent`.
+    const parent = thenFrame(
+      parentFrameAt(sequence, clip, now, layout.offsets),
+      cameraFrame(camera, trackIndex, clip),
+    );
+    const own = motionAt(clip, local);
+    // Comportements (0.6) ajoutés au transform propre, avant les parents (`layer_for`).
+    const extra = behaviorMotionAt(clip, local);
+    const { anchor, scaleXy } = own;
+    const scale = own.scale * extra.scale;
+    const rotation = own.rotation + extra.rotation;
+    // Place donnée par l'autolayout (0.6-G), sous les keyframes de l'enfant (`layer_for`).
+    const slot = layout.offsets.get(clip.id) ?? { x: 0, y: 0 };
+    const position = {
+      x: slot.x + own.position.x + extra.dx,
+      y: slot.y + own.position.y + extra.dy,
+    };
     const fit = mediaId ? Math.min(sequence.width / info.width, sequence.height / info.height) : 1;
     const k = fit * scale;
     const sin = Math.sin((rotation * Math.PI) / 180);
@@ -206,3 +232,11 @@ export function layerAt(layers: Layer[], x: number, y: number): Layer | null {
     }) ?? null
   );
 }
+
+/** Autolayout (0.6-G) vu par le viewer : places des enfants et boîtes des groupes (IPC `layout_boxes`). */
+export type LayoutView = {
+  offsets: ReadonlyMap<string, { x: number; y: number }>;
+  groups: ReadonlyMap<string, { width: number; height: number }>;
+};
+
+export const NO_LAYOUT: LayoutView = { offsets: new Map(), groups: new Map() };

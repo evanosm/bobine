@@ -41,6 +41,8 @@ mod plugin_frames;
 mod project;
 mod quit;
 mod recovery;
+mod svg_import;
+mod svg_layers;
 mod telemetry;
 mod timeline;
 mod ui_config;
@@ -122,6 +124,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             crash::get_crash_notice,
             crash::resolve_crash,
             graphics_layers::measure_graphics,
+            graphics_layers::layout_boxes,
+            svg_import::decompose_svg_clip,
             graphics_layers::preview_text_animation,
             graphics_layers::list_fonts,
             ai_tasks::search_transcripts,

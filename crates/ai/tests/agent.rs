@@ -338,6 +338,70 @@ fn invalid_proposal_error_is_sent_back_and_the_fix_is_accepted() {
     assert!(result["content"].as_str().unwrap().contains("rejected"));
 }
 
+/// Même demande que `run`, autocritique activée.
+fn run_reviewed(transport: &Recorded) -> agent::AgentOutcome {
+    let host = Host { project: project() };
+    let request = AgentRequest {
+        self_review: true,
+        ..request("Mets la musique à −18 dB")
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        &host,
+        transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn self_review_sends_the_result_back_and_keeps_the_proposal_with_the_final_message() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_text("La musique est à −18 dB."),
+    ]);
+    let outcome = run_reviewed(&transport);
+    assert_eq!(outcome.message, "La musique est à −18 dB.");
+    assert!(outcome.proposal.is_some());
+    let requests = transport.requests.borrow();
+    assert_eq!(requests.len(), 2);
+    let result = requests[1].body["messages"][2]["content"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(result.contains("SELF-REVIEW"), "{result}");
+    assert!(result.contains("NOT shown to the user yet"));
+}
+
+#[test]
+fn self_review_accepts_one_corrected_proposal_in_place_of_the_first() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-12.0)),
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let outcome = run_reviewed(&transport);
+    let commands = serde_json::to_value(&outcome.proposal.unwrap().transaction.commands).unwrap();
+    assert_eq!(commands[0]["value"], -18.0, "{commands}");
+    assert_eq!(transport.requests.borrow().len(), 2);
+}
+
+#[test]
+fn a_failed_correction_keeps_the_reviewed_proposal() {
+    let wrong = json!({"label": "x", "commands": []});
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t2", "propose_transaction", wrong.clone()),
+        anthropic_tool("t3", "propose_transaction", wrong.clone()),
+        anthropic_tool("t4", "propose_transaction", wrong),
+    ]);
+    let outcome = run_reviewed(&transport);
+    assert!(outcome.proposal.is_some());
+    assert_eq!(outcome.failed_attempts, 3);
+}
+
 #[test]
 fn agent_gives_up_after_three_invalid_proposals() {
     let wrong = json!({"label": "x", "commands": []});
@@ -375,6 +439,27 @@ fn agent_cannot_import_fonts() {
     });
     assert!(agent::validate_proposal(&project(), &fonts).is_err());
     assert!(!agent::proposal_schema().to_string().contains("ImportFonts"));
+}
+
+#[test]
+fn agent_cannot_mark_a_media_as_vector_but_can_use_the_0_6_commands() {
+    let vector = json!({
+        "label": "x",
+        "commands": [{"type": "SetMediaVector", "media": "m", "vector":
+            {"nodes": 1, "group_depth": 1, "layers": 1}}]
+    });
+    assert!(agent::validate_proposal(&project(), &vector).is_err());
+    let schema = agent::proposal_schema().to_string();
+    assert!(!schema.contains("SetMediaVector"));
+    for name in [
+        "AddShape",
+        "AddCamera",
+        "AddBehavior",
+        "AddAdjustmentLayer",
+        "AddTrackEffect",
+    ] {
+        assert!(schema.contains(name), "{name} is offered to the assistant");
+    }
 }
 
 #[test]
@@ -1419,6 +1504,115 @@ fn a_cut_list_range_outside_its_clip_is_sent_back_with_the_clip_frames() {
 }
 
 #[test]
+fn a_cut_edge_inside_a_word_moves_to_the_nearest_edge_of_that_word() {
+    // « bonjour » de 2,0 à 2,6 s (images 50 à 65) ; Bob coupe à partir de l'image 52.
+    let word = editor_ai::transcript::Word {
+        text: "bonjour".into(),
+        start: 2.0,
+        end: 2.6,
+        probability: 1.0,
+    };
+    let (valid, text) = agent::propose_cuts_on_words(
+        &cut_project(),
+        &json!({"label": "x", "clips": [{"clip": "g", "remove": [[52, 100]]}]}),
+        "ai-1",
+        &|media| (media == "game").then(|| vec![word.clone()]),
+    )
+    .unwrap();
+    let cut = serde_json::to_value(&valid.transaction.commands[0]).unwrap();
+    assert_eq!(
+        (cut["start"].as_i64(), cut["end"].as_i64()),
+        (Some(frames(50)), Some(frames(100)))
+    );
+    assert!(text.ends_with("1 cut edge(s) fell inside a word and were moved to its nearest edge."));
+}
+
+/// « Les puces coûtent cher. » de 1,0 à 2,9 s dans le média `game`, puis « Et ensuite ».
+fn game_words(media: &str) -> Option<Vec<editor_ai::transcript::Word>> {
+    let w = |text: &str, start: f64| editor_ai::transcript::Word {
+        text: text.into(),
+        start,
+        end: start + 0.4,
+        probability: 1.0,
+    };
+    (media == "game").then(|| {
+        vec![
+            w("Les", 1.0),
+            w("puces", 1.5),
+            w("coûtent", 2.0),
+            w("cher.", 2.5),
+            w("Et", 6.0),
+            w("ensuite", 6.5),
+        ]
+    })
+}
+
+#[test]
+fn captions_show_the_spoken_words_from_the_first_word_to_the_last() {
+    let (valid, _) = agent::propose_captions(
+        &cut_project(),
+        &json!({"label": "Sous-titres"}),
+        "ai-1",
+        &game_words,
+    )
+    .unwrap();
+    let commands = serde_json::to_value(&valid.transaction.commands).unwrap();
+    assert_eq!(commands[0]["type"], "AddTrack");
+    let first = &commands[1];
+    assert_eq!(first["text"], "Les puces coûtent cher.");
+    // 1,0 s à 2,9 s à 25 im./s : images 25 à 73 (72,5 arrondi).
+    assert_eq!(first["at"], frames(25));
+    assert_eq!(first["duration"], frames(48));
+    assert_eq!(commands[2]["text"], "Et ensuite");
+}
+
+#[test]
+fn captions_asked_with_cuts_follow_what_remains() {
+    let (valid, text) = agent::propose_cuts_on_words(
+        &cut_project(),
+        &json!({"label": "x", "captions": true,
+            "clips": [{"clip": "g", "remove": [[0, 25]]}, {"clip": "fc", "remove": [[0, 25]]}]}),
+        "ai-1",
+        &game_words,
+    )
+    .unwrap();
+    assert!(text.contains("2 caption(s) added"), "{text}");
+    let commands = serde_json::to_value(&valid.transaction.commands).unwrap();
+    let caption = commands
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["type"] == "AddTextClip")
+        .unwrap();
+    // La première seconde est coupée : la phrase commence maintenant à 0.
+    assert_eq!(caption["at"], 0);
+}
+
+#[test]
+fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
+    // Bob vise « puces coûtent » (images 40 à 55) ; la phrase entière fait 0,9 à 3,05 s.
+    let project = cut_project();
+    let (valid, text) = agent::propose_assembly(
+        &project,
+        &json!({"label": "Teaser", "media": "game", "passages": [[40, 55]], "place": "start"}),
+        "ai-1",
+        &game_words,
+    )
+    .unwrap();
+    assert!(text.contains("«Les puces coûtent cher.»"), "{text}");
+    let add = serde_json::to_value(&valid.transaction.commands[0]).unwrap();
+    assert_eq!(
+        (&add["at"], &add["source_in"], &add["mode"]),
+        (&json!(0), &json!(635_040_000), &json!("insert"))
+    );
+    // La vidéo reste entière, après le passage (54 images).
+    let after = apply_transaction(&project, &valid.transaction)
+        .unwrap()
+        .project;
+    assert_eq!(after.active().unwrap().duration().0, frames(250 + 54));
+}
+
+#[test]
 fn a_cut_list_can_end_with_other_commands_on_the_shortened_timeline() {
     let (valid, _) = agent::propose_cuts(
         &cut_project(),
@@ -1581,4 +1775,101 @@ fn mcp_clients_can_still_read_the_full_command_schema() {
     let schema: Value = serde_json::from_str(text).unwrap();
     assert_eq!(&schema, agent::proposal_schema());
     assert!(text.contains("RippleDeleteRange"));
+}
+
+/// Hôte d'un podcast de 20 min : une phrase toutes les 10 s, et un sommaire.
+struct LongHost {
+    project: Project,
+}
+
+impl AgentHost for LongHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, media: &str) -> Option<Transcript> {
+        (media == "music").then(|| Transcript {
+            language: "fr".into(),
+            model: "test".into(),
+            segments: (0..120)
+                .map(|i| editor_ai::transcript::Segment {
+                    text: format!("Phrase {i}."),
+                    start: f64::from(i) * 10.0,
+                    end: f64::from(i) * 10.0 + 8.0,
+                    words: vec![],
+                })
+                .collect(),
+        })
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+    /// Une parole régulière à -20 dB et un pic à -15 dB à 655 s (un rire).
+    fn signals(&self, media: &str) -> Option<editor_ai::signals::Signals> {
+        (media == "music").then(|| {
+            let mut loudness = vec![-20.0; 1200];
+            loudness[655] = -15.0;
+            editor_ai::signals::Signals {
+                duration: 1200.0,
+                loudness,
+                ..Default::default()
+            }
+        })
+    }
+    fn outline(&self, media: &str) -> Option<editor_ai::outline::Outline> {
+        (media == "music").then(|| {
+            editor_ai::outline::parse(
+                "{\"summary\": \"Un podcast.\", \"parts\": [{\"start\": 0, \"end\": 1200, \
+                \"title\": \"Tout\"}], \"moments\": [{\"start\": 650, \"end\": 660, \"kind\": \"funny\", \"text\": \"token bio\"}, {\"start\": 900, \"end\": 905, \"kind\": \"funny\", \"text\": \"ascenseur\"}], \"names\": []}",
+            )
+            .unwrap()
+        })
+    }
+}
+
+#[test]
+fn a_long_transcript_is_refused_whole_and_points_to_the_outline() {
+    let host = LongHost { project: project() };
+    let error = agent::run_tool(&host, "get_transcript", &json!({"media": "music"})).unwrap_err();
+    assert!(error.contains("get_outline"), "{error}");
+}
+
+#[test]
+fn a_transcript_range_returns_only_its_sentences() {
+    let host = LongHost { project: project() };
+    // Images du média à 30 i/s (cadence de la séquence de test) : 60 s à 90 s.
+    let input = json!({"media": "music", "start_f": 1800, "end_f": 2700});
+    let text = agent::run_tool(&host, "get_transcript", &input)
+        .unwrap()
+        .text;
+    assert!(
+        text.contains("Phrase 6.") && text.contains("Phrase 8."),
+        "{text}"
+    );
+    assert!(
+        !text.contains("Phrase 5.") && !text.contains("Phrase 9."),
+        "{text}"
+    );
+    let too_long = json!({"media": "music", "start_f": 0, "end_f": 30 * 400});
+    assert!(agent::run_tool(&host, "get_transcript", &too_long).is_err());
+}
+
+#[test]
+fn the_outline_tool_gives_the_summary_and_parts() {
+    let host = LongHost { project: project() };
+    let text = agent::run_tool(&host, "get_outline", &json!({"media": "music"}))
+        .unwrap()
+        .text;
+    // Le pic sonore marque le moment qui le contient, pas l'autre.
+    assert!(text.contains("token bio [loud +5 dB here"), "{text}");
+    assert!(text.contains("ascenseur\\n"), "{text}");
+    assert!(
+        text.contains("Un podcast.") && text.contains("Tout"),
+        "{text}"
+    );
 }

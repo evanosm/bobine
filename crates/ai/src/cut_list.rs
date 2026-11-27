@@ -10,9 +10,11 @@
 use crate::llm::ToolDef;
 use crate::look::{parse_timecode, timecode};
 use crate::silences::linked_tracks;
+use crate::transcript::Word;
 use editor_core::command::{Command, RippleDeleteRange};
 use editor_core::ids::TrackId;
 use editor_core::model::{Clip, Sequence};
+use editor_core::time::FLICKS_PER_SECOND;
 use editor_core::{Flicks, Rational};
 use serde_json::{Value, json};
 
@@ -29,17 +31,15 @@ pub fn tool_definition() -> ToolDef {
     });
     ToolDef {
         name: CUT_LIST.into(),
-        description: "Propose an edit made of cuts, the cheap way: for each clip, the ranges to \
-            `keep` OR to `remove`, in sequence frames. Bobine builds the exact transaction \
-            (ripple cuts, linked clips cut together, end to start) and shows it to the user like \
-            `propose_transaction`. List every clip that must be cut the same way (gameplay AND \
-            facecam). `commands` (optional) are applied after the cuts, on the shortened \
-            timeline."
+        description: "An edit made of cuts, the cheap way: per clip, the ranges to `keep` OR \
+            `remove`, in sequence frames. Bobine builds the exact ripple cuts (linked clips cut \
+            together) and shows them like `propose_transaction`. List every clip cut the same way \
+            (gameplay AND facecam). `commands` run after the cuts, on the shortened timeline."
             .into(),
         input_schema: json!({
             "type": "object",
             "properties": {
-                "label": {"type": "string", "description": "Short, in the user's language."},
+                "label": {"type": "string"},
                 "clips": {
                     "type": "array",
                     "items": {
@@ -53,7 +53,9 @@ pub fn tool_definition() -> ToolDef {
                     }
                 },
                 "commands": {"type": "array", "items": {"type": "object"},
-                    "description": "Extra commands, same format as in propose_transaction."}
+                    "description": "Extra commands, same format as in propose_transaction."},
+                "captions": {"type": "boolean",
+                    "description": "Also add captions on the spoken words of what remains (after the cuts and `commands`)."}
             },
             "required": ["label", "clips"]
         }),
@@ -158,13 +160,43 @@ fn removed_ranges(clip: &Clip, entry: &Value, fps: Rational) -> Result<Vec<(i64,
     Ok(cuts)
 }
 
+/// Tolérance d'un bord de coupe dans un mot, en secondes (imprécision de Whisper, comme
+/// `review`).
+const WORD_MARGIN: f64 = 0.04;
+
+/// Recale un bord de coupe (image de la séquence) qui tombe DANS un mot du média du clip sur le
+/// bord de ce mot le plus proche : une coupe ne mange jamais la moitié d'un mot, quelle que soit
+/// l'image donnée par Bob. `words` : mots du média (secondes), triés.
+fn snap_to_words(clip: &Clip, frame: i64, words: &[Word], fps: Rational) -> i64 {
+    if clip.props.reversed || words.is_empty() {
+        return frame;
+    }
+    let seconds = |t: Flicks| t.0 as f64 / FLICKS_PER_SECOND as f64;
+    let at = seconds(clip.source_time_at(Flicks::from_frame(frame, fps) - clip.timeline_start));
+    let Some(word) = words
+        .iter()
+        .find(|w| w.start + WORD_MARGIN < at && at < w.end - WORD_MARGIN)
+    else {
+        return frame;
+    };
+    let edge = if at - word.start < word.end - at {
+        word.start
+    } else {
+        word.end
+    };
+    let source = Flicks((edge * FLICKS_PER_SECOND as f64).round() as i64);
+    (clip.timeline_start + clip.local_at_source(source)).to_frame_nearest(fps)
+}
+
 /// Le libellé et les commandes de la transaction (coupes, puis `commands` tels quels, encore
-/// à décoder). `Err` : message pour le modèle.
+/// à décoder), et le nombre de bords de coupe sortis d'un mot. `words` : mots du média d'un
+/// clip, s'il est transcrit. `Err` : message pour le modèle.
 pub fn build(
     sequence: &Sequence,
     input: &Value,
     id_prefix: &str,
-) -> Result<(String, Vec<Value>), String> {
+    words: &dyn Fn(&str) -> Option<Vec<Word>>,
+) -> Result<(String, Vec<Value>, usize), String> {
     let fps = sequence.fps;
     let label = input
         .get("label")
@@ -178,6 +210,7 @@ pub fn build(
         .ok_or("missing non-empty array `clips`")?;
     // Une coupe = une plage d'images et les pistes qu'elle touche.
     let mut cuts: Vec<((i64, i64), Vec<TrackId>)> = Vec::new();
+    let mut moved = 0;
     for entry in entries {
         let id = entry
             .get("clip")
@@ -190,7 +223,22 @@ pub fn build(
             .find(|c| c.id.0 == id)
             .ok_or_else(|| format!("unknown clip `{id}` in the active sequence"))?;
         let tracks = linked_tracks(sequence, clip);
-        for range in removed_ranges(clip, entry, fps)? {
+        let (first, last) = clip_frames(clip, fps);
+        let clip_words = clip.media().and_then(|m| words(&m.0)).unwrap_or_default();
+        for (start, end) in removed_ranges(clip, entry, fps)? {
+            // Les bords du clip restent où ils sont ; les autres sortent du mot qu'ils coupent.
+            let snap = |f: i64| {
+                if f == first || f == last {
+                    f
+                } else {
+                    snap_to_words(clip, f, &clip_words, fps)
+                }
+            };
+            let range = (snap(start), snap(end));
+            moved += usize::from(range.0 != start) + usize::from(range.1 != end);
+            if range.1 <= range.0 {
+                continue;
+            }
             // Même plage déjà coupée ailleurs (clip lié, ou autre clip aux mêmes images) : une
             // seule commande sur toutes les pistes.
             match cuts.iter_mut().find(|(r, _)| *r == range) {
@@ -223,7 +271,7 @@ pub fn build(
     if let Some(extra) = input.get("commands").and_then(Value::as_array) {
         commands.extend(extra.iter().cloned());
     }
-    Ok((label, commands))
+    Ok((label, commands, moved))
 }
 
 /// Ce que Bob lit après une `cut_list` valide : combien d'images sont retirées.

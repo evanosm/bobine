@@ -20,7 +20,7 @@ use crate::video_pool::{ClipFrame, VideoPool};
 use crate::viewer_webview::{Frames, WebviewStats};
 use editor_audio::{AudioClock, AudioOutput};
 use editor_core::Flicks;
-use editor_core::playback::video_layers_at;
+use editor_core::playback::video_layers_measured;
 use editor_media::PixelLayout;
 use editor_render::{
     LayerDraw, LayerLook, Placement, SurfaceMaker, Viewer, ViewerSurface, ViewportRect, YuvFrame,
@@ -641,7 +641,7 @@ impl RenderLoop {
             stats,
             timeline: None,
             pool,
-            graphics: GraphicLayers::new(),
+            graphics: GraphicLayers::live(),
             clock,
             audio_watch: AudioWatch::new(Instant::now()),
             dirty: true,
@@ -965,6 +965,7 @@ impl RenderLoop {
     fn set_timeline(&mut self, timeline: Arc<Timeline>) {
         let seq = &timeline.sequence;
         self.viewer.set_canvas(seq.width, seq.height);
+        self.graphics.preload_vectors(&timeline);
         self.send_to_mixer(MixMessage::Timeline(Arc::clone(&timeline)));
         // Les décodeurs des clips modifiés sont relancés au prochain `advance` (via `sync`).
         self.timeline = Some(timeline);
@@ -1044,7 +1045,12 @@ impl RenderLoop {
             let _span = tracing::trace_span!("player.sync").entered();
             self.pool.sync(&timeline, now);
         }
-        let layers = video_layers_at(&timeline.sequence, now);
+        // Autolayout (0.6-G) : textes mesurés par le moteur du lecteur, comme à l'export.
+        let layers = video_layers_measured(
+            &timeline.sequence,
+            now,
+            &mut self.graphics.measure(&timeline),
+        );
         // Calques dessinés (texte) : gardés tant qu'ils sont à l'image.
         self.graphics
             .retain(|key| layers.iter().any(|l| l.clip.0 == key));
@@ -1059,7 +1065,11 @@ impl RenderLoop {
         self.waiting = false;
         let mut graphics_time = Duration::ZERO;
         for layer in &layers {
-            if GraphicLayers::handles(layer) {
+            if layer.is_adjustment() {
+                draws.push(adjustment_draw(layer));
+                continue;
+            }
+            if GraphicLayers::handles(layer, &timeline) {
                 let started = Instant::now();
                 let mut sink = ViewerUpload {
                     viewer: &mut self.viewer,
@@ -1108,6 +1118,21 @@ impl RenderLoop {
                 draws.push(layer_draw(layer, size));
             }
         }
+        // Masques (0.6) : le même code qu'à l'export.
+        {
+            let mut sink = ViewerUpload {
+                viewer: &mut self.viewer,
+                uploaded: false,
+            };
+            let canvas = (timeline.sequence.width, timeline.sequence.height);
+            self.graphics
+                .prepare_masks(&layers, &mut draws, canvas, &mut sink);
+            if sink.uploaded {
+                self.dirty = true;
+            }
+        }
+        // Image de SVG demandée au fil des SVG (0.6) : on repasse dans quelques ms pour la montrer.
+        self.waiting |= self.graphics.pending();
 
         let mut stats = lock(&self.stats);
         if !self.waiting
@@ -1291,6 +1316,24 @@ impl Upload for ViewerUpload<'_> {
     fn has(&self, key: &str) -> bool {
         self.viewer.has_layer(key)
     }
+
+    fn mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+        self.viewer.upload_mask(key, width, height, alpha);
+        self.uploaded = true;
+    }
+
+    fn has_mask(&self, key: &str) -> bool {
+        self.viewer.has_mask(key)
+    }
+}
+
+/// Calque d'effets (0.6-F) à composer : aucune image, sa pile travaille ce qui est dessous. Même
+/// conversion au viewer et à l'export.
+pub fn adjustment_draw(layer: &editor_core::playback::VideoLayer) -> LayerDraw {
+    LayerDraw {
+        adjustment: true,
+        ..layer_draw(layer, LayerSize::Pixels([1.0, 1.0]))
+    }
 }
 
 /// Calque à composer : même calcul au viewer et à l'export (`export.rs` l'appelle aussi).
@@ -1320,6 +1363,9 @@ pub fn layer_draw(layer: &editor_core::playback::VideoLayer, size: LayerSize) ->
         look: layer_look(layer),
         blur: layer.blur,
         effects: layer.effects.iter().map(effect_draw).collect(),
+        adjustment: false,
+        // Posé par `GraphicLayers::prepare_masks` une fois l'image des masques envoyée.
+        mask: false,
     }
 }
 
@@ -1368,6 +1414,10 @@ fn layer_look(layer: &editor_core::playback::VideoLayer) -> LayerLook {
         crop: [crop.left, crop.top, crop.right, crop.bottom],
         corner_radius: crop.radius,
         tint: layer.tint,
+        clip_box: layer.clip_box.map(|c| editor_render::ClipBox {
+            half: [c.half.x, c.half.y],
+            radius: c.radius,
+        }),
     }
 }
 
@@ -1385,7 +1435,10 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../core/tests/fixtures/projet-v4-complet.json");
         let project = editor_core::persist::load_project(&path).unwrap();
-        let layers = video_layers_at(project.active().unwrap(), Flicks::from_seconds(5));
+        let layers = editor_core::playback::video_layers_at(
+            project.active().unwrap(),
+            Flicks::from_seconds(5),
+        );
         let c2 = layers.iter().find(|l| l.clip.0 == "c2").unwrap();
         let draw = layer_draw(c2, LayerSize::Source(1920, 1080));
         assert_eq!(draw.placement.anchor, [120.0, -80.0]);
@@ -1439,7 +1492,10 @@ mod tests {
                 commands,
             })
             .unwrap();
-        let layers = video_layers_at(editor.project().active().unwrap(), Flicks::from_seconds(1));
+        let layers = editor_core::playback::video_layers_at(
+            editor.project().active().unwrap(),
+            Flicks::from_seconds(1),
+        );
         // Le nul n'est pas dessiné ; le titre porte son repère.
         assert_eq!(layers.len(), 1);
         let draw = layer_draw(&layers[0], LayerSize::Pixels([200.0, 100.0]));

@@ -70,7 +70,7 @@ function RecoveryCard({ entry, date }: { entry: RecoveryEntry; date: string }) {
     remove();
   };
   return (
-    <div className="flex items-center gap-3 rounded-(--radius-panel) bg-surface-raised p-3 shadow-[var(--shadow-control)]">
+    <div className="flex items-center gap-3 rounded-xl bg-surface-raised p-3 shadow-[var(--shadow-control)]">
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-solid text-accent-fg">
         <ClockIcon size={16} aria-hidden />
       </span>
@@ -116,7 +116,7 @@ export function CrashNotice() {
   return (
     <section
       aria-label={t("home.crashTitle")}
-      className="flex items-center gap-3 rounded-(--radius-panel) bg-surface-raised p-3 shadow-[var(--shadow-control)]"
+      className="flex items-center gap-3 rounded-xl bg-surface-raised p-3 shadow-[var(--shadow-control)]"
     >
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="text-sm font-semibold text-fg">{t("home.crashTitle")}</span>

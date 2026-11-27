@@ -301,6 +301,17 @@ impl Renderer {
         self.measure_text_with(text, style, AnimatorExtent::default(), None)
     }
 
+    /// Ligne de base de la PREMIÈRE ligne (ascendante de la police, Parley), depuis le milieu du
+    /// bloc que mesure `measure_text`, en pixels à l'échelle 1, positive vers le bas. Sert à
+    /// l'alignement « ligne de base » de l'autolayout (0.6-G).
+    pub fn measure_baseline(&mut self, text: &str, style: &TextStyle) -> f32 {
+        let shown = displayed_text(text, style);
+        let prepared = self.prepare(&shown, style, 1.0, false);
+        let canvas = canvas(&prepared, style, &AnimatorExtent::default(), None, 1.0);
+        let top = canvas.origin.translation().y as f32;
+        top + prepared.first_baseline - f32::from(canvas.height) / 2.0
+    }
+
     /// Taille du calque d'un texte avec ses animateurs (marge fixe) et son tracé : c'est
     /// exactement la taille de l'image que dessine `render_text`.
     pub fn measure_text_with(

@@ -121,6 +121,24 @@ describe("parenté (0.5)", () => {
     expect(world(5).y).toBeCloseTo(100, 3);
   });
 
+  it("un parent qui tourne par comportement fait tourner ses enfants, comme le rendu (0.6-B)", () => {
+    const sequence = scene();
+    const nul = at(sequence, "n");
+    nul.props.transform.position = { type: "static", value: { x: 0, y: 0 } };
+    nul.props.transform.rotation = { type: "static", value: 0 };
+    nul.props.behaviors = [
+      {
+        id: "b2",
+        kind: "spin",
+        enabled: true,
+        seed: 0,
+        params: { speed: { type: "static", value: 90 } },
+      },
+    ];
+    // Même valeur que `crates/core/tests/shapes_playback.rs` : 90 °/s pendant 3 s.
+    expect(parentFrameAt(sequence, at(sequence, "title"), 3 * S).rotation).toBeCloseTo(270, 3);
+  });
+
   it("un déplacement à l'écran est ramené dans le repère du parent", () => {
     const frame = { offset: { x: 50, y: 0 }, scale: 2, rotation: 90 };
     const back = turnBack(frame, { x: 0, y: 20 });

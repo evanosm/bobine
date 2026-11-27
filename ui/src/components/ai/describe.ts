@@ -21,6 +21,11 @@ export function describeCommands(
   const tracks = new Map(sequence?.tracks.map((t) => [t.id, t.name]) ?? []);
 
   const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  /** Début d'un texte, sur une ligne. */
+  const text = (s: string) => {
+    const flat = s.trim().replace(/\s+/g, " ");
+    return `« ${flat.length > 24 ? `${flat.slice(0, 24)}…` : flat} »`;
+  };
   /** Nom lisible d'un clip : le fichier source, le début d'un texte, sinon « un clip » (jamais
    * un identifiant, qui ne parle à personne). */
   const clip = (id: string) => {
@@ -28,10 +33,7 @@ export function describeCommands(
     const mediaId = found ? mediaOf(found) : null;
     const asset = mediaId ? media.get(mediaId) : undefined;
     if (asset) return fileName(asset.path);
-    if (found?.source.type === "text" && found.source.text.trim()) {
-      const text = found.source.text.trim().replace(/\s+/g, " ");
-      return `« ${text.length > 24 ? `${text.slice(0, 24)}…` : text} »`;
-    }
+    if (found?.source.type === "text" && found.source.text.trim()) return text(found.source.text);
     return tk("agentSummary.aClip");
   };
   const clipList = (ids: string[]) =>
@@ -257,11 +259,73 @@ export function describeCommands(
         });
       case "ReverseKeyframes":
         return tk("agentSummary.ReverseKeyframes", { count: c.keys.length });
+      case "StaggerKeyframes":
+        return tk("agentSummary.StaggerKeyframes", { count: c.clips.length, delta: time(c.step) });
       case "ClearAnimation":
         return tk(c.prop ? "agentSummary.ClearAnimation" : "agentSummary.ClearAllAnimation", {
           clip: clip(c.clip),
           prop: c.prop ? prop(c.prop) : "",
         });
+      // Motion design (0.6) : ce que posent `apply_preset` et le skill motion design.
+      case "AddTextClip":
+        return tk("agentSummary.AddTextClip", { text: text(c.text), at: time(c.at) });
+      case "SetTextStyle":
+        return tk("agentSummary.SetTextStyle", { clips: clipList(c.clips) });
+      case "AddShape":
+        return tk("agentSummary.AddShape", { at: time(c.at) });
+      case "SetShape":
+      case "SetShapePath":
+        return tk("agentSummary.SetShape");
+      case "AddBehavior":
+        return tk("agentSummary.AddBehavior", {
+          kind: tk(`behaviors.kinds.${c.kind}`),
+          clips: clipList(c.clips),
+        });
+      case "SetBehavior":
+        return tk("agentSummary.SetBehavior", { clips: clipList(c.clips) });
+      case "RemoveBehavior":
+        return tk("agentSummary.RemoveBehavior", { clips: clipList(c.clips) });
+      case "AddNull":
+        return tk("agentSummary.AddNull", { at: time(c.at) });
+      case "SetParent":
+        return tk("agentSummary.SetParent", {
+          clips: clipList(c.clips),
+          parent: clip(c.parent),
+        });
+      case "ClearParent":
+        return tk("agentSummary.ClearParent", { clips: clipList(c.clips) });
+      case "AddCamera":
+        return tk("agentSummary.AddCamera", { at: time(c.at) });
+      case "SetCameraLink":
+        return tk(
+          c.screen_fixed ? "agentSummary.SetCameraLinkFixed" : "agentSummary.SetCameraLink",
+          { clips: clipList(c.clips) },
+        );
+      case "AddAdjustmentLayer":
+        return tk("agentSummary.AddAdjustmentLayer", { at: time(c.at) });
+      case "AddTrackEffect":
+        return tk("agentSummary.AddTrackEffect", {
+          kind: tk(`effects.kinds.${c.kind}`),
+          track: trackList([c.track]),
+        });
+      case "SetTrackEffect":
+      case "MoveTrackEffect":
+        return tk("agentSummary.SetTrackEffect", { track: trackList([c.track]) });
+      case "RemoveTrackEffect":
+        return tk("agentSummary.RemoveTrackEffect", { track: trackList([c.track]) });
+      case "AddGroup":
+        return tk(c.layout ? "agentSummary.AddLayoutGroup" : "agentSummary.AddGroup", {
+          clips: clipList(c.clips),
+        });
+      case "SetAutoLayout":
+        return tk(c.layout ? "agentSummary.SetAutoLayout" : "agentSummary.ClearAutoLayout");
+      case "SetGroupBackground":
+        return tk("agentSummary.SetGroupBackground");
+      case "SetLayoutItem":
+      case "ReorderLayoutItem":
+        return tk("agentSummary.SetLayoutItem", { clip: clip(c.clip) });
+      case "Ungroup":
+        return tk("agentSummary.Ungroup");
       default:
         return tk("agentSummary.other", { type: c.type });
     }

@@ -54,6 +54,8 @@ export function translateMediaError(error: unknown): string {
   if (e.code === "unsupported_codec") {
     return i18n.t("errors.media.unsupported_codec", { codec: e.codec });
   }
+  // SVG refusé (0.6-D) : une phrase qui dit pourquoi et quoi faire.
+  if (e.code === "svg_refused") return tk(`errors.media.svg_refused.${e.reason}`);
   return tk(`errors.media.${e.code}`);
 }
 

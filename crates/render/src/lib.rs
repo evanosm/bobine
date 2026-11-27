@@ -11,7 +11,7 @@ mod offscreen;
 mod viewer;
 
 pub use compositor::{
-    Compositor, Frame, LayerDraw, LayerLook, Matrix, TransferFn, YuvColor, YuvFrame,
+    ClipBox, Compositor, Frame, LayerDraw, LayerLook, Matrix, TransferFn, YuvColor, YuvFrame,
 };
 pub use effects::{ColorValues, EffectDraw};
 pub use gpu::RenderError;

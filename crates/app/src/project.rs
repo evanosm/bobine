@@ -167,6 +167,10 @@ fn change_and_publish<R, E>(
 /// Applique une transaction et propage le changement (lecteur, UI, tâches de fond).
 /// Utilisé par l'IPC `dispatch` et par les raccourcis côté Rust (ouverture, bench).
 pub fn apply(app: &AppHandle, transaction: &Transaction) -> Result<DispatchResult, CommandError> {
+    // Grouper, dégrouper (0.6-G) : les tailles des textes, mesurées ici, entrent dans la
+    // transaction (le core ne lit aucune police).
+    let filled = crate::graphics_layers::with_text_sizes(app, transaction);
+    let transaction = filled.as_ref().unwrap_or(transaction);
     let (project, effects) = change_and_publish(
         &PUBLISH_ORDER,
         &app.state::<ProjectState>().0,
@@ -394,21 +398,38 @@ fn run_effects(app: &AppHandle, project: &Project, effects: &[SideEffect]) {
                     continue;
                 }
                 let (app, media, path) = (app.clone(), media.clone(), path.clone());
-                std::thread::spawn(move || match editor_media::probe(path.as_ref()) {
-                    Ok(info) => {
-                        let tx = Transaction {
-                            label: "Analyse du média".into(),
-                            origin: Origin::User,
-                            commands: vec![Command::SetMediaInfo(SetMediaInfo {
-                                media,
+                std::thread::spawn(move || {
+                    // SVG (0.6-D) : son descriptif part avec son sondage.
+                    let path = std::path::Path::new(&path);
+                    let probed = if editor_media::is_svg(path) {
+                        editor_media::probe_svg(path).map(|(info, vector)| (info, Some(vector)))
+                    } else {
+                        editor_media::probe(path).map(|info| (info, None))
+                    };
+                    match probed {
+                        Ok((info, vector)) => {
+                            let mut commands = vec![Command::SetMediaInfo(SetMediaInfo {
+                                media: media.clone(),
                                 info: info.to_media_info(),
-                            })],
-                        };
-                        if let Err(e) = apply(&app, &tx) {
-                            tracing::warn!(error = %e, "résultat du probe refusé");
+                            })];
+                            if let Some(vector) = vector {
+                                commands.push(Command::SetMediaVector(
+                                    editor_core::svg::SetMediaVector { media, vector },
+                                ));
+                            }
+                            let tx = Transaction {
+                                label: "Analyse du média".into(),
+                                origin: Origin::User,
+                                commands,
+                            };
+                            if let Err(e) = apply(&app, &tx) {
+                                tracing::warn!(error = %e, "résultat du probe refusé");
+                            }
+                        }
+                        Err(e) => {
+                            tracing::warn!(error = %e, path = %path.display(), "probe impossible")
                         }
                     }
-                    Err(e) => tracing::warn!(error = %e, path, "probe impossible"),
                 });
             }
         }

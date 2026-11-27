@@ -23,6 +23,11 @@ struct Layer {
     // x, y = marge du quad autour du calque (fractions) : la texture aplatie d'un calque flouté
     // déborde du calque.
     quad: vec4<f32>,
+    // 0.6-G, rogner au cadre d'un groupe : point du calque → repère du parent (2 lignes d'une
+    // matrice 2×3, w de la 1re = 1 si actif, w de la 2e = rayon), puis demi-côtés de la zone.
+    clip_x: vec4<f32>,
+    clip_y: vec4<f32>,
+    clip_half: vec4<f32>,
 };
 
 @group(0) @binding(0) var tex_y: texture_2d<f32>;
@@ -30,6 +35,12 @@ struct Layer {
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> layer: Layer;
 @group(0) @binding(4) var tex_rgba: texture_2d<f32>;
+
+// Masques (0.6) : alpha du calque dans son repère (0 à 1 sur l'image entière), une texture
+// blanche 1 × 1 sans masque. Échantillonnée au niveau 0 (pas de dérivées : appel hors flux
+// uniforme possible).
+@group(1) @binding(0) var mask_tex: texture_2d<f32>;
+@group(1) @binding(1) var mask_samp: sampler;
 
 struct VsOut {
     @builtin(position) position: vec4<f32>,
@@ -96,12 +107,27 @@ fn crop_distance(local: vec2<f32>) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
 
+// Rogner au cadre (0.6-G) : part du pixel dans la zone du groupe (rectangle à coins arrondis du
+// repère du parent), 1 sans zone. Calculé sans branche (dérivées en flot uniforme).
+fn clip_coverage(local: vec2<f32>) -> f32 {
+    let p = vec3<f32>(local, 1.0);
+    let g = vec2<f32>(dot(layer.clip_x.xyz, p), dot(layer.clip_y.xyz, p));
+    let half = max(layer.clip_half.xy, vec2<f32>(0.0));
+    let radius = clamp(layer.clip_y.w, 0.0, min(half.x, half.y));
+    let q = abs(g) - half + vec2<f32>(radius);
+    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+    let aa = max(fwidth(d), 1e-4);
+    let inside = clamp(0.5 - d / aa, 0.0, 1.0);
+    return select(1.0, inside, layer.clip_x.w > 0.5);
+}
+
 // Couleur finale d'un calque (prémultipliée) : image recadrée, teinte.
 fn finish(image: vec4<f32>, local: vec2<f32>) -> vec4<f32> {
     let d = crop_distance(local);
     // Anticrénelage : une largeur de pixel à l'écran, mesurée sur la distance.
     let aa = max(fwidth(d), 1e-4);
-    let coverage = clamp(0.5 - d / aa, 0.0, 1.0);
+    let coverage = clamp(0.5 - d / aa, 0.0, 1.0) * clip_coverage(local)
+        * textureSampleLevel(mask_tex, mask_samp, local, 0.0).r;
     let color = image * coverage;
     // Fondu vers une couleur (transitions) : l'alpha ne change pas.
     let tinted = mix(color.rgb, layer.tint.rgb * color.a, layer.tint.a);

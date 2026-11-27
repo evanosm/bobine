@@ -25,7 +25,7 @@ import { AppMenu, useLayoutActions } from "./TopBarMenu";
 import { UndoControls } from "./UndoControls";
 import { ActionItem } from "./ui/ActionItem";
 import { Button, IconButton } from "./ui/Button";
-import { ChevronDownIcon, CloseIcon, DownloadIcon, SearchIcon, SparklesIcon } from "./ui/icons";
+import { BobIcon, ChevronDownIcon, CloseIcon, DownloadIcon, SearchIcon } from "./ui/icons";
 import {
   Menu,
   MenuContent,
@@ -57,16 +57,15 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region
-      className="relative grid h-(--spacing-topbar) shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 bg-bg px-(--spacing-gutter) pt-[calc(var(--spacing-gutter)/2)] mac:pl-20 win:pr-[146px]"
+      className="relative grid h-(--spacing-topbar) shrink-0 grid-cols-[1fr_auto] items-center gap-4 bg-bg px-3 mac:pl-20 win:pr-[146px]"
     >
       <div data-tauri-drag-region className="flex min-w-0 items-center gap-2">
         {!home && <ProjectMenu />}
         {IS_WINDOWS && <AppMenu home={home} />}
       </div>
 
-      <SearchField />
-
       <div data-tauri-drag-region className="flex min-w-0 items-center justify-end gap-2">
+        <SearchButton />
         <McpIndicator />
         {!home && <UndoControls />}
         {!home && <PluginTaskIndicator />}
@@ -114,23 +113,25 @@ function ProjectMenu() {
           className="flex min-w-0 items-center gap-3 rounded-lg py-1 pr-2.5 pl-1 text-left text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover data-[state=open]:bg-pressed"
         >
           <ProjectCover />
-          <span className="flex min-w-0 flex-col">
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-md font-semibold tracking-[-0.01em]">{fileName}</span>
-              {status?.dirty && (
-                <span
-                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-muted"
-                  role="img"
-                  aria-label={t("topbar.unsaved")}
-                />
-              )}
-              <ChevronDownIcon size={14} className="shrink-0 text-fg-muted" aria-hidden />
-            </span>
-            <ProjectMeta />
+          {/* Scène : le nom seul sur la ligne, la date et la durée passent dans le menu (plus de
+            légende grise sous le titre). */}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate text-base font-semibold tracking-[-0.01em]">{fileName}</span>
+            {status?.dirty && (
+              <span
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-muted"
+                role="img"
+                aria-label={t("topbar.unsaved")}
+              />
+            )}
+            <ChevronDownIcon size={14} className="shrink-0 text-fg-muted" aria-hidden />
           </span>
         </button>
       </MenuTrigger>
       <MenuContent>
+        <MenuLabel>
+          <ProjectMeta />
+        </MenuLabel>
         {status?.dirty && <MenuLabel>{t("topbar.unsaved")}</MenuLabel>}
         {status?.dirty && backupAt && (
           <MenuLabel>
@@ -166,22 +167,24 @@ function ProjectMenu() {
 }
 
 /**
- * Champ « Demander ou chercher » : ouvre la palette (⌘K), qui propose d'abord les actions,
- * puis « Demander à Bobine ».
+ * Recherche (⌘K) : un bouton rond à droite (Scène, 2026-11-27). Bob a sa propre pilule sous
+ * l'image ; la palette reste l'accélérateur des actions.
  */
-function SearchField() {
+function SearchButton() {
   const { t } = useTranslation();
   const combo = useStore(bindingsStore)["view.palette"]?.[0];
+  const label = combo
+    ? `${t("topbar.paletteTip")} (${formatCombo(combo)})`
+    : t("topbar.paletteTip");
   return (
     <Tooltip label={t("topbar.paletteTip")} actionId="view.palette">
       <button
         type="button"
+        aria-label={label}
         onClick={() => paletteOpen.set(true)}
-        className="flex h-10 w-[min(26rem,36vw)] items-center gap-2.5 rounded-lg bg-field pr-1.5 pl-3.5 text-sm text-fg-subtle shadow-[var(--shadow-inset)] transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-field-hover hover:text-fg-muted"
+        className="press flex h-8 w-8 items-center justify-center rounded-full bg-field text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-field-hover hover:text-fg"
       >
         <SearchIcon size={16} aria-hidden />
-        <span className="flex-1 truncate text-left">{t("topbar.palette")}</span>
-        {combo && <kbd className="kbd">{formatCombo(combo)}</kbd>}
       </button>
     </Tooltip>
   );
@@ -212,7 +215,7 @@ function McpIndicator() {
             mcp.client ? "ai-gradient text-white" : "border border-border-strong"
           }`}
         >
-          <SparklesIcon size={10} aria-hidden />
+          <BobIcon size={10} aria-hidden />
         </span>
       </button>
     </Tooltip>

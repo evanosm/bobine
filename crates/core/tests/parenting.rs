@@ -377,14 +377,14 @@ fn a_project_with_nulls_and_parents_reopens_identical() {
 }
 
 #[test]
-fn a_format_6_project_opens_as_format_7_unchanged() {
+fn a_format_6_project_opens_at_the_current_format_unchanged() {
     let e = editor_with_interview();
     let mut value = serde_json::to_value(e.project()).unwrap();
     value["format_version"] = 6.into();
     let path = temp_file("v6");
     std::fs::write(&path, value.to_string()).unwrap();
     let loaded = load_project(&path).unwrap();
-    assert_eq!(loaded.format_version, 7);
+    assert_eq!(loaded.format_version, FORMAT_VERSION);
     assert_eq!(&loaded, e.project());
 }
 

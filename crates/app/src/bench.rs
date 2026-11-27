@@ -14,6 +14,8 @@
 //!   enchaînés entre les morceaux et fondu de sortie, lue avec les proxys) ;
 //!   ou `motion` (V7 : la vidéo dessous, 10 textes animés sur 10 pistes, à l'échelle et à la
 //!   rotation animées) ;
+//!   ou `shapes` (0.6-B : la vidéo dessous, 10 formes sur 10 pistes, trim path et taille animés
+//!   donc redessinées à chaque image, rotation continue et tremblement) ;
 //! - `EDITOR_BENCH_MUSIC` : son de la 2e piste audio en `multitrack` ;
 //! - `EDITOR_BENCH_QUALITY` : qualité de lecture du viewer (`auto` par défaut, `full`, `half`,
 //!   `quarter` ; 0.3) ;
@@ -88,6 +90,10 @@ pub fn start_if_requested(app: AppHandle) {
             "text" => build_single(&app, &file).and_then(|()| build_text(&app, seconds)),
             "retime" => build_single(&app, &file).and_then(|()| build_retime(&app)),
             "motion" => build_single(&app, &file).and_then(|()| build_motion(&app, seconds)),
+            "shapes" => build_single(&app, &file).and_then(|()| build_shapes(&app, seconds)),
+            "camera" => build_single(&app, &file)
+                .and_then(|()| build_motion(&app, seconds))
+                .and_then(|()| build_camera(&app, seconds)),
             _ => build_single(&app, &file),
         };
         if let Err(e) = built {
@@ -369,8 +375,8 @@ fn build_motion(app: &AppHandle, seconds: u64) -> anyhow::Result<()> {
     let duration = Flicks::from_seconds(seconds.max(1) as i64);
     let mut commands = Vec::new();
     for n in 0..10 {
-        let track = TrackId::new(format!("bench-text-{n}"));
-        let id = ClipId::new(format!("bench-text-{n}"));
+        let track = TrackId::new(format!("bench-motion-track-{n}"));
+        let id = ClipId::new(format!("bench-motion-{n}"));
         let angle = n as f32 / 10.0 * std::f32::consts::TAU;
         commands.push(Command::AddTrack(AddTrack {
             id: track.clone(),
@@ -404,6 +410,93 @@ fn build_motion(app: &AppHandle, seconds: u64) -> anyhow::Result<()> {
         }
     }
     apply(app, "Bench : mouvement 2D", commands)
+}
+
+/// 0.6-B : « 10 formes animées en 1080p tiennent dans l'image à 60 i/s » (plan 0.6 §4). Dix formes
+/// sur dix pistes au-dessus de la vidéo : trim path et rayon animés (redessinées à chaque image),
+/// rotation continue et tremblement (comportements).
+fn build_shapes(app: &AppHandle, seconds: u64) -> anyhow::Result<()> {
+    use editor_core::behaviors::{AddBehavior, BehaviorKind};
+    use editor_core::command::AddShape;
+    use editor_core::ids::BehaviorId;
+    use editor_core::model::Animatable;
+    use editor_core::shapes::{
+        LineCap, LineJoin, ShapeGeometry, ShapePaint, ShapeSource, ShapeStroke, TrimPath,
+    };
+    let duration = Flicks::from_seconds(seconds.max(1) as i64);
+    let mut commands = Vec::new();
+    for n in 0..10 {
+        let track = TrackId::new(format!("bench-shape-{n}"));
+        let id = ClipId::new(format!("bench-shape-clip-{n}"));
+        let angle = n as f32 / 10.0 * std::f32::consts::TAU;
+        commands.push(Command::AddTrack(AddTrack {
+            id: track.clone(),
+            kind: TrackKind::Video,
+            index: Some(0),
+            name: None,
+        }));
+        let geometry = if n % 2 == 0 {
+            ShapeGeometry::Star {
+                points: 5,
+                radius: Animatable::Static(160.0),
+                inner_radius: Animatable::Static(70.0),
+            }
+        } else {
+            ShapeGeometry::Polygon {
+                sides: 6,
+                radius: Animatable::Static(140.0),
+            }
+        };
+        commands.push(Command::AddShape(AddShape {
+            id: id.clone(),
+            track,
+            at: Flicks::ZERO,
+            duration: Some(duration),
+            shape: ShapeSource {
+                geometry,
+                fill: Some(ShapePaint::Solid {
+                    color: "#E5484DCC".into(),
+                }),
+                stroke: Some(ShapeStroke {
+                    paint: ShapePaint::Solid {
+                        color: "#FFFFFF".into(),
+                    },
+                    width: Animatable::Static(10.0),
+                    join: LineJoin::Round,
+                    cap: LineCap::Round,
+                }),
+                trim: TrimPath::default(),
+            },
+            position: Some(Vec2 {
+                x: 600.0 * angle.cos(),
+                y: 330.0 * angle.sin(),
+            }),
+            mode: None,
+        }));
+        for (time, trim, radius) in [(Flicks::ZERO, 0.0, 100.0), (duration, 1.0, 180.0)] {
+            for (prop, value) in [(PropPath::TrimEnd, trim), (PropPath::ShapeRadius, radius)] {
+                commands.push(Command::SetKeyframe(SetKeyframe {
+                    clip: id.clone(),
+                    prop,
+                    time,
+                    value: PropValue::Number(value),
+                    easing: Some(Easing::Linear),
+                }));
+            }
+        }
+        for (behavior, kind) in [
+            ("spin", BehaviorKind::Spin),
+            ("wiggle", BehaviorKind::Wiggle),
+        ] {
+            commands.push(Command::AddBehavior(AddBehavior {
+                clips: vec![id.clone()],
+                behavior: BehaviorId::new(format!("{behavior}-{n}")),
+                kind,
+                params: Default::default(),
+            }));
+        }
+    }
+    apply(app, "Bench : formes animées", commands)
 }
 
 /// knowledge/03 : « 3 pistes vidéo 4K + 2 pistes audio ». La même vidéo sur 3 pistes, les deux
@@ -558,4 +651,53 @@ fn write_report(path: &str, report: &BenchReport) -> anyhow::Result<()> {
     }
     std::fs::write(&path, serde_json::to_string_pretty(report)?)?;
     Ok(())
+}
+
+/// 0.6-C : une caméra animée (travelling, zoom, roulis) posée au-dessus de la vidéo et des 10
+/// calques animés de `build_motion` : chaque image passe tout le monde par le repère de la caméra.
+fn build_camera(app: &AppHandle, seconds: u64) -> anyhow::Result<()> {
+    use editor_core::camera::AddCamera;
+    let duration = Flicks::from_seconds(seconds.max(1) as i64);
+    let id = ClipId::new("bench-camera");
+    let track = TrackId::new("bench-camera-track");
+    let mut commands = vec![
+        Command::AddTrack(AddTrack {
+            id: track.clone(),
+            kind: TrackKind::Video,
+            index: Some(0),
+            name: None,
+        }),
+        Command::AddCamera(AddCamera {
+            id: id.clone(),
+            track,
+            at: Flicks::ZERO,
+            duration: Some(duration),
+        }),
+    ];
+    let point = |x, y| PropValue::Vec2(Vec2 { x, y });
+    let keys = [
+        (PropPath::Position, point(-200.0, 0.0), point(200.0, -80.0)),
+        (
+            PropPath::Scale,
+            PropValue::Number(1.0),
+            PropValue::Number(1.6),
+        ),
+        (
+            PropPath::Rotation,
+            PropValue::Number(-4.0),
+            PropValue::Number(6.0),
+        ),
+    ];
+    for (prop, from, to) in keys {
+        for (time, value) in [(Flicks::ZERO, from), (duration, to)] {
+            commands.push(Command::SetKeyframe(SetKeyframe {
+                clip: id.clone(),
+                prop: prop.clone(),
+                time,
+                value,
+                easing: None,
+            }));
+        }
+    }
+    apply(app, "Bench : caméra 2D", commands)
 }

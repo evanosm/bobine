@@ -27,9 +27,16 @@
 | `dictation.rs` | Dictée (V2) : modèle whisper chargé au début de l'écoute, transcription d'une phrase avec une fenêtre d'encodeur réduite à sa durée (`audio_ctx`), 16 kHz mono, vumètre |
 | `agent.rs` | Conversation suivie (`history`, `pending`), puces (`references`), étapes en streaming (`AgentProgress`) ; outils du LLM (requêtes, `cut_list`, `describe_commands`, `propose_transaction` avec le catalogue des commandes), prompt système stable d'une demande à l'autre (préfixe des ids dans l'état de l'éditeur), boucle avec validation en dry-run et 3 tentatives au plus |
 | `commands.rs` | Les commandes à la demande : catalogue d'une ligne par commande, `describe_commands` (schéma exact des commandes nommées, ou complet avec `all`), décodage une par une (erreur avec le schéma de la commande fautive, `"125f"` converti en flicks) |
-| `cut_list.rs` | `cut_list` (PE-1) : plages à garder ou retirer par clip, en images ou timecodes → coupes en ripple construites en Rust (clips liés ensemble, de la fin vers le début) |
+| `cut_list.rs` | `cut_list` (PE-1) : plages à garder ou retirer par clip, en images ou timecodes → coupes en ripple construites en Rust (clips liés ensemble, de la fin vers le début), bord de coupe dans un mot recalé sur le bord du mot (`propose_cuts_on_words`) |
 | `look.rs` | `look_sequence` (0.5-C, perception PE-3) : lecture de la demande (numéros d'image, timecodes `HH:MM:SS:FF` comme l'affichage, 6 instants au plus, taille), texte qui accompagne les images. Le rendu est fait par l'hôte (`AgentHost::render_sequence`) : ce crate ne produit aucun pixel. Seules les images du dernier tour partent au modèle ; journaux sans les octets (`llm::without_image_data`) |
-| `mcp.rs` | Les mêmes outils en JSON-RPC (MCP) : `initialize`, `tools/list`, `tools/call`, `get_proposal_status` ; `apply_transaction` et `cut_list` appliqués directement ; les images de `look_sequence` en contenus `image` (PNG) après le texte. Le transport est dans l'app |
+| `mcp.rs` | Les mêmes outils en JSON-RPC (MCP) : `initialize`, `tools/list`, `tools/call`, `get_proposal_status` ; `apply_transaction`, `cut_list` et `apply_preset` appliqués directement ; les images de `look_sequence` en contenus `image` (PNG) après le texte. Le transport est dans l'app |
+| `outline.rs` | Sommaire d'un média (perception §8.1), fait une fois par le modèle de Bob sur le transcript ; parties recalées sur leurs premiers mots, moments sur leurs citations (`anchor`) |
+| `signals.rs` | Signaux mesurés sans modèle sur des images 64×36 à 4 i/s et le son 16 kHz : plans, mouvement, volume (moments forts au seuil adaptatif), rythme (flux spectral, `realfft`) ; lus dans `get_outline` |
+| `captions.rs` | `add_captions` : sous-titres sur les mots dits, calés à l'image, coupés aux phrases et aux pauses (aussi `captions: true` dans `cut_list` et `assemble`) |
+| `assemble.rs` | `assemble` : passages d'un média recalés sur des phrases entières, montés avant la vidéo ou dans une nouvelle séquence |
+| `review.rs` | Autocritique : rapport local d'une proposition (durée, raccords, coupes dans un mot ou une phrase, textes ajoutés, calques ajoutés et étendue des animations) |
+| `presets.rs` | `apply_preset` (0.6-E) : préréglages de `presets/*.json` (animation, caméra, groupe) plus `draw` et `cascade_*`, construits en Rust avec les calculs du TS (valeurs de référence `presets/reference.json`) ; une caméra ou un groupe ajoutés au besoin |
+| `watch.rs` | `watch` : demande à un modèle vidéo (Gemini) sur une plage, exécutée par l'hôte |
 
 ## Tester
 

@@ -50,6 +50,9 @@ export const MEDIA_EXTENSIONS = [
   "tif",
   "tiff",
   "webp",
+  // Images vectorielles (0.6-D) : dessinées nettes à toute taille, décomposables en calques.
+  "svg",
+  "svgz",
 ];
 
 /** Au-delà, la recherche des médias d'un dossier se signale par un message (pas de spinner). */

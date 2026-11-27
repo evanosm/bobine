@@ -1,14 +1,27 @@
 import * as ContextMenu from "@radix-ui/react-context-menu";
-import { Fragment, memo, type PointerEvent, useState } from "react";
+import {
+  Fragment,
+  memo,
+  type PointerEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { Track } from "../../bindings";
 import { tk } from "../../i18n";
+import { useStoreSelector } from "../../lib/store";
 import { run } from "../../project/dispatch";
+import { trackEffectsOf, trackTileCommands } from "../../project/effectLayers";
+import { effectDragStore } from "../../project/effects";
 import { propKey, propLabel } from "../../project/props";
+import { selectionStore, selectTrack } from "../../state/selection";
 import { askAgentAbout } from "../ai/askAbout";
 import { agentRefAttr } from "../ai/pick/picker";
 import { IconButton } from "../ui/Button";
 import {
+  BobIcon,
   CheckIcon,
   EyeIcon,
   EyeOffIcon,
@@ -130,13 +143,22 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
     });
   const removeTrack = () =>
     void run("history.removeTrack", [{ type: "RemoveTrack", track: track.id }]);
+  // Effets de piste (0.6-F) : vidéo seulement ; l'Inspector les montre, un effet glissé du panneau
+  // Effets se pose sur l'en-tête.
+  const box = useRef<HTMLDivElement>(null);
+  const effectCount = isVideo ? trackEffectsOf(track).length : 0;
+  const effectsOpen = useStoreSelector(selectionStore, (s) => s.track === track.id);
+  const dropping = useTrackEffectDrop(box, isVideo ? track : null);
+  const openEffects = () => selectTrack(effectsOpen ? null : track.id);
 
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
         <div
-          className={`group relative flex items-start gap-0.5 border-b border-bg pt-0.5 pr-1 pl-3 ${targeted ? "bg-accent-subtle" : ""}`}
+          ref={box}
+          className={`group relative flex items-start gap-0.5 border-b border-bg pt-0.5 pr-1 pl-3 ${targeted || dropping ? "bg-accent-subtle" : ""}`}
           style={{ height: row.height }}
+          title={dropping ? t("effects.dropOnTrack") : undefined}
           // Pointable en mode sélection de l'agent (V2) : la piste entière.
           {...agentRefAttr({ kind: "track", track: track.id })}
         >
@@ -177,6 +199,20 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
             </button>
           )}
           <div className="flex shrink-0 items-center">
+            {isVideo && (
+              <IconButton
+                size="sm"
+                icon={BobIcon}
+                label={
+                  effectCount > 0
+                    ? `${t("effects.trackEffects")} (${effectCount})`
+                    : t("effects.trackEffects")
+                }
+                pressed={effectsOpen}
+                className={onHover(effectCount > 0 || effectsOpen)}
+                onClick={openEffects}
+              />
+            )}
             {!isVideo && (
               <IconButton
                 size="sm"
@@ -228,6 +264,11 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
                 <MenuItem checked={targeted} toggle onSelect={toggleTarget}>
                   {t("timeline.target")}
                 </MenuItem>
+                {isVideo && (
+                  <MenuItem onSelect={() => selectTrack(track.id)}>
+                    {t("effects.trackEffects")}
+                  </MenuItem>
+                )}
                 {!isVideo && (
                   <>
                     <MenuSeparator />
@@ -299,6 +340,14 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
             </span>
             {t("timeline.target")}
           </ContextMenu.CheckboxItem>
+          {isVideo && (
+            <ContextMenu.Item
+              className="flex h-7 items-center rounded-md px-2 outline-none data-[highlighted]:bg-pressed"
+              onSelect={() => selectTrack(track.id)}
+            >
+              {t("effects.trackEffects")}
+            </ContextMenu.Item>
+          )}
           {!isVideo && (
             <>
               <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
@@ -353,6 +402,40 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
       </ContextMenu.Portal>
     </ContextMenu.Root>
   );
+}
+
+/**
+ * Vignette du panneau Effets glissée sur l'en-tête d'une piste vidéo (0.6-F) : l'en-tête s'allume
+ * sous le pointeur, l'effet est posé sur la piste au relâchement, puis l'Inspector montre la pile.
+ * Rien sur une piste verrouillée (sa pile est figée) ni pour le zoom d'impact (des keyframes).
+ */
+function useTrackEffectDrop(box: RefObject<HTMLDivElement | null>, track: Track | null): boolean {
+  const [over, setOver] = useState(false);
+  const latest = useRef(track);
+  latest.current = track;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: un seul abonnement, la piste courante est lue via `latest`
+  useEffect(() => {
+    return effectDragStore.subscribe(() => {
+      const drag = effectDragStore.get();
+      const current = latest.current;
+      const rect = box.current?.getBoundingClientRect();
+      const inside =
+        !!drag &&
+        !!rect &&
+        drag.x >= rect.left &&
+        drag.x <= rect.right &&
+        drag.y >= rect.top &&
+        drag.y <= rect.bottom;
+      const commands = drag && current && inside ? trackTileCommands(drag.tile, current) : [];
+      setOver(commands.length > 0 && !drag?.dropped);
+      if (drag?.dropped && current && commands.length > 0) {
+        void run("effects.history.addTrack", commands).then((ok) => {
+          if (ok) selectTrack(current.id);
+        });
+      }
+    });
+  }, []);
+  return over;
 }
 
 /**

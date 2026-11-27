@@ -2,6 +2,14 @@ import type { CSSProperties, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Sequence } from "../../bindings";
 import { tk } from "../../i18n";
+import { GROUP_PRESETS } from "../../project/groupPresets";
+import {
+  defaultShape,
+  geometryPath,
+  SHAPE_KINDS,
+  type ShapeKind,
+  svgPath,
+} from "../../project/shapes";
 import { TITLE_PRESETS } from "../../project/textAnimators";
 import { TITLE_TEMPLATES, type TitleTemplate, templateStyle } from "../../project/textPresets";
 import { useSequence } from "../../project/useProject";
@@ -10,7 +18,7 @@ import { AnimatedTitleTile } from "../inspector/TextAnimationSection";
 import { Button } from "../ui/Button";
 import { PlusIcon, TextIcon } from "../ui/icons";
 import { GraphicDragGhost, useGraphicDrag } from "./graphicDrag";
-import { addText, importFonts } from "./textActions";
+import { addGroupPreset, addShape, addText, importFonts } from "./textActions";
 
 /**
  * Panneau Texte (V3), ouvert depuis la colonne d'icônes : poser un texte ou un modèle de titre
@@ -45,6 +53,44 @@ export function TextPanel() {
               )}
               <span className="text-2xs text-fg-muted">{tk(`text.templates.${template}`)}</span>
             </GraphicTile>
+          ))}
+        </div>
+      </section>
+
+      {/* Formes (0.6) : un clic pose la forme à la tête de lecture, un glissé où on la lâche.
+          Géométrie, couleurs, contour et tracé progressif se règlent ensuite dans l'Inspector. */}
+      <section className="flex flex-col gap-2">
+        <h3 className="text-2xs font-semibold text-fg-muted">{t("shape.heading")}</h3>
+        <div className="grid grid-cols-4 gap-1.5">
+          {SHAPE_KINDS.map((kind) => (
+            <GraphicTile
+              key={kind}
+              item={{ type: "shape", kind }}
+              disabled={disabled}
+              onClick={() => void addShape(kind)}
+              title={tk(`shape.kinds.${kind}`)}
+              className="flex aspect-square items-center justify-center rounded-md border border-border bg-surface-raised text-accent hover:border-border-strong"
+            >
+              <ShapeGlyph kind={kind} />
+            </GraphicTile>
+          ))}
+        </div>
+      </section>
+
+      {/* Groupes (0.6-G) : textes rangés par un autolayout, avec un fond qui suit le texte. */}
+      <section className="flex flex-col gap-2">
+        <h3 className="text-2xs font-semibold text-fg-muted">{t("group.presets.heading")}</h3>
+        <div className="grid grid-cols-2 gap-1.5">
+          {GROUP_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              disabled={disabled}
+              onClick={() => void addGroupPreset(preset)}
+              className="flex h-10 items-center rounded-md border border-border bg-surface-raised px-2.5 text-left text-2xs text-fg-muted hover:border-border-strong disabled:opacity-50"
+            >
+              {tk(`group.presets.${preset}`)}
+            </button>
           ))}
         </div>
       </section>
@@ -141,5 +187,16 @@ function TemplateSample({ template, sequence }: { template: TitleTemplate; seque
     >
       {tk(`text.templates.${template}Sample`)}
     </span>
+  );
+}
+
+/** Dessin d'une forme de base, le même tracé que le moteur (`geometryPath`). */
+function ShapeGlyph({ kind }: { kind: ShapeKind }) {
+  const shape = defaultShape(kind, { width: 100, height: 100 });
+  const d = svgPath(geometryPath(shape.geometry, 0));
+  return (
+    <svg viewBox="-16 -16 32 32" className="size-7" aria-hidden>
+      <path d={d} fill="currentColor" transform="scale(1.1)" />
+    </svg>
   );
 }

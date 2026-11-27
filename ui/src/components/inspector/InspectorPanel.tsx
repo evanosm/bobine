@@ -10,13 +10,17 @@ import {
   inspectorFocusRequest,
   useInspectorFocus,
 } from "../../layout/inspectorFocus";
+
 import { useStore } from "../../lib/store";
 import { mediaOf } from "../../project/clipSource";
+import { isGroup, parentGroup } from "../../project/groups";
+import { takesMasks } from "../../project/masks";
 import { quantizedSeconds, usePlayheadSelector } from "../../project/playhead";
 import { useProject, useSequence } from "../../project/useProject";
 import { useSelection } from "../../state/selection";
 import { DUR, EASE_OUT } from "../../styles/motion";
 import { Button } from "../ui/Button";
+import { Section } from "../ui/Section";
 import { AppliedStack } from "./AppliedStack";
 import {
   type AppliedRow,
@@ -25,15 +29,19 @@ import {
   pinAccepted,
   type RowSource,
 } from "./appliedRows";
+import { BehaviorsBlock } from "./BehaviorsBlock";
 import { BobSuggestionCard } from "./BobSuggestionCard";
 import { ClipHeader } from "./ClipHeader";
 import { EffectsBlock } from "./EffectsBlock";
 import { FrameBlock, SoundBlock } from "./FrameBlock";
+import { GroupSection, LayoutItemSection } from "./GroupSection";
 import { IntentRow } from "./IntentRow";
 import { blocksFor, type FocusTarget, groupSelection, resolveFocus } from "./inspectorSections";
 import { type IntentSubject, intentSuggestions } from "./intentSuggestions";
+import { MasksBlock } from "./MasksBlock";
 import { type Selected, useClipValues } from "./PropField";
 import { StyleSection } from "./StyleSection";
+import { TrackEffectsInspector } from "./TrackEffectsInspector";
 import { TransitionInspector } from "./TransitionInspector";
 
 const PINS: PinKind[] = ["fade", "speed"];
@@ -65,6 +73,12 @@ export function InspectorPanel() {
     );
   }
 
+  // Effets d'une piste (0.6-F), ouverts depuis son en-tête.
+  const track = sequence?.tracks.find((t) => t.id === selection.track && t.kind === "video");
+  if (sequence && track && selected.length === 0) {
+    return <TrackEffectsInspector key={track.id} track={track} sequence={sequence} />;
+  }
+
   if (!sequence || selected.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-8 text-center">
@@ -94,6 +108,7 @@ export function InspectorPanel() {
 
 /** L'Inspector d'une sélection ; remonté à chaque nouvelle sélection (lignes ouvertes oubliées). */
 function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence: Sequence }) {
+  const { t } = useTranslation();
   const project = useProject();
   const scroller = useRef<HTMLDivElement>(null);
   // Nouvelle sélection : on repart du haut (en-tête visible), sauf si une demande de focus attend
@@ -174,17 +189,45 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
       <ClipHeader selected={selected} single={groups.single} />
       <IntentRow suggestions={suggestions} />
       <BobSuggestionCard selected={selected} />
+      {/* Groupe (0.6-G) : son autolayout et son fond ; enfant d'un groupe rangé : sa place. */}
+      {groups.single && groups.videos[0] && isGroup(groups.videos[0].clip) && (
+        <Section id="inspector.group" title={t("group.autoLayout")}>
+          <GroupSection target={groups.videos[0]} context={context} />
+        </Section>
+      )}
+      {groups.single && groups.videos[0] && layoutParent(sequence, groups.videos[0].clip) && (
+        <Section id="inspector.layoutItem" title={t("group.item")}>
+          <LayoutItemSection clip={groups.videos[0].clip} />
+        </Section>
+      )}
       {blocks.includes("style") && (
         <StyleSection groups={groups} sequence={sequence} context={context} />
       )}
       {blocks.includes("frame") && (
         <FrameBlock groups={groups} sequence={sequence} context={context} selected={selected} />
       )}
-      {/* Pile d'effets (0.5) : un seul clip image à la fois ; plusieurs, par le panneau Effets. */}
+      {/* Pile d'effets (0.5) : un seul clip image à la fois ; plusieurs, par le panneau Effets. Ni
+          nul ni caméra : ils n'ont pas de pixels. */}
       {groups.videos.length === 1 &&
         groups.videos[0] &&
-        groups.videos[0].clip.source.type !== "null" && (
-          <EffectsBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
+        groups.videos[0].clip.source.type !== "null" &&
+        groups.videos[0].clip.source.type !== "camera" && (
+          <EffectsBlock
+            owner={{ type: "clip", clip: groups.videos[0].clip }}
+            target={groups.videos[0]}
+            context={context}
+            keyframes={groups.single}
+          />
+        )}
+      {/* Masques (0.6) : un seul clip qui a des pixels, ou un calque d'effets. */}
+      {groups.videos.length === 1 && groups.videos[0] && takesMasks(groups.videos[0].clip) && (
+        <MasksBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
+      )}
+      {/* Comportements (0.6) : un seul clip image à la fois, pas un calque d'effets. */}
+      {groups.videos.length === 1 &&
+        groups.videos[0] &&
+        groups.videos[0].clip.source.type !== "adjustment" && (
+          <BehaviorsBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
         )}
       {blocks.includes("sound") && (
         <SoundBlock
@@ -324,4 +367,10 @@ function UsefulShortcuts() {
       </Button>
     </div>
   );
+}
+
+/** Le groupe RANGÉ qui contient ce clip (0.6-G), sinon `null`. */
+function layoutParent(sequence: Sequence, clip: Selected["clip"]) {
+  const group = parentGroup(sequence, clip);
+  return group?.source.layout ? group : null;
 }

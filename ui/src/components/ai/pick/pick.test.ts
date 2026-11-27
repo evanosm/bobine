@@ -155,3 +155,33 @@ describe("calque animé dans le viewer", () => {
     expect(p).toEqual({ x: 0, y: 0 });
   });
 });
+
+describe("forme et comportements dans le viewer (0.6)", () => {
+  it("une forme qui tourne a sa boîte à l'instant, tournée comme au rendu", () => {
+    const area = { x: 0, y: 0, width: 960, height: 540 };
+    const base = clip("sh", "m", 0, 10);
+    const shape: Clip = {
+      ...base,
+      source: {
+        type: "shape",
+        geometry: { kind: "ellipse", size: { type: "static", value: { x: 400, y: 200 } } },
+        fill: { type: "solid", color: "#E5484D" },
+        stroke: null,
+      },
+      props: {
+        ...base.props,
+        behaviors: [{ id: "b1", kind: "spin", enabled: true, seed: 1, params: {} }],
+      },
+    };
+    const p = project([track("v1", "video", [shape])]);
+    const sequence = p.sequences[0];
+    if (!sequence) throw new Error("séquence");
+    // Rotation continue à 90 °/s par défaut : un quart de tour à 1 s.
+    const [layer] = viewerLayers(sequence, p.media, 1, area, FLICKS_PER_SECOND);
+    expect(layer?.box.rotation).toBeCloseTo(90);
+    expect(layer?.base).toEqual({ width: 400, height: 200 });
+    // Écran de 960 × 540 pour 1920 × 1080 : boîte 200 × 100 tournée, englobante 100 × 200.
+    expect(layer?.rect.width).toBeCloseTo(100);
+    expect(layer?.rect.height).toBeCloseTo(200);
+  });
+});

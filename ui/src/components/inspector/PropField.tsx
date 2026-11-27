@@ -11,12 +11,14 @@ import {
   type Track,
   type Vec2,
 } from "../../bindings";
-import { animOf } from "../../project/animation";
+import { animOf, isGroupProp, SHAPE_PROPS } from "../../project/animation";
+import { paramAt } from "../../project/behaviors";
 import { run } from "../../project/dispatch";
 import { newKeyEasing } from "../../project/easings";
 import { clearAnimation } from "../../project/keyframes";
+import { numberAt, vecAt } from "../../project/motion";
 import { seekTo } from "../../project/playhead";
-import { isEffectProp, isTextAnimatorProp } from "../../project/props";
+import { isBehaviorProp, isEffectProp, isMaskProp, isTextAnimatorProp } from "../../project/props";
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../../time";
 import { agentRefAttr } from "../ai/pick/picker";
 import { ChevronLeftIcon, ChevronRightIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
@@ -102,6 +104,34 @@ function readValue(values: ClipValues, prop: PropPath, axis?: "x" | "y"): number
   return 0;
 }
 
+/**
+ * Formes et comportements (0.6) : `get_clip_values` ne donne pas leurs valeurs ; elles sont
+ * évaluées ici avec la même interpolation que le rendu (`numberAt`, `vecAt`).
+ */
+function isLocalProp(prop: PropPath): boolean {
+  return (
+    isBehaviorProp(prop) ||
+    isMaskProp(prop) ||
+    isGroupProp(prop) ||
+    (typeof prop === "string" && SHAPE_PROPS.includes(prop))
+  );
+}
+
+function localValue(clip: Clip, prop: PropPath, axis: "x" | "y" | undefined, local: number) {
+  const anim = animOf(clip, prop);
+  if (prop === "shape_size") {
+    return anim ? vecAt(anim as Animatable<Vec2>, local)[axis ?? "x"] : 0;
+  }
+  if (anim) return numberAt(anim as Animatable<number | null>, local);
+  if (isBehaviorProp(prop)) {
+    const behavior = (clip.props.behaviors ?? []).find((b) => b.id === prop.behavior.behavior);
+    return behavior ? paramAt(behavior, prop.behavior.param, local) : 0;
+  }
+  // Masque (0.6) sans ce réglage dans le JSON : sa valeur par défaut (opacité 1, sinon 0).
+  if (isMaskProp(prop)) return prop.mask.param === "opacity" ? 1 : 0;
+  return 0;
+}
+
 export type PropFieldProps = {
   prop: PropPath;
   axis?: "x" | "y";
@@ -148,9 +178,20 @@ export function PropField({
   const [menuOpen, setMenuOpen] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: de nouvelles valeurs remplacent l'attente
   useEffect(() => setPending(null), [values]);
+  /** Instant relatif au clip, borné à sa durée, aligné sur une frame. */
+  const localTime = (clip: Clip) => {
+    const at = secondsToFlicks(snapToFrame(seconds, fps));
+    return Math.min(Math.max(0, at - clip.timeline_start), clip.duration);
+  };
+  /** Valeur (non mise à l'échelle) d'un clip sur un axe, `null` tant que Rust n'a rien donné. */
+  const current = (clip: Clip, ax: "x" | "y" | undefined): number | null => {
+    if (isLocalProp(prop)) return localValue(clip, prop, ax, localTime(clip));
+    const v = values.get(clip.id);
+    return v ? readValue(v, prop, ax) : null;
+  };
   const shown = targets.map((s) => {
-    const v = values.get(s.clip.id);
-    return v ? readValue(v, prop, axis) * scale : null;
+    const v = current(s.clip, axis);
+    return v == null ? null : v * scale;
   });
   const firstValue = shown[0] ?? null;
   const same = shown.every(
@@ -161,12 +202,6 @@ export function PropField({
   const first = targets[0];
   const anim = first ? animatable(first.clip, prop) : null;
   const animated = anim?.type === "keyframed";
-
-  /** Instant relatif au clip, borné à sa durée, aligné sur une frame. */
-  const localTime = (clip: Clip) => {
-    const at = secondsToFlicks(snapToFrame(seconds, fps));
-    return Math.min(Math.max(0, at - clip.timeline_start), clip.duration);
-  };
   const keyTimes = anim?.type === "keyframed" ? anim.value.map((k) => k.time) : [];
   const halfFrame = secondsToFlicks(fps.den / fps.num / 2);
   const keyHere = first
@@ -179,6 +214,11 @@ export function PropField({
     if (isTextAnimatorProp(prop) && prop.text_animator.param === "position") {
       const current = values.get(clip.id)?.text_animators[prop.text_animator.animator];
       const base = { x: current?.["position.x"] ?? 0, y: current?.["position.y"] ?? 0 };
+      return axis === "y" ? { x: base.x, y: raw } : { x: raw, y: base.y };
+    }
+    // Taille d'une forme (0.6) : un Vec2 évalué ici, l'autre axe garde sa valeur.
+    if (prop === "shape_size") {
+      const base = { x: current(clip, "x") ?? 0, y: current(clip, "y") ?? 0 };
       return axis === "y" ? { x: base.x, y: raw } : { x: raw, y: base.y };
     }
     if (prop === "position" || prop === "anchor" || prop === "scale_xy") {
@@ -234,15 +274,15 @@ export function PropField({
         { type: "RemoveKeyframe", clip: first.clip.id, prop, time: keyHere },
       ]);
     } else {
-      const current = values.get(first.clip.id);
-      if (!current) return;
+      const now = current(first.clip, axis);
+      if (now == null) return;
       void run("history.addKeyframe", [
         {
           type: "SetKeyframe",
           clip: first.clip.id,
           prop,
           time: localTime(first.clip),
-          value: valueFor(first.clip, readValue(current, prop, axis) * scale),
+          value: valueFor(first.clip, now * scale),
           easing: newKeyEasing(prop),
         },
       ]);

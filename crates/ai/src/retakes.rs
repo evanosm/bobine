@@ -32,6 +32,8 @@ struct Phrase {
     first: usize,
     last: usize,
     tokens: Vec<String>,
+    /// Laissée en suspens (« fin… », « Le pro- ») plutôt que finie par une pause ou un point.
+    cut_off: bool,
 }
 
 /// Faux départs d'un transcript, dans l'ordre. `fillers` (hésitations : « euh », « ben ») sont
@@ -43,6 +45,11 @@ pub fn find_retakes(words: &[Word], fillers: &[String]) -> Vec<Retake> {
     for pair in phrases.windows(2) {
         let (a, b) = (&pair[0], &pair[1]);
         let gap = words[b.first].start - words[a.last].end;
+        // Une question ou une exclamation reprise est un échange (« Un milliard ? » « Un milliard,
+        // c'est tout petit. »), souvent par l'autre personne : jamais une prise ratée.
+        if words[a.last].text.trim_end().ends_with(['?', '!']) {
+            continue;
+        }
         if gap > MAX_RESTART_GAP || !is_restart(a, b, ends_sentence(&words[a.last].text)) {
             continue;
         }
@@ -63,10 +70,10 @@ fn is_restart(a: &Phrase, b: &Phrase, a_is_complete: bool) -> bool {
     }
     let shared = shared_start(&a.tokens, &b.tokens);
     // Toute la phrase est reprise au début de la suivante : « On va… On va voir le produit ».
-    // Un seul mot repris ne compte que s'il était coupé (« Le pro… Le produit »), sinon
-    // « Bon. Bon, on commence » serait une prise ratée.
+    // Un seul mot repris ne compte que s'il était coupé (« Le pro… Le produit ») ou laissé en
+    // suspens (« fin… fin 2000 »), sinon « Bon. Bon, on commence » serait une prise ratée.
     if shared == a.tokens.len() && shared < b.tokens.len() {
-        let cut_word = a.tokens.len() == 1 && a.tokens[0] != b.tokens[0];
+        let cut_word = a.tokens.len() == 1 && (a.tokens[0] != b.tokens[0] || a.cut_off);
         return a.tokens.len() >= 2 || cut_word;
     }
     // Reprise partielle : on s'est arrêté en route puis on a recommencé. Seulement si la première
@@ -101,6 +108,7 @@ fn phrases(words: &[Word], fillers: &[String]) -> Vec<Phrase> {
                 first: i,
                 last: i,
                 tokens: Vec::new(),
+                cut_off: false,
             });
         }
         if let Some(p) = &mut current
@@ -114,6 +122,9 @@ fn phrases(words: &[Word], fillers: &[String]) -> Vec<Phrase> {
             .is_some_and(|next| next.start - word.end > PAUSE);
         let cut_off = word.text.trim_end().ends_with(['-', '…']) || word.text.ends_with("...");
         if pause || cut_off || ends_sentence(&word.text) {
+            if let Some(p) = &mut current {
+                p.cut_off = cut_off;
+            }
             out.extend(current.take());
         }
     }
@@ -200,6 +211,25 @@ mod tests {
         let found = find_retakes(&said("Le pro- Le produit est prêt."), &fillers());
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].removed_text, "Le pro-");
+    }
+
+    #[test]
+    fn a_word_left_hanging_then_said_again_is_a_false_start_but_a_full_word_is_not() {
+        let found = find_retakes(&said("fin... fin 2000 les années."), &fillers());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].removed_text, "fin...");
+        assert!(find_retakes(&said("Bon. Bon, on commence."), &fillers()).is_empty());
+    }
+
+    #[test]
+    fn a_question_echoed_in_the_answer_is_not_a_false_start() {
+        assert!(
+            find_retakes(
+                &said("Un milliard ? Un milliard, c'est tout petit."),
+                &fillers()
+            )
+            .is_empty()
+        );
     }
 
     #[test]

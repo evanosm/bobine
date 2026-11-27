@@ -10,7 +10,9 @@
 
 use crate::blur::{BlurEngine, LayerGeo, PassSpec, plan, spread};
 use crate::effects::EffectDraw;
-use crate::layout::{Placement, ViewportRect, layer_matrix, layer_matrix_pixels, scale_frame};
+use crate::layout::{
+    Placement, ViewportRect, layer_matrix, layer_matrix_pixels, local_to_parent, scale_frame,
+};
 use std::collections::HashMap;
 
 /// Frame YUV empruntée (plans compacts, sans padding). Voir `editor_media::VideoFrame`.
@@ -70,6 +72,13 @@ pub struct LayerDraw {
     /// Effets d'image de la pile du clip (0.5), dans l'ordre, appliqués avant le flou de
     /// transition. Vide : aucun coût en plus.
     pub effects: Vec<EffectDraw>,
+    /// Calque d'effets (0.6-F) : aucune image (`key` ne sert qu'aux textures de travail). Ses
+    /// `effects`, puis son `placement` (position, échelle, rotation), s'appliquent à la composition
+    /// de tous les calques dessinés AVANT lui ; `opacity` dose le mélange avec l'image d'origine.
+    pub adjustment: bool,
+    /// Masques (0.6) : l'image d'alpha envoyée par `upload_mask` sous la même `key` multiplie le
+    /// calque (avant ses effets), ou dose le mélange d'un calque d'effets. `false` : aucun.
+    pub mask: bool,
 }
 
 /// Apparence d'un calque ajoutée en V4. Les couleurs sont en sRGB « droit » (0 à 1),
@@ -82,6 +91,16 @@ pub struct LayerLook {
     pub corner_radius: f32,
     /// Mélange vers une couleur (rgb, quantité) : fondu au noir ou au blanc.
     pub tint: [f32; 4],
+    /// Rogner au cadre d'un groupe (0.6-G) : zone hors de laquelle rien n'est dessiné.
+    pub clip_box: Option<ClipBox>,
+}
+
+/// Zone de masque dans le repère du PARENT du calque (celui de `placement.position`) :
+/// rectangle centré sur l'origine, demi-côtés `half`, coins de rayon `radius` (pixels).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipBox {
+    pub half: [f32; 2],
+    pub radius: f32,
 }
 
 impl Default for LayerLook {
@@ -90,6 +109,7 @@ impl Default for LayerLook {
             crop: [0.0; 4],
             corner_radius: 0.0,
             tint: [0.0; 4],
+            clip_box: None,
         }
     }
 }
@@ -123,8 +143,8 @@ pub struct Frame {
 }
 
 /// Taille du bloc de paramètres du shader (`struct Layer` de composite.wgsl) :
-/// une mat4x4<f32> (64 octets) puis six vec4<f32> (96 octets).
-const LAYER_UNIFORM_SIZE: u64 = 160;
+/// une mat4x4<f32> (64 octets) puis neuf vec4<f32> (144 octets).
+const LAYER_UNIFORM_SIZE: u64 = 208;
 
 /// Format de la texture intermédiaire : flottants 16 bits, lumière linéaire (knowledge/10).
 const COMPOSE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -146,10 +166,27 @@ struct BlurPlan {
     opacity: f32,
 }
 
+/// Ce qu'il faut pour appliquer un calque d'effets (0.6-F) à la composition en cours.
+struct AdjustPlan {
+    geo: LayerGeo,
+    passes: Vec<PassSpec>,
+    opacity: f32,
+}
+
+/// Matrice (par colonnes) qui envoie le quad unité du placement sur tout le cadre composé.
+const FULL_FRAME: [f32; 16] = [
+    2.0, 0.0, 0.0, 0.0, //
+    0.0, -2.0, 0.0, 0.0, //
+    0.0, 0.0, 1.0, 0.0, //
+    -1.0, 1.0, 0.0, 1.0,
+];
+
 /// Texture où les calques sont composés.
 struct Composed {
     width: u32,
     height: u32,
+    /// Copiée dans une texture de travail par un calque d'effets (0.6-F).
+    texture: wgpu::Texture,
     view: wgpu::TextureView,
     /// Lecture de cette texture par la passe finale.
     bind_group: wgpu::BindGroup,
@@ -184,6 +221,14 @@ struct LayerTextures {
     flat_bind_group: wgpu::BindGroup,
 }
 
+/// Image d'alpha des masques d'un calque (0.6), recréée seulement si sa taille change.
+struct MaskTexture {
+    width: u32,
+    height: u32,
+    texture: wgpu::Texture,
+    bind_group: wgpu::BindGroup,
+}
+
 pub struct Compositor {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -197,6 +242,12 @@ pub struct Compositor {
     composed: Option<Composed>,
     blur: BlurEngine,
     layers: HashMap<String, LayerTextures>,
+    /// Masques (0.6) : groupe 1 des pipelines de calque et du placement.
+    mask_layout: wgpu::BindGroupLayout,
+    mask_sampler: wgpu::Sampler,
+    /// Texture blanche 1 × 1 : un calque sans masque.
+    no_mask: wgpu::BindGroup,
+    masks: HashMap<String, MaskTexture>,
     /// Le GPU sait échantillonner des textures 16 bits normalisées (affichage du P010).
     supports_16bit: bool,
     /// Zéro-copie (0.3) : cache de textures Metal, créé à la première image VideoToolbox.
@@ -258,12 +309,25 @@ impl Compositor {
             label: Some("rgba"),
             entries: &[sampler_entry, uniform_entry, texture_entry(4)],
         });
+        // Masques (0.6) : groupe 1, la texture d'alpha du calque et son échantillonneur.
+        let mask_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mask"),
+            entries: &[
+                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
 
         // Les deux pipelines ne diffèrent que par l'entrée du fragment shader et ses textures.
         let make_pipeline = |label, layout: &wgpu::BindGroupLayout, fragment| {
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(label),
-                bind_group_layouts: &[Some(layout)],
+                bind_group_layouts: &[Some(layout), Some(&mask_layout)],
                 immediate_size: 0,
             });
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -351,6 +415,13 @@ impl Compositor {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
+        // Bords répétés (`ClampToEdge`, par défaut) : la marge d'un calque aplati prend le bord du masque.
+        let mask_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("mask"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
 
         Compositor {
             device: device.clone(),
@@ -363,8 +434,12 @@ impl Compositor {
             present_pipeline,
             present_layout,
             composed: None,
-            blur: BlurEngine::new(device, queue, COMPOSE_FORMAT),
+            blur: BlurEngine::new(device, queue, COMPOSE_FORMAT, &mask_layout),
             layers: HashMap::new(),
+            no_mask: white_mask(device, queue, &mask_layout, &mask_sampler),
+            mask_layout,
+            mask_sampler,
+            masks: HashMap::new(),
             supports_16bit,
             #[cfg(target_os = "macos")]
             metal_cache: None,
@@ -526,6 +601,56 @@ impl Compositor {
         }
     }
 
+    /// Envoie l'image d'alpha des masques d'un calque (0.6), un octet par pixel, qui couvre le
+    /// calque entier. Utilisée par un `LayerDraw` de même `key` avec `mask: true`.
+    pub fn upload_mask(&mut self, key: &str, width: u32, height: u32, alpha: &[u8]) {
+        let max_side = self.device.limits().max_texture_dimension_2d;
+        if width == 0 || height == 0 || width.max(height) > max_side {
+            return;
+        }
+        if alpha.len() < width as usize * height as usize {
+            return;
+        }
+        let reusable = self
+            .masks
+            .get(key)
+            .is_some_and(|m| (m.width, m.height) == (width, height));
+        if !reusable {
+            let texture = self.make_texture("mask", wgpu::TextureFormat::R8Unorm, width, height);
+            let bind_group = mask_bind_group(
+                &self.device,
+                &self.mask_layout,
+                &texture,
+                &self.mask_sampler,
+            );
+            self.masks.insert(
+                key.to_owned(),
+                MaskTexture {
+                    width,
+                    height,
+                    texture,
+                    bind_group,
+                },
+            );
+        }
+        if let Some(mask) = self.masks.get(key) {
+            write_plane(&self.queue, &mask.texture, alpha, width, height, 1);
+        }
+    }
+
+    /// Vrai si le calque a déjà une image de masques sur le GPU.
+    pub fn has_mask(&self, key: &str) -> bool {
+        self.masks.contains_key(key)
+    }
+
+    /// Groupe 1 d'un calque : son masque, ou le blanc sans masque.
+    fn mask_of(&self, draw: &LayerDraw) -> &wgpu::BindGroup {
+        match self.masks.get(&draw.key).filter(|_| draw.mask) {
+            Some(mask) => &mask.bind_group,
+            None => &self.no_mask,
+        }
+    }
+
     /// Vrai si le calque a déjà une image sur le GPU.
     pub fn has_layer(&self, key: &str) -> bool {
         self.layers.contains_key(key)
@@ -534,10 +659,12 @@ impl Compositor {
     /// Libère les calques qui ne servent plus (clips sortis de la plage de lecture).
     pub fn retain_layers(&mut self, keep: impl Fn(&str) -> bool) {
         self.layers.retain(|key, _| keep(key));
+        self.masks.retain(|key, _| keep(key));
     }
 
     pub fn clear_layers(&mut self) {
         self.layers.clear();
+        self.masks.clear();
     }
 
     /// Calcule les paramètres de chaque calque (écrits dans leurs tampons, appliqués au
@@ -550,7 +677,8 @@ impl Compositor {
     ) -> Vec<Option<BlurPlan>> {
         let mut plans: Vec<Option<BlurPlan>> = Vec::with_capacity(layers.len());
         for draw in layers {
-            let Some(layer) = self.layers.get(&draw.key) else {
+            let layer = self.layers.get(&draw.key).filter(|_| !draw.adjustment);
+            let Some(layer) = layer else {
                 plans.push(None);
                 continue;
             };
@@ -599,6 +727,27 @@ impl Compositor {
                     c[3],
                 ]
             };
+            // Rogner au cadre (0.6-G) : point du calque → repère du parent, demi-côtés, rayon.
+            let clip_floats: [f32; 12] = match look.clip_box {
+                Some(clip) => {
+                    let [r0, r1] = local_to_parent(size, fit, &draw.placement);
+                    [
+                        r0[0],
+                        r0[1],
+                        r0[2],
+                        1.0,
+                        r1[0],
+                        r1[1],
+                        r1[2],
+                        clip.radius,
+                        clip.half[0],
+                        clip.half[1],
+                        0.0,
+                        0.0,
+                    ]
+                }
+                None => [0.0; 12],
+            };
             // La matrice (16 floats, par colonnes), puis les vec4 de `struct Layer`.
             let base: Vec<f32> = m.iter().flatten().copied().collect();
             let params =
@@ -619,6 +768,7 @@ impl Compositor {
                     let tint = linear(tint_in);
                     floats.extend([tint[0], tint[1], tint[2], tint_in[3].clamp(0.0, 1.0)]);
                     floats.extend(quad);
+                    floats.extend(clip_floats);
                     // Les floats sont copiés octet par octet dans le tampon du GPU.
                     floats
                         .iter()
@@ -744,6 +894,9 @@ impl Compositor {
                     Planes::Rgba(_) => &self.rgba_pipeline,
                 });
                 pass.set_bind_group(0, &layer.flat_bind_group, &[]);
+                // Masques (0.6) appliqués à l'aplatissement : avant les effets, comme un calque
+                // masqué puis flouté. Le placement qui suit n'en a plus.
+                pass.set_bind_group(1, self.mask_of(draw), &[]);
                 pass.draw(0..4, 0..1);
             }
             let result = self
@@ -761,15 +914,131 @@ impl Compositor {
         places
     }
 
-    /// Composition des calques en lumière linéaire dans `view`, sur fond noir opaque.
-    /// `places` : calques floutés (None partout = les flous sont ignorés).
+    /// Calques d'effets (0.6-F) : les passes de chacun, sur toute la composition. `None` pour
+    /// un autre calque, ou un calque d'effets qui ne change rien.
+    fn adjustment_plans(
+        &self,
+        frame: &Frame,
+        layers: &[LayerDraw],
+        visible: bool,
+    ) -> Vec<Option<AdjustPlan>> {
+        layers
+            .iter()
+            .map(|draw| {
+                if !draw.adjustment || !visible {
+                    return None;
+                }
+                // Pixels de la composition par pixel de séquence, comme pour un calque.
+                let ratio =
+                    frame.compose.0 as f32 / frame.canvas.0.max(1) as f32 * frame.frame_scale[0];
+                let geo = LayerGeo {
+                    size: frame.compose,
+                    ratio,
+                };
+                let mut passes = crate::effects::plan(&draw.effects, &geo);
+                // Puis le mouvement (tremblement, position) : comme un calque est placé APRÈS
+                // ses effets.
+                passes.extend(crate::effects::plan_motion(&draw.placement, &geo));
+                (!passes.is_empty()).then(|| AdjustPlan {
+                    geo,
+                    passes,
+                    opacity: draw.opacity.clamp(0.0, 1.0),
+                })
+            })
+            .collect()
+    }
+
+    /// Applique un calque d'effets à la composition : copie de l'image composée, passes, puis
+    /// mélange par-dessus selon l'opacité (l'image d'origine reste dessous).
+    fn apply_adjustment(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        composed: (&wgpu::Texture, &wgpu::TextureView),
+        draw: &LayerDraw,
+        plan: &AdjustPlan,
+    ) {
+        let key = draw.key.as_str();
+        // Masques (0.6) : le mélange est dosé par leur couverture, en plus de l'opacité.
+        let mask = self.mask_of(draw).clone();
+        self.blur.ensure_place();
+        self.blur.ensure_targets(key, plan.geo.size);
+        let Some(copy) = self.blur.texture(key, 0) else {
+            return;
+        };
+        encoder.copy_texture_to_texture(
+            composed.0.as_image_copy(),
+            copy.as_image_copy(),
+            wgpu::Extent3d {
+                width: plan.geo.size.0,
+                height: plan.geo.size.1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let result = self.blur.run_passes(encoder, key, &plan.geo, &plan.passes);
+        let (Some(bind_group), Some(pipeline)) = (
+            self.blur
+                .place_bind_group(key, result, &FULL_FRAME, [0.0; 4], plan.opacity, [0.0; 2]),
+            self.blur.place_pipeline(),
+        ) else {
+            return;
+        };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("effect layer"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: composed.1,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            ..Default::default()
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.set_bind_group(1, &mask, &[]);
+        pass.draw(0..4, 0..1);
+    }
+
+    /// Composition des calques en lumière linéaire dans `view`, sur fond noir opaque. Un
+    /// calque d'effets (0.6-F) coupe la composition en deux : tout ce qui est déjà composé
+    /// passe dans ses effets, puis la suite est dessinée par-dessus.
+    fn compose_layers(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        composed: (&wgpu::Texture, &wgpu::TextureView),
+        layers: &[LayerDraw],
+        places: &[Option<wgpu::BindGroup>],
+        adjustments: &[Option<AdjustPlan>],
+    ) {
+        let mut start = 0;
+        for (i, adjustment) in adjustments.iter().enumerate() {
+            if let Some(plan) = adjustment {
+                self.compose_pass(encoder, composed.1, layers, places, start..i);
+                self.apply_adjustment(encoder, composed, &layers[i], plan);
+                start = i + 1;
+            }
+        }
+        self.compose_pass(encoder, composed.1, layers, places, start..layers.len());
+    }
+
+    /// Dessine les calques `range` dans `view` : la première tranche (qui part de 0) efface en
+    /// noir opaque, les suivantes dessinent par-dessus. `places` : calques floutés (None partout
+    /// = les flous sont ignorés).
     fn compose_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         view: &wgpu::TextureView,
         layers: &[LayerDraw],
         places: &[Option<wgpu::BindGroup>],
+        range: std::ops::Range<usize>,
     ) {
+        let load = if range.start == 0 {
+            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+        } else {
+            wgpu::LoadOp::Load
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("compose"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -777,13 +1046,16 @@ impl Compositor {
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
             })],
             ..Default::default()
         });
-        for (i, draw) in layers.iter().enumerate() {
+        for i in range {
+            let Some(draw) = layers.get(i).filter(|d| !d.adjustment) else {
+                continue;
+            };
             let Some(layer) = self.layers.get(&draw.key) else {
                 continue;
             };
@@ -795,9 +1067,11 @@ impl Compositor {
             if let (Some(bind_group), Some(place_pipeline)) = (place, self.blur.place_pipeline()) {
                 pass.set_pipeline(place_pipeline);
                 pass.set_bind_group(0, bind_group, &[]);
+                pass.set_bind_group(1, &self.no_mask, &[]);
             } else {
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &layer.bind_group, &[]);
+                pass.set_bind_group(1, self.mask_of(draw), &[]);
             }
             pass.draw(0..4, 0..1);
         }
@@ -826,12 +1100,15 @@ impl Compositor {
         {
             self.composed = Some(self.create_composed(frame.compose.0, frame.compose.1));
         }
+        let adjustments = self.adjustment_plans(frame, layers, visible);
         // Textures de flou : seulement pour les calques qui en ont encore.
         self.blur.retain_targets(|key| {
             layers
                 .iter()
-                .zip(&plans)
-                .any(|(draw, plan)| plan.is_some() && draw.key == key)
+                .zip(plans.iter().zip(&adjustments))
+                .any(|(draw, (plan, adjust))| {
+                    (plan.is_some() || adjust.is_some()) && draw.key == key
+                })
         });
         let has_blur = plans.iter().any(Option::is_some);
 
@@ -843,9 +1120,15 @@ impl Compositor {
             Vec::new()
         };
         // 1. Composition des calques en lumière linéaire, sur fond noir opaque.
-        if let Some(composed) = self.composed.as_ref().filter(|_| visible) {
+        // Poignées partagées (cloner ne copie rien sur le GPU) : `compose_layers` emprunte `self`.
+        let target_textures = self
+            .composed
+            .as_ref()
+            .filter(|_| visible)
+            .map(|c| (c.texture.clone(), c.view.clone()));
+        if let Some((texture, view)) = target_textures {
             let _span = tracing::trace_span!("compositor.compose").entered();
-            self.compose_pass(encoder, &composed.view, layers, &places);
+            self.compose_layers(encoder, (&texture, &view), layers, &places, &adjustments);
         }
 
         // 2. Cible : fond partout, puis le cadre composé (encodé en sRGB) dans son rectangle.
@@ -915,7 +1198,9 @@ impl Compositor {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: COMPOSE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -936,6 +1221,7 @@ impl Compositor {
         Composed {
             width,
             height,
+            texture,
             view,
             bind_group,
         }
@@ -1076,6 +1362,53 @@ fn view_of(texture: &wgpu::Texture) -> wgpu::TextureView {
 }
 
 /// Copie un plan (lignes compactes) dans une texture.
+fn mask_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    texture: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("mask"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view_of(texture)),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+/// Masque d'un calque qui n'en a pas : une texture blanche 1 × 1 (tout visible).
+fn white_mask(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("no mask"),
+        size: wgpu::Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    write_plane(queue, &texture, &[255], 1, 1, 1);
+    mask_bind_group(device, layout, &texture, sampler)
+}
+
 fn write_plane(
     queue: &wgpu::Queue,
     texture: &wgpu::Texture,

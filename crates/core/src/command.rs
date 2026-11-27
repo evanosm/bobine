@@ -4,18 +4,29 @@
 //! depuis l'UI, l'agent IA ou, plus tard, un plugin. Les doc comments anglais sont exportés
 //! dans `schema/commands.json` : ce sont les descriptions d'outils que lit le LLM.
 
+pub use crate::behaviors::{AddBehavior, RemoveBehavior, SetBehavior};
+pub use crate::camera::{AddCamera, SetCameraLink};
 use crate::clip_effects::EffectKind;
 use crate::crop::CropPatch;
 use crate::fades::FadeCurve;
 use crate::graphics::TextStylePatch;
+pub use crate::groups::{
+    AddGroup, ReorderLayoutItem, SetAutoLayout, SetGroupBackground, SetLayoutItem, Ungroup,
+};
 use crate::ids::{
     ClipId, EffectId, LinkId, MarkerId, MediaId, RangeId, SequenceId, TrackId, TransitionId,
 };
+pub use crate::layer_effects::{
+    AddAdjustmentLayer, AddTrackEffect, MoveTrackEffect, RemoveTrackEffect, SetTrackEffect,
+};
+pub use crate::masks::{AddMask, RemoveMask, SetMask, SetMaskPath};
 use crate::model::{
     Clip, Easing, Keyframe, Marker, MarkerColor, MediaInfo, MediaRangeKind, PropPath, PropValue,
-    TrackKind, TrackRole, Vec2,
+    Tangents, TrackKind, TrackRole, Vec2,
 };
+pub use crate::shapes::{AddShape, SetShape, SetShapePath};
 use crate::speed::{SpeedPreset, SpeedSound};
+pub use crate::svg::{SetMediaVector, SetSvgLayer};
 use crate::text_animators::{TextAnimator, TextPath};
 use crate::time::{Flicks, Rational};
 use crate::transitions::{TransitionDirection, TransitionKind};
@@ -68,10 +79,12 @@ pub enum Command {
     SetKeyframe(SetKeyframe),
     RemoveKeyframe(RemoveKeyframe),
     SetKeyframeEasing(SetKeyframeEasing),
+    SetKeyframeTangents(SetKeyframeTangents),
     MoveKeyframes(MoveKeyframes),
     ScaleKeyframes(ScaleKeyframes),
     PasteKeyframes(PasteKeyframes),
     ReverseKeyframes(ReverseKeyframes),
+    StaggerKeyframes(StaggerKeyframes),
     ClearAnimation(ClearAnimation),
     AddTrack(AddTrack),
     RemoveTrack(RemoveTrack),
@@ -119,6 +132,35 @@ pub enum Command {
     SetSpeedSound(SetSpeedSound),
     FreezeFrame(FreezeFrame),
     ReverseClip(ReverseClip),
+    // 0.6 (lot 0.6-0) : formes, comportements, caméra, calques d'effets, effets de piste, SVG.
+    // Chaque domaine définit ses commandes dans son module (ré-exportées plus bas).
+    AddShape(AddShape),
+    SetShape(SetShape),
+    SetShapePath(SetShapePath),
+    AddBehavior(AddBehavior),
+    RemoveBehavior(RemoveBehavior),
+    SetBehavior(SetBehavior),
+    AddCamera(AddCamera),
+    SetCameraLink(SetCameraLink),
+    AddAdjustmentLayer(AddAdjustmentLayer),
+    AddTrackEffect(AddTrackEffect),
+    RemoveTrackEffect(RemoveTrackEffect),
+    SetTrackEffect(SetTrackEffect),
+    MoveTrackEffect(MoveTrackEffect),
+    SetMediaVector(SetMediaVector),
+    // 0.6-G : groupes et autolayout (`groups.rs`).
+    AddGroup(AddGroup),
+    SetAutoLayout(SetAutoLayout),
+    SetGroupBackground(SetGroupBackground),
+    SetLayoutItem(SetLayoutItem),
+    ReorderLayoutItem(ReorderLayoutItem),
+    Ungroup(Ungroup),
+    SetSvgLayer(SetSvgLayer),
+    // Masques (0.6, `masks.rs`) : réservés à l'app comme `SetSvgLayer`.
+    AddMask(AddMask),
+    RemoveMask(RemoveMask),
+    SetMask(SetMask),
+    SetMaskPath(SetMaskPath),
 }
 
 /// Register files in the project. Probe, proxy and waveform then run in the background;
@@ -367,6 +409,15 @@ pub struct SetKeyframeEasing {
     pub easing: Easing,
 }
 
+/// Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to
+/// the keyframe's point, in sequence pixels. `null` or both zero = straight line again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SetKeyframeTangents {
+    pub clip: ClipId,
+    pub time: Flicks,
+    pub tangents: Option<Tangents>,
+}
+
 /// Move keyframes in time by `delta` (positive = later). They must stay within their clip.
 /// A moved keyframe replaces a keyframe that was not moved at the same time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -409,6 +460,14 @@ pub struct PasteKeyframes {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct ReverseKeyframes {
     pub keys: Vec<KeyframeRef>,
+}
+
+/// Stagger: every keyframe of the n-th clip of `clips` (from 0) moves by n × `step`, so the
+/// clips animate one after the other. Keyframes must stay within their clip.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct StaggerKeyframes {
+    pub clips: Vec<ClipId>,
+    pub step: Flicks,
 }
 
 /// Remove the whole animation of a property (or of every property of the clip when `prop` is

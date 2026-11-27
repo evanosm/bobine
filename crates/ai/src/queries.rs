@@ -38,6 +38,21 @@ fn media_name(project: &Project, clip: &Clip) -> String {
         }
         // Objet nul (0.5) : invisible, il sert de parent à d'autres clips.
         ClipSource::Null => return "null".to_owned(),
+        // 0.6 : forme (son type), caméra, calque d'effets.
+        ClipSource::Shape(shape) => {
+            let kind = serde_json::to_value(&shape.geometry)
+                .ok()
+                .and_then(|g| g.get("kind").and_then(Value::as_str).map(str::to_owned))
+                .unwrap_or_default();
+            return format!("shape: {kind}");
+        }
+        ClipSource::Camera => return "camera".to_owned(),
+        ClipSource::Adjustment => return "effect layer".to_owned(),
+        // 0.6-G : groupe, rangé ou non.
+        ClipSource::Group(group) if group.layout.is_some() => {
+            return "auto layout group".to_owned();
+        }
+        ClipSource::Group(_) => return "group".to_owned(),
     };
     project
         .asset(media)

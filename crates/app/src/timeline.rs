@@ -18,6 +18,8 @@ pub struct MediaSource {
     pub info: MediaInfo,
     /// Proxy prêt pour ce média (lu à la place de l'original si les proxys sont activés).
     pub proxy: Option<ProxySource>,
+    /// Image vectorielle (SVG, 0.6-D) : dessinée par `graphics_layers`, jamais décodée.
+    pub vector: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -47,6 +49,7 @@ impl Timeline {
                         path,
                         info,
                         proxy: proxies.get(&asset.id).cloned(),
+                        vector: asset.vector.is_some(),
                     },
                 ))
             })
@@ -106,6 +109,7 @@ impl Timeline {
             ducking: Default::default(),
             clips: Vector::from(clips),
             transitions: Vec::new(),
+            effects: Vec::new(),
         };
         let mut tracks = Vec::new();
         if info.has_video() {

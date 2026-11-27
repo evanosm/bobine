@@ -10,19 +10,26 @@
 //!
 //! Les mêmes outils servent au serveur MCP (`mcp`) : aucune logique propre au MCP.
 
+use crate::assemble::{self, ASSEMBLE};
+use crate::captions::{self, ADD_CAPTIONS};
 pub use crate::commands::proposal_schema;
 use crate::commands::{self, DESCRIBE_COMMANDS};
 use crate::context::{self, ContextRef};
 use crate::cut_list::{self, CUT_LIST};
 use crate::llm::{
-    DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage, ToolResult,
-    Transport, Turn, Usage, build_request, demand_usage, estimate_credits, parse_response,
-    without_image_data,
+    CreditReceipt, DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage,
+    ToolResult, Transport, Turn, Usage, build_request, demand_usage, estimate_credits,
+    parse_response, without_image_data,
 };
 use crate::look::{self, LOOK_SEQUENCE};
+use crate::outline::{self, Outline};
+use crate::presets::{self, APPLY_PRESET};
 use crate::queries::{self, ClipFilter};
+use crate::review;
+use crate::signals::{self, Signals};
 use crate::silences::{SilenceParams, SilencePlan, TimelineCut};
 use crate::transcript::Transcript;
+use crate::watch::{self, WATCH};
 use editor_core::ids::ClipId;
 use editor_core::model::{Project, Sequence};
 use editor_core::{
@@ -64,6 +71,24 @@ pub trait AgentHost {
         let _ = (times, size);
         Err("rendering is not available here".into())
     }
+    /// Sommaire du média (`outline`), fait une fois et gardé par l'hôte. Par défaut : aucun.
+    fn outline(&self, media: &str) -> Option<Outline> {
+        let _ = media;
+        None
+    }
+    /// Signaux mesurés en local sur l'image et le son du média (`signals`), une fois et gardés
+    /// par l'hôte. Par défaut : aucun.
+    fn signals(&self, media: &str) -> Option<Signals> {
+        let _ = media;
+        None
+    }
+    /// Réponse d'un modèle vidéo (Gemini) qui a regardé et écouté `[start, end)` de la séquence
+    /// active (`watch`). Par défaut : indisponible (le passage par le proxy de crédits reste à
+    /// faire).
+    fn watch(&self, start: Flicks, end: Flicks, question: &str) -> Result<String, String> {
+        let _ = (start, end, question);
+        Err("watching is not available here".into())
+    }
 }
 
 /// Ce qu'un outil en lecture seule renvoie au modèle : du texte (JSON), et parfois des images.
@@ -86,6 +111,16 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
             images,
         });
     }
+    if name == WATCH {
+        let project = host.project();
+        let sequence = project.active().ok_or("no active sequence")?;
+        let request = watch::parse(sequence, input)?;
+        let answer = host.watch(request.start, request.end, &request.question)?;
+        return Ok(ToolOutput {
+            text: answer,
+            images: Vec::new(),
+        });
+    }
     if name == DESCRIBE_COMMANDS {
         return commands::run_describe(input).map(|value| ToolOutput {
             text: value.to_string(),
@@ -100,6 +135,48 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
 
 /// Nom de l'outil qui propose la transaction.
 pub const PROPOSE: &str = "propose_transaction";
+/// Sommaire d'un média (plan sobriété, perception-v1 §8.1).
+pub const GET_OUTLINE: &str = "get_outline";
+/// Au-delà, `get_transcript` exige une plage : 45 min de transcript = ≈ 51 000 tokens.
+pub const LONG_MEDIA_S: i64 = 600;
+/// Plage la plus longue que `get_transcript` rend en une fois.
+pub const MAX_TRANSCRIPT_RANGE_S: i64 = 300;
+/// Passages rendus au plus par `search_transcripts`.
+const MAX_SEARCH_HITS: usize = 15;
+
+/// Le transcript, réduit à la plage demandée (`start_f`, `end_f` en images du média). Sans
+/// plage, un média long est refusé : Bob lit d'abord le sommaire.
+fn transcript_range(t: &Transcript, input: &Value, fps: Rational) -> Result<Transcript, String> {
+    let range = (
+        input.get("start_f").and_then(Value::as_i64),
+        input.get("end_f").and_then(Value::as_i64),
+    );
+    let length = t.segments.last().map_or(0.0, |s| s.end);
+    let (start, end) = match range {
+        (Some(a), Some(b)) if b > a => (
+            Flicks::from_frame(a, fps).0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64,
+            Flicks::from_frame(b, fps).0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64,
+        ),
+        (None, None) if length <= LONG_MEDIA_S as f64 => return Ok(t.clone()),
+        (None, None) => {
+            return Err(format!(
+                "this transcript is long ({} min): call `{GET_OUTLINE}` first, then \
+                `get_transcript` with `start_f` and `end_f` (at most {MAX_TRANSCRIPT_RANGE_S} s), \
+                or `search_transcripts`",
+                (length / 60.0).round()
+            ));
+        }
+        _ => return Err("give both `start_f` and `end_f`, with `end_f` after `start_f`".into()),
+    };
+    if end - start > MAX_TRANSCRIPT_RANGE_S as f64 {
+        return Err(format!(
+            "at most {MAX_TRANSCRIPT_RANGE_S} s per call: split the range"
+        ));
+    }
+    let mut out = t.clone();
+    out.segments.retain(|s| s.end > start && s.start < end);
+    Ok(out)
+}
 
 /// Les outils exposés au modèle : requêtes en lecture seule + `propose_transaction`, dont le
 /// schéma est généré depuis `schema/commands.json` (le schéma des commandes du core).
@@ -151,13 +228,27 @@ pub fn tool_definitions() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
-            name: "get_transcript".into(),
-            description: "Transcript of a media by sentence: `media_f` (media time) and, for each \
-                clip showing it, `on` (timeline frames). `words: true` adds `[word, start_f, \
-                end_f]` on the first `on` clip (about 0.1 s precise): ask only to cut on a word."
+            name: GET_OUTLINE.into(),
+            description: "Outline of a media: for speech, summary, parts with bounds, highlights \
+                (funny, strong, quotes, ad) and misheard names; for every media, signals measured \
+                on picture and sound (shot cuts, motion, loudest moments, silences, music beat). \
+                Read it FIRST for any question or edit on a long media, then read only the ranges \
+                you need."
                 .into(),
+            input_schema: object(json!({"media": {"type": "string"}}), &["media"]),
+        },
+        ToolDef {
+            name: "get_transcript".into(),
+            description: format!(
+                "Transcript of a media by sentence: `media_f` (media time) and, for each clip \
+                showing it, `on` (timeline frames). Give `start_f` and `end_f` (MEDIA frames, at \
+                most {MAX_TRANSCRIPT_RANGE_S} s); without them only a media shorter than \
+                {LONG_MEDIA_S} s is returned whole. `words: true` adds `[word, start_f, end_f]` \
+                on the first `on` clip (about 0.1 s precise): ask only to cut on a word."
+            ),
             input_schema: object(
-                json!({"media": {"type": "string"}, "words": {"type": "boolean"}}),
+                json!({"media": {"type": "string"}, "words": {"type": "boolean"},
+                    "start_f": {"type": "integer"}, "end_f": {"type": "integer"}}),
                 &["media"],
             ),
         },
@@ -182,7 +273,9 @@ pub fn tool_definitions() -> Vec<ToolDef> {
                     "margin_s": {"type": "number",
                         "description": "Kept around speech. Default 0.15."},
                     "failed_takes": {"type": "boolean",
-                        "description": "Also remove failed takes. Default false."}
+                        "description": "Also remove failed takes. Default false."},
+                    "repetitions": {"type": "boolean",
+                        "description": "Also remove a word said twice in a row (« fin... fin »). Default false."}
                 }),
                 &["clips"],
             ),
@@ -197,6 +290,9 @@ pub fn tool_definitions() -> Vec<ToolDef> {
         },
         look::tool_definition(),
         cut_list::tool_definition(),
+        captions::tool_definition(),
+        assemble::tool_definition(),
+        presets::tool_definition(),
         ToolDef {
             name: DESCRIBE_COMMANDS.into(),
             description: "Exact JSON schema of the named commands (fields, types, enums, \
@@ -270,12 +366,11 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
                 .ok_or("missing string `media`")?;
             let words = input.get("words").and_then(Value::as_bool) == Some(true);
             match host.transcript(media) {
-                Some(t) => Ok(queries::transcript_on_timeline(
-                    &host.project(),
-                    media,
-                    &t,
-                    words,
-                )),
+                Some(t) => {
+                    let project = host.project();
+                    let t = transcript_range(&t, input, queries::agent_fps(&project))?;
+                    Ok(queries::transcript_on_timeline(&project, media, &t, words))
+                }
                 None => Err(format!(
                     "media `{media}` has no transcript. Tell the user to transcribe it first \
                      (right click on the media > Transcribe)."
@@ -300,8 +395,52 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
                         .into(),
                 );
             }
-            let hits = queries::search_transcripts(&transcripts, query, 50);
+            let mut hits = queries::search_transcripts(&transcripts, query, MAX_SEARCH_HITS);
+            // Rien pour la phrase exacte : chaque mot d'au moins 4 lettres, séparément (un nom
+            // mal transcrit ou une formulation différente ne doit pas finir en « rien trouvé »).
+            if hits.is_empty() {
+                for word in query.split_whitespace().filter(|w| w.chars().count() >= 4) {
+                    for hit in queries::search_transcripts(&transcripts, word, MAX_SEARCH_HITS) {
+                        if hits.len() < MAX_SEARCH_HITS && !hits.contains(&hit) {
+                            hits.push(hit);
+                        }
+                    }
+                }
+            }
             Ok(queries::transcript_hits_json(&project, &hits))
+        }
+        GET_OUTLINE => {
+            let media = input
+                .get("media")
+                .and_then(Value::as_str)
+                .ok_or("missing string `media`")?;
+            let fps = queries::agent_fps(&host.project());
+            let measured = host.signals(media);
+            let outline = host.outline(media).map(|mut o| {
+                // Un moment qui contient un pic sonore mesuré : rire ou réaction probable (les
+                // rires du podcast de test sont les deux pics les plus forts).
+                let loud = measured
+                    .as_ref()
+                    .map(|s| signals::loud_moments(&s.loudness, 12))
+                    .unwrap_or_default();
+                for m in &mut o.moments {
+                    if let Some((_, db)) = loud
+                        .iter()
+                        .find(|(at, _)| (m.start - 3.0..=m.end + 3.0).contains(&(*at as f64)))
+                    {
+                        m.text += &format!(" [loud +{db:.0} dB here: laughter or reaction likely]");
+                    }
+                }
+                outline::render(media, &o, fps)
+            });
+            let measured = measured.map(|s| signals::render(&s, fps));
+            match (outline, measured) {
+                (Some(o), Some(s)) => Ok(Value::String(format!("{o}{s}"))),
+                (Some(text), None) | (None, Some(text)) => Ok(Value::String(text)),
+                (None, None) => Err("no outline for this media: use `search_transcripts`, or \
+                    `get_transcript` with a range"
+                    .into()),
+            }
         }
         "get_silences" => {
             let clips: Vec<ClipId> = input
@@ -322,6 +461,10 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
             // Bob ne retire les prises ratées que si la demande le dit (« et les ratés »).
             params.cut_retakes = input
                 .get("failed_takes")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            params.cut_repetitions = input
+                .get("repetitions")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let plan = host.silences(&clips, &params)?;
@@ -484,7 +627,15 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     if let Some(c) = commands.iter().find(|c| {
         matches!(
             c,
-            Command::ImportMedia(_) | Command::SetMediaInfo(_) | Command::ImportFonts(_)
+            Command::ImportMedia(_)
+                | Command::SetMediaInfo(_)
+                | Command::ImportFonts(_)
+                | Command::SetMediaVector(_)
+                | Command::SetSvgLayer(_)
+                | Command::AddMask(_)
+                | Command::RemoveMask(_)
+                | Command::SetMask(_)
+                | Command::SetMaskPath(_)
         )
     }) {
         return Err(format!("command not allowed for the assistant: {c:?}"));
@@ -509,9 +660,108 @@ pub fn propose_cuts(
     input: &Value,
     id_prefix: &str,
 ) -> Result<(ValidProposal, String), String> {
+    propose_cuts_on_words(project, input, id_prefix, &|_| None)
+}
+
+/// Comme `propose_cuts`, avec les mots des médias transcrits : un bord de coupe qui tombe dans
+/// un mot est recalé sur le bord de ce mot (ce que font Bob et le MCP).
+pub fn propose_cuts_on_words(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<crate::transcript::Word>>,
+) -> Result<(ValidProposal, String), String> {
     let sequence = project.active().ok_or("no active sequence")?;
-    let (label, commands) = cut_list::build(sequence, input, id_prefix)?;
-    let text = cut_list::summary(sequence, &commands);
+    let (label, mut commands, moved) = cut_list::build(sequence, input, id_prefix, words)?;
+    let mut text = cut_list::summary(sequence, &commands);
+    if moved > 0 {
+        text +=
+            &format!(" {moved} cut edge(s) fell inside a word and were moved to its nearest edge.");
+    }
+    // Sous-titres demandés avec l'extrait : calculés sur la séquence APRÈS les coupes et les
+    // `commands` (9:16 compris), pour suivre exactement ce qui reste.
+    if input.get("captions").and_then(Value::as_bool) == Some(true) {
+        let cut = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+        let after = apply_transaction(project, &cut.transaction)
+            .map_err(|e| e.to_string())?
+            .project;
+        let shortened = after.active().ok_or("no active sequence")?;
+        let captions = captions::build(shortened, &json!({}), id_prefix, words)?;
+        text += &format!(" {} caption(s) added on the words.", captions.len() - 1);
+        commands.extend(captions);
+    }
+    let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+    Ok((valid, text))
+}
+
+/// `assemble` : passages d'un média recalés sur des phrases entières et montés bout à bout
+/// (`assemble::build`), sous-titrés si demandé, validés comme une proposition écrite.
+pub fn propose_assembly(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<crate::transcript::Word>>,
+) -> Result<(ValidProposal, String), String> {
+    let sequence = project.active().ok_or("no active sequence")?;
+    let (label, mut commands, mut text) = assemble::build(sequence, input, id_prefix, words)?;
+    if input.get("captions").and_then(Value::as_bool) == Some(true) {
+        let placed = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+        let after = apply_transaction(project, &placed.transaction)
+            .map_err(|e| e.to_string())?
+            .project;
+        let active = after.active().ok_or("no active sequence")?;
+        // Seulement sur les passages montés (début de la séquence), pas sur la vidéo qui suit.
+        let length: i64 = commands
+            .iter()
+            .filter(|c| c["type"] == "AddClip")
+            .map(|c| {
+                Flicks(c["duration"].as_i64().unwrap_or_default()).to_frame_nearest(active.fps)
+            })
+            .sum();
+        let captions = captions::build(
+            active,
+            &json!({"start_f": 0, "end_f": length}),
+            id_prefix,
+            words,
+        )?;
+        text += &format!("\n{} caption(s) added on the words.", captions.len() - 1);
+        commands.extend(captions);
+    }
+    let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+    Ok((valid, text))
+}
+
+/// `apply_preset` (0.6-E) : keyframes, caméra ou groupe d'un préréglage construits en Rust
+/// (`presets::build`, mêmes calculs que l'interface), validés comme une proposition écrite.
+pub fn propose_preset(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    playhead: Flicks,
+) -> Result<(ValidProposal, String), String> {
+    let (label, commands, text) = presets::build(project, input, id_prefix, playhead)?;
+    let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+    Ok((valid, text))
+}
+
+/// `add_captions` : sous-titres calés sur les mots de la séquence active, validés comme une
+/// proposition écrite.
+pub fn propose_captions(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<crate::transcript::Word>>,
+) -> Result<(ValidProposal, String), String> {
+    let sequence = project.active().ok_or("no active sequence")?;
+    let label = input
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("Sous-titres");
+    let commands = captions::build(sequence, input, id_prefix, words)?;
+    let text = format!(
+        "Valid. Shown to the user as a preview: {} caption(s) on the spoken words.",
+        commands.len() - 1
+    );
     let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
     Ok((valid, text))
 }
@@ -543,18 +793,28 @@ Only clip `props` and keyframe lists keep the raw unit, flicks (1 s = 705600000)
 - An edit made of cuts (highlights, dead parts, best moments, a shorter version) is a \
 `{CUT_LIST}`: per clip, the frame ranges to keep or remove; list together the clips that must stay \
 in sync (gameplay and facecam).
-- Rough cut: \"remove the silences\" (and hesitations): `get_silences`, `failed_takes` false; \"the \
+- Rough cut: \"remove the silences\": `get_silences`, `failed_takes` false; \"the hesitations\": also \
+`repetitions: true` and `failed_takes: true` (blanks, « euh », words said twice, false starts); \"the \
 blanks and the failed takes\": `get_silences` alone, `failed_takes` true; \"the failed takes\", \
 \"the false starts\", \"keep only the last take\": `get_retakes`. Propose the returned `cut_list` \
 as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. After removing takes, \
 list each one in your answer as removed « … » / kept « … ».
+- Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
+`{CUT_LIST}` for an extract; never write captions by hand.
+- Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
+(snaps them to whole sentences). A teaser or intro \"to open the video\" is `place: start`: it goes \
+BEFORE the whole video, which stays complete. A separate best-of or extract is `place: \
+new_sequence`. Only \"keep only\" or \"cut everything but\" removes the rest of the video (`{CUT_LIST}`).
 - Logging rushes: \"find where I talk about X\", \"keep the best takes\": `SetMediaRange` (kind \
 `favorite` or `rejected`, media frames) from `search_transcripts`, or an edit.
 - Sequences (compositions): `CreateSequence`, `DuplicateSequence`, `SetActiveSequence`, \
 `DeleteSequence` (never the last one). Format or frame rate: `SetSequenceSettings` with `conform` \
-(`fit`, `fill`, `keep_pixel_size`). No automatic vertical version or reframing: if asked to make a \
-horizontal project vertical, say so and that the user can pick a vertical format in the \
-composition settings; do not change the orientation yourself.
+(`fit`, `fill`, `keep_pixel_size`). A vertical (9:16) version of a horizontal video: \
+`SetSequenceSettings` 1080x1920 with `conform: fill` (centered crop, no automatic reframing): say \
+that the crop is centered.
+- Laughter, reactions, tone and music are not in the transcript. When `watch` is in your tools, \
+watch the likely moments (loudest and funny moments of `get_outline`) BEFORE answering or \
+choosing them, one call per moment; never offer to watch instead of doing it.
 - To check how the edit looks (title, crop, animation), `{LOOK_SEQUENCE}` renders the active \
 sequence at the few frames you ask for.
 - \"Lower the music under the voice\" (ducking) is a TRACK setting, computed live while playing \
@@ -586,18 +846,15 @@ keyframes), not an effect. Impact on a beat: `PunchIn` + shake `impact` + flash 
 `ease_in_out` (smooth), `ease_in` (starts slowly), `ease_out` (slows down), `hold`, `bezier` \
 (overshoot = 0.34, 1.56, 0.64, 1; anticipation = 0.36, 0, 0.66, -0.56; fast then stop = 0.16, 1, \
 0.3, 1) and `spring` with `bounce` 0 to 1 (0.4 bouncy, 0.8 elastic). The easing of a keyframe \
-shapes the move TOWARDS THE NEXT one. \"Make the title come in with a bounce\": position or \
-scale keyframes at the clip start and ~0.6 s later, the first one with `spring`. Change curves \
-with `SetKeyframeEasing`, timing with `MoveKeyframes` or `ScaleKeyframes` (num/den, 2/1 = twice \
-as slow), `ReverseKeyframes`, `ClearAnimation`.
-- Motion (2D only, no 3D): `scale_xy` stretches width and height; `anchor` (SetClipProp, not \
-animatable, source pixels from the clip center) is the pivot of scale and rotation. A slow dolly in or a Ken Burns \
-on a clip: `scale` and `position` keyframes over the clip. There is no camera. To move several \
-clips together, add an invisible null (`AddNull` on a free video track), animate its `position`, \
-`scale` and `rotation`, then `SetParent` the clips to it (they keep their picture at `at` and \
-follow the null; `ClearParent` detaches them). There is no 3D: a turn around the Y axis is \
-faked with `scale_xy` x keyframes 1 → 0.05 → 1 (a card flip); no depth of field. Say so in one \
-sentence of the proposal summary.
+shapes the move TOWARDS THE NEXT one. Change curves with `SetKeyframeEasing`, timing with \
+`MoveKeyframes` or `ScaleKeyframes` (num/den, 2/1 = twice as slow), `ReverseKeyframes`, \
+`ClearAnimation`; one after the other: `StaggerKeyframes`.
+- Motion design (2D only): entries, exits, emphases, text cascades, camera moves (slow zoom, \
+shake, handheld), drawn shapes and groups (button, column) come from `{APPLY_PRESET}`; \
+write keyframes only when none fits. `anchor` (source pixels from the clip \
+center) is the pivot. To move clips together: `AddNull` on a free video track, animate it, \
+`SetParent` the clips to it. No 3D: a flip is faked with `scale_xy` x 1 → 0.05 → 1; say so in one \
+sentence.
 - A transaction is applied all at once and undone with a single undo. Keep its `label` short and \
 written in {language}.
 - Three intents share the same field. A QUESTION (\"how long is the intro?\", \"why is this clip \
@@ -645,6 +902,11 @@ pub struct AgentRequest {
     pub pending: Option<Transaction>,
     /// Skills activés par l'utilisateur (extensions) : des façons de monter à suivre.
     pub skills: Vec<SkillPrompt>,
+    /// L'utilisateur autorise `watch` (modèle vidéo, en crédits) pour cette demande.
+    pub watch: bool,
+    /// Autocritique : la première proposition valide revient à Bob avec le rapport de
+    /// `review::report` ; il confirme avec un message pour l'utilisateur ou corrige une fois.
+    pub self_review: bool,
 }
 
 /// Un skill actif : son nom (dans la langue de l'interface) et ses consignes.
@@ -762,7 +1024,10 @@ struct Opening {
 fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost) -> Opening {
     // Outils puis prompt système : identiques d'une demande à l'autre (rien qui change par
     // demande, comme le préfixe des ids), donc relus depuis le cache de prompt.
-    let tools = tool_definitions();
+    let mut tools = tool_definitions();
+    if request.watch {
+        tools.push(watch::tool_definition());
+    }
     let system = system_prompt(&request.language) + &skills_section(&request.skills);
     // Contexte envoyé d'emblée : résumé de la séquence, sélection, tête de lecture. Le
     // transcript seulement si l'agent le demande (outil).
@@ -906,6 +1171,18 @@ pub fn run(
     let mut failed = 0;
     // Dernier décompte du proxy : il porte le total de la demande et le solde.
     let mut receipt = None;
+    // Proposition valide en cours d'autocritique : rendue telle quelle si Bob confirme, si sa
+    // correction échoue ou si la boucle s'arrête.
+    let mut reviewed: Option<ValidProposal> = None;
+    let outcome =
+        |message: &str, proposal, usage, receipt: Option<CreditReceipt>, failed| AgentOutcome {
+            message: message.trim().to_string(),
+            proposal,
+            usage,
+            credits: receipt.map(|r| r.demand_credits),
+            credits_remaining: receipt.map(|r| r.credits_remaining),
+            failed_attempts: failed,
+        };
 
     for _ in 0..MAX_STEPS {
         if cancelled() {
@@ -947,6 +1224,10 @@ pub fn run(
             });
         }
         if reply.calls.is_empty() {
+            // Après l'autocritique : Bob confirme sa proposition, avec le message final.
+            if let Some(proposal) = reviewed {
+                return Ok(outcome(&reply.text, Some(proposal), usage, receipt, failed));
+            }
             if reply.stop == StopReason::MaxTokens {
                 return Err(AgentError::Unfinished);
             }
@@ -972,15 +1253,56 @@ pub fn run(
                     validate_proposal(&host.project(), &call.input)
                         .map(|valid| (valid, "Valid. Shown to the user as a preview.".to_string())),
                 ),
-                CUT_LIST => Some(propose_cuts(
+                CUT_LIST => Some(propose_cuts_on_words(
                     &host.project(),
                     &call.input,
                     &request.id_prefix,
+                    &|media| host.transcript(media).map(|t| t.words()),
+                )),
+                ADD_CAPTIONS => Some(propose_captions(
+                    &host.project(),
+                    &call.input,
+                    &request.id_prefix,
+                    &|media| host.transcript(media).map(|t| t.words()),
+                )),
+                ASSEMBLE => Some(propose_assembly(
+                    &host.project(),
+                    &call.input,
+                    &request.id_prefix,
+                    &|media| host.transcript(media).map(|t| t.words()),
+                )),
+                APPLY_PRESET => Some(propose_preset(
+                    &host.project(),
+                    &call.input,
+                    &request.id_prefix,
+                    host.ui_context().playhead,
                 )),
                 _ => None,
             };
             let result = if let Some(proposed) = proposed {
                 match proposed {
+                    // Première proposition valide, autocritique demandée : Bob relit le
+                    // résultat avant que l'utilisateur ne le voie.
+                    Ok((valid, text)) if request.self_review && reviewed.is_none() => {
+                        let before = host.project();
+                        let report = apply_transaction(&before, &valid.transaction)
+                            .map(|applied| {
+                                review::report(&before, &applied.project, &|m| host.transcript(m))
+                            })
+                            .unwrap_or_default();
+                        progress(AgentProgress::Step {
+                            tool: "self_review".into(),
+                            input: String::new(),
+                            result: preview_text(&report, 600),
+                            ok: true,
+                            targets: Vec::new(),
+                        });
+                        reviewed = Some(valid);
+                        Ok(ToolOutput {
+                            text: format!("{text}\n\n{report}"),
+                            images: Vec::new(),
+                        })
+                    }
                     Ok((valid, text)) => {
                         accepted = Some(valid);
                         Ok(ToolOutput {
@@ -1036,6 +1358,10 @@ pub fn run(
         if let Some(last_error) = rejected {
             failed += 1;
             if failed >= MAX_ATTEMPTS {
+                // Une correction qui échoue ne fait pas perdre la proposition relue.
+                if let Some(proposal) = reviewed {
+                    return Ok(outcome("", Some(proposal), usage, receipt, failed));
+                }
                 return Err(AgentError::InvalidProposals {
                     attempts: failed,
                     last_error,
@@ -1044,5 +1370,8 @@ pub fn run(
         }
         turns.push(Turn::ToolResults(results));
     }
-    Err(AgentError::Unfinished)
+    match reviewed {
+        Some(proposal) => Ok(outcome("", Some(proposal), usage, receipt, failed)),
+        None => Err(AgentError::Unfinished),
+    }
 }

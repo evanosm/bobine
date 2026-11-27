@@ -7,7 +7,7 @@ import { useStore } from "../../lib/store";
 import { useProject } from "../../project/useProject";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
-import { DownloadIcon, SparklesIcon } from "../ui/icons";
+import { BobIcon, DownloadIcon } from "../ui/icons";
 import { languageChoices, languageName } from "./languages";
 import { ModelChoices, ModelProgress } from "./ModelChoices";
 import {
@@ -122,13 +122,13 @@ export function TranscribeDialog() {
             {t("dialogs.cancel")}
           </Button>
           {step.kind === "language" ? (
-            <Button variant="primary" icon={SparklesIcon} onClick={start}>
+            <Button variant="primary" icon={BobIcon} onClick={start}>
               {t("transcript.start")}
             </Button>
           ) : (
             <Button
               variant="primary"
-              icon={chosen?.installed ? SparklesIcon : DownloadIcon}
+              icon={chosen?.installed ? BobIcon : DownloadIcon}
               disabled={busy || !chosen}
               onClick={() => void detect()}
             >

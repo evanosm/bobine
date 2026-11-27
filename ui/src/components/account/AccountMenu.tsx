@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
-import { CardIcon, ExternalIcon, GiftIcon, SignOutIcon, SparklesIcon, UserIcon } from "../ui/icons";
+import { BobIcon, CardIcon, ExternalIcon, GiftIcon, SignOutIcon, UserIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import {
   accountStore,
@@ -145,7 +145,7 @@ export function AccountMenu() {
             <MenuSeparator />
             <MenuItem onSelect={() => void openPricing("account_menu")}>
               <span className="flex items-center gap-2">
-                <SparklesIcon size={16} className="text-fg-muted" aria-hidden />
+                <BobIcon size={16} className="text-fg-muted" aria-hidden />
                 {plan === "free" || trial ? t("account.seePlans") : t("account.menu.changePlan")}
               </span>
             </MenuItem>

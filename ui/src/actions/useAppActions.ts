@@ -10,7 +10,7 @@ import { helpDialogStore } from "../components/help/helpStore";
 import { addTransformKeys, canAddTransformKeys } from "../components/keyframes/transformKeys";
 import { openSettings } from "../components/settings/settingsStore";
 import { duckUnderVoice } from "../components/sound/ducking";
-import { addText, importFonts } from "../components/text/textActions";
+import { addShape, addText, importFonts } from "../components/text/textActions";
 import { openSpeedMenu } from "../components/timeline/ContextBar";
 import { fitView } from "../components/timeline/geometry";
 import {
@@ -26,6 +26,7 @@ import {
   toggleBetaChannel,
   updateSettingsStore,
 } from "../components/updates/updates";
+import { penStore } from "../components/viewer/pen";
 import {
   PLAYBACK_QUALITIES,
   playbackQuality,
@@ -38,6 +39,8 @@ import i18n, { LANGUAGES, type Language, setLanguage } from "../i18n";
 import {
   activeChrome,
   customizeStore,
+  exitMaximized,
+  hasMaximizedPanel,
   layoutStore,
   maximizedStore,
   setAgentCollapsed,
@@ -51,10 +54,21 @@ import { notify } from "../lib/notifications";
 import { createStore, newId } from "../lib/store";
 import { panelActions } from "../panels/actions";
 import { PANELS } from "../panels/registry";
+import { addCameraCommands } from "../project/camera";
 import { nextSequenceName } from "../project/compositions";
 import { redo, run, undo } from "../project/dispatch";
 import * as editing from "../project/editing";
+import { addEffectLayerCommands } from "../project/effectLayers";
 import { askNewProject, openProjectDialog, saveProject, showHome } from "../project/files";
+import {
+  childrenOf,
+  findClip,
+  groupable,
+  groupCommands,
+  isGroup,
+  parentGroup,
+  ungroupCommands,
+} from "../project/groups";
 import { importFolderWithDialog, importWithDialog } from "../project/importFiles";
 import * as keyframes from "../project/keyframes";
 import { nudgeLayers } from "../project/nudgeLayer";
@@ -63,6 +77,7 @@ import { sequenceEnd } from "../project/placement";
 import { playheadStore, seekTo, togglePlayback } from "../project/playhead";
 import { loopStore, playRange, toggleLoop } from "../project/rangePlay";
 import * as retouch from "../project/retouch";
+import { SHAPE_KINDS } from "../project/shapes";
 import { setKHeld, shuttle, shuttleAt, shuttleStop } from "../project/shuttle";
 import {
   closeSource,
@@ -74,9 +89,10 @@ import {
   viewerDurationSeconds,
   viewerRate,
 } from "../project/source";
+import { canDecomposeSelection, decomposeSelectedSvg } from "../project/svgLayers";
 import { activeSequence, projectStore } from "../project/useProject";
-import { usePref } from "../settings/prefs";
-import { clipboardStore, selectClips, selectionStore } from "../state/selection";
+import { pref, usePref } from "../settings/prefs";
+import { clipboardStore, selectClips, selectionStore, selectTrack } from "../state/selection";
 import { setTheme, themeStore } from "../styles/theme";
 import { flicksToSeconds, secondsToFrame } from "../time";
 import { type Action, useActions } from "./registry";
@@ -100,6 +116,77 @@ async function addNullAtPlayhead(): Promise<void> {
   if (!project) return;
   const made = addNullCommands(project, frameAt(project, playheadStore.get().seconds));
   if (made && (await run("history.addNull", made.commands))) selectClips([made.clip]);
+}
+
+/** Caméra 2D (0.6-C) à la tête de lecture, au-dessus de tout, puis sélectionnée : son cadre apparaît au viewer. */
+async function addCamera(): Promise<void> {
+  const project = projectStore.get().project;
+  if (!project) return;
+  const made = addCameraCommands(project, frameAt(project, playheadStore.get().seconds));
+  if (made && (await run("history.addCamera", made.commands))) selectClips([made.clip]);
+}
+
+/**
+ * Calque d'effets (0.6-F) : au-dessus de la sélection, ou à la tête de lecture au-dessus de tout ce
+ * qui est à l'image ; sélectionné ensuite, l'Inspector montre sa section Effets.
+ */
+async function addEffectLayer(): Promise<void> {
+  const project = projectStore.get().project;
+  if (!project) return;
+  const made = addEffectLayerCommands(
+    project,
+    selectionStore.get().clips,
+    playheadStore.get().seconds,
+  );
+  if (made && (await run("history.addEffectLayer", made.commands))) selectClips([made.clip]);
+}
+
+/**
+ * Grouper la sélection (0.6-G) : Maj+A avec autolayout (direction, ordre et écart devinés pour
+ * que rien ne bouge), Cmd/Ctrl+G sans. Le groupe est sélectionné ensuite.
+ */
+async function groupSelection(withLayout: boolean): Promise<void> {
+  const seq = sequence();
+  if (!seq) return;
+  const made = groupCommands(seq, selectionStore.get().clips, withLayout);
+  const label = withLayout ? "history.autoLayout" : "history.group";
+  if (made && (await run(label, made.commands))) selectClips([made.group]);
+}
+
+/** Le groupe sélectionné, ou celui du clip sélectionné. */
+function selectedGroup(): string | null {
+  const seq = sequence();
+  const first = selectionStore.get().clips[0];
+  if (!seq || !first) return null;
+  const clip = findClip(seq, first);
+  if (isGroup(clip)) return clip.id;
+  return clip ? (parentGroup(seq, clip)?.id ?? null) : null;
+}
+
+/** Le groupe parent de l'élément sélectionné seul (0.6-G), sinon `null`. */
+function selectedParentGroup(): string | null {
+  const seq = sequence();
+  const ids = selectionStore.get().clips;
+  const clip = seq && ids.length === 1 && ids[0] ? findClip(seq, ids[0]) : undefined;
+  return seq && clip ? (parentGroup(seq, clip)?.id ?? null) : null;
+}
+
+async function ungroupSelection(): Promise<void> {
+  const seq = sequence();
+  const group = selectedGroup();
+  if (!seq || !group) return;
+  const children = childrenOf(seq, group).map((c) => c.id);
+  if (await run("history.ungroup", ungroupCommands(group))) selectClips(children);
+}
+/** Piste vidéo visée : la piste cible, sinon celle du premier clip vidéo sélectionné. */
+function effectsTrack(): string | null {
+  const seq = sequence();
+  if (!seq) return null;
+  const video = seq.tracks.filter((t) => t.kind === "video");
+  const target = timelineStore.get().target;
+  if (target && video.some((t) => t.id === target)) return target;
+  const selected = selectionStore.get().clips;
+  return video.find((t) => t.clips.some((c) => selected.includes(c.id)))?.id ?? null;
 }
 
 /** Ce que montre le viewer (séquence, ou média du moniteur source) a une durée. */
@@ -226,6 +313,14 @@ export function useAppActions(): void {
       group: "window",
       run: () => toggleMaximized(),
       checked: () => maximizedStore.get() !== null,
+    },
+    // Échap sort du plein écran : listée avant `edit.deselect` dans les raccourcis, qui prend la touche.
+    {
+      id: "window.exitMaximized",
+      labelKey: "actions.window.exitMaximized",
+      group: "window",
+      run: exitMaximized,
+      enabled: hasMaximizedPanel,
     },
     {
       id: "help.feedback",
@@ -360,6 +455,8 @@ export function useAppActions(): void {
       group: "edit",
       run: () => {
         if (keyframes.hasKeyframeSelection()) keyframes.selectKeyframes([]);
+        // Dans un groupe (0.6-G) : Échap remonte d'un niveau, au groupe, avant de tout désélectionner.
+        else if (selectedParentGroup()) selectClips([selectedParentGroup() ?? ""]);
         else selectClips([]);
       },
     },
@@ -746,6 +843,18 @@ export function useAppActions(): void {
       run: () => toggleExpanded(selectionStore.get().clips),
       enabled: hasClips,
     },
+    {
+      id: "keyframes.stagger",
+      labelKey: "actions.keyframes.stagger",
+      group: "timeline",
+      // Cascade (0.6-A) : pas réglé dans Réglages > Animation.
+      run: () =>
+        void keyframes.staggerClips(
+          selectionStore.get().clips,
+          pref<number>("animation.staggerStep"),
+        ),
+      enabled: () => keyframes.staggerOrder(sequence(), selectionStore.get().clips).length > 1,
+    },
     // Option+K de Final Cut : position, échelle, rotation, opacité à la tête de lecture.
     {
       id: "keyframes.addTransform",
@@ -767,6 +876,14 @@ export function useAppActions(): void {
       group: "timeline",
       run: editing.toggleLink,
       enabled: hasClips,
+    },
+    // 0.6-D : un SVG en un clip par calque (formes animables), rattachés à un nul.
+    {
+      id: "timeline.decomposeSvg",
+      labelKey: "actions.timeline.decomposeSvg",
+      group: "timeline",
+      run: () => void decomposeSelectedSvg(),
+      enabled: canDecomposeSelection,
     },
     // V4 : fondus de durée par défaut, transition par défaut, arrêt sur image, inverse.
     {
@@ -877,12 +994,79 @@ export function useAppActions(): void {
       run: () => addText("lowerThird"),
       enabled: () => sequence() !== null,
     },
+    // Formes (0.6) : posées à la tête de lecture, sélectionnées.
+    ...SHAPE_KINDS.map(
+      (kind): Action => ({
+        id: `shape.add.${kind}`,
+        labelKey: `actions.shape.add.${kind}`,
+        group: "edit",
+        run: () => void addShape(kind),
+        enabled: () => sequence() !== null,
+      }),
+    ),
+    // Plume (0.6) : dessiner une forme libre dans le viewer (P). Une seconde fois : la ranger.
+    {
+      id: "shape.pen",
+      labelKey: "actions.shape.pen",
+      group: "edit",
+      run: () => penStore.set(penStore.get() ? null : { kind: "shape" }),
+      enabled: () => sequence() !== null,
+    },
+    // Groupes (0.6-G) : Maj+A (autolayout), Cmd/Ctrl+G, Cmd/Ctrl+Maj+G.
+    {
+      id: "group.autoLayout",
+      labelKey: "actions.group.autoLayout",
+      group: "edit",
+      run: () => void groupSelection(true),
+      enabled: () => {
+        const seq = sequence();
+        return seq !== null && groupable(seq, selectionStore.get().clips) !== null;
+      },
+    },
+    {
+      id: "group.group",
+      labelKey: "actions.group.group",
+      group: "edit",
+      run: () => void groupSelection(false),
+      enabled: () => {
+        const seq = sequence();
+        return seq !== null && groupable(seq, selectionStore.get().clips) !== null;
+      },
+    },
+    {
+      id: "group.ungroup",
+      labelKey: "actions.group.ungroup",
+      group: "edit",
+      run: () => void ungroupSelection(),
+      enabled: () => selectedGroup() !== null,
+    },
     {
       id: "motion.addNull",
       labelKey: "actions.motion.addNull",
       group: "edit",
       run: () => void addNullAtPlayhead(),
       enabled: () => sequence() !== null,
+    },
+    {
+      id: "camera.add",
+      labelKey: "actions.camera.add",
+      group: "edit",
+      run: () => void addCamera(),
+      enabled: () => sequence() !== null,
+    },
+    {
+      id: "effects.addLayer",
+      labelKey: "actions.effects.addLayer",
+      group: "edit",
+      run: () => void addEffectLayer(),
+      enabled: () => sequence() !== null,
+    },
+    {
+      id: "effects.trackEffects",
+      labelKey: "actions.effects.trackEffects",
+      group: "edit",
+      run: () => selectTrack(effectsTrack()),
+      enabled: () => effectsTrack() !== null,
     },
     {
       id: "audio.ducking",

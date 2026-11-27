@@ -5,14 +5,14 @@ import { usePref } from "../../settings/prefs";
 import { cursorStore, skipReplay } from "./cursor";
 
 /**
- * Ressort à amortissement critique : le curseur glisse vers sa cible et s'y pose sans rebond
+ * Glissé en ease-out (pas de ressort, refonte Scène) : le curseur va vers sa cible et s'y pose sans rebond
  * (environ 400 ms), et reprend sa course en douceur si la cible change en route (rejeu,
  * lectures MCP rapprochées). Transform seulement ; `MotionConfig reducedMotion="user"` le coupe.
  */
-const GLIDE = { type: "spring", stiffness: 170, damping: 26, mass: 1 } as const;
 const EASE_OUT = [0.23, 1, 0.32, 1] as const;
-/** Apparition : ressort vif, un léger dépassement. */
-const POP = { type: "spring", stiffness: 380, damping: 17 } as const;
+const GLIDE = { duration: 0.4, ease: EASE_OUT } as const;
+/** Apparition : courte, sans dépassement. */
+const POP = { duration: 0.24, ease: EASE_OUT } as const;
 
 /**
  * Curseur « Bob » à l'écran (V2) : flèche au dégradé IA avec son nom, cible surlignée, et
@@ -53,7 +53,7 @@ export function AgentCursor() {
           <m.div
             key="cursor"
             className="absolute top-0 left-0"
-            // Apparition : il jaillit de sa pointe en tournant, avec un léger rebond.
+            // Apparition : il sort de sa pointe en tournant, sans rebond.
             initial={{ x: cursor.x, y: cursor.y, opacity: 0, scale: 0.2, rotate: -40 }}
             animate={{ x: cursor.x, y: cursor.y, opacity: 1, scale: 1, rotate: 0 }}
             exit={{ opacity: 0, scale: 0.6 }}

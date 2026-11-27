@@ -1,6 +1,17 @@
 import type { Animatable, Clip, Keyframe, PropPath, Vec2 } from "../bindings";
 import { ease } from "./easings";
-import { effectProp, isEffectProp, isTextAnimatorProp, propKey, textAnimatorProp } from "./props";
+import {
+  behaviorProp,
+  effectProp,
+  isBehaviorProp,
+  isEffectProp,
+  isLayoutPaddingProp,
+  isMaskProp,
+  isTextAnimatorProp,
+  layoutPaddingProp,
+  propKey,
+  textAnimatorProp,
+} from "./props";
 
 /**
  * Lecture des animations d'un clip (V5), sans état ni IPC : utilisé par la géométrie et le
@@ -32,6 +43,23 @@ export function animOf(
     const effect = (clip.props.effects ?? []).find((e) => e.id === prop.effect.effect);
     return effect?.params[prop.effect.param] ?? null;
   }
+  // Paramètre d'un comportement (0.6) : absent = sa valeur par défaut, sans animation.
+  if (isBehaviorProp(prop)) {
+    const behavior = (clip.props.behaviors ?? []).find((b) => b.id === prop.behavior.behavior);
+    return behavior?.params?.[prop.behavior.param] ?? null;
+  }
+  // Réglage d'un masque (0.6) : absent du JSON = sa valeur par défaut, sans animation. Le tracé
+  // n'est ni un nombre ni un vecteur : il se lit par `maskPathAt`.
+  if (isMaskProp(prop)) {
+    const mask = (clip.props.masks ?? []).find((m) => m.id === prop.mask.mask);
+    const param = prop.mask.param;
+    if (!mask || param === "path") return null;
+    return mask[param] ?? null;
+  }
+  const group = groupAnim(clip, prop);
+  if (group) return group;
+  const shape = shapeAnim(clip, prop);
+  if (shape) return shape;
   switch (prop) {
     case "volume_db":
       return clip.props.volume_db;
@@ -54,6 +82,84 @@ export function animOf(
   }
 }
 
+/**
+ * Animation d'une propriété de forme (0.6), comme `shapes::anim_mut`. Le tracé libre
+ * (`shape_path`) n'est pas un nombre : il n'a pas de ligne de valeurs ici.
+ */
+function shapeAnim(
+  clip: Clip,
+  prop: PropPath,
+): Animatable<number | null> | Animatable<Vec2> | null {
+  if (clip.source.type !== "shape") return null;
+  const { geometry: g, stroke, trim } = clip.source;
+  switch (prop) {
+    case "shape_size":
+      return g.kind === "rectangle" || g.kind === "ellipse" ? g.size : null;
+    case "corner_radius":
+      return g.kind === "rectangle" ? (g.corner_radius ?? null) : null;
+    case "shape_radius":
+      return g.kind === "polygon" || g.kind === "star" ? g.radius : null;
+    case "inner_radius":
+      return g.kind === "star" ? g.inner_radius : null;
+    case "stroke_width":
+      return stroke?.width ?? null;
+    case "trim_start":
+      return trim?.start ?? STATIC_ZERO;
+    case "trim_end":
+      return trim?.end ?? STATIC_ONE;
+    case "trim_offset":
+      return trim?.offset ?? STATIC_ZERO;
+    default:
+      return null;
+  }
+}
+
+const STATIC_ZERO: Animatable<number | null> = { type: "static", value: 0 };
+const STATIC_ONE: Animatable<number | null> = { type: "static", value: 1 };
+
+/** Propriétés de forme animables, dans l'ordre des lignes (`shapes::animatable_props`). */
+export const SHAPE_PROPS: PropPath[] = [
+  "shape_size",
+  "corner_radius",
+  "shape_radius",
+  "inner_radius",
+  "stroke_width",
+  "trim_start",
+  "trim_end",
+  "trim_offset",
+];
+
+/** Animation d'une propriété de groupe (0.6-G), comme `groups::anim_mut`. */
+function groupAnim(clip: Clip, prop: PropPath): Animatable<number | null> | null {
+  if (clip.source.type !== "group") return null;
+  const { layout, background } = clip.source;
+  if (isLayoutPaddingProp(prop)) {
+    return layout ? (layout.padding?.[prop.layout_padding.side] ?? STATIC_ZERO) : null;
+  }
+  switch (prop) {
+    case "layout_gap":
+      return layout ? (layout.gap ?? STATIC_ZERO) : null;
+    case "group_corner_radius":
+      return background ? (background.corner_radius ?? STATIC_ZERO) : null;
+    default:
+      return null;
+  }
+}
+
+/** Propriétés de groupe animables, dans l'ordre des lignes (`groups::animatable_props`). */
+export const GROUP_PROPS: PropPath[] = [
+  "layout_gap",
+  layoutPaddingProp("top"),
+  layoutPaddingProp("right"),
+  layoutPaddingProp("bottom"),
+  layoutPaddingProp("left"),
+  "group_corner_radius",
+];
+
+/** Vrai pour une propriété de groupe (évaluée dans l'UI, comme les formes). */
+export function isGroupProp(prop: PropPath): boolean {
+  return GROUP_PROPS.some((p) => propKey(p) === propKey(prop));
+}
 /** Animation d'un paramètre d'animateur de texte (0.3). */
 function animatorAnim(
   clip: Clip,
@@ -155,5 +261,11 @@ export function allProps(clip: Clip): PropPath[] {
   const effects = (clip.props.effects ?? []).flatMap((e) =>
     Object.keys(e.params).map((param) => effectProp(e.id, param)),
   );
-  return [...ANIMATABLE, ...animators, ...path, ...effects];
+  // Forme et comportements (0.6).
+  const shape = SHAPE_PROPS.filter((prop) => shapeAnim(clip, prop) !== null);
+  const behaviors = (clip.props.behaviors ?? []).flatMap((b) =>
+    Object.keys(b.params ?? {}).map((param) => behaviorProp(b.id, param)),
+  );
+  const group = GROUP_PROPS.filter((prop) => groupAnim(clip, prop) !== null);
+  return [...ANIMATABLE, ...animators, ...path, ...effects, ...shape, ...group, ...behaviors];
 }

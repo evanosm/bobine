@@ -108,6 +108,7 @@ export function commandTarget(
     case "SetClipFade":
     case "SetClipSpeed":
     case "SetCrop":
+    case "StaggerKeyframes":
       return many(command.clips);
     // V5 : keyframes désignés un par un.
     case "SetKeyframeEasing":

@@ -18,7 +18,7 @@ import { flicksToSeconds, formatTimecode } from "../../time";
 import { commandTarget } from "../ai/commandTargets";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
-import { AdjustIcon, ChatIcon, CheckIcon, CloseIcon, ListIcon, SparklesIcon } from "../ui/icons";
+import { AdjustIcon, BobIcon, ChatIcon, CheckIcon, CloseIcon, ListIcon } from "../ui/icons";
 import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
 import { removedSeconds } from "./proposalPreview";
@@ -81,7 +81,7 @@ export function ProposalFloat({ fps }: { fps: Rational }) {
       className="float-in pointer-events-auto flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1.5 pl-3 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150"
     >
       <span className="ai-gradient flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-white">
-        <SparklesIcon size={13} aria-hidden />
+        <BobIcon size={13} aria-hidden />
       </span>
       {review === null ? (
         <>

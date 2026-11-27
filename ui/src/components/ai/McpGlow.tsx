@@ -1,9 +1,8 @@
 import { AnimatePresence, m } from "motion/react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "../../lib/store";
+import { DUR, EASE_OUT } from "../../styles/motion";
 import { mcpWorkingStore } from "./mcpPresence";
-
-const EASE_OUT = [0.23, 1, 0.32, 1] as const;
 
 /**
  * Un client MCP travaille sur le projet : liseré au dégradé IA autour de toute la fenêtre,
@@ -35,7 +34,7 @@ export function McpGlow() {
             initial={{ y: -12, scale: 0.92 }}
             animate={{ y: 0, scale: 1 }}
             exit={{ y: -12, scale: 0.92 }}
-            transition={{ type: "spring", stiffness: 420, damping: 30 }}
+            transition={{ duration: DUR.base, ease: EASE_OUT }}
           >
             <span className="agent-cursor-idle h-1.5 w-1.5 rounded-full bg-white" aria-hidden />
             {t("agentCursor.working", { name: working.name })}

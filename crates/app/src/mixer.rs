@@ -1205,6 +1205,7 @@ mod v4_tests {
 
     fn key(seconds: f64, value: f32) -> Keyframe<f32> {
         Keyframe {
+            tangents: None,
             time: Flicks((seconds * FLICKS_PER_SECOND as f64) as i64),
             value,
             easing: Easing::EaseInOut,

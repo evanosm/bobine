@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { CloseIcon } from "../components/ui/icons";
+import { AttachIcon, CloseIcon } from "../components/ui/icons";
 import { createStore, useStore } from "../lib/store";
 import { PanelContent } from "../panels/PanelContent";
 import { getPanel, panelTitle, usePanelTitles } from "../panels/registry";
@@ -19,6 +19,7 @@ import {
   closePanel,
   customizeStore,
   dropPanel,
+  exitMaximized,
   focusedPanelStore,
   maximizedStore,
   selectTab,
@@ -61,8 +62,45 @@ export function DockLayout() {
           <Node node={current} />
         )}
       </div>
+      {maximized && <ExitMaximized />}
       <DropOverlay />
     </div>
+  );
+}
+
+/**
+ * Bouton de sortie du plein écran, comme un lecteur vidéo : il apparaît au mouvement de la souris
+ * (ou au focus clavier) et se retire après 2,5 s d'immobilité. Échap sort aussi (`window.exitMaximized`).
+ */
+function ExitMaximized() {
+  const { t } = useTranslation();
+  const [awake, setAwake] = useState(true);
+  useEffect(() => {
+    let timer = window.setTimeout(() => setAwake(false), 2500);
+    const wake = () => {
+      setAwake(true);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setAwake(false), 2500);
+    };
+    window.addEventListener("pointermove", wake);
+    return () => {
+      window.removeEventListener("pointermove", wake);
+      window.clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <button
+      type="button"
+      aria-label={t("window.exitMaximized")}
+      title={`${t("window.exitMaximized")} (${t("window.exitMaximizedHint")})`}
+      className={`absolute top-4 right-4 z-10 flex h-11 items-center gap-2 rounded-full bg-overlay px-4 text-sm text-fg shadow-[var(--shadow-float)] transition-opacity duration-(--dur-base) ease-(--ease-out) hover:bg-hover focus-visible:opacity-100 ${
+        awake ? "opacity-100" : "pointer-events-none opacity-0"
+      }`}
+      onClick={exitMaximized}
+    >
+      <AttachIcon size={16} aria-hidden />
+      <span>{t("window.exitMaximized")}</span>
+    </button>
   );
 }
 

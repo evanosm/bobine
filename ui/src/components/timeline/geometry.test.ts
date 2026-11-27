@@ -8,8 +8,11 @@ import {
   DEFAULT_TRACK_HEIGHT,
   editPointAt,
   fitView,
+  GROUP_ICON_SIZE,
+  groupIconRect,
   hitChevron,
   hitClip,
+  hitGroupIcon,
   hitLane,
   hitVolumeLine,
   keysInRect,
@@ -301,5 +304,48 @@ describe("lignes de keyframes (V5)", () => {
       "scale@1",
       "scale@3",
     ]);
+  });
+});
+
+describe("icône de groupe d'un enfant (0.6-G)", () => {
+  function grouped() {
+    const group = { ...clip("g", 0, 5), source: { type: "group" } } as unknown as Clip;
+    const child = clip("a", 0, 3);
+    child.props.parent = "g";
+    return sequence([
+      track("v2", "video", [group]),
+      track("v1", "video", [child, clip("b", 3, 2)]),
+    ]);
+  }
+
+  it("se place en bas à gauche de l'enfant", () => {
+    const rows = layoutRows(grouped(), {}, new Set());
+    const row = rows[1];
+    const child = row?.track.clips[0];
+    if (!row || !child) throw new Error("piste absente");
+    const rect = groupIconRect(row, child, view);
+    expect(rect).toEqual({
+      x: 5,
+      y: row.top + row.height - 3 - GROUP_ICON_SIZE - 5,
+      size: GROUP_ICON_SIZE,
+    });
+  });
+
+  it("un clic sur l'icône désigne le groupe, ailleurs rien", () => {
+    const rows = layoutRows(grouped(), {}, new Set());
+    const top = rows[1]?.top ?? 0;
+    const y = top + DEFAULT_TRACK_HEIGHT.video - 3 - 5 - GROUP_ICON_SIZE / 2;
+    expect(hitGroupIcon(rows, view, 12, y)?.group.id).toBe("g");
+    // Clip sans parent, ou au-dessus de l'icône : pas de groupe.
+    expect(hitGroupIcon(rows, view, 312, y)).toBeNull();
+    expect(hitGroupIcon(rows, view, 12, top + 10)).toBeNull();
+  });
+
+  it("disparaît sur une piste trop basse", () => {
+    const rows = layoutRows(grouped(), { v1: MIN_TRACK_HEIGHT }, new Set());
+    const row = rows[1];
+    const child = row?.track.clips[0];
+    if (!row || !child) throw new Error("piste absente");
+    expect(groupIconRect(row, child, view)).toBeNull();
   });
 });

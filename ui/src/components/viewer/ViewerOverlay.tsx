@@ -7,15 +7,33 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Clip, Command_Deserialize, Crop, Sequence, Vec2 } from "../../bindings";
+import type { Clip, Command_Deserialize, Crop, Sequence, Sizing, Vec2 } from "../../bindings";
 import { commands } from "../../bindings";
 import { reportIpcError } from "../../lib/ipc";
-import { createStore, useStore } from "../../lib/store";
+import { createStore, newId, useStore } from "../../lib/store";
+import { activeCamera } from "../../project/camera";
 import { run } from "../../project/dispatch";
 import { useGraphicSizes } from "../../project/graphicSizes";
+import {
+  type GroupClip,
+  isGroup,
+  isInside,
+  layoutOrder,
+  parentGroup,
+  pickTarget,
+} from "../../project/groups";
+import { useLayoutBoxes } from "../../project/layoutBoxes";
+import {
+  addMaskCommand,
+  frameSpace,
+  maskPathAt,
+  setMaskPathCommand,
+  toBezierPath,
+} from "../../project/masks";
 import { motionAt } from "../../project/motion";
-import { applyFrame, type ParentFrame, turnBack } from "../../project/parenting";
+import { type ParentFrame, turnBack } from "../../project/parenting";
 import { usePausedPlayhead } from "../../project/playhead";
+import { type EvaluatedPath, pathAt } from "../../project/shapes";
 import { type SafeZone, safeZoneMargins } from "../../project/textPresets";
 import { useProject, useSequence } from "../../project/useProject";
 import { selectClips, useSelection } from "../../state/selection";
@@ -30,7 +48,16 @@ import {
   vecAt,
   viewerLayers,
 } from "../ai/pick/viewerPick";
-import { CrosshairIcon } from "../ui/icons";
+import { addPathShape } from "../text/textActions";
+import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
+import { CameraFrame } from "./CameraFrame";
+import { GroupZones } from "./GroupZones";
+import { insertionIndex, insertionLine } from "./layoutZones";
+import { MotionPath } from "./MotionPath";
+import { PathEditor } from "./PathEditor";
+import { PenLayer } from "./PenLayer";
+import { autoKeyState } from "./pathGeometry";
+import { layerSpace, maskEditStore, penStore, screenPath } from "./pen";
 import {
   angleStep,
   cropFromHandle,
@@ -40,8 +67,10 @@ import {
   type Handle,
   moveAnchor,
   pastDragThreshold,
+  pivotPoint,
   type Rect,
   scaleFromHandle,
+  shownMotion,
   snapMove,
   snapTargetsOf,
 } from "./transformGesture";
@@ -75,6 +104,24 @@ type CropGesture = {
 
 type Point = { x: number; y: number };
 
+/** Enfant rangé qu'on glisse (0.6-G) : sa place d'insertion, ou hors du groupe. */
+type Reorder = {
+  clip: Clip;
+  group: GroupClip;
+  /** Boîte du groupe et des voisins (sans l'enfant), relatives au viewer, dans l'ordre. */
+  groupRect: Rect;
+  siblings: Rect[];
+  row: boolean;
+  /** Coin du viewer dans la fenêtre. */
+  origin: Point;
+  startIndex: number;
+  index: number;
+  startX: number;
+  startY: number;
+  moved: boolean;
+  out: boolean;
+};
+
 type Gesture = {
   kind: "move" | "scale" | "rotate";
   /** Poignée tirée (redimensionnement). */
@@ -105,6 +152,8 @@ type Gesture = {
   lastAngle: number;
   /** Rotation ajoutée depuis le début du geste (degrés). */
   turned: number;
+  /** Taille du calque avant échelle (pixels de séquence) : celle d'un groupe rangé (0.6-G). */
+  base: { width: number; height: number };
   /** Repère des parents (0.5) : un déplacement à l'écran y est ramené. */
   parent: ParentFrame;
 };
@@ -132,6 +181,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const sequence = useSequence();
   const selection = useSelection();
   const sizes = useGraphicSizes();
+  const layout = useLayoutBoxes();
   const { seconds, playing } = usePausedPlayhead();
   const zone = useStore(safeZoneStore);
   const [area, setArea] = useState({ width: 0, height: 0 });
@@ -145,9 +195,16 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const [cropLive, setCropLive] = useState<Crop | null>(null);
   const view = useStore(viewerViewStore);
   const snapping = useStore(viewerSnapStore);
+  const pen = useStore(penStore);
+  const maskEdit = useStore(maskEditStore);
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const dpr = window.devicePixelRatio;
   const frame = useRef(0);
+  // Autolayout (0.6-G) : enfant rangé glissé = réordonné (ligne d'insertion), ou sorti du groupe
+  // si on le lâche hors du cadre du groupe.
+  const reorder = useRef<Reorder | null>(null);
+  const [insertLine, setInsertLine] = useState<Rect | null>(null);
+  const lastPointer = useRef<Point>({ x: 0, y: 0 });
 
   useEffect(() => {
     const element = hole.current;
@@ -208,8 +265,13 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     view,
     dpr,
     new Set(selection.clips),
+    layout,
   );
   const selected = layers.find((l) => selection.clips.includes(l.clip.id)) ?? null;
+  // Caméra choisie qui filme à la tête de lecture (0.6-C) : son cadre et ses poignées.
+  const nowFlicks = secondsToFlicks(snapToFrame(seconds, sequence.fps));
+  const camera = activeCamera(sequence, nowFlicks);
+  const shownCamera = camera && selection.clips.includes(camera.clip.id) ? camera : null;
   const localTime = (clip: Clip) => {
     const at = secondsToFlicks(snapToFrame(seconds, sequence.fps));
     return Math.min(Math.max(0, at - clip.timeline_start), clip.duration);
@@ -269,10 +331,12 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       turned: 0,
       lastAngle: (Math.atan2(e.clientY - full.cy, e.clientX - full.cx) * 180) / Math.PI,
       parent: layer.parent,
+      base: layer.base,
     };
   };
 
   const move = (e: ReactPointerEvent) => {
+    lastPointer.current = { x: e.clientX, y: e.clientY };
     const g = gesture.current;
     if (!g) return;
     if (!g.dragging) {
@@ -352,6 +416,20 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     setGuides(NO_GUIDES);
     cancelAnimationFrame(frame.current);
     if (!g) return;
+    // Lâché sur un groupe rangé (0.6-G) : le calque y entre, à la place du pointeur.
+    if (g.kind === "move" && g.dragging) {
+      const rect = hole.current?.getBoundingClientRect();
+      const into = rect
+        ? dropIntoGroup(g.clip, {
+            x: lastPointer.current.x - rect.left,
+            y: lastPointer.current.y - rect.top,
+          })
+        : null;
+      if (into) {
+        void run("history.group", into);
+        return;
+      }
+    }
     const list = gestureCommands(g, localTime(g.clip));
     const changed =
       g.next.position.x !== g.position.x ||
@@ -368,15 +446,17 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     const m = motionAt(layer.clip, localTime(layer.clip));
+    // Échelle et rotation telles qu'affichées (comportements compris) : l'image reste en place.
+    const shown = shownMotion(layer.clip, localTime(layer.clip));
     const start = { position: m.position, anchor: m.anchor };
     anchorGesture.current = {
       clip: layer.clip,
       startX: e.clientX,
       startY: e.clientY,
       fit: layer.fit,
-      scale: m.scale,
+      scale: shown.scale,
       scaleXy: m.scaleXy,
-      rotation: m.rotation,
+      rotation: shown.rotation,
       ...start,
       next: start,
       parent: layer.parent,
@@ -424,14 +504,142 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       if (e.button === 0 && selected) selectClips([]);
       return;
     }
-    if (!selection.clips.includes(hit.clip.id)) selectClips([hit.clip.id]);
-    begin("move", hit, e);
+    // Enfant d'un groupe (0.6-G) : le clic prend le groupe, comme Figma ; double-clic = l'enfant.
+    const target = pickTarget(shownSequence, hit.clip, selection.clips);
+    const picked = layers.find((l) => l.clip.id === target) ?? hit;
+    if (!selection.clips.includes(picked.clip.id)) selectClips([picked.clip.id]);
+    const group = parentGroup(shownSequence, picked.clip);
+    if (
+      e.button === 0 &&
+      !playing &&
+      group?.source.layout &&
+      picked.clip.id === hit.clip.id &&
+      !picked.clip.props.layout_item?.absolute
+    ) {
+      startReorder(picked, group, e);
+      return;
+    }
+    begin("move", picked, e);
+  };
+
+  const startReorder = (layer: Layer, group: GroupClip, e: ReactPointerEvent) => {
+    const rect = hole.current?.getBoundingClientRect();
+    const groupLayer = layers.find((l) => l.clip.id === group.id);
+    if (!rect || !groupLayer) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const ordered = layoutOrder(shownSequence, group.id);
+    const startIndex = ordered.findIndex((c) => c.id === layer.clip.id);
+    const siblings = ordered
+      .filter((c) => c.id !== layer.clip.id)
+      .map((c) => layers.find((l) => l.clip.id === c.id)?.rect)
+      .filter((r): r is Rect => r !== undefined);
+    reorder.current = {
+      clip: layer.clip,
+      group,
+      groupRect: groupLayer.rect,
+      siblings,
+      row: group.source.layout?.direction !== "column",
+      origin: { x: rect.left, y: rect.top },
+      startIndex,
+      index: startIndex,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      out: false,
+    };
+  };
+
+  const reorderMove = (e: ReactPointerEvent) => {
+    const r = reorder.current;
+    if (!r) return;
+    if (!r.moved && !pastDragThreshold(e.clientX - r.startX, e.clientY - r.startY)) return;
+    r.moved = true;
+    const p = { x: e.clientX - r.origin.x, y: e.clientY - r.origin.y };
+    const g = r.groupRect;
+    const margin = 24;
+    r.out =
+      p.x < g.x - margin ||
+      p.y < g.y - margin ||
+      p.x > g.x + g.width + margin ||
+      p.y > g.y + g.height + margin;
+    r.index = insertionIndex(r.siblings, p, r.row);
+    setInsertLine(r.out ? null : insertionLine(r.siblings, r.index, r.row));
+  };
+
+  const reorderEnd = () => {
+    const r = reorder.current;
+    reorder.current = null;
+    setInsertLine(null);
+    if (!r?.moved) return;
+    if (r.out) {
+      // Sorti du cadre : l'enfant quitte le groupe et garde sa place à l'écran (sa place dans
+      // la mise en page passe dans sa position, puis le repère du groupe dans ses valeurs).
+      const slot = layout.offsets.get(r.clip.id) ?? { x: 0, y: 0 };
+      const position = r.clip.props.transform.position;
+      if (position.type !== "static") return;
+      void run("history.ungroup", [
+        {
+          type: "SetClipProp",
+          clip: r.clip.id,
+          prop: "position",
+          value: { x: (position.value.x ?? 0) + slot.x, y: (position.value.y ?? 0) + slot.y },
+        },
+        { type: "ClearParent", clips: [r.clip.id] },
+      ]);
+      return;
+    }
+    if (r.index !== r.startIndex) {
+      void run("history.editLayoutItem", [
+        { type: "ReorderLayoutItem", clip: r.clip.id, index: r.index },
+      ]);
+    }
+  };
+
+  /**
+   * Un calque lâché sur un groupe rangé (0.6-G) y entre, à la place indiquée par le pointeur :
+   * `null` si le pointeur n'est sur aucun groupe qui peut l'accueillir.
+   */
+  const dropIntoGroup = (clip: Clip, pointer: Point): Command_Deserialize[] | null => {
+    const target = layers.find(
+      (l) =>
+        l.clip.source.type === "group" &&
+        l.clip.source.layout &&
+        l.clip.id !== clip.props.parent &&
+        !isInside(shownSequence, l.clip, clip.id) &&
+        pointer.x >= l.rect.x &&
+        pointer.x <= l.rect.x + l.rect.width &&
+        pointer.y >= l.rect.y &&
+        pointer.y <= l.rect.y + l.rect.height,
+    );
+    if (target?.clip.source.type !== "group") return null;
+    if ((clip.props.parent ?? null) !== (target.clip.props.parent ?? null) && clip.props.parent)
+      return null;
+    const row = target.clip.source.layout?.direction !== "column";
+    const siblings = layoutOrder(shownSequence, target.clip.id)
+      .map((c) => layers.find((l) => l.clip.id === c.id)?.rect)
+      .filter((r): r is Rect => r !== undefined);
+    const index = insertionIndex(siblings, pointer, row);
+    const zero: Command_Deserialize[] =
+      clip.props.transform.position.type === "static"
+        ? [{ type: "SetClipProp", clip: clip.id, prop: "position", value: { x: 0, y: 0 } }]
+        : [];
+    return [
+      { type: "SetParent", clips: [clip.id], parent: target.clip.id, at: null },
+      ...zero,
+      { type: "ReorderLayoutItem", clip: clip.id, index },
+    ];
   };
 
   const doubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
     const rect = hole.current?.getBoundingClientRect();
     if (!rect) return;
     const hit = layerAt(layers, e.clientX - rect.left, e.clientY - rect.top);
+    // Double-clic dans un groupe (0.6-G) : entre dans le groupe, l'enfant touché est pris.
+    if (hit && hit.clip.source.type !== "text" && hit.clip.props.parent) {
+      selectClips([hit.clip.id]);
+      return;
+    }
     if (hit?.clip.source.type === "text") {
       selectClips([hit.clip.id]);
       setEditing({ clip: hit.clip, draft: hit.clip.source.text });
@@ -529,16 +737,66 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     return x < margin || y < margin || x > area.width - margin || y > area.height - margin;
   })();
 
+  const autoKey = selected
+    ? autoKeyState(selected.clip, localTime(selected.clip), sequence.fps)
+    : null;
+
   // --- Point d'ancrage : croix déplaçable ------------------------------------------------
   const anchorLayer = selected && !editing && !cropMode ? selected : null;
-  /** L'ancre dans le repère de la séquence : `position + fit·ancre`, passée par les parents (0.5). */
-  const anchorWorld = (layer: Layer): Point => {
-    const m = motionAt(layer.clip, secondsToFlicks(seconds) - layer.clip.timeline_start);
-    return applyFrame(layer.parent, {
-      x: m.position.x + layer.fit * m.anchor.x,
-      y: m.position.y + layer.fit * m.anchor.y,
-    });
+  /** L'ancre dans le repère de la séquence (comportements et parents compris, `pivotPoint`). */
+  const anchorWorld = (layer: Layer): Point =>
+    pivotPoint(
+      layer.clip,
+      secondsToFlicks(seconds) - layer.clip.timeline_start,
+      layer.fit,
+      layer.parent,
+    );
+
+  // --- Plume, tracés et masques (0.6) -------------------------------------------------
+  // Le clip dont on montre les masques : le calque choisi, ou un calque d'effets choisi (sans
+  // boîte dans le viewer : ses masques sont dans le repère du cadre).
+  const seqSpace = frameSpace(cadre, toScreen);
+  const maskClip =
+    selected?.clip ??
+    sequence.tracks
+      .flatMap((track) => track.clips)
+      .find((c) => selection.clips.includes(c.id) && c.source.type === "adjustment") ??
+    null;
+  const spaceOf = (clip: Clip) => {
+    if (clip.source.type === "adjustment") return seqSpace;
+    const layer = layers.find((l) => l.clip.id === clip.id);
+    return layer ? layerSpace(layer) : null;
   };
+  const maskSpace = maskClip ? spaceOf(maskClip) : null;
+  const penSpace =
+    pen?.kind === "mask"
+      ? (() => {
+          const clip = sequence.tracks.flatMap((tr) => tr.clips).find((c) => c.id === pen.clip);
+          return clip ? spaceOf(clip) : null;
+        })()
+      : pen
+        ? seqSpace
+        : null;
+  const finishPen = (path: EvaluatedPath) => {
+    if (!pen) return;
+    if (pen.kind === "mask") {
+      const id = newId();
+      void run("history.addMask", [addMaskCommand(pen.clip, toBezierPath(path), id)]).then((ok) => {
+        if (ok) maskEditStore.set({ clip: pen.clip, mask: id });
+      });
+      return;
+    }
+    void addPathShape(path);
+  };
+  const editedMask =
+    maskClip && maskEdit?.clip === maskClip.id
+      ? ((maskClip.props.masks ?? []).find((m) => m.id === maskEdit.mask) ?? null)
+      : null;
+  const freePath =
+    selected?.clip.source.type === "shape" && selected.clip.source.geometry.kind === "path"
+      ? selected.clip.source.geometry.path
+      : null;
+  const pathShape = freePath ? selected : null;
 
   return (
     // biome-ignore lint/a11y/useSemanticElements: surface de gestes posée sur l'image wgpu, pas un formulaire
@@ -548,16 +806,19 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       onPointerDown={pointerDown}
       onPointerMove={(e) => {
         move(e);
+        reorderMove(e);
         cropMove(e);
         anchorMove(e);
       }}
       onPointerUp={() => {
         end();
+        reorderEnd();
         cropUp();
         anchorEnd();
       }}
       onPointerCancel={() => {
         end();
+        reorderEnd();
         cropUp();
         anchorEnd();
       }}
@@ -577,6 +838,16 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
           aria-hidden
           className="pointer-events-none absolute right-0 left-0 h-px bg-accent"
           style={{ top: guides.y }}
+        />
+      )}
+      {selected && !editing && !cropMode && !live && !anchorLive && (
+        <MotionPath
+          clip={selected.clip}
+          fps={sequence.fps}
+          parent={selected.parent}
+          fit={selected.fit}
+          toScreen={toScreen}
+          origin={{ x: cadre.x + cadre.width / 2, y: cadre.y + cadre.height / 2 }}
         />
       )}
       {selected && shownBox && !editing && !playing && (
@@ -612,6 +883,22 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
                 }}
               />
             ))}
+            {autoKey && !cropMode && (
+              // Auto-key (0.6-A) : le calque est animé, un geste pose une keyframe ; plein quand
+              // la tête de lecture est sur une keyframe.
+              <span
+                role="img"
+                aria-label={t(autoKey === "on" ? "viewer.autoKeyHere" : "viewer.autoKey")}
+                title={t(autoKey === "on" ? "viewer.autoKeyHere" : "viewer.autoKey")}
+                className="pointer-events-auto absolute -top-5 -left-5 flex h-4 w-4 items-center justify-center text-accent"
+              >
+                {autoKey === "on" ? (
+                  <KeyframeIcon size={11} aria-hidden />
+                ) : (
+                  <KeyframeOutlineIcon size={11} aria-hidden />
+                )}
+              </span>
+            )}
             {!cropMode && (
               <span
                 role="presentation"
@@ -623,6 +910,46 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
             )}
           </div>
         </>
+      )}
+      {shownCamera && !editing && (
+        <CameraFrame
+          camera={shownCamera}
+          sequence={sequence}
+          cadre={cadre}
+          now={nowFlicks}
+          local={localTime(shownCamera.clip)}
+          fps={sequence.fps}
+          onPick={(x, y) => {
+            const rect = hole.current?.getBoundingClientRect();
+            const hit = rect ? layerAt(layers, x - rect.left, y - rect.top) : null;
+            if (hit) selectClips([hit.clip.id]);
+          }}
+        />
+      )}
+      {/* Autolayout (0.6-G) : zones d'écart et de marges du groupe rangé sélectionné, ligne
+          d'insertion pendant qu'on réordonne un enfant. */}
+      {selected && isGroup(selected.clip) && selected.clip.source.layout && !live && !editing && (
+        <GroupZones
+          group={selected.clip}
+          layer={selected}
+          items={layoutOrder(shownSequence, selected.clip.id)
+            .map((c) => layers.find((l) => l.clip.id === c.id))
+            .filter((l): l is Layer => l !== undefined)}
+          local={localTime(selected.clip)}
+          toScreen={toScreen}
+        />
+      )}
+      {insertLine && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute rounded-full bg-accent"
+          style={{
+            left: insertLine.x,
+            top: insertLine.y,
+            width: insertLine.width,
+            height: insertLine.height,
+          }}
+        />
       )}
       {anchorLayer && (
         <CrossHandle
@@ -664,6 +991,66 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
             height: Math.max(48, editRect.height),
             ...editStyle,
           }}
+        />
+      )}
+      {/* Masques (0.6) du calque choisi : contours, et points du masque en cours d'édition. */}
+      {maskClip &&
+        maskSpace &&
+        !pen &&
+        !live &&
+        (maskClip.props.masks ?? [])
+          .filter((m) => m.enabled !== false && m.id !== editedMask?.id)
+          .map((m) => (
+            <svg
+              key={m.id}
+              aria-hidden
+              className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+            >
+              <path
+                d={screenPath(maskPathAt(m, localTime(maskClip)), maskSpace)}
+                fill="none"
+                className="stroke-accent/60"
+                strokeDasharray="4 3"
+              />
+            </svg>
+          ))}
+      {maskClip && maskSpace && editedMask && !pen && !live && (
+        <PathEditor
+          path={maskPathAt(editedMask, localTime(maskClip))}
+          space={maskSpace}
+          hole={hole}
+          onCommit={(path) =>
+            void run("history.editMask", [
+              setMaskPathCommand(maskClip.id, editedMask, path, localTime(maskClip)),
+            ])
+          }
+        />
+      )}
+      {/* Forme libre choisie : ses points et tangentes. */}
+      {pathShape && freePath && !editedMask && !pen && !live && !editing && (
+        <PathEditor
+          path={pathAt(freePath, localTime(pathShape.clip))}
+          space={layerSpace(pathShape)}
+          hole={hole}
+          onCommit={(path) =>
+            void run("history.editPath", [
+              {
+                type: "SetShapePath",
+                clip: pathShape.clip.id,
+                path: toBezierPath(path),
+                time: freePath.type === "keyframed" ? localTime(pathShape.clip) : null,
+                easing: null,
+              },
+            ])
+          }
+        />
+      )}
+      {pen && penSpace && (
+        <PenLayer
+          space={penSpace}
+          hole={hole}
+          closedOnly={pen.kind === "mask"}
+          onFinish={finishPen}
         />
       )}
     </div>
@@ -739,10 +1126,33 @@ function gestureCommands(g: Gesture, local: number): Command_Deserialize[] {
     case "scale": {
       // Le pivot (coin opposé) reste en place : la position suit l'échelle.
       const moved = g.next.position.x !== g.position.x || g.next.position.y !== g.position.y;
-      return [
-        set("scale", t.scale.type === "keyframed", g.next.scale),
-        ...(moved ? [set("position", t.position.type === "keyframed", g.next.position)] : []),
-      ];
+      const position = moved
+        ? [set("position", t.position.type === "keyframed", g.next.position)]
+        : [];
+      // Groupe rangé (0.6-G) : ses poignées le passent en taille FIXE (comme Figma), l'échelle
+      // ne change pas ; ses enfants se rangent dans la nouvelle boîte.
+      const layout = g.clip.source.type === "group" ? g.clip.source.layout : null;
+      if (layout) {
+        const k = g.next.scale / Math.max(1e-6, g.scale);
+        const fixed = (sizing: Sizing | undefined, value: number): Sizing => ({
+          ...(sizing ?? { mode: "hug", value: 0 }),
+          mode: "fixed",
+          value: Math.max(1, Math.round(value * k)),
+        });
+        return [
+          {
+            type: "SetAutoLayout",
+            group: g.clip.id,
+            layout: {
+              ...layout,
+              width: fixed(layout.width, g.base.width),
+              height: fixed(layout.height, g.base.height),
+            },
+          },
+          ...position,
+        ];
+      }
+      return [set("scale", t.scale.type === "keyframed", g.next.scale), ...position];
     }
     case "rotate":
       return [set("rotation", t.rotation.type === "keyframed", g.next.rotation)];

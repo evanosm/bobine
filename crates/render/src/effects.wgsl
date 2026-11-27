@@ -117,3 +117,23 @@ fn fs_flash(in: VsOut) -> @location(0) vec4<f32> {
     let c = sample_at(in.uv);
     return vec4<f32>(mix(c.rgb, p.v[0].rgb * c.a, p.v[0].w), c.a);
 }
+
+// --- Mouvement d'un calque d'effets (0.6-F) sur l'image composée : v0 = (décalage x, y en
+// pixels de texture, rotation en radians sens horaire, échelle x), v1.x = échelle y. On cherche,
+// pour chaque pixel, le point de l'image d'origine qui y arrive ; hors de l'image : noir opaque
+// (le fond de la séquence) ---
+@fragment
+fn fs_transform(in: VsOut) -> @location(0) vec4<f32> {
+    let size = p.size.xy;
+    let q = in.uv * size - 0.5 * size - p.v[0].xy;
+    // Rotation inverse (repère y vers le bas : sens horaire à l'écran).
+    let c = cos(p.v[0].z);
+    let s = sin(p.v[0].z);
+    let unrotated = vec2<f32>(c * q.x + s * q.y, -s * q.x + c * q.y);
+    let back = unrotated / vec2<f32>(p.v[0].w, p.v[1].x);
+    let uv = (back + 0.5 * size) * p.size.zw;
+    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    return sample_at(uv);
+}

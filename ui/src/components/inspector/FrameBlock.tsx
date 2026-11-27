@@ -11,6 +11,7 @@ import { Button } from "../ui/Button";
 import { NumberField } from "../ui/NumberField";
 import { Section } from "../ui/Section";
 import { Toggle } from "../ui/Toggle";
+import { CameraFollowFields, CameraFrameBlock } from "./CameraBlock";
 import { CropFields } from "./CropFields";
 import { MicroFadesToggle } from "./FadeFields";
 import { type SelectionGroups, sectionId } from "./inspectorSections";
@@ -52,6 +53,32 @@ export function FrameBlock({
   const grid = { ...common, compact: true };
   const graphics = videos.filter((s) => s.clip.source.type === "text").map((s) => s.clip);
   const onVideoTracks = videos.filter((s) => s.track.kind === "video").map((s) => s.clip);
+
+  // Caméra (0.6-C) : son cadre (point regardé, zoom, roulis) et ses mouvements.
+  if (videos.length > 0 && videos.every((s) => s.clip.source.type === "camera")) {
+    return (
+      <CameraFrameBlock targets={videos} sequence={sequence} context={context} single={single} />
+    );
+  }
+
+  // Calques d'effets (0.6-F) : ni image ni cadre à eux, seule l'opacité dose leurs effets.
+  if (videos.length > 0 && videos.every((s) => s.clip.source.type === "adjustment")) {
+    return (
+      <section data-section={sectionId("frame")} className="flex flex-col pb-6">
+        <BlockTitle>{t("inspector.sections.frame")}</BlockTitle>
+        <PropField
+          {...grid}
+          prop="opacity"
+          label={t("inspector.effectLayerAmount")}
+          unit="%"
+          scale={100}
+          min={0}
+          max={100}
+          defaultValue={100}
+        />
+      </section>
+    );
+  }
 
   return (
     <section data-section={sectionId("frame")} className="flex flex-col pb-6">
@@ -108,6 +135,7 @@ export function FrameBlock({
           {single && onVideoTracks.length === 1 && onVideoTracks[0] && (
             <ParentField clip={onVideoTracks[0]} sequence={sequence} />
           )}
+          <CameraFollowFields targets={videos} sequence={sequence} />
         </>
       )}
       <Section id={sectionId("frame.more")} title={t("inspector.more")} level="advanced">
