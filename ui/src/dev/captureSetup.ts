@@ -46,7 +46,29 @@ export async function captureSetup(list: string): Promise<void> {
   for (const open of (import.meta.env.VITE_CAPTURE_OPEN ?? "").split(",")) await captureOpen(open);
 }
 
-async function captureOpen(open: string): Promise<void> {
+/** Une directive de `VITE_CAPTURE_OPEN` ; `credits:buy` marche aussi sans média ni compte (`App.tsx`). */
+export async function captureOpen(open: string): Promise<void> {
+  // `credits:buy` : l'écran d'achat de crédits ; `credits:buy:<montant>` choisit ce montant (carte
+  // ou montant libre) par un événement dans la page.
+  if (open.startsWith("credits:buy")) {
+    const { buyCreditsOpen } = await import("../components/account/account");
+    buyCreditsOpen.set(true);
+    const amount = open.slice("credits:buy:".length);
+    if (amount) {
+      await nextFrames(30);
+      document.querySelector<HTMLElement>(`[data-capture-amount="${amount}"]`)?.click();
+      const custom = document.querySelector<HTMLInputElement>("[data-capture-custom]");
+      if (custom && !document.querySelector(`[data-capture-amount="${amount}"]`)) {
+        custom.focus();
+        // Saisie dans la page : le setter natif, puis l'événement que React écoute.
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          custom,
+          amount,
+        );
+        custom.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+  }
   if (open === "palette") paletteOpen.set(true);
   if (open.startsWith("palette:")) {
     paletteSeed.set(open.slice(8));

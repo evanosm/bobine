@@ -172,6 +172,11 @@ export function App() {
         captureStarted = true;
         void import("./components/account/account").then((m) => m.accountDialogOpen.set(true));
       }
+      // `credits:buy[:<montant>]` : l'écran d'achat de crédits, sans compte ni média.
+      if (open.startsWith("credits:buy") && !captureStarted) {
+        captureStarted = true;
+        void import("./dev/captureSetup").then((m) => m.captureOpen(open));
+      }
       // `project:<chemin>` : ouvre ce projet (migration d'un projet 4 de référence, sans clic).
       if (open.startsWith("project:") && !captureStarted) {
         captureStarted = true;

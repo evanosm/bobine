@@ -151,21 +151,31 @@ export function creditPriceCents(amount: number): number {
   return (euros * 100) / packCredits(euros);
 }
 
-/**
- * Crans du curseur : fins sur les petits montants, larges au-dessus, chaque palier compris (le
- * champ du montant accepte tout entier entre les bornes).
- */
-export const PACK_STOPS: readonly number[] = [
-  5, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 600, 750, 1000,
-];
+/** Crédits offerts par le bonus dans ce montant (ce qui dépasse les 25 crédits par euro). */
+export function packBonusCredits(amount: number): number {
+  return packCredits(amount) - clampPackAmount(amount) * CREDITS_PER_EUR;
+}
 
-/** Le cran le plus proche d'un montant (pour placer le curseur après une saisie). */
-export function nearestStop(amount: number): number {
-  let best = 0;
-  PACK_STOPS.forEach((stop, i) => {
-    if (Math.abs(stop - amount) < Math.abs((PACK_STOPS[best] ?? 0) - amount)) best = i;
-  });
-  return best;
+/** Prochain palier au-dessus de ce montant, ou `null` au dernier. */
+export function nextPackTier(amount: number): { from: number; bonus: number } | null {
+  return PACK_TIERS.find((tier) => tier.from > amount) ?? null;
+}
+
+/** Montants proposés en cartes (chacun ouvre un palier de bonus, sauf 10 €). */
+export const PACK_CHOICES: readonly number[] = [10, 20, 50, 100, 250];
+/** Carte mise en avant et choisie à l'ouverture. */
+export const RECOMMENDED_PACK = 50;
+
+/**
+ * Montant libre tapé : `amount` dans les bornes, sinon `null` ; `outOfRange` seulement pour un
+ * nombre tapé hors bornes (un champ vide n'est pas une erreur).
+ */
+export function readCustomAmount(text: string): { amount: number | null; outOfRange: boolean } {
+  const digits = text.replace(/\D/g, "");
+  if (!digits) return { amount: null, outOfRange: false };
+  const n = Number(digits);
+  const inRange = n >= PACK_MIN_EUR && n <= PACK_MAX_EUR;
+  return { amount: inRange ? n : null, outOfRange: !inRange };
 }
 
 // --- Affichage -----------------------------------------------------------------------------------
@@ -177,10 +187,11 @@ export function formatCredits(n: number): string {
 
 /** « 40 € », « 1 000 € » : montant en euros entiers dans la langue de l'interface. */
 export function formatEuros(amount: number, fractionDigits = 0): string {
-  return new Intl.NumberFormat(i18n.language, {
-    style: "currency",
-    currency: "EUR",
+  // Le style `currency` de WebKit ne groupe pas les milliers en français (« 1000 € ») : nombre
+  // formaté comme les crédits, puis le symbole.
+  const number = new Intl.NumberFormat(i18n.language, {
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
   }).format(amount);
+  return i18n.language.startsWith("fr") ? `${number} €` : `€${number}`;
 }

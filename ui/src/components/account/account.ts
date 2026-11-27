@@ -101,16 +101,16 @@ export function openBuyCredits(source: string): void {
 
 /**
  * Achète `amount` euros TTC de crédits : le serveur calcule les crédits et crée la transaction,
- * le paiement s'ouvre dans le navigateur. Au retour, le focus relit le solde.
+ * le paiement s'ouvre dans le navigateur. Au retour, le focus relit le solde. Renvoie `null`, ou
+ * la phrase d'erreur que l'écran d'achat affiche lui-même.
  */
-export async function buyCredits(amount: number): Promise<boolean> {
+export async function buyCredits(amount: number): Promise<string | null> {
   track("checkout_started", { source: "credits", target: "credits", amount });
   try {
     await commands.buyCredits(amount);
-    return true;
+    return null;
   } catch (error) {
-    notify("error", accountErrorText(error));
-    return false;
+    return accountErrorText(error);
   }
 }
 

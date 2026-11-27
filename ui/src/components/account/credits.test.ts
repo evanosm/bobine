@@ -7,13 +7,16 @@ import {
   creditsLeftOf,
   creditsStage,
   exceedsBalance,
-  nearestStop,
+  nextPackTier,
+  PACK_CHOICES,
   PACK_MAX_EUR,
   PACK_MIN_EUR,
-  PACK_STOPS,
   PACK_TIERS,
   packBonus,
+  packBonusCredits,
   packCredits,
+  RECOMMENDED_PACK,
+  readCustomAmount,
   shownEstimate,
   withDemand,
 } from "./credits";
@@ -150,11 +153,48 @@ describe("pack modulable", () => {
     expect(creditPriceCents(1000)).toBeCloseTo(2.5, 5);
     expect(creditPriceCents(1000)).toBeLessThan(creditPriceCents(50));
   });
+});
 
-  it("puts every tier on a slider stop", () => {
-    for (const tier of PACK_TIERS) expect(PACK_STOPS).toContain(tier.from);
-    expect(PACK_STOPS[0]).toBe(PACK_MIN_EUR);
-    expect(PACK_STOPS.at(-1)).toBe(PACK_MAX_EUR);
-    expect(PACK_STOPS[nearestStop(48)]).toBe(50);
+describe("écran d'achat", () => {
+  it("offers five cards inside the bounds, the recommended one among them", () => {
+    expect(PACK_CHOICES).toEqual([10, 20, 50, 100, 250]);
+    for (const euros of PACK_CHOICES) {
+      expect(euros).toBeGreaterThanOrEqual(PACK_MIN_EUR);
+      expect(euros).toBeLessThanOrEqual(PACK_MAX_EUR);
+    }
+    expect(PACK_CHOICES).toContain(RECOMMENDED_PACK);
+  });
+
+  it("every card but the first opens a higher bonus than the one before", () => {
+    const bonuses = PACK_CHOICES.map(packBonus);
+    expect(bonuses).toEqual([0, 10, 20, 30, 45]);
+  });
+
+  it("accepts a typed amount between 5 and 1 000 €, digits only", () => {
+    expect(readCustomAmount("75")).toEqual({ amount: 75, outOfRange: false });
+    expect(readCustomAmount("5")).toEqual({ amount: 5, outOfRange: false });
+    expect(readCustomAmount("1000")).toEqual({ amount: 1000, outOfRange: false });
+    expect(readCustomAmount("1 000 €")).toEqual({ amount: 1000, outOfRange: false });
+  });
+
+  it("flags a typed amount outside the bounds, never an empty field", () => {
+    expect(readCustomAmount("4")).toEqual({ amount: null, outOfRange: true });
+    expect(readCustomAmount("1001")).toEqual({ amount: null, outOfRange: true });
+    expect(readCustomAmount("0")).toEqual({ amount: null, outOfRange: true });
+    expect(readCustomAmount("")).toEqual({ amount: null, outOfRange: false });
+    expect(readCustomAmount("€")).toEqual({ amount: null, outOfRange: false });
+  });
+
+  it("counts the credits offered by the bonus", () => {
+    expect(packBonusCredits(10)).toBe(0);
+    expect(packBonusCredits(50)).toBe(250);
+    expect(packBonusCredits(250)).toBe(2812);
+  });
+
+  it("names the next tier to reach, none past 500 €", () => {
+    expect(nextPackTier(10)).toEqual({ from: 20, bonus: 10 });
+    expect(nextPackTier(85)).toEqual({ from: 100, bonus: 30 });
+    expect(nextPackTier(100)).toEqual({ from: 250, bonus: 45 });
+    expect(nextPackTier(500)).toBeNull();
   });
 });
