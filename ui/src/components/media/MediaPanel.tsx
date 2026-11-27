@@ -52,6 +52,7 @@ import {
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
+import { Tooltip } from "../ui/Tooltip";
 import { relinkMedia, removeFromProject, revealMedia } from "./mediaActions";
 import {
   defaultDescending,
@@ -125,6 +126,20 @@ export function MediaPanel() {
   const aiStatuses = useStore(aiStatusesStore);
   const transcripts = useTranscriptTexts(aiStatuses);
   const used = useMemo(() => new Set(usedKey ? usedKey.split("\n") : []), [usedKey]);
+  // Deux médias de même nom (un rendu à côté de son original) : leur dossier les distingue.
+  const folders = useMemo(() => {
+    const byName = new Map<string, string[]>();
+    for (const m of all) {
+      const key = baseName(m.path).toLowerCase();
+      byName.set(key, [...(byName.get(key) ?? []), m.id]);
+    }
+    const out = new Map<string, string>();
+    for (const m of all) {
+      if ((byName.get(baseName(m.path).toLowerCase())?.length ?? 0) > 1)
+        out.set(m.id, parentFolder(m.path));
+    }
+    return out;
+  }, [all]);
 
   // Recherche dans les noms, et dans les transcripts quand ils existent (knowledge/04), puis
   // filtres cumulés et tri.
@@ -218,6 +233,7 @@ export function MediaPanel() {
           status={statuses.get(asset.id)}
           offline={offline.has(asset.id)}
           used={used.has(asset.id)}
+          folder={folders.get(asset.id)}
           selected={selection.media.includes(asset.id)}
           scrub={hoverPreview}
           openOnDoubleClick={openOn === "doubleClick"}
@@ -480,6 +496,7 @@ function MediaItem({
   status,
   offline,
   used,
+  folder,
   selected,
   scrub,
   openOnDoubleClick,
@@ -494,6 +511,8 @@ function MediaItem({
   offline: boolean;
   /** Posé dans au moins une séquence : un point discret à côté du nom. */
   used: boolean;
+  /** Dossier du fichier, seulement si un autre média porte le même nom. */
+  folder?: string | undefined;
   selected: boolean;
   /** Aperçu au survol de la vignette (et cible de I, O, F, X). */
   scrub: boolean;
@@ -665,7 +684,7 @@ function MediaItem({
         className={`flex flex-col gap-1 rounded-md p-1 outline-offset-0 ${selected ? "bg-accent-subtle" : "hover:bg-surface-raised"} ${fullyRejected(asset) ? "opacity-50" : ""}`}
       >
         <Poster asset={asset} scrub={scrub} />
-        <MediaName name={name} used={used} />
+        <MediaName name={name} used={used} folder={folder} path={asset.path} />
         {badges}
       </div>,
     );
@@ -685,7 +704,7 @@ function MediaItem({
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col">
-        <MediaName name={name} used={used} />
+        <MediaName name={name} used={used} folder={folder} path={asset.path} />
         <span className="tabular truncate text-2xs text-fg-muted">{details}</span>
       </span>
       {badges}
@@ -694,21 +713,46 @@ function MediaItem({
 }
 
 /** Nom du média, suivi d'un point discret s'il est déjà posé dans une séquence. */
-function MediaName({ name, used }: { name: string; used: boolean }) {
+function MediaName({
+  name,
+  used,
+  folder,
+  path,
+}: {
+  name: string;
+  used: boolean;
+  /** Dossier du fichier quand un autre média porte le même nom. */
+  folder?: string | undefined;
+  path: string;
+}) {
   const { t } = useTranslation();
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate text-sm text-fg">{name}</span>
+      {folder && (
+        <Tooltip label={path}>
+          <span className="max-w-24 shrink-0 truncate rounded-sm bg-surface-raised px-1 text-2xs text-fg-muted">
+            {folder}
+          </span>
+        </Tooltip>
+      )}
       {used && (
-        <span
-          role="img"
-          aria-label={t("media.usedHint")}
-          title={t("media.usedHint")}
-          className="size-1.5 shrink-0 rounded-full bg-fg-muted"
-        />
+        <Tooltip label={t("media.usedHint")}>
+          <span
+            role="img"
+            aria-label={t("media.usedHint")}
+            className="size-1.5 shrink-0 rounded-full bg-fg-muted"
+          />
+        </Tooltip>
       )}
     </span>
   );
+}
+
+/** Nom du dossier qui contient le fichier. */
+function parentFolder(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 2] ?? "";
 }
 
 /** Texte des transcripts prêts, en minuscules, pour la recherche. */

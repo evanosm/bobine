@@ -5,6 +5,7 @@ import { showProposal } from "../components/ai/agent";
 import i18n from "../i18n";
 import { notify } from "../lib/notifications";
 import { run } from "../project/dispatch";
+import { createNullCommands } from "../project/parenting";
 import { playheadStore } from "../project/playhead";
 import { projectStore } from "../project/useProject";
 import { selectionStore } from "../state/selection";
@@ -23,6 +24,7 @@ import {
   checkFrames,
   checkNativeCall,
   checkNotify,
+  checkNullCreate,
   checkPermission,
   checkPost,
   checkThumbnail,
@@ -242,6 +244,22 @@ async function handle(
           diff,
           origin: "plugin",
           onResolved: (applied) => resolve({ applied }),
+        }),
+      );
+    }
+    case "project.null.create": {
+      const { label, ...request } = checkNullCreate(params);
+      const project = projectStore.get().project;
+      const made = project ? createNullCommands(project, request) : null;
+      if (!made) throw new CallError("no_sequence", "no sequence is open");
+      const diff = await commands.preview({ label, origin: "plugin", commands: made.commands });
+      return new Promise((resolve) =>
+        showProposal({
+          label: `${name} : ${label}`,
+          list: made.commands,
+          diff,
+          origin: "plugin",
+          onResolved: (applied) => resolve({ applied, null: made.clip }),
         }),
       );
     }

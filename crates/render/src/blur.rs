@@ -14,18 +14,49 @@ pub(crate) struct LayerGeo {
     pub ratio: f32,
 }
 
-/// Une passe GPU : direction, écart type et prises (distances en pixels de texture).
+/// Une passe GPU (distances en pixels de texture).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct PassSpec {
-    pub direction: (f32, f32),
-    pub sigma: f32,
-    pub step: f32,
-    pub half_taps: f32,
+pub(crate) enum PassSpec {
+    /// Flou gaussien 1D : direction, écart type et prises.
+    Blur {
+        direction: (f32, f32),
+        sigma: f32,
+        step: f32,
+        half_taps: f32,
+    },
+    /// Effet « par pixel » de effects.wgsl (0.5) et ses valeurs.
+    Pixel { shader: PixelShader, v: [f32; 16] },
+}
+
+/// Point d'entrée d'un effet « par pixel » (effects.wgsl).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum PixelShader {
+    Color,
+    Vignette,
+    Flash,
+}
+
+impl PixelShader {
+    fn entry(self) -> &'static str {
+        match self {
+            PixelShader::Color => "fs_color",
+            PixelShader::Vignette => "fs_vignette",
+            PixelShader::Flash => "fs_flash",
+        }
+    }
 }
 
 /// Étalement du flou autour du calque, en pixels de séquence (marge des calques graphiques).
 pub(crate) fn spread(radius: f32) -> f32 {
     (radius * 1.5).max(0.0)
+}
+
+/// Prises d'un flou d'écart type `sigma` (pixels de texture) : jusqu'à 3 sigma, au plus 16 par
+/// côté. Renvoie (pas, demi-nombre de prises).
+fn taps(sigma: f32) -> (f32, f32) {
+    let extent = (sigma * 3.0).ceil().max(1.0);
+    let half = extent.min(16.0);
+    (extent / half, half)
 }
 
 /// Les deux passes d'un flou de `radius` pixels de séquence (vide s'il ne change rien).
@@ -34,30 +65,88 @@ pub(crate) fn plan(radius: f32, geo: &LayerGeo) -> Vec<PassSpec> {
     if radius_px < 0.05 {
         return vec![];
     }
-    // Sigma = demi-rayon ; on lit jusqu'à 3 sigma, avec au plus 16 prises par côté.
+    // Sigma = demi-rayon.
     let sigma = (radius_px * 0.5).max(0.2);
-    let extent = (sigma * 3.0).ceil().max(1.0);
-    let half = extent.min(16.0);
-    let step = extent / half;
+    let (step, half_taps) = taps(sigma);
     [(1.0, 0.0), (0.0, 1.0)]
         .iter()
-        .map(|&direction| PassSpec {
+        .map(|&direction| PassSpec::Blur {
             direction,
             sigma,
             step,
-            half_taps: half,
+            half_taps,
         })
         .collect()
 }
 
-/// Taille du bloc `Params` de blur.wgsl : un vec4 puis deux vec4.
-const PARAMS_SIZE: u64 = 48;
+/// Une passe de flou le long du vecteur `(dx, dy)` (pixels de séquence) : le flou de
+/// mouvement d'un tremblement. Vide pour un déplacement de moins d'un demi-pixel.
+pub(crate) fn plan_directional(dx: f32, dy: f32, geo: &LayerGeo) -> Vec<PassSpec> {
+    let length = dx.hypot(dy) * geo.ratio;
+    if length < 0.5 {
+        return vec![];
+    }
+    // Le segment parcouru tient dans ± 1,5 sigma (traînée centrée sur l'image).
+    let sigma = (length / 3.0).max(0.2);
+    let (step, half_taps) = taps(sigma);
+    let norm = dx.hypot(dy);
+    vec![PassSpec::Blur {
+        direction: (dx / norm, dy / norm),
+        sigma,
+        step,
+        half_taps,
+    }]
+}
+
+/// Taille d'un tampon de paramètres : le bloc `Params` de effects.wgsl (un vec4 puis quatre
+/// vec4), le plus grand ; blur.wgsl n'en lit que le début (un vec4 puis deux vec4).
+const PARAMS_SIZE: u64 = 80;
 /// Taille du bloc `Place` de blur_place.wgsl : mat4x4 + deux vec4.
 const PLACE_SIZE: u64 = 96;
 
 struct Shaders {
     layout: wgpu::BindGroupLayout,
+    /// Flou gaussien 1D.
     pipeline: wgpu::RenderPipeline,
+    pipeline_layout: wgpu::PipelineLayout,
+    /// Module des effets « par pixel » et leurs pipelines, créés au premier usage.
+    effects: wgpu::ShaderModule,
+    pixel: HashMap<PixelShader, wgpu::RenderPipeline>,
+}
+
+/// Pipeline d'une passe plein cadre (`vs_fullscreen` puis `entry`), sans mélange.
+fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    entry: &str,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(entry),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_fullscreen"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 struct PlaceGpu {
@@ -125,22 +214,34 @@ fn float_bytes(floats: &[f32]) -> Vec<u8> {
     floats.iter().flat_map(|f| f.to_ne_bytes()).collect()
 }
 
-/// Le bloc `Params` de blur.wgsl pour une passe.
+/// Le bloc `Params` d'une passe (blur.wgsl ou effects.wgsl), complété à `PARAMS_SIZE`.
 fn pass_params(geo: &LayerGeo, p: &PassSpec) -> Vec<u8> {
-    float_bytes(&[
+    let mut floats = vec![
         geo.size.0 as f32,
         geo.size.1 as f32,
         1.0 / geo.size.0 as f32,
         1.0 / geo.size.1 as f32,
-        p.direction.0,
-        p.direction.1,
-        p.sigma,
-        p.step,
-        p.half_taps,
-        0.0,
-        0.0,
-        0.0,
-    ])
+    ];
+    match p {
+        PassSpec::Blur {
+            direction,
+            sigma,
+            step,
+            half_taps,
+        } => floats.extend([
+            direction.0,
+            direction.1,
+            *sigma,
+            *step,
+            *half_taps,
+            0.0,
+            0.0,
+            0.0,
+        ]),
+        PassSpec::Pixel { v, .. } => floats.extend(v),
+    }
+    floats.resize(PARAMS_SIZE as usize / 4, 0.0);
+    float_bytes(&floats)
 }
 
 impl BlurEngine {
@@ -189,34 +290,41 @@ impl BlurEngine {
                 bind_group_layouts: &[Some(&layout)],
                 immediate_size: 0,
             });
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("blur"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_fullscreen"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_blur"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: self.format,
-                        blend: None,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+            let pipeline =
+                fullscreen_pipeline(device, &pipeline_layout, &module, "fs_blur", self.format);
+            // Effets « par pixel » (0.5) : même liaison (texture, échantillonneur, paramètres).
+            let effects = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("effects"),
+                source: wgpu::ShaderSource::Wgsl(include_str!("effects.wgsl").into()),
             });
-            self.shaders = Some(Shaders { layout, pipeline });
+            self.shaders = Some(Shaders {
+                layout,
+                pipeline,
+                pipeline_layout,
+                effects,
+                pixel: HashMap::new(),
+            });
         }
         self.shaders.as_ref().expect("shaders were just created")
+    }
+
+    /// Prépare le pipeline d'un effet « par pixel » (créé au premier usage).
+    fn ensure_pixel(&mut self, shader: PixelShader) {
+        self.shaders();
+        let format = self.format;
+        let device = &self.device;
+        if let Some(shaders) = self.shaders.as_mut()
+            && !shaders.pixel.contains_key(&shader)
+        {
+            let pipeline = fullscreen_pipeline(
+                device,
+                &shaders.pipeline_layout,
+                &shaders.effects,
+                shader.entry(),
+                format,
+            );
+            shaders.pixel.insert(shader, pipeline);
+        }
     }
 
     /// Prépare le pipeline qui place le résultat dans la composition.
@@ -348,6 +456,11 @@ impl BlurEngine {
         passes: &[PassSpec],
     ) -> usize {
         self.shaders();
+        for p in passes {
+            if let PassSpec::Pixel { shader, .. } = p {
+                self.ensure_pixel(*shader);
+            }
+        }
         let device = &self.device;
         let Some(targets) = self.targets.get_mut(key) else {
             return 0;
@@ -407,7 +520,14 @@ impl BlurEngine {
                 })],
                 ..Default::default()
             });
-            pass.set_pipeline(&shaders.pipeline);
+            let pipeline = match p {
+                PassSpec::Blur { .. } => Some(&shaders.pipeline),
+                PassSpec::Pixel { shader, .. } => shaders.pixel.get(shader),
+            };
+            let Some(pipeline) = pipeline else {
+                break;
+            };
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..3, 0..1);
             drop(pass);
@@ -489,8 +609,12 @@ mod tests {
         };
         let passes = plan(20.0, &geo);
         assert_eq!(passes.len(), 2);
-        assert_eq!(passes[0].direction, (1.0, 0.0));
-        assert_eq!(passes[1].direction, (0.0, 1.0));
+        let direction = |p: &PassSpec| match p {
+            PassSpec::Blur { direction, .. } => *direction,
+            PassSpec::Pixel { .. } => (0.0, 0.0),
+        };
+        assert_eq!(direction(&passes[0]), (1.0, 0.0));
+        assert_eq!(direction(&passes[1]), (0.0, 1.0));
         assert!(plan(0.0, &geo).is_empty());
     }
 

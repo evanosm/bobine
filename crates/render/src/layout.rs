@@ -112,6 +112,9 @@ pub struct Placement {
     pub anchor: [f32; 2],
     /// Facteurs de largeur et de hauteur (V7), multipliés par `scale`.
     pub scale_xy: [f32; 2],
+    /// Repère des parents (0.5, `editor_core::parenting::ParentFrame`), appliqué APRÈS le
+    /// placement : identité sans parent.
+    pub parent: ParentPlacement,
 }
 
 impl Default for Placement {
@@ -122,6 +125,26 @@ impl Default for Placement {
             rotation_deg: 0.0,
             anchor: [0.0, 0.0],
             scale_xy: [1.0, 1.0],
+            parent: ParentPlacement::default(),
+        }
+    }
+}
+
+/// `p ↦ scale · R(rotation) · p + offset`, en pixels de séquence centrés (y vers le bas).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParentPlacement {
+    pub offset: [f32; 2],
+    pub scale: f32,
+    /// Degrés, sens horaire.
+    pub rotation_deg: f32,
+}
+
+impl Default for ParentPlacement {
+    fn default() -> Self {
+        ParentPlacement {
+            offset: [0.0, 0.0],
+            scale: 1.0,
+            rotation_deg: 0.0,
         }
     }
 }
@@ -201,6 +224,15 @@ fn matrix(
     let tx = px + fit * ax - (a * ax + c * ay);
     let ty = py + fit * ay - (b * ax + d * ay);
     let placed = mul3(&affine3([a, b, c, d, tx, ty]), &to_local);
+    // Parents (0.5) : leur repère s'applique au calque déjà placé.
+    let parent = &placement.parent;
+    let (psin, pcos) = parent.rotation_deg.to_radians().sin_cos();
+    let s = parent.scale;
+    let [ox, oy] = parent.offset;
+    let placed = mul3(
+        &affine3([s * pcos, s * psin, -s * psin, s * pcos, ox, oy]),
+        &placed,
+    );
     // Pixels de séquence → coordonnées GPU (y inversé).
     let gpu: Mat3 = [[2.0 / cw, 0.0, 0.0], [0.0, -2.0 / ch, 0.0], [0.0, 0.0, 1.0]];
     let f = mul3(&gpu, &placed);
@@ -281,6 +313,26 @@ mod tests {
         let m = layer_matrix((1000, 1000), (1000, 1000), &placement);
         // Le haut gauche part en haut à droite après un quart de tour horaire.
         assert!(close(apply(m, 0.0, 0.0), (1.0, 1.0)));
+    }
+
+    #[test]
+    fn a_parent_moves_turns_and_scales_the_placed_layer_around_its_own_position() {
+        // Calque de 100 px décalé de 100 px à droite, sous un parent en (200, 0) tourné de 90°
+        // et doublé : le centre part 200 px sous le parent, le calque mesure 200 px.
+        let placement = Placement {
+            position: [100.0, 0.0],
+            parent: ParentPlacement {
+                offset: [200.0, 0.0],
+                scale: 2.0,
+                rotation_deg: 90.0,
+            },
+            ..Placement::default()
+        };
+        let m = layer_matrix_pixels((1000, 1000), [100.0, 100.0], &placement);
+        // Centre en (200, 200) pixels de séquence → (0,4 ; -0,4) en coordonnées GPU.
+        assert!(close(apply(m, 0.5, 0.5), (0.4, -0.4)));
+        // Le coin haut gauche (−50, −50) devient (−100, −100) tourné : (100, −100) autour du centre.
+        assert!(close(apply(m, 0.0, 0.0), (0.6, -0.2)));
     }
 
     #[test]

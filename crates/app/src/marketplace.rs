@@ -18,7 +18,7 @@ use serde_json::json;
 use specta::Type;
 use std::path::PathBuf;
 use std::time::Duration;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 
 /// Une extension du catalogue, telle que l'API la donne.
 #[derive(Debug, Clone, Deserialize)]
@@ -60,6 +60,8 @@ pub struct Listing {
     pub installed: Option<String>,
     /// Cette version de Bobine peut la charger.
     pub supported: bool,
+    /// Versions de Bobine demandées (« >=0.6.0 ») quand celle-ci n'en fait pas partie.
+    pub requires: Option<String>,
 }
 
 /// Une mise à jour disponible.
@@ -122,14 +124,20 @@ fn search_url(base: &str, query: &str, kind: Option<ExtensionKind>) -> String {
 }
 
 fn to_listing(api: ApiListing, installed: Option<String>, bobine: &str) -> Listing {
-    let supported = api.api == editor_extensions::manifest::API_VERSION
-        && api.engines.as_deref().is_none_or(|range| {
-            range.trim().is_empty()
-                || matches!(
-                    (semver::VersionReq::parse(range), semver::Version::parse(bobine)),
-                    (Ok(req), Ok(v)) if req.matches(&v)
-                )
-        });
+    let engines_ok = api.engines.as_deref().is_none_or(|range| {
+        range.trim().is_empty()
+            || matches!(
+                (semver::VersionReq::parse(range), semver::Version::parse(bobine)),
+                (Ok(req), Ok(v)) if req.matches(&v)
+            )
+    });
+    let supported = api.api == editor_extensions::manifest::API_VERSION && engines_ok;
+    // Montrée dans l'infobulle « Incompatible » : seulement si c'est bien la raison.
+    let requires = if engines_ok {
+        None
+    } else {
+        api.engines.clone()
+    };
     Listing {
         id: api.id,
         kind: api.kind,
@@ -146,6 +154,7 @@ fn to_listing(api: ApiListing, installed: Option<String>, bobine: &str) -> Listi
         downloads: api.downloads,
         installed,
         supported,
+        requires,
     }
 }
 
@@ -270,58 +279,6 @@ pub async fn marketplace_install(
     Ok(view)
 }
 
-/// Télécharge, vérifie et installe la dernière version publiée de `id`, sans confirmation : pour
-/// les plugins maison installés par défaut (`default_plugins.rs`). Bloquant (réseau).
-/// `NotInstalled` si la marketplace ne l'a pas ou si cette version de Bobine ne peut pas la charger.
-pub(crate) fn install_latest(app: &AppHandle, id: &str) -> Result<ExtensionView, ExtError> {
-    if !is_extension_id(id) {
-        return Err(ExtError::invalid("id", "unknown extension"));
-    }
-    let base = api_base();
-    let mut response = agent()
-        .get(&format!("{base}/{id}"))
-        .call()
-        .map_err(network)?;
-    let unknown = || ExtError::NotInstalled { id: id.to_owned() };
-    if response.status().as_u16() == 404 {
-        return Err(unknown());
-    }
-    if !response.status().is_success() {
-        return Err(network(format!("status {}", response.status())));
-    }
-    #[derive(Deserialize)]
-    struct Detail {
-        listing: ApiListing,
-    }
-    let detail: Detail = response.body_mut().read_json().map_err(network)?;
-    let listing = to_listing(detail.listing, None, &app_version(app));
-    if listing.id != id || !listing.supported {
-        return Err(unknown());
-    }
-    let version = listing.version;
-    check_target(id, &version)?;
-    let mut response = agent()
-        .get(&format!("{base}/{id}/versions/{version}/package"))
-        .call()
-        .map_err(network)?;
-    if !response.status().is_success() {
-        return Err(network(format!("status {}", response.status())));
-    }
-    let bytes = response
-        .body_mut()
-        .with_config()
-        .limit(editor_extensions::package::MAX_TOTAL_BYTES)
-        .read_to_vec()
-        .map_err(network)?;
-    let package = verified(&bytes, id, &version)?;
-    install_package(
-        app,
-        &app.state::<Extensions>(),
-        &package,
-        Source::Marketplace,
-    )
-}
-
 /// Mises à jour disponibles pour les extensions installées depuis la marketplace ou un fichier
 /// (jamais celles du mode développeur).
 #[tauri::command]
@@ -412,6 +369,21 @@ mod tests {
         assert!(!to_listing(listing("2", None), None, "0.3.5").supported);
         assert!(!to_listing(listing("1", Some(">=9.0.0")), None, "0.3.5").supported);
         assert!(to_listing(listing("1", Some(">=0.3.0")), None, "0.3.5").supported);
+    }
+
+    #[test]
+    fn a_listing_names_the_bobine_versions_it_needs_only_when_this_one_is_excluded() {
+        let newer = to_listing(listing("1", Some(">=9.0.0")), None, "0.3.5");
+        assert_eq!(newer.requires.as_deref(), Some(">=9.0.0"));
+        assert_eq!(
+            to_listing(listing("1", Some(">=0.3.0")), None, "0.3.5").requires,
+            None
+        );
+        // Autre API : incompatible, mais la plage de versions n'est pas la raison.
+        assert_eq!(
+            to_listing(listing("2", Some(">=0.3.0")), None, "0.3.5").requires,
+            None
+        );
     }
 
     #[test]

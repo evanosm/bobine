@@ -8,7 +8,7 @@
 //! Ce module ne fait que traiter des messages JSON-RPC 2.0. Le transport (HTTP local avec
 //! jeton, et le petit binaire stdio `bobine-mcp`) est dans l'app.
 
-use crate::agent::{self, AgentHost, PROPOSE, ValidProposal};
+use crate::agent::{self, AgentHost, PROPOSE, ToolOutput, ValidProposal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -70,7 +70,7 @@ pub fn tools() -> Vec<Value> {
 
 /// Instructions données au client à l'initialisation (règles de l'agent intégré).
 fn instructions() -> String {
-    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction. Times are integers in flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The transaction is applied immediately; the user sees what was done and can undo it in one click."
+    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction. Times are integers in flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
         .to_string()
 }
 
@@ -161,9 +161,21 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
         }
         // `propose_transaction` est l'outil de l'agent intégré : pas exposé en MCP.
         PROPOSE => tool_result(format!("unknown tool `{PROPOSE}`, use `{APPLY}`"), true),
-        _ => match agent::run_query(host, name, input) {
-            Ok(value) => tool_result(value.to_string(), false),
+        _ => match agent::run_tool(host, name, input) {
+            Ok(output) => tool_result_with_images(output),
             Err(e) => tool_result(e, true),
         },
     }
+}
+
+/// Résultat d'outil avec ses images (`look_sequence`) : le texte, puis un contenu `image` par
+/// capture, dans l'ordre que le texte décrit.
+fn tool_result_with_images(output: ToolOutput) -> Value {
+    let mut content = vec![json!({"type": "text", "text": output.text})];
+    content.extend(
+        output.images.into_iter().map(
+            |image| json!({"type": "image", "data": image.png_base64, "mimeType": "image/png"}),
+        ),
+    );
+    json!({"content": content, "isError": false})
 }

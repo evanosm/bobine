@@ -13,7 +13,7 @@ export type InspectorBlock = "style" | "frame" | "sound";
 const ORDER: InspectorBlock[] = ["style", "frame", "sound"];
 
 /** Id d'un bloc (attribut `data-section`, mémoire du repli des `Section`, focus). */
-export const sectionId = (block: InspectorBlock | "frame.more" | "sound.more") =>
+export const sectionId = (block: InspectorBlock | "frame.more" | "sound.more" | "effects") =>
   `inspector.${block}`;
 
 /** La sélection rangée par nature de clip. */
@@ -124,6 +124,9 @@ export function resolveFocus(requested: string, context: FocusContext): FocusTar
       return row((r) => r.kind === "fade") ?? pin("fade");
     case "speed":
       return row((r) => r.kind === "speed") ?? pin("speed");
+    case "effects":
+    case "effect":
+      return blocks.includes("frame") ? { type: "section", id: sectionId("effects") } : null;
     case "add":
       return add();
     default:

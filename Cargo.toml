@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.4.3"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"
@@ -112,9 +112,15 @@ dbg_macro = "warn"
 todo = "warn"
 unwrap_used = "warn"
 
+# Taille de `target/` (plafond de 5 Go, `just target-cap`) : les infos de débogage en sont le gros.
+# Nos crates gardent fichier et ligne (traces de panic) ; les dépendances n'en ont aucune.
+[profile.dev]
+debug = "line-tables-only"
+
 # Les dépendances (wgpu, ffmpeg…) en optimisé : la lecture vidéo est inutilisable en debug pur.
 [profile.dev.package."*"]
 opt-level = 2
+debug = false
 
 # Nos crates de calcul aussi (boucles par pixel ou par point : masques, images, mixage),
 # 10 à 50 fois plus lentes sans optimisation. Le reste garde une compilation rapide.
@@ -140,4 +146,6 @@ opt-level = 2
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
-panic = "abort"
+# PAS de `panic = "abort"` (retiré le 2026-11-27) : wry rattrape l'exception Objective-C d'une requête que WebKit a
+# déjà annulée (`didFinish` sur le protocole `tauri://`) ; en `abort`, cette exception arrêtait l'app (« panic in a
+# function that cannot unwind », 1 lancement sur 16 juste après l'import).

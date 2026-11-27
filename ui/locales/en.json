@@ -17,11 +17,20 @@
       "search": "Search a plugin, a theme, a skill",
       "kind": "Kind of extension",
       "all": "All",
-      "loading": "Loading the catalog…",
       "none": "No extension matches your search.",
       "install": "Install",
       "update": "Update ({{version}})",
-      "installed": "Installed"
+      "installed": "Installed",
+      "updateShort": "Update",
+      "incompatible": "Incompatible",
+      "requires": "Needs Bobine {{range}}",
+      "requiresAtLeast": "Needs Bobine {{version}} or newer",
+      "fetching": "Downloading…",
+      "offline": "The marketplace is not answering.",
+      "retry": "Try again",
+      "showAll": "Show all",
+      "empty": "The catalog is empty for now.",
+      "house": "In-house"
     },
     "kinds": {
       "plugin": "Plugins",
@@ -73,6 +82,14 @@
       "io": "Cannot read or write on the disk.",
       "network": "The marketplace does not answer. Try again.",
       "unavailable": "The marketplace is not available in this version of Bobine."
+    },
+    "detail": {
+      "access": "Requested access",
+      "noAccess": "No access to your project.",
+      "version": "Version",
+      "size": "Size",
+      "downloads": "Downloads",
+      "kind": "Kind"
     }
   },
   "attention": {
@@ -161,7 +178,8 @@
     "transitions": "Transitions",
     "curve": "Curve",
     "files": "Files",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "effects": "Effects"
   },
   "window": {
     "toggle": "{{panel}} panel",
@@ -458,7 +476,8 @@
     "noMarkers": "No markers. M adds one.",
     "markerNumber": "Marker {{n}}",
     "noNextMarker": "No marker after the playhead.",
-    "noPreviousMarker": "No marker before the playhead."
+    "noPreviousMarker": "No marker before the playhead.",
+    "nullClip": "Null object"
   },
   "inspector": {
     "empty": "Select a clip",
@@ -477,6 +496,7 @@
     "advanced": "Advanced",
     "enabled": "Clip enabled",
     "scrubHint": "Shift: ×10 · Alt: fine",
+    "scrubHintCompact": "Double-click: default value",
     "reset": "Reset to default",
     "addKeyframe": "Add a keyframe here",
     "removeKeyframe": "Remove this keyframe",
@@ -507,7 +527,6 @@
     "animatedLabel": "Animated property: right-click to clear it",
     "mixed": "Mixed",
     "mixedValues": "Different values",
-    "scrubHintCompact": "Double-click: default value",
     "more": "More",
     "short": {
       "x": "X",
@@ -577,7 +596,10 @@
       "animation": "Entrance or exit animation",
       "fades": "Fades",
       "setSpeed": "Change the speed…"
-    }
+    },
+    "parent": "Parent",
+    "parentNone": "None",
+    "parentNull": "Null object {{n}}"
   },
   "history": {
     "initial": "Project opened",
@@ -644,6 +666,11 @@
     "removeTransition": "Remove a transition",
     "transitionParams": "Adjust a transition",
     "speed": "Speed: {{percent}}%",
+    "speedCurve": "Speed curve",
+    "speedSound": "Sound during speed changes",
+    "reverse": "Reverse",
+    "forward": "Play forwards",
+    "freeze": "Freeze frame",
     "crop": "Crop",
     "pip": "Picture in picture",
     "volume": "Volume",
@@ -673,7 +700,10 @@
     "editKeyframe": "Edit a keyframe",
     "overwrite": "Replace",
     "textAnimators": "Animated text: {{name}}",
-    "textPath": "Text on a path: {{name}}"
+    "textPath": "Text on a path: {{name}}",
+    "addNull": "Add a null object",
+    "setParent": "Set the parent",
+    "clearParent": "Detach from the parent"
   },
   "file": {
     "saved": "Project saved",
@@ -802,7 +832,7 @@
       "toggleLink": "Link / unlink",
       "markIn": "Mark in",
       "markOut": "Mark out",
-      "clearInOut": "Clear in and out",
+      "clearInOut": "Clear I and O",
       "fadeIn": "Fade in (0.5 s)",
       "fadeOut": "Fade out (0.5 s)",
       "defaultTransition": "Default transition on the nearest cut",
@@ -868,7 +898,8 @@
       "nudgeLeftFar": "Nudge layer 10 px left",
       "nudgeRightFar": "Nudge layer 10 px right",
       "nudgeUpFar": "Nudge layer 10 px up",
-      "nudgeDownFar": "Nudge layer 10 px down"
+      "nudgeDownFar": "Nudge layer 10 px down",
+      "addNull": "Add a null object"
     },
     "keyframes": {
       "previous": "Previous keyframe",
@@ -918,6 +949,7 @@
     },
     "command": {
       "sequence_not_found": "No active sequence.",
+      "last_sequence": "A project keeps at least one composition.",
       "media_not_found": "This media is no longer in the project.",
       "media_not_ready": "This media is still being analyzed.",
       "track_not_found": "This track no longer exists.",
@@ -999,7 +1031,6 @@
     },
     "range": {
       "all": "Whole sequence",
-      "noMarks": "Set I and O on the timeline.",
       "marked": "In to out: {{from}} to {{to}}",
       "useMarks": "In to out ({{from}} to {{to}})",
       "end": "the end"
@@ -1250,6 +1281,7 @@
     "DuplicateSequence": "Duplicate the composition “{{name}}”",
     "RenameSequence": "Rename the composition to “{{name}}”",
     "SetActiveSequence": "Show the composition “{{name}}”",
+    "DeleteSequence": "Delete the composition “{{name}}”",
     "SetMediaRange": {
       "favorite": "Favorite on {{media}}, from {{start}} to {{end}}",
       "rejected": "Reject on {{media}}, from {{start}} to {{end}}",
@@ -1280,9 +1312,9 @@
     "ClearAllAnimation": "Remove the whole animation of {{clip}}",
     "aClip": "a clip",
     "aTrack": "a track",
-    "AddEffect": "“{{effect}}” effect on {{clips}}",
+    "AddEffect": "Add {{kind}} to {{clips}}",
     "RemoveEffect": "Remove an effect from {{clips}}",
-    "SetEffect": "Adjust an effect of {{clips}}",
+    "SetEffect": "Change an effect of {{clips}}",
     "SetTrackDucking": "Lower {{track}} under the voice",
     "StopTrackDucking": "Stop lowering {{track}} under the voice",
     "AddMask": "Add a mask to {{clip}}",
@@ -1296,7 +1328,11 @@
     "SetTextPath": "Lay the text of {{clip}} along a path",
     "ClearTextPath": "Put the text of {{clip}} back on straight lines",
     "SetCleanVoice": "Clean up the voice of {{clips}}",
-    "ClearCleanVoice": "Remove the voice clean-up of {{clips}}"
+    "ClearCleanVoice": "Remove the voice clean-up of {{clips}}",
+    "ApplyEffectPreset": "Apply an effect preset to {{clips}}",
+    "MoveEffect": "Reorder the effects of {{clip}}",
+    "DuplicateEffect": "Duplicate an effect of {{clip}}",
+    "PunchIn": "Punch-in on {{clip}}"
   },
   "aiSettings": {
     "title": "Bob settings",
@@ -1433,13 +1469,13 @@
     "more": "More actions",
     "volume": "Volume",
     "cut": "Split",
-    "split": "Split",
     "silences": "Remove silences",
     "disable": "Disable",
     "delete": "Delete",
     "text": "Text",
     "speed": "Speed",
     "fade": "Fade",
+    "textStyle": "Style",
     "keepBefore": "Keep up to here",
     "keepAfter": "Keep from here",
     "speedTip": "Speed",
@@ -1534,7 +1570,6 @@
     "newProjectHint": "Set from the first clip",
     "openFailedCard": "Missing or unreadable",
     "moreOptions": "Options for “{{name}}”",
-    "dropHint": "Drop your videos here",
     "greetingHint": "Pick up a project or drop your footage.",
     "welcomeBack": "Welcome back",
     "welcome": "Welcome",
@@ -1802,7 +1837,34 @@
   },
   "speed": {
     "speed": "Speed",
-    "ripple": "Shift what follows"
+    "ripple": "Shift what follows",
+    "presets": "Speed curves",
+    "tiles": {
+      "ramp_up": "Ramp up",
+      "ramp_upHint": "Slow, then faster and faster, sound cut",
+      "ramp_down": "Ramp down",
+      "ramp_downHint": "Fast, then slower and slower, sound cut",
+      "impact": "Impact",
+      "impactHint": "Fast, slow motion in the middle, fast, sound cut",
+      "slow_middle": "Slow middle",
+      "slow_middleHint": "Normal, slow motion in the middle, normal, sound kept",
+      "custom": "Custom",
+      "customHint": "A curve to draw: drag the points, double-click to add one",
+      "freeze": "Freeze frame",
+      "freezeHint": "Holds the frame under the playhead for 3 s"
+    },
+    "curve": "Speed curve",
+    "point": "Point at {{time}} s, {{value}}",
+    "pointHint": "Drag to move, Shift to keep the time, Delete to remove",
+    "sound": "Sound",
+    "soundFollow": "Follow",
+    "soundMute": "Cut",
+    "reverse": "Reverse",
+    "frozen": "Frozen frame",
+    "pill": {
+      "freeze": "Frozen",
+      "curve": "Ramp"
+    }
   },
   "frame": {
     "pip": "Picture in picture",
@@ -2477,5 +2539,97 @@
     "effects": "effects, color and masks",
     "motion": "parenting, pivots and 2D camera",
     "speed": "speed ramps, reverse playback and freeze frames"
+  },
+  "effects": {
+    "title": "Effects",
+    "filters": "Filters",
+    "noClip": "Select a video clip or a title first.",
+    "empty": "No effects on this clip.",
+    "browse": "Browse",
+    "dragToReorder": "Drag to reorder",
+    "enabled": "Effect on",
+    "more": "More options",
+    "duplicate": "Duplicate",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "reset": "Reset",
+    "remove": "Delete",
+    "advanced": "Advanced",
+    "units": {
+      "ev": "EV",
+      "frames": "fr"
+    },
+    "kinds": {
+      "punch_in": "Punch-in",
+      "shake": "Shake",
+      "flash": "Flash",
+      "gaussian_blur": "Gaussian blur",
+      "vignette": "Vignette",
+      "color": "Color",
+      "filter": "Filter"
+    },
+    "looks": {
+      "warm": "Warm",
+      "cool": "Cool",
+      "mono": "Black and white",
+      "faded": "Faded",
+      "cinema": "Cinema",
+      "vintage": "Vintage",
+      "vivid": "Vivid",
+      "night": "Night"
+    },
+    "presets": {
+      "handheld": "Handheld",
+      "impact": "Impact",
+      "earthquake": "Earthquake",
+      "white": "White",
+      "soft": "Soft",
+      "black": "Black",
+      "light": "Light",
+      "medium": "Medium",
+      "strong": "Strong",
+      "subtle": "Subtle",
+      "cinema": "Cinema",
+      "tunnel": "Tunnel",
+      "auto_soft": "Soft auto",
+      "punchy": "Punchy",
+      "bright": "Bright",
+      "neutral": "Neutral"
+    },
+    "params": {
+      "amplitude": "Amplitude",
+      "frequency": "Frequency",
+      "rotation": "Rotation",
+      "zoom": "Zoom",
+      "decay": "Decay",
+      "motion_blur": "Motion blur",
+      "strength": "Strength",
+      "frames": "Length",
+      "offset": "Offset",
+      "radius": "Radius",
+      "amount": "Amount",
+      "softness": "Softness",
+      "roundness": "Roundness",
+      "exposure": "Exposure",
+      "contrast": "Contrast",
+      "saturation": "Saturation",
+      "temperature": "Temperature",
+      "tint": "Tint",
+      "highlights": "Highlights",
+      "shadows": "Shadows",
+      "vibrance": "Vibrance",
+      "color": "Color",
+      "seed": "Seed"
+    },
+    "history": {
+      "add": "Add effect",
+      "move": "Move effect",
+      "enable": "Turn effect on",
+      "disable": "Turn effect off",
+      "remove": "Delete effect",
+      "duplicate": "Duplicate effect",
+      "preset": "Apply effect preset",
+      "set": "Change effect"
+    }
   }
 }

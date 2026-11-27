@@ -66,6 +66,19 @@ pub(crate) fn anim_mut<'a>(clip: &'a mut Clip, prop: &PropPath) -> Option<AnimMu
             ClipSource::Text(text) => Some(AnimMut::Number(&mut text.path.as_mut()?.offset)),
             _ => None,
         },
+        // Paramètre d'un effet (0.5) : créé à sa valeur par défaut s'il manquait.
+        PropPath::Effect { effect, param } => {
+            let found = clip.props.effects.iter_mut().find(|e| &e.id == effect)?;
+            if !found.kind.has_param(param) {
+                return None;
+            }
+            let default = crate::clip_effects::param_at(found, param, Flicks::ZERO);
+            let anim = found
+                .params
+                .entry(param.clone())
+                .or_insert(Animatable::Static(default));
+            Some(AnimMut::Number(anim))
+        }
     }
 }
 
@@ -434,6 +447,11 @@ pub(crate) fn easings_problem(clip: &Clip) -> Option<&'static str> {
         .or_else(|| first(&p.transform.scale))
         .or_else(|| first(&p.transform.scale_xy))
         .or_else(|| first(&p.transform.rotation))
+        .or_else(|| {
+            p.effects
+                .iter()
+                .find_map(|e| e.params.values().find_map(first))
+        })
         .or_else(|| match &clip.source {
             ClipSource::Text(text) => first(&text.reveal)
                 .or_else(|| {
@@ -464,6 +482,14 @@ pub fn animatable_props(clip: &Clip) -> Vec<PropPath> {
         }
         if text.path.is_some() {
             props.push(PropPath::TextPathOffset);
+        }
+    }
+    for effect in &clip.props.effects {
+        for param in effect.params.keys() {
+            props.push(PropPath::Effect {
+                effect: effect.id.clone(),
+                param: param.clone(),
+            });
         }
     }
     props

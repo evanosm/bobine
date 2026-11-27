@@ -64,6 +64,7 @@ export const LIBRARY_PANELS: readonly string[] = [
   "text",
   "transcript",
   "transitions",
+  "effects",
   "files",
   // Marketplace et extensions installées (2026-11-26).
   "extensions",

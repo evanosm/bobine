@@ -5,11 +5,15 @@ import {
   type CropPatch,
   commands,
   type FadeCurve,
+  type Keyframe,
   type Sequence,
+  type SpeedPreset,
+  type SpeedSound,
   type Track,
   type TransitionKind,
 } from "../bindings";
 import i18n, { tk } from "../i18n";
+import { reportIpcError } from "../lib/ipc";
 import { notify } from "../lib/notifications";
 import { createStore, newId } from "../lib/store";
 import { selectionStore } from "../state/selection";
@@ -226,6 +230,75 @@ export function setSpeed(clipIds: string[], rate: number, ripple: boolean): void
   void run("history.speed", [{ type: "SetClipSpeed", clips: clipIds, rate, ripple }], {
     percent: Math.round(rate * 100),
   });
+}
+
+/** Aperçu dans le viewer d'une courbe de vitesse (rien dans l'historique), `null` pour l'arrêter. */
+export function previewSpeedCurve(
+  clipIds: string[],
+  curve: { preset: SpeedPreset } | { keyframes: Keyframe<number>[] } | null,
+  ripple: boolean,
+): void {
+  const list: Command_Deserialize[] = curve
+    ? [
+        {
+          type: "SetSpeedCurve",
+          clips: clipIds,
+          preset: "preset" in curve ? curve.preset : null,
+          keyframes: "keyframes" in curve ? curve.keyframes : null,
+          sound: null,
+          ripple,
+        },
+      ]
+    : [];
+  void commands
+    .showInViewer(list.length > 0 ? { label: "", origin: "user", commands: list } : null)
+    .catch(reportIpcError);
+}
+
+/** Courbe de vitesse (E1) posée d'un préréglage : la durée des clips suit la courbe. */
+export function setSpeedPreset(clipIds: string[], preset: SpeedPreset, ripple: boolean): void {
+  if (clipIds.length === 0) return;
+  void run("history.speedCurve", [
+    { type: "SetSpeedCurve", clips: clipIds, preset, keyframes: null, sound: null, ripple },
+  ]);
+}
+
+/** Courbe de vitesse modifiée dans l'éditeur (points, poignées) : une transaction. */
+export function setSpeedKeyframes(
+  clipIds: string[],
+  keyframes: Keyframe<number>[],
+  ripple: boolean,
+): Promise<boolean> {
+  if (clipIds.length === 0) return Promise.resolve(false);
+  return run("history.speedCurve", [
+    { type: "SetSpeedCurve", clips: clipIds, preset: null, keyframes, sound: null, ripple },
+  ]);
+}
+
+/** Son pendant la vitesse : suivi ou coupé. */
+export function setSpeedSound(clipIds: string[], sound: SpeedSound): void {
+  if (clipIds.length === 0) return;
+  void run("history.speedSound", [{ type: "SetSpeedSound", clips: clipIds, sound }]);
+}
+
+/** Lecture inverse (ou à l'endroit) des clips. */
+export function reverseClips(clipIds: string[], reversed: boolean): void {
+  if (clipIds.length === 0) return;
+  void run(reversed ? "history.reverse" : "history.forward", [
+    { type: "ReverseClip", clips: clipIds, reversed },
+  ]);
+}
+
+/**
+ * Arrêt sur image : l'image de la tête de lecture si elle est sur le clip, sinon celle du
+ * milieu, figée 3 s (durée par défaut du moteur) ; la suite recule.
+ */
+export function freezeFrame(clip: Clip, playhead: number): void {
+  const inside = playhead >= clip.timeline_start && playhead < clip.timeline_start + clip.duration;
+  const at = inside ? playhead : clip.timeline_start + Math.floor(clip.duration / 2);
+  void run("history.freeze", [
+    { type: "FreezeFrame", clip: clip.id, at, new_id: newId(), duration: null },
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------

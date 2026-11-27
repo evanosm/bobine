@@ -17,6 +17,7 @@ use editor_core::ids::TrackId;
 use editor_core::model::{Clip, Sequence, Track, TrackKind, TrackRole};
 use editor_core::playback::audio_clips_in_range;
 use editor_core::playback::db_to_gain;
+use editor_core::speed::Speed;
 use editor_core::time::{FLICKS_PER_SECOND, Rational};
 use editor_media::{AudioDecoder, Tempo};
 use std::collections::{HashMap, VecDeque};
@@ -51,7 +52,11 @@ const GAIN_STEP: usize = 32;
 struct ClipReader {
     clip: Clip,
     path: PathBuf,
-    source: ForwardReader,
+    source: SourceReader,
+    /// Courbe de vitesse (E1) : instant du clip jusqu'où le média a été envoyé à `tempo`. Le média
+    /// de chaque pas est calculé depuis le début du clip (`offset`) : aucune dérive sur une
+    /// longue rampe.
+    fed_local: Flicks,
     /// Changement de vitesse sans changer la hauteur (`atempo`), si le clip n'est pas à 1×.
     tempo: Option<Tempo>,
     /// Son prêt à mixer (après `tempo`), entrelacé.
@@ -64,6 +69,24 @@ struct ClipReader {
     /// le rend à la place du son nettoyé, calé pareil, sans rouvrir ni déplacer le décodeur.
     dry: VecDeque<f32>,
 }
+
+/// Le média lu dans le sens du clip : vers l'avant, ou en reculant (lecture inverse, E1).
+enum SourceReader {
+    Forward(ForwardReader),
+    Backward(BackwardReader),
+}
+
+/// Lecture inverse (E1) : morceaux de `REVERSE_CHUNK` décodés vers l'avant puis retournés.
+struct BackwardReader {
+    decoder: AudioDecoder,
+    /// Échantillons déjà retournés, prêts (entrelacés).
+    buffer: VecDeque<f32>,
+    /// Instant du média où s'arrête ce qui reste à lire (on lit vers 0).
+    cursor: Flicks,
+}
+
+/// Taille d'un morceau de son lu à l'envers.
+const REVERSE_CHUNK: Flicks = Flicks(FLICKS_PER_SECOND / 2);
 
 /// Lecture normale, à partir d'un instant du média.
 struct ForwardReader {
@@ -447,7 +470,7 @@ impl SequenceMix {
                 .readers
                 .remove(&clip.id)
                 .filter(|r| r.path == path && r.clip.audio_stream == clip.audio_stream)
-                .map(|r| r.source.decoder);
+                .map(|r| r.source.into_decoder());
             match ClipReader::open(decoder, clip, path, local, rate, channels) {
                 Ok(reader) => {
                     self.readers.insert(clip.id.clone(), reader);
@@ -570,20 +593,41 @@ impl ClipReader {
             None => AudioDecoder::open(path, clip.audio_stream as usize, rate, channels as u16)?,
         };
         let media_time = clip.source_time_at(local);
-        decoder.seek(media_time)?;
-        let source = ForwardReader {
-            decoder,
-            buffer: VecDeque::new(),
-            next_time: media_time,
-            finished: false,
-            aligned: false,
-        };
-        // Vitesse ≠ 1 : `atempo` (la hauteur du son ne change pas).
-        let speed = &clip.props.speed;
-        let tempo = if speed.is_normal() {
-            None
+        let source = if clip.props.reversed {
+            SourceReader::Backward(BackwardReader {
+                decoder,
+                buffer: VecDeque::new(),
+                // `source_time_at` vise l'intérieur de la matière (un flick avant la fin).
+                cursor: media_time + Flicks(1),
+            })
         } else {
-            Some(Tempo::new(rate, channels as u16, speed.rate())?)
+            decoder.seek(media_time)?;
+            SourceReader::Forward(ForwardReader {
+                decoder,
+                buffer: VecDeque::new(),
+                next_time: media_time,
+                finished: false,
+                aligned: false,
+            })
+        };
+        // Vitesse ≠ 1 : `atempo` (la hauteur du son ne change pas). Courbe : la vitesse change
+        // en cours de route, assez d'étages pour la plus lente.
+        let speed = &clip.props.speed;
+        let tempo = match speed {
+            Speed::Curve { keyframes } => {
+                let slowest = keyframes
+                    .iter()
+                    .map(|k| f64::from(k.value))
+                    .fold(f64::MAX, f64::min);
+                Some(Tempo::variable(
+                    rate,
+                    channels as u16,
+                    slowest,
+                    speed.rate_at(local),
+                )?)
+            }
+            _ if speed.is_normal() => None,
+            _ => Some(Tempo::new(rate, channels as u16, speed.rate())?),
         };
         // Nettoyage de la voix : changer son réglage change le clip, le lecteur est rouvert.
         let denoiser = (clip.props.clean_voice > 0.0).then(|| Denoiser::new(channels));
@@ -598,6 +642,7 @@ impl ClipReader {
             clip: clip.clone(),
             path: path.to_owned(),
             source,
+            fed_local: local,
             tempo,
             ready: VecDeque::new(),
             next_local: local,
@@ -642,6 +687,44 @@ impl ClipReader {
             None => {
                 let out = self.source.read(frames, channels, rate);
                 self.ready.extend(out);
+            }
+            Some(tempo) if matches!(self.clip.props.speed, Speed::Curve { .. }) => {
+                // Courbe de vitesse : par pas d'un bloc de son rendu, le média que la courbe lit
+                // pendant ce pas (compté depuis le début du clip), à la vitesse moyenne du pas.
+                let speed = &self.clip.props.speed;
+                let step = Flicks::from_samples(BLOCK_FRAMES as i64, rate);
+                let sample = |t: Flicks| {
+                    i128::from(speed.offset(t).0) * i128::from(rate) / i128::from(FLICKS_PER_SECOND)
+                };
+                // `atempo` traite le son avec un temps de retard (`latency_frames` de média) : la
+                // vitesse donnée est celle de l'instant qu'il traite, pas de celui qu'on lui envoie.
+                let latency = Flicks::from_samples(tempo.latency_frames() as i64, rate);
+                let mut stalled = 0;
+                while self.ready.len() < wanted && stalled < 8 {
+                    let (from, to) = (self.fed_local, self.fed_local + step);
+                    let count = (sample(to) - sample(from)).max(0) as usize;
+                    let processed = speed.local_for_offset(speed.offset(from) - latency);
+                    let media = sample(processed + step) - sample(processed);
+                    let tempo_rate = media.max(1) as f64 / BLOCK_FRAMES as f64;
+                    if let Err(e) = tempo.set_rate(tempo_rate.clamp(0.05, 100.0)) {
+                        tracing::warn!(error = %e, "vitesse du son non appliquée");
+                    }
+                    let input = self.source.read(count, channels, rate);
+                    self.fed_local = to;
+                    let before = self.ready.len();
+                    let mut out = Vec::new();
+                    let pushed = tempo.push(&input).and_then(|()| tempo.pull(&mut out));
+                    if let Err(e) = pushed {
+                        tracing::warn!(error = %e, "atempo en erreur, silence");
+                        break;
+                    }
+                    self.ready.extend(out);
+                    stalled = if self.ready.len() == before {
+                        stalled + 1
+                    } else {
+                        0
+                    };
+                }
             }
             Some(tempo) => {
                 // Morceaux de média passés dans `atempo` jusqu'à avoir assez de son.
@@ -711,6 +794,81 @@ impl ForwardReader {
     }
 }
 
+impl SourceReader {
+    fn read(&mut self, frames: usize, channels: usize, rate: u32) -> Vec<f32> {
+        match self {
+            SourceReader::Forward(reader) => reader.read(frames, channels, rate),
+            SourceReader::Backward(reader) => reader.read(frames, channels, rate),
+        }
+    }
+
+    /// Le décodeur, gardé pour le prochain lecteur du même fichier.
+    fn into_decoder(self) -> AudioDecoder {
+        match self {
+            SourceReader::Forward(reader) => reader.decoder,
+            SourceReader::Backward(reader) => reader.decoder,
+        }
+    }
+}
+
+impl BackwardReader {
+    /// Les `frames` frames suivantes en reculant dans le média (silence avant son début).
+    fn read(&mut self, frames: usize, channels: usize, rate: u32) -> Vec<f32> {
+        let channels = channels.max(1);
+        let wanted = frames * channels;
+        while self.buffer.len() < wanted && self.cursor > Flicks::ZERO {
+            let from = (self.cursor - REVERSE_CHUNK).max(Flicks::ZERO);
+            let chunk = self.decode_range(from, self.cursor, channels, rate);
+            // Le morceau est retourné frame par frame (les canaux gardent leur ordre).
+            for frame in chunk.chunks_exact(channels).rev() {
+                self.buffer.extend(frame.iter().copied());
+            }
+            self.cursor = from;
+        }
+        let available = wanted.min(self.buffer.len());
+        let mut out: Vec<f32> = self.buffer.drain(..available).collect();
+        out.resize(wanted, 0.0);
+        out
+    }
+
+    /// Le son du média entre `from` et `to`, dans l'ordre normal.
+    fn decode_range(&mut self, from: Flicks, to: Flicks, channels: usize, rate: u32) -> Vec<f32> {
+        let frames = |d: Flicks| {
+            (i128::from(d.0) * i128::from(rate) / i128::from(FLICKS_PER_SECOND)) as usize
+        };
+        let wanted = frames(to - from) * channels;
+        if let Err(e) = self.decoder.seek(from) {
+            tracing::warn!(error = %e, "seek audio impossible (lecture inverse)");
+            return vec![0.0; wanted];
+        }
+        let mut out: Vec<f32> = Vec::with_capacity(wanted);
+        let mut aligned = false;
+        while out.len() < wanted {
+            match self.decoder.next_chunk() {
+                Ok(Some(chunk)) => {
+                    if aligned {
+                        out.extend(chunk.samples);
+                        continue;
+                    }
+                    let n = (chunk.samples.len() / channels) as i64;
+                    if chunk.pts + Flicks::from_samples(n, rate) <= from {
+                        continue;
+                    }
+                    aligned = true;
+                    out.extend(align_to(chunk.samples, chunk.pts, from, rate, channels));
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    tracing::warn!(error = %e, "erreur de décodage audio (lecture inverse)");
+                    break;
+                }
+            }
+        }
+        out.resize(wanted, 0.0);
+        out
+    }
+}
+
 /// Aligne un bloc décodé qui commence à `pts` pour qu'il commence à `target` : silence
 /// ajouté s'il commence après, échantillons retirés s'il commence avant.
 pub fn align_to(
@@ -771,7 +929,8 @@ mod v4_tests {
     use editor_core::Editor;
     use editor_core::command::*;
     use editor_core::ids::{ClipId, MediaId, ProjectId, SequenceId, TrackId};
-    use editor_core::model::Project;
+    use editor_core::model::{Easing, Keyframe, Project};
+    use editor_core::speed::SpeedSound;
     use editor_core::{Command, Origin, Transaction};
     use std::collections::HashMap;
     use std::path::Path;
@@ -1032,6 +1191,111 @@ mod v4_tests {
             assert!((low - 440.0).abs() < 12.0, "vitesse {rate} : {low:.0} Hz");
             assert!((high - 880.0).abs() < 20.0, "vitesse {rate} : {high:.0} Hz");
         }
+    }
+
+    fn speed_curve(keyframes: Vec<Keyframe<f32>>, sound: Option<SpeedSound>) -> Command {
+        Command::SetSpeedCurve(SetSpeedCurve {
+            clips: vec![ClipId::new("c")],
+            preset: None,
+            keyframes: Some(keyframes),
+            sound,
+            ripple: true,
+        })
+    }
+
+    fn key(seconds: f64, value: f32) -> Keyframe<f32> {
+        Keyframe {
+            time: Flicks((seconds * FLICKS_PER_SECOND as f64) as i64),
+            value,
+            easing: Easing::EaseInOut,
+        }
+    }
+
+    #[test]
+    fn the_sound_of_a_speed_ramp_stays_in_sync_with_the_picture_and_keeps_its_pitch() {
+        let wav = two_tones("tones-ramp.wav");
+        // Lent puis rapide, rapide puis lent : la bascule du média (2 s) tombe où l'image la montre.
+        for (start, end) in [(0.4, 2.5), (2.5, 0.4)] {
+            let timeline = timeline(
+                &[("m", &wav)],
+                vec![
+                    audio_clip(
+                        "c",
+                        "m",
+                        Flicks::ZERO,
+                        Flicks::ZERO,
+                        Flicks::from_seconds(4),
+                    ),
+                    speed_curve(vec![key(0.0, start), key(3.0, end)], None),
+                ],
+            );
+            let clip = timeline.sequence.tracks[1].clips[0].clone();
+            let expected = clip
+                .local_at_source(Flicks::from_seconds(2))
+                .as_seconds_f64();
+            let seconds = clip.duration.as_seconds_f64();
+            let left = render(timeline, seconds);
+            let measured = switch_time(&left, 0.1);
+            assert!(
+                (measured - expected).abs() < 0.05,
+                "bascule à {measured:.3} s au lieu de {expected:.3} s"
+            );
+            let low = frequency(&left[at(expected * 0.3)..at(expected * 0.7)]);
+            assert!((low - 440.0).abs() < 15.0, "{low:.0} Hz");
+        }
+    }
+
+    #[test]
+    fn a_reversed_clip_plays_its_sound_backwards() {
+        let wav = two_tones("tones-reverse.wav");
+        let timeline = timeline(
+            &[("m", &wav)],
+            vec![
+                audio_clip(
+                    "c",
+                    "m",
+                    Flicks::ZERO,
+                    Flicks::ZERO,
+                    Flicks::from_seconds(4),
+                ),
+                Command::ReverseClip(ReverseClip {
+                    clips: vec![ClipId::new("c")],
+                    reversed: true,
+                }),
+            ],
+        );
+        let left = render(timeline, 4.0);
+        // L'aigu (fin du média) d'abord, puis le grave.
+        let first = frequency(&left[at(0.5)..at(1.5)]);
+        let second = frequency(&left[at(2.5)..at(3.5)]);
+        assert!((first - 880.0).abs() < 20.0, "{first:.0} Hz");
+        assert!((second - 440.0).abs() < 12.0, "{second:.0} Hz");
+    }
+
+    #[test]
+    fn a_cut_sound_is_silent_while_the_speed_is_not_normal() {
+        let wav = two_tones("tones-mute.wav");
+        let commands = |sound| {
+            vec![
+                audio_clip(
+                    "c",
+                    "m",
+                    Flicks::ZERO,
+                    Flicks::ZERO,
+                    Flicks::from_seconds(4),
+                ),
+                speed_curve(vec![key(0.0, 1.0), key(1.0, 1.0), key(2.0, 0.5)], sound),
+            ]
+        };
+        let muted = render(
+            timeline(&[("m", &wav)], commands(Some(SpeedSound::Mute))),
+            3.0,
+        );
+        let followed = render(timeline(&[("m", &wav)], commands(None)), 3.0);
+        // À 100 % (première seconde) le son est là ; ensuite, coupé.
+        assert!(rms(&muted[at(0.2)..at(0.8)]) > 0.1);
+        assert!(rms(&muted[at(2.2)..at(2.8)]) < 1e-4);
+        assert!(rms(&followed[at(2.2)..at(2.8)]) > 0.1);
     }
 
     /// Le mixage stéréo complet de la séquence de 0 à `seconds` (gauche, droite).

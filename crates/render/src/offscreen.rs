@@ -90,6 +90,11 @@ impl OffscreenRenderer {
         })
     }
 
+    /// Taille de l'image rendue (largeur, hauteur), en pixels.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
     /// Le compositor, pour y envoyer les images des calques (`upload_yuv`, `upload_rgba`).
     pub fn compositor(&mut self) -> &mut Compositor {
         &mut self.compositor

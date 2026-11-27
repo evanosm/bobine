@@ -1,4 +1,5 @@
 import type { Animatable, Clip, KeyframeRef, Rational } from "../../bindings";
+import i18n from "../../i18n";
 import { playheadStore } from "../../project/playhead";
 import { sourceStore } from "../../project/source";
 import { formatTimecode } from "../../time";
@@ -168,9 +169,10 @@ export function allEmpty(sequence: { tracks: { clips: unknown[] }[] }): boolean 
   return sequence.tracks.every((t) => t.clips.length === 0);
 }
 
-/** Étiquette d'un clip texte (sa première ligne) (V3). */
+/** Étiquette d'un clip texte (sa première ligne) (V3) ou d'un objet nul (0.5). */
 export function graphicLabel(clip: Clip): string {
   if (clip.source.type === "text") return clip.source.text.split("\n")[0] ?? "";
+  if (clip.source.type === "null") return i18n.t("timeline.nullClip");
   return "";
 }
 

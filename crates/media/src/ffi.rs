@@ -164,6 +164,36 @@ pub fn seek_stream(
     }
 }
 
+/// Envoie une commande à un filtre d'un graphe (E1 : `tempo` d'`atempo`, vitesse changée en
+/// cours de route le long d'une courbe). `ffmpeg-next` n'expose pas `avfilter_graph_send_command`.
+pub fn graph_command(
+    graph: &mut ff::filter::Graph,
+    target: &str,
+    command: &str,
+    arg: &str,
+) -> Result<(), ff::Error> {
+    let to_c = |s: &str| std::ffi::CString::new(s).map_err(|_| ff::Error::InvalidData);
+    let (target, command, arg) = (to_c(target)?, to_c(command)?, to_c(arg)?);
+    // SAFETY : `graph.as_mut_ptr()` pointe vers un AVFilterGraph vivant et configuré (emprunt
+    // exclusif de `graph`) ; les trois chaînes C vivent jusqu'à la fin de l'appel. Pas de
+    // tampon de réponse (pointeur nul, taille 0), ce qu'autorise l'API.
+    let ret = unsafe {
+        sys::avfilter_graph_send_command(
+            graph.as_mut_ptr(),
+            target.as_ptr(),
+            command.as_ptr(),
+            arg.as_ptr(),
+            ptr::null_mut(),
+            0,
+            0,
+        )
+    };
+    if ret < 0 {
+        return Err(ff::Error::from(ret));
+    }
+    Ok(())
+}
+
 /// Demande au décodeur audio de SIGNALER le préroll à sauter (`AV_FRAME_DATA_SKIP_SAMPLES`)
 /// au lieu de l'appliquer. Il l'appliquait à la première trame produite, même quand un seek
 /// avait mené au milieu du fichier : 21 ms de son disparaissaient (bug trouvé sous macOS).

@@ -14,6 +14,9 @@ pub enum CommandError {
     #[error("sequence {sequence} not found")]
     SequenceNotFound { sequence: SequenceId },
 
+    #[error("sequence {sequence} is the last one of the project: it cannot be deleted")]
+    LastSequence { sequence: SequenceId },
+
     #[error("media {media} not found")]
     MediaNotFound { media: MediaId },
 

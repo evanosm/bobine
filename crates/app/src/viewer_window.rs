@@ -277,10 +277,12 @@ async fn open(app: &AppHandle) -> Result<(), String> {
         "viewer_surface".to_string()
     })?;
 
-    // La surface se crée sur le thread principal (AppKit) ; le thread de rendu répond.
+    // La surface se crée sur le thread principal (AppKit) ; le thread de rendu répond. Chemin
+    // webview (0.5-G) : pas de surface, l'image va à la webview de la nouvelle fenêtre.
     let (reply, verdict) = mpsc::channel();
     let target = window.clone();
     let handle = app.clone();
+    let webview = app.state::<Player>().webview_frames().is_some();
     let scheduled = app.run_on_main_thread(move || {
         let player = handle.state::<Player>();
         let size = match target.inner_size() {
@@ -291,6 +293,10 @@ async fn open(app: &AppHandle) -> Result<(), String> {
             }
         };
         tracing::info!(width = size.width, height = size.height, "viewer détaché");
+        if webview {
+            player.detach_to_webview(size.width, size.height, reply);
+            return;
+        }
         match player.surface_maker().make(target) {
             Ok(surface) => player.detach(surface, size.width, size.height, reply),
             Err(e) => {

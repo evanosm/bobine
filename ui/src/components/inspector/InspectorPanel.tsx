@@ -27,6 +27,7 @@ import {
 } from "./appliedRows";
 import { BobSuggestionCard } from "./BobSuggestionCard";
 import { ClipHeader } from "./ClipHeader";
+import { EffectsBlock } from "./EffectsBlock";
 import { FrameBlock, SoundBlock } from "./FrameBlock";
 import { IntentRow } from "./IntentRow";
 import { blocksFor, type FocusTarget, groupSelection, resolveFocus } from "./inspectorSections";
@@ -179,6 +180,12 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
       {blocks.includes("frame") && (
         <FrameBlock groups={groups} sequence={sequence} context={context} selected={selected} />
       )}
+      {/* Pile d'effets (0.5) : un seul clip image à la fois ; plusieurs, par le panneau Effets. */}
+      {groups.videos.length === 1 &&
+        groups.videos[0] &&
+        groups.videos[0].clip.source.type !== "null" && (
+          <EffectsBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
+        )}
       {blocks.includes("sound") && (
         <SoundBlock
           groups={groups}

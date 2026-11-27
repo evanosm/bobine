@@ -17,11 +17,20 @@
       "search": "Chercher un plugin, un thème, un skill",
       "kind": "Sorte d'extension",
       "all": "Tout",
-      "loading": "Chargement du catalogue…",
       "none": "Aucune extension ne correspond à ta recherche.",
       "install": "Installer",
       "update": "Mettre à jour ({{version}})",
-      "installed": "Installée"
+      "installed": "Installé",
+      "updateShort": "Mettre à jour",
+      "incompatible": "Incompatible",
+      "requires": "Demande Bobine {{range}}",
+      "requiresAtLeast": "Demande Bobine {{version}} ou plus récente",
+      "fetching": "Téléchargement…",
+      "offline": "La marketplace ne répond pas.",
+      "retry": "Réessayer",
+      "showAll": "Tout afficher",
+      "empty": "Le catalogue est vide pour l'instant.",
+      "house": "Maison"
     },
     "kinds": {
       "plugin": "Plugins",
@@ -73,6 +82,14 @@
       "io": "Lecture ou écriture impossible sur le disque.",
       "network": "La marketplace ne répond pas. Réessaie.",
       "unavailable": "La marketplace n'est pas disponible dans cette version de Bobine."
+    },
+    "detail": {
+      "access": "Accès demandés",
+      "noAccess": "Aucun accès à ton projet.",
+      "version": "Version",
+      "size": "Taille",
+      "downloads": "Téléchargements",
+      "kind": "Type"
     }
   },
   "attention": {
@@ -88,7 +105,7 @@
     "unsaved": "Modifications non enregistrées",
     "palette": "Demander à Bob ou chercher",
     "edited": "Modifié {{when}}",
-    "editedNow": "Modifié à l’instant",
+    "editedNow": "Modifié à l'instant",
     "lengthSeconds": "{{s}} s",
     "lengthMinutes": "{{m}} min {{s}}",
     "lengthHours": "{{h}} h {{m}} min",
@@ -161,7 +178,8 @@
     "transitions": "Transitions",
     "curve": "Courbe",
     "files": "Fichiers",
-    "extensions": "Extensions"
+    "extensions": "Extensions",
+    "effects": "Effets"
   },
   "window": {
     "toggle": "Panneau {{panel}}",
@@ -458,7 +476,8 @@
     "noMarkers": "Aucun marqueur. M en ajoute un.",
     "markerNumber": "Marqueur {{n}}",
     "noNextMarker": "Aucun marqueur après la tête de lecture.",
-    "noPreviousMarker": "Aucun marqueur avant la tête de lecture."
+    "noPreviousMarker": "Aucun marqueur avant la tête de lecture.",
+    "nullClip": "Objet nul"
   },
   "inspector": {
     "empty": "Sélectionne un clip",
@@ -477,6 +496,7 @@
     "advanced": "Avancé",
     "enabled": "Clip activé",
     "scrubHint": "Maj : ×10 · Alt : réglage fin",
+    "scrubHintCompact": "Double-clic : valeur par défaut",
     "reset": "Revenir à la valeur par défaut",
     "addKeyframe": "Poser un keyframe ici",
     "removeKeyframe": "Retirer ce keyframe",
@@ -507,7 +527,6 @@
     "animatedLabel": "Propriété animée : clic droit pour l’effacer",
     "mixed": "Mixte",
     "mixedValues": "Valeurs différentes",
-    "scrubHintCompact": "Double-clic : valeur par défaut",
     "more": "Plus",
     "short": {
       "x": "X",
@@ -577,7 +596,10 @@
       "animation": "Animation d’entrée ou de sortie",
       "fades": "Fondus",
       "setSpeed": "Changer la vitesse…"
-    }
+    },
+    "parent": "Parent",
+    "parentNone": "Aucun",
+    "parentNull": "Objet nul {{n}}"
   },
   "history": {
     "initial": "Ouverture du projet",
@@ -644,6 +666,11 @@
     "removeTransition": "Retirer une transition",
     "transitionParams": "Régler une transition",
     "speed": "Vitesse : {{percent}} %",
+    "speedCurve": "Courbe de vitesse",
+    "speedSound": "Son pendant la vitesse",
+    "reverse": "Lecture inverse",
+    "forward": "Lecture à l'endroit",
+    "freeze": "Arrêt sur image",
     "crop": "Recadrage",
     "pip": "Incrustation",
     "volume": "Volume",
@@ -673,7 +700,10 @@
     "editKeyframe": "Modifier un keyframe",
     "overwrite": "Remplacer",
     "textAnimators": "Texte animé : {{name}}",
-    "textPath": "Texte sur un tracé : {{name}}"
+    "textPath": "Texte sur un tracé : {{name}}",
+    "addNull": "Ajouter un objet nul",
+    "setParent": "Lier à un parent",
+    "clearParent": "Détacher du parent"
   },
   "file": {
     "saved": "Projet enregistré",
@@ -802,7 +832,7 @@
       "toggleLink": "Lier / délier",
       "markIn": "Point d'entrée",
       "markOut": "Point de sortie",
-      "clearInOut": "Effacer les points d'entrée et de sortie",
+      "clearInOut": "Effacer I et O",
       "fadeIn": "Fondu d'entrée (0,5 s)",
       "fadeOut": "Fondu de sortie (0,5 s)",
       "defaultTransition": "Transition par défaut sur la coupe la plus proche",
@@ -868,7 +898,8 @@
       "nudgeLeftFar": "Décaler le calque de 10 px à gauche",
       "nudgeRightFar": "Décaler le calque de 10 px à droite",
       "nudgeUpFar": "Décaler le calque de 10 px vers le haut",
-      "nudgeDownFar": "Décaler le calque de 10 px vers le bas"
+      "nudgeDownFar": "Décaler le calque de 10 px vers le bas",
+      "addNull": "Ajouter un objet nul"
     },
     "keyframes": {
       "previous": "Keyframe précédent",
@@ -918,6 +949,7 @@
     },
     "command": {
       "sequence_not_found": "Aucune séquence active.",
+      "last_sequence": "Un projet garde au moins une composition.",
       "media_not_found": "Ce média n'existe plus dans le projet.",
       "media_not_ready": "Ce média est encore en cours d'analyse.",
       "track_not_found": "Cette piste n'existe plus.",
@@ -996,7 +1028,6 @@
     },
     "range": {
       "all": "Toute la séquence",
-      "noMarks": "Place I et O sur la timeline.",
       "marked": "Entre I et O : {{from}} à {{to}}",
       "useMarks": "Entre I et O ({{from}} à {{to}})",
       "end": "la fin"
@@ -1250,6 +1281,7 @@
     "DuplicateSequence": "Dupliquer la composition « {{name}} »",
     "RenameSequence": "Renommer la composition en « {{name}} »",
     "SetActiveSequence": "Afficher la composition « {{name}} »",
+    "DeleteSequence": "Supprimer la composition « {{name}} »",
     "SetMediaRange": {
       "favorite": "Favori sur {{media}}, de {{start}} à {{end}}",
       "rejected": "Rejet sur {{media}}, de {{start}} à {{end}}",
@@ -1280,7 +1312,7 @@
     "ClearAllAnimation": "Supprimer toute l'animation de {{clip}}",
     "aClip": "un clip",
     "aTrack": "une piste",
-    "AddEffect": "Effet « {{effect}} » sur {{clips}}",
+    "AddEffect": "Ajouter l'effet {{kind}} à {{clips}}",
     "RemoveEffect": "Retirer un effet de {{clips}}",
     "SetEffect": "Régler un effet de {{clips}}",
     "SetTrackDucking": "Baisser {{track}} sous la voix",
@@ -1296,7 +1328,11 @@
     "SetTextPath": "Poser le texte de {{clip}} sur un tracé",
     "ClearTextPath": "Remettre le texte de {{clip}} droit",
     "SetCleanVoice": "Nettoyer la voix de {{clips}}",
-    "ClearCleanVoice": "Retirer le nettoyage de la voix de {{clips}}"
+    "ClearCleanVoice": "Retirer le nettoyage de la voix de {{clips}}",
+    "ApplyEffectPreset": "Appliquer un préréglage d'effet à {{clips}}",
+    "MoveEffect": "Changer l'ordre des effets de {{clip}}",
+    "DuplicateEffect": "Dupliquer un effet de {{clip}}",
+    "PunchIn": "Zoom d'impact sur {{clip}}"
   },
   "aiSettings": {
     "title": "Réglages de Bob",
@@ -1434,13 +1470,13 @@
     "more": "Plus d'actions",
     "volume": "Volume",
     "cut": "Scinder",
-    "split": "Scinder",
     "silences": "Supprimer les silences",
     "disable": "Désactiver",
     "delete": "Supprimer",
     "text": "Texte",
     "speed": "Vitesse",
     "fade": "Fondu",
+    "textStyle": "Style",
     "keepBefore": "Garder jusqu’ici",
     "keepAfter": "Garder à partir d’ici",
     "speedTip": "Vitesse",
@@ -1535,7 +1571,6 @@
     "newProjectHint": "Réglé d'après le premier clip",
     "openFailedCard": "Introuvable ou illisible",
     "moreOptions": "Options de « {{name}} »",
-    "dropHint": "Glisse tes vidéos ici",
     "greetingHint": "Reprends un projet ou dépose tes rushs.",
     "welcomeBack": "Bon retour",
     "welcome": "Bienvenue",
@@ -1803,7 +1838,34 @@
   },
   "speed": {
     "speed": "Vitesse",
-    "ripple": "Décaler la suite"
+    "ripple": "Décaler la suite",
+    "presets": "Courbes de vitesse",
+    "tiles": {
+      "ramp_up": "Montée",
+      "ramp_upHint": "Lent puis de plus en plus vite, son coupé",
+      "ramp_down": "Descente",
+      "ramp_downHint": "Rapide puis de plus en plus lent, son coupé",
+      "impact": "Impact",
+      "impactHint": "Rapide, ralenti au milieu, rapide, son coupé",
+      "slow_middle": "Ralenti central",
+      "slow_middleHint": "Normal, ralenti au milieu, normal, son suivi",
+      "custom": "Libre",
+      "customHint": "Une courbe à dessiner : glisser les points, double-clic pour en ajouter",
+      "freeze": "Arrêt sur image",
+      "freezeHint": "Fige l'image de la tête de lecture pendant 3 s"
+    },
+    "curve": "Courbe de vitesse",
+    "point": "Point à {{time}} s, {{value}}",
+    "pointHint": "Glisser pour déplacer, Maj pour garder l'instant, Suppr pour retirer",
+    "sound": "Son",
+    "soundFollow": "Suivre",
+    "soundMute": "Couper",
+    "reverse": "Lecture inverse",
+    "frozen": "Image figée",
+    "pill": {
+      "freeze": "Figé",
+      "curve": "Rampe"
+    }
   },
   "frame": {
     "pip": "Incrustation",
@@ -2478,5 +2540,97 @@
     "effects": "effets, couleur et masques",
     "motion": "parentage, pivots et caméra 2D",
     "speed": "rampes de vitesse, lecture inverse et arrêts sur image"
+  },
+  "effects": {
+    "title": "Effets",
+    "filters": "Filtres",
+    "noClip": "Sélectionnez d'abord un clip vidéo ou un titre.",
+    "empty": "Aucun effet sur ce clip.",
+    "browse": "Parcourir",
+    "dragToReorder": "Glisser pour changer l'ordre",
+    "enabled": "Activer l'effet",
+    "more": "Plus d'options",
+    "duplicate": "Dupliquer",
+    "moveUp": "Monter",
+    "moveDown": "Descendre",
+    "reset": "Réinitialiser",
+    "remove": "Supprimer",
+    "advanced": "Avancé",
+    "units": {
+      "ev": "IL",
+      "frames": "im"
+    },
+    "kinds": {
+      "punch_in": "Zoom d'impact",
+      "shake": "Tremblement",
+      "flash": "Flash",
+      "gaussian_blur": "Flou gaussien",
+      "vignette": "Vignette",
+      "color": "Couleur",
+      "filter": "Filtre"
+    },
+    "looks": {
+      "warm": "Chaud",
+      "cool": "Froid",
+      "mono": "Noir et blanc",
+      "faded": "Délavé",
+      "cinema": "Cinéma",
+      "vintage": "Vintage",
+      "vivid": "Vif",
+      "night": "Nuit"
+    },
+    "presets": {
+      "handheld": "À l'épaule",
+      "impact": "Impact",
+      "earthquake": "Séisme",
+      "white": "Blanc",
+      "soft": "Doux",
+      "black": "Noir",
+      "light": "Léger",
+      "medium": "Moyen",
+      "strong": "Fort",
+      "subtle": "Discret",
+      "cinema": "Cinéma",
+      "tunnel": "Tunnel",
+      "auto_soft": "Auto doux",
+      "punchy": "Contrasté",
+      "bright": "Lumineux",
+      "neutral": "Neutre"
+    },
+    "params": {
+      "amplitude": "Amplitude",
+      "frequency": "Fréquence",
+      "rotation": "Rotation",
+      "zoom": "Zoom",
+      "decay": "Durée",
+      "motion_blur": "Flou de mouvement",
+      "strength": "Force",
+      "frames": "Longueur",
+      "offset": "Décalage",
+      "radius": "Rayon",
+      "amount": "Intensité",
+      "softness": "Douceur",
+      "roundness": "Rondeur",
+      "exposure": "Exposition",
+      "contrast": "Contraste",
+      "saturation": "Saturation",
+      "temperature": "Température",
+      "tint": "Teinte",
+      "highlights": "Hautes lumières",
+      "shadows": "Ombres",
+      "vibrance": "Vibrance",
+      "color": "Couleur",
+      "seed": "Graine"
+    },
+    "history": {
+      "add": "Ajouter un effet",
+      "move": "Déplacer un effet",
+      "enable": "Activer un effet",
+      "disable": "Désactiver un effet",
+      "remove": "Supprimer un effet",
+      "duplicate": "Dupliquer un effet",
+      "preset": "Appliquer un préréglage d'effet",
+      "set": "Régler un effet"
+    }
   }
 }

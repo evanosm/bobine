@@ -398,7 +398,9 @@ fn serve(app: &AppHandle, token: &str, mut request: tiny_http::Request) {
     }
     let reply = mcp::handle(&host, &sink, &message);
     if journal && let Some(reply) = &reply {
-        append_journal(app, "mcp.jsonl", "response", reply);
+        // Les captures de `look_sequence` n'y laissent que leur taille.
+        let logged = editor_ai::llm::without_image_data(reply);
+        append_journal(app, "mcp.jsonl", "response", &logged);
     }
     match reply {
         Some(reply) => respond(request, 200, Some(reply), current.as_deref()),

@@ -147,13 +147,20 @@ async function checkUpdates(): Promise<void> {
   }
 }
 
+/** Extension du catalogue en cours de téléchargement (son bouton attend, ailleurs aussi). */
+export const fetchingStore = createStore<string | null>(null);
+
 /** « Ouvrir » une extension du catalogue : téléchargée et vérifiée, puis montrée avant installation. */
 export async function fetchFromMarketplace(id: string, version: string): Promise<void> {
+  if (fetchingStore.get() !== null) return;
+  fetchingStore.set(id);
   try {
     const preview = await commands.marketplaceFetch(id, version);
     installStore.set({ source: "marketplace", preview });
   } catch (error) {
     notify("error", extensionError(error));
+  } finally {
+    fetchingStore.set(null);
   }
 }
 
@@ -262,6 +269,11 @@ export function localizedName(text: Partial<Record<string, string>> | undefined)
 
 function hasCode(value: unknown): value is { code: string } {
   return typeof value === "object" && value !== null && "code" in value;
+}
+
+/** Code d'une erreur d'extension (`network` : marketplace injoignable), sinon `null`. */
+export function extensionErrorCode(error: unknown): string | null {
+  return hasCode(error) ? error.code : null;
 }
 
 /** Message traduit d'une erreur d'extension, avec le détail technique pour le développeur. */

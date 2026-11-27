@@ -35,6 +35,14 @@ pub const MAX_FPS: u64 = 240;
 /// Libellé d'historique et nom de fichier bornés.
 const MAX_LABEL: usize = 200;
 const MAX_NAME: usize = 80;
+/// Taille d'une image en ProRes 422 standard, en octets par pixel, arrondie vers le haut :
+/// ~0,3 d'après Apple (147 Mb/s en 1080p30), 3/8 pour une image très détaillée.
+const PRORES_BYTES_PER_PIXEL_X8: u64 = 3;
+/// Dossier de travail pendant un rendu : deux lots d'images de 512 Mo, une sortie du programme
+/// natif (256 Mo), et de la marge.
+const WORK_BYTES: u64 = 2_000_000_000;
+/// Sous ce seuil, un encodeur qui s'arrête est attribué au disque plein.
+const NEARLY_FULL: u64 = 256 * 1024 * 1024;
 
 /// `media.encode.begin` : taille et cadence du rendu, nom du fichier (sans extension).
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -43,6 +51,23 @@ pub struct EncodeBegin {
     pub height: u32,
     pub fps: Rational,
     pub name: String,
+    /// Nombre d'images prévu : s'il est donné, le rendu est refusé d'emblée (`disk_full`) quand
+    /// le disque n'a pas la place.
+    pub frames: Option<u32>,
+}
+
+/// Place à prévoir : (dossier des rendus, fichier encodé) et (dossier de travail, images).
+fn space_needed(
+    begin: &EncodeBegin,
+    frames: u32,
+    renders: PathBuf,
+    work: PathBuf,
+) -> [(PathBuf, u64); 2] {
+    let pixels = u64::from(begin.width) * u64::from(begin.height) * u64::from(frames);
+    [
+        (renders, pixels * PRORES_BYTES_PER_PIXEL_X8 / 8),
+        (work, WORK_BYTES),
+    ]
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -86,6 +111,18 @@ pub struct Encoder {
 fn failed(code: &str, error: impl std::fmt::Display, message: &str) -> NativeError {
     tracing::warn!(%error, code, "rendu d'un plugin : {message}");
     NativeError::new(code, message)
+}
+
+/// FFmpeg ne dit pas pourquoi une écriture échoue : un encodeur arrêté sur un disque presque
+/// plein devient `disk_full`.
+fn disk_full_or(error: NativeError, part: &Path) -> NativeError {
+    if error.code != "encode_failed" {
+        return error;
+    }
+    match crate::disk_space::free_bytes(part) {
+        Some(free) if free < NEARLY_FULL => crate::disk_space::full_error(NEARLY_FULL, free),
+        _ => error,
+    }
 }
 
 fn invalid(message: impl Into<String>) -> NativeError {
@@ -468,6 +505,10 @@ fn begin(app: &AppHandle, id: &str, request: &EncodeBegin) -> Result<EncodeSessi
         ));
     }
     let dir = renders_dir(app)?;
+    if let Some(frames) = request.frames {
+        let work = crate::native_worker::work_dir(app, id)?;
+        crate::disk_space::check(&space_needed(request, frames, dir.clone(), work))?;
+    }
     let path = free_name(&dir, &file_stem(&request.name));
     let encoder = Encoder::start(part_of(&path), request)?;
     let token = new_id();
@@ -511,7 +552,9 @@ fn append(
             _ => return Err(NativeError::new("unknown_session", "no such render")),
         }
     };
-    let frames = encoder.append(raw)?;
+    let frames = encoder
+        .append(raw)
+        .map_err(|e| disk_full_or(e, &encoder.part))?;
     // Activité : le worker n'est pas arrêté pendant un long rendu.
     let _ = plugin_work_dir(app, id);
     Ok(EncodeAppended {
@@ -651,7 +694,31 @@ mod tests {
             height,
             fps: Rational::new_unchecked(30, 1),
             name: "essai".into(),
+            frames: None,
         }
+    }
+
+    #[test]
+    fn the_space_needed_counts_the_prores_file_and_the_work_folder() {
+        let [(_, file), (_, work)] = space_needed(
+            &begin_request(1920, 1080),
+            3000,
+            PathBuf::from("rendus"),
+            PathBuf::from("travail"),
+        );
+        // 100 s de 1080p30 : ~2,3 Go de ProRes 422 (147 Mb/s × 100 s = 1,8 Go, plus la marge).
+        assert_eq!(file, 1920 * 1080 * 3000 * 3 / 8);
+        assert_eq!(work, WORK_BYTES);
+    }
+
+    #[test]
+    fn an_encode_error_is_not_blamed_on_a_disk_with_room() {
+        let error = disk_full_or(
+            NativeError::new("encode_failed", "the encoder stopped"),
+            &std::env::temp_dir(),
+        );
+        // Ce test suppose plus de 256 Mo libres sur le disque des fichiers temporaires.
+        assert_eq!(error.code, "encode_failed");
     }
 
     /// `count` images RGBA unies (rouge vif) écrites bout à bout dans `path`.

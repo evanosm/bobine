@@ -3,6 +3,7 @@ import type { Clip, Command_Deserialize } from "../../bindings";
 import { tk } from "../../i18n";
 import { newId } from "../../lib/store";
 import { run } from "../../project/dispatch";
+import { applyTile, effectDragStore, videoClipsOf } from "../../project/effects";
 import {
   mediaDuration,
   type PlacedItem,
@@ -15,11 +16,12 @@ import { pref } from "../../settings/prefs";
 import { graphicDragStore } from "../../state/graphicDrag";
 import { mediaDragStore } from "../../state/mediaDrag";
 import { osDragStore } from "../../state/osDrop";
+import { selectionStore } from "../../state/selection";
 import { transitionDragStore } from "../../state/transitionDrag";
 import { flicksToSeconds, formatTimecode, secondsToFlicks, snapToFrame } from "../../time";
 import { placeGraphic } from "../text/textActions";
 import { EMPTY_OVERLAY, type Ghost, type Overlay } from "./draw";
-import { cutNear, type Row, rowAt, xToTime } from "./geometry";
+import { cutNear, hitClip, type Row, rowAt, xToTime } from "./geometry";
 import { markLanded } from "./landed";
 import { type Drag, dropClip } from "./timelineModel";
 import type { TimelineLatest } from "./useTimelineGestures";
@@ -57,7 +59,7 @@ export type DropContext = {
 };
 
 /**
- * Dépôts sur la timeline : médias du panneau Médias, fichiers de l'OS, effets (V6) et
+ * Dépôts sur la timeline : médias du panneau Médias, fichiers de l'OS, effets (0.5) et
  * transitions (V4). Chaque source a son store ; on s'abonne une fois, l'état courant est lu
  * par `latest`.
  */
@@ -299,6 +301,44 @@ export function useTimelineDrops(ctx: DropContext): void {
         snapAt: s?.target ?? placedAt,
         tip: { x, y, text: `${formatTimecode(placedAt, l.sequence.fps)} · ${tk("text.dropHere")}` },
       };
+      requestDraw();
+    });
+  }, [requestDraw]);
+
+  // Effet glissé depuis le panneau Effets (0.5) : le clip vidéo sous le pointeur s'entoure, l'effet
+  // est posé au relâchement (sur toute la sélection si ce clip en fait partie, comme ailleurs).
+  // Le zoom d'impact part de l'instant visé.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: les fonctions utilisées lisent l'état courant via `latest` ; un seul abonnement suffit
+  useEffect(() => {
+    return effectDragStore.subscribe(() => {
+      const dragState = effectDragStore.get();
+      const canvas = canvasRef.current;
+      const l = latest.current;
+      if (!canvas || !l.sequence) return;
+      const rect = canvas.getBoundingClientRect();
+      const inside =
+        dragState &&
+        dragState.x >= rect.left &&
+        dragState.x <= rect.right &&
+        dragState.y >= rect.top &&
+        dragState.y <= rect.bottom;
+      const { x, y } = dragState
+        ? point({ clientX: dragState.x, clientY: dragState.y })
+        : { x: 0, y: 0 };
+      const hit = inside ? hitClip(l.rows, l.view, x, trackY(y)) : null;
+      const target = hit?.row.track.kind === "video" ? hit.clip : null;
+      if (dragState?.dropped) {
+        overlay.current = EMPTY_OVERLAY;
+        requestDraw();
+        if (!target) return;
+        const selected = selectionStore.get().clips;
+        const clips = selected.includes(target.id) ? videoClipsOf(l.sequence, selected) : [target];
+        void applyTile(dragState.tile, clips, l.sequence, xToTime(x, l.view)).then((ok) => {
+          if (ok) markLanded(clips.map((c) => c.id));
+        });
+        return;
+      }
+      overlay.current = target ? { ...EMPTY_OVERLAY, effectTarget: target.id } : EMPTY_OVERLAY;
       requestDraw();
     });
   }, [requestDraw]);

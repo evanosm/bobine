@@ -26,6 +26,8 @@ fn media_name(project: &Project, clip: &Clip) -> String {
         ClipSource::Text(text) => {
             return format!("text: {}", text.text.chars().take(40).collect::<String>());
         }
+        // Objet nul (0.5) : invisible, il sert de parent à d'autres clips.
+        ClipSource::Null => return "null".to_owned(),
     };
     project
         .asset(media)
@@ -271,7 +273,10 @@ pub fn transcript_on_timeline(project: &Project, media: &str, transcript: &Trans
             // Sur la timeline : chaque clip qui couvre le mot entier.
             let placed: Vec<Value> = clips
                 .iter()
-                .filter(|c| start >= c.source_in && end <= c.source_in + c.source_span())
+                .filter(|c| {
+                    let (from, to) = c.material_range();
+                    start >= from && end <= to
+                })
                 .map(|c| {
                     // Média → timeline, selon la vitesse du clip (V4).
                     let at = c.timeline_start + c.local_at_source(start);

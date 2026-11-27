@@ -161,6 +161,14 @@ impl AgentHost for AppHost {
     fn default_silence_params(&self) -> SilenceParams {
         SilenceParams::defaults(&self.ui_context().language)
     }
+
+    fn render_sequence(
+        &self,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<editor_ai::llm::ToolImage>, String> {
+        crate::look::render_sequence(&project::current_project(&self.app), times, size)
+    }
 }
 
 // --- Journal local --------------------------------------------------------------------------

@@ -172,7 +172,7 @@ impl Rational {
 
 /// Division entière arrondie au plus proche (les demis s'éloignent de zéro,
 /// comme `f64::round`). `denominator` doit être strictement positif.
-fn div_round(numerator: i128, denominator: i128) -> i128 {
+pub(crate) fn div_round(numerator: i128, denominator: i128) -> i128 {
     debug_assert!(denominator > 0);
     let half = denominator / 2;
     if numerator >= 0 {

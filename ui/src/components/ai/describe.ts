@@ -141,6 +141,10 @@ export function describeCommands(
         return tk("agentSummary.SetActiveSequence", {
           name: project?.sequences.find((s) => s.id === c.sequence)?.name ?? c.sequence,
         });
+      case "DeleteSequence":
+        return tk("agentSummary.DeleteSequence", {
+          name: project?.sequences.find((s) => s.id === c.sequence)?.name ?? c.sequence,
+        });
       case "SetMediaRange":
         return tk(`agentSummary.SetMediaRange.${c.kind}`, {
           media: fileName(media.get(c.media)?.path ?? c.media),
@@ -197,6 +201,24 @@ export function describeCommands(
           clip: clip(c.clip),
           media: fileName(media.get(c.media)?.path ?? c.media),
         });
+      // 0.5 (lot E2) : pile d'effets et zoom d'impact.
+      case "AddEffect":
+        return tk("agentSummary.AddEffect", {
+          kind: tk(`effects.kinds.${c.kind}`),
+          clips: clipList(c.clips),
+        });
+      case "RemoveEffect":
+        return tk("agentSummary.RemoveEffect", { clips: clipList(c.clips) });
+      case "SetEffect":
+        return tk("agentSummary.SetEffect", { clips: clipList(c.clips) });
+      case "ApplyEffectPreset":
+        return tk("agentSummary.ApplyEffectPreset", { clips: clipList(c.clips) });
+      case "MoveEffect":
+        return tk("agentSummary.MoveEffect", { clip: clip(c.clip) });
+      case "DuplicateEffect":
+        return tk("agentSummary.DuplicateEffect", { clip: clip(c.clip) });
+      case "PunchIn":
+        return tk("agentSummary.PunchIn", { clip: clip(c.clip) });
       // V6 : nettoyage de la voix.
       case "SetCleanVoice":
         return tk(

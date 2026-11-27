@@ -561,7 +561,9 @@ pub fn load_project_reporting(path: &Path) -> Result<(Project, Vec<Removed>), Pe
     };
     integers_in_range(&value).map_err(invalid)?;
     // Un projet plus ancien perd d'abord ce que le code actuel ne sait plus lire (voir `strip_removed_domains`).
-    let removed = if version.format_version < FORMAT_VERSION {
+    // Seulement avant 6 : tous les domaines ont été retirés avant le format 6, et la passe
+    // retirerait les nuls et les parents revenus en 7 (0.5).
+    let removed = if version.format_version < 6 {
         strip_removed_domains(&mut value)
     } else {
         Vec::new()
@@ -657,6 +659,12 @@ fn migrate(project: &mut Project, from: u32) {
     // des keyframes posées à la main) ; une app 0.3.2 refuse un projet v6 au lieu de perdre le réglage.
     if from < 6 {
         project.format_version = 6;
+    }
+    // 6 → 7 (0.5) : objets nuls et parenté, absents d'un projet 6 (rien à transformer) ; une
+    // app 0.4 refuse un projet 7 au lieu de perdre ses nuls. Seul passage de la 0.5 : masques et
+    // effets ajoutent leurs champs en `serde(default)` dans ce format 7 (docs/milestones/0.5.md).
+    if from < 7 {
+        project.format_version = 7;
     }
 }
 

@@ -141,6 +141,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 opacity: if i == 0 { 1.0 } else { 0.5 },
                 look: LayerLook::default(),
                 blur: 0.0,
+                effects: Vec::new(),
             });
         }
         let t = Instant::now();

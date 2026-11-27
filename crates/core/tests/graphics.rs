@@ -29,7 +29,7 @@ fn add_text(id: &str, at: i64, text: &str) -> Command {
 fn text_of(e: &Editor, id: &str) -> TextSource {
     let clip = clip_of(e, id);
     match clip.source {
-        ClipSource::Text(text) => text,
+        ClipSource::Text(text) => *text,
         other => panic!("pas un texte : {other:?}"),
     }
 }

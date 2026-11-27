@@ -12,9 +12,10 @@
 
 use crate::context::{self, ContextRef};
 use crate::llm::{
-    LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolResult, Transport, Turn, Usage,
-    build_request, estimate_cost_eur, parse_response,
+    LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage, ToolResult, Transport, Turn,
+    Usage, build_request, estimate_cost_eur, parse_response, without_image_data,
 };
+use crate::look::{self, LOOK_SEQUENCE};
 use crate::queries::{self, ClipFilter};
 use crate::silences::{SilenceParams, SilencePlan};
 use crate::transcript::Transcript;
@@ -53,6 +54,39 @@ pub trait AgentHost {
     fn silences(&self, clips: &[ClipId], params: &SilenceParams) -> Result<SilencePlan, String>;
     /// Paramètres de silence par défaut (dépendent de la langue).
     fn default_silence_params(&self) -> SilenceParams;
+    /// Images composées de la séquence active au début de chacune de ces images, le plus grand
+    /// côté à `size` pixels (PNG), rendues en local par le compositing de l'export
+    /// (`look_sequence`). Par défaut : pas de rendu (hôtes de test sans GPU).
+    fn render_sequence(&self, times: &[Flicks], size: u32) -> Result<Vec<ToolImage>, String> {
+        let _ = (times, size);
+        Err("rendering is not available here".into())
+    }
+}
+
+/// Ce qu'un outil en lecture seule renvoie au modèle : du texte (JSON), et parfois des images.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolOutput {
+    pub text: String,
+    pub images: Vec<ToolImage>,
+}
+
+/// Exécute un outil en lecture seule (requêtes et `look_sequence`). `Err` : message pour le
+/// modèle.
+pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolOutput, String> {
+    if name == LOOK_SEQUENCE {
+        let project = host.project();
+        let sequence = project.active().ok_or("no active sequence")?;
+        let request = look::parse(sequence, input)?;
+        let images = host.render_sequence(&request.times, request.size)?;
+        return Ok(ToolOutput {
+            text: look::describe(sequence, &request, &images).to_string(),
+            images,
+        });
+    }
+    run_query(host, name, input).map(|value| ToolOutput {
+        text: value.to_string(),
+        images: Vec::new(),
+    })
 }
 
 /// Nom de l'outil qui propose la transaction.
@@ -171,6 +205,7 @@ pub fn tool_definitions() -> Vec<ToolDef> {
                 &["clips"],
             ),
         },
+        look::tool_definition(),
         ToolDef {
             name: PROPOSE.into(),
             description: "Propose ONE transaction (label + commands) answering the request. It \
@@ -491,7 +526,9 @@ Opacity 0.0 to 1.0. Keyframe times are relative to the clip start.
 - Logging rushes: \"find the parts where I talk about X\", \"keep the best takes\" produce \
 `SetMediaRange` commands (kind `favorite` or `rejected`, media time) found with \
 `search_transcripts`, or a proposed edit. A project can hold several sequences (compositions): \
-`CreateSequence`, `DuplicateSequence`, `SetActiveSequence`. To change \
+`CreateSequence`, `DuplicateSequence`, `SetActiveSequence`, `DeleteSequence` (never the last \
+one). To check how the edit looks (a title, a crop, an animation), `{LOOK_SEQUENCE}` renders the \
+active sequence at a few frames; ask only for the frames you need. To change \
 the format or frame rate at any time, use `SetSequenceSettings` with `conform` (`fit`, `fill`, \
 `keep_pixel_size`). There is no automatic vertical version and no reframing of a horizontal \
 project: if asked to make a horizontal project vertical, say it is not offered and that the user \
@@ -515,10 +552,20 @@ clip; fades multiply the keyframes (no opacity or volume keyframes needed). Tran
 a cut: `AddTransition` with `clip` = the clip on the LEFT of the cut. Without media beyond the \
 cut, the transition takes its seconds inside the two clips (they get shorter and what follows \
 moves earlier); it only fails with `not_enough_material` if a clip is too short. Speed: `SetClipSpeed` \
-(2.0 = twice as fast, 0.1 to 10; no speed ramp, no reverse, no freeze frame). Crop and rounded \
+(2.0 = twice as fast, 0.1 to 10). Speed ramp: ONE `SetSpeedCurve` with a `preset` \
+(`impact` = fast, slow, fast on a hit; `slow_middle` = slow motion on the key moment; `ramp_up`, \
+`ramp_down`; the sound is cut for the fast-edit ones, set `sound` to change it) or `keyframes` \
+(speeds 0.1 to 10, same easings as other keyframes). Freeze frame: `FreezeFrame` at an instant \
+(default 3 s). Backwards: `ReverseClip`. Crop and rounded \
 corners: `SetCrop`, then \
 `SetClipProp` for `scale` and `position`. A noisy voice (hiss, hum, fan): `SetCleanVoice` on its \
 audio clip (`amount` 0.8).
+- Effects (video clips and titles): `AddEffect` with a preset looks right at once: `shake` \
+(`handheld` camera feel, `impact` for a hit), `flash` (`white`, at the clip start), `gaussian_blur`, \
+`vignette`, `color` (`auto_soft`), `filter` (preset = look: `warm`, `cool`, `mono`, `faded`, `cinema`, \
+`vintage`, `vivid`, `night`). Tune with `SetEffect`, animate with `SetKeyframe` and `prop: {{effect: \
+{{effect, param}}}}`, reorder with `MoveEffect`. A punch-in (impact zoom) is `PunchIn` (scale \
+keyframes), not an effect. Impact on a beat: `PunchIn` + shake `impact` + flash `white` on that clip.
 - Animation: `SetKeyframe` (omit `easing` for the default ease in-out). Easings: `linear`, \
 `ease_in_out` (smooth), `ease_in` (starts slowly), `ease_out` (slows down), `hold`, `bezier` \
 (overshoot = 0.34, 1.56, 0.64, 1; anticipation = 0.36, 0, 0.66, -0.56; fast then stop = 0.16, 1, \
@@ -529,8 +576,10 @@ with `SetKeyframeEasing`, timing with `MoveKeyframes` or `ScaleKeyframes` (num/d
 as slow), `ReverseKeyframes`, `ClearAnimation`.
 - Motion (2D only, no 3D): `scale_xy` stretches width and height; `anchor` (SetClipProp, not \
 animatable, source pixels from the clip center) is the pivot of scale and rotation. A slow dolly in or a Ken Burns \
-on a clip: `scale` and `position` keyframes over the clip. There is no camera and no parenting: \
-to move several clips together, animate each one. There is no 3D: a turn around the Y axis is \
+on a clip: `scale` and `position` keyframes over the clip. There is no camera. To move several \
+clips together, add an invisible null (`AddNull` on a free video track), animate its `position`, \
+`scale` and `rotation`, then `SetParent` the clips to it (they keep their picture at `at` and \
+follow the null; `ClearParent` detaches them). There is no 3D: a turn around the Y axis is \
 faked with `scale_xy` x keyframes 1 → 0.05 → 1 (a card flip); no depth of field. Say so in one \
 sentence of the proposal summary.
 - A transaction is applied all at once and undone with a single undo. Keep its `label` short and \
@@ -733,8 +782,9 @@ pub fn run(
             return Err(AgentError::Cancelled);
         }
         let http = build_request(config, &system, &tools, &turns)?;
-        // Le journal garde la conversation, pas les définitions d'outils (identiques à chaque fois).
-        let mut logged = http.body.clone();
+        // Le journal garde la conversation, pas les définitions d'outils (identiques à chaque
+        // fois) ni le contenu des images (leur taille seulement).
+        let mut logged = without_image_data(&http.body);
         if let Some(map) = logged.as_object_mut() {
             map.remove("tools");
         }
@@ -785,7 +835,10 @@ pub fn run(
                 match validate_proposal(&host.project(), &call.input) {
                     Ok(valid) => {
                         accepted = Some(valid);
-                        Ok("Valid. Shown to the user as a preview.".to_string())
+                        Ok(ToolOutput {
+                            text: "Valid. Shown to the user as a preview.".to_string(),
+                            images: Vec::new(),
+                        })
                     }
                     Err(e) => {
                         progress(AgentProgress::Retry { error: e.clone() });
@@ -794,12 +847,13 @@ pub fn run(
                     }
                 }
             } else {
-                let result = run_query(host, &call.name, &call.input).map(|v| v.to_string());
+                let result = run_tool(host, &call.name, &call.input);
                 progress(AgentProgress::Step {
                     tool: call.name.clone(),
                     input: call.input.to_string(),
                     result: match &result {
-                        Ok(text) | Err(text) => preview_text(text, 600),
+                        Ok(output) => preview_text(&output.text, 600),
+                        Err(text) => preview_text(text, 600),
                     },
                     ok: result.is_ok(),
                     targets: context::query_targets(&call.name, &call.input, &project),
@@ -807,15 +861,17 @@ pub fn run(
                 result
             };
             results.push(match result {
-                Ok(content) => ToolResult {
+                Ok(output) => ToolResult {
                     id: call.id.clone(),
-                    content,
+                    content: output.text,
                     is_error: false,
+                    images: output.images,
                 },
                 Err(content) => ToolResult {
                     id: call.id.clone(),
                     content,
                     is_error: true,
+                    images: Vec::new(),
                 },
             });
         }

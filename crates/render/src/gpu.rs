@@ -80,8 +80,8 @@ pub(crate) fn request_gpu(
         required_features,
         ..Default::default()
     }))?;
-    // Par défaut, wgpu panique sur une erreur de validation (texture trop grande…) ; avec
-    // `panic = "abort"` l'app entière se fermerait. On la journalise à la place.
+    // Par défaut, wgpu panique sur une erreur de validation (texture trop grande…) : le thread de
+    // rendu s'arrêterait. On la journalise à la place.
     device.on_uncaptured_error(std::sync::Arc::new(|error: wgpu::Error| {
         tracing::error!(%error, "erreur GPU ignorée");
     }));

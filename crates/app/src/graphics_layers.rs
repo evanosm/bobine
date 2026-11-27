@@ -245,7 +245,7 @@ pub async fn measure_graphics(app: AppHandle) -> Vec<GraphicSize> {
                                 path.as_ref(),
                             )
                         }
-                        ClipSource::Media { .. } => {
+                        ClipSource::Media { .. } | ClipSource::Null => {
                             return None;
                         }
                     };

@@ -2,6 +2,7 @@
 
 mod blur;
 mod compositor;
+mod effects;
 mod gpu;
 mod layout;
 #[cfg(target_os = "macos")]
@@ -12,10 +13,13 @@ mod viewer;
 pub use compositor::{
     Compositor, Frame, LayerDraw, LayerLook, Matrix, TransferFn, YuvColor, YuvFrame,
 };
+pub use effects::{ColorValues, EffectDraw};
 pub use gpu::RenderError;
 pub use layout::{
-    Placement, ScaleMode, ViewportRect, compose_size, fit_inside, layer_matrix,
+    ParentPlacement, Placement, ScaleMode, ViewportRect, compose_size, fit_inside, layer_matrix,
     layer_matrix_pixels, output_frame_scale, scale_frame,
 };
 pub use offscreen::OffscreenRenderer;
-pub use viewer::{FrameTiming, SurfaceMaker, Viewer, ViewerSurface};
+pub use viewer::{
+    FrameTiming, SurfaceMaker, Viewer, ViewerSurface, WEBVIEW_HEADER_BYTES, WebviewImage,
+};

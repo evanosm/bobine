@@ -529,6 +529,8 @@ pub struct ClipValues {
     pub text_animators: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
     /// Texte sur un tracé (0.3) : décalage le long du tracé (0 sans tracé).
     pub text_path_offset: f32,
+    /// Effets de la pile (0.5) : chaque paramètre par id d'effet (défaut compris).
+    pub effects: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f32>>,
 }
 
 #[tauri::command]
@@ -587,7 +589,30 @@ pub fn get_clip_values(
             }
             _ => 0.0,
         },
+        effects: p
+            .effects
+            .iter()
+            .map(|e| {
+                let values = e
+                    .kind
+                    .param_keys()
+                    .map(|key| {
+                        let value = editor_core::clip_effects::param_at(e, key, local);
+                        (key.to_owned(), value)
+                    })
+                    .collect();
+                (e.id.0.clone(), values)
+            })
+            .collect(),
     })
+}
+
+/// Catalogue des effets (0.5) : paramètres, bornes, préréglages. Le panneau Effets et
+/// l'Inspector le lisent, rien n'est recopié côté UI.
+#[tauri::command]
+#[specta::specta]
+pub fn get_effect_catalog() -> Vec<editor_core::clip_effects::EffectInfo> {
+    editor_core::clip_effects::catalog()
 }
 
 /// Enregistre le projet. `path` = `None` : le fichier courant (erreur s'il n'y en a pas,

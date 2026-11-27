@@ -136,6 +136,8 @@ export type Overlay = {
   hoverClip: string | null;
   /** Coupe visée par une transition glissée depuis le panneau Transitions (V4). */
   transitionTarget: { trackId: string; at: number } | null;
+  /** Clip visé par un effet glissé depuis le panneau Effets (0.5) : contour d'accent. */
+  effectTarget: string | null;
   /** Bord de transition sous le pointeur : ses deux poignées apparaissent (US-3.8). */
   hoverTransition: string | null;
   /** Durée d'une transition en cours de réglage par un bord (US-3.8) et l'infobulle. */
@@ -173,6 +175,7 @@ export const EMPTY_OVERLAY: Overlay = {
   hoverFade: null,
   hoverClip: null,
   transitionTarget: null,
+  effectTarget: null,
   hoverTransition: null,
   transitionDrag: null,
   keys: null,
@@ -281,6 +284,21 @@ export function drawTimeline(
       if (dimmed) ctx.globalAlpha = 1;
       // Tout juste posé : un contour d'accent qui s'efface (retour après le dépôt).
       const landed = scene.landed;
+      // Clip visé par un effet glissé (0.5) : contour d'accent tant que le pointeur est dessus.
+      if (scene.overlay.effectTarget === clip.id) {
+        ctx.strokeStyle = p.accent;
+        ctx.lineWidth = 2;
+        roundRect(
+          ctx,
+          timeToX(start, view) - 1,
+          y - 1,
+          timeToX(end, view) - timeToX(start, view) + 2,
+          row.height + 1,
+          CLIP_RADIUS + 1,
+        );
+        ctx.stroke();
+        ctx.lineWidth = 1;
+      }
       if (landed && landed.progress < 1 && landed.isLanded(clip.id)) {
         const x0 = timeToX(start, view);
         const x1 = timeToX(end, view);
@@ -904,6 +922,8 @@ function hatch(
 /** Couleur d'un clip selon son contenu (DA : la couleur est au contenu, lot 0). */
 export function clipColor(p: Palette, trackKind: Row["track"]["kind"], clip: Clip): string {
   if (trackKind === "audio") return p.clipAudio;
+  // Objet nul (0.5) : invisible à l'image, donc sans couleur de contenu (hachures, `drawClip`).
+  if (clip.source.type === "null") return p.surface;
   if (clip.source.type !== "media") return p.clipGraphic;
   return p.clipVideo;
 }
@@ -948,6 +968,13 @@ function drawClip(
   ctx.fillStyle = color;
   ctx.fill();
   ctx.clip();
+  if (clip.source.type === "null") {
+    ctx.save();
+    ctx.globalAlpha *= 0.5;
+    ctx.strokeStyle = p.fgSubtle;
+    hatch(ctx, x, y, w, h, 8);
+    ctx.restore();
+  }
 
   // Contenu : vignettes (vidéo) ou waveform (audio).
   const visibleStart = Math.max(x, 0);
@@ -1120,7 +1147,13 @@ function skeleton(
 
 /** Pastille de vitesse d'un clip (V4, audit P1-3) : « 2× », « 0,5× » ; `null` à vitesse normale. */
 export function speedPill(clip: Clip, locale: string): string | null {
-  return isRetimed(clip) ? rateLabel(meanRate(clip), locale) : null;
+  if (!isRetimed(clip)) return null;
+  // E1 : arrêt sur image et courbe se nomment ; un clip inversé a une vitesse négative.
+  const speed = clip.props.speed;
+  if (speed?.type === "freeze") return i18n.t("speed.pill.freeze");
+  if (speed?.type === "curve") return i18n.t("speed.pill.curve");
+  const rate = meanRate(clip);
+  return rateLabel(clip.props.reversed ? -rate : rate, locale);
 }
 
 /** Rayon des clips (ambiance aérée : angles plus doux). */

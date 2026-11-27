@@ -2,8 +2,8 @@
 //! `<données>/crash/`. Au relancement, l'accueil le signale ; il n'est envoyé à l'équipe que si
 //! l'utilisateur le demande ET a accepté la mesure (`telemetry::track`), sans message ni chemin.
 //!
-//! Le profil release compile avec `panic = "abort"` : le crochet s'exécute AVANT l'arrêt (la
-//! bibliothèque standard l'appelle puis abandonne), donc le rapport est écrit dans les deux profils.
+//! Le crochet s'exécute à chaque `panic`, avant le déroulement de la pile : le rapport est écrit dans
+//! les deux profils (la release est en `panic = "unwind"` depuis le 2026-11-27, voir `Cargo.toml`).
 //! Un plantage natif (FFmpeg, GPU) ne passe pas par un `panic` : il n'y a pas de rapport, seulement
 //! la copie de secours du projet.
 

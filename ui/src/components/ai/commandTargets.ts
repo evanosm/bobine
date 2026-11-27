@@ -48,6 +48,9 @@ export function commandTarget(
     case "SlideClip":
     case "SetClipProp":
     case "ReplaceClipMedia":
+    case "MoveEffect":
+    case "DuplicateEffect":
+    case "PunchIn":
       return clip(command.clip);
     case "SplitClip":
       return { refs: [{ kind: "clip", clip: command.clip }], time: command.at };
@@ -61,6 +64,10 @@ export function commandTarget(
     }
     case "DeleteClips":
     case "SetClipEnabled":
+    case "AddEffect":
+    case "RemoveEffect":
+    case "SetEffect":
+    case "ApplyEffectPreset":
     case "LinkClips":
     case "UnlinkClips":
       return many(command.clips);

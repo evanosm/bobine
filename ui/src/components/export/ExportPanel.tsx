@@ -281,9 +281,6 @@ export function ExportPanel() {
                 {range
                   ? t("export.range.marked", { from: rangeFrom, to: rangeTo })
                   : t("export.range.all")}
-                {!hasRange && (
-                  <span className="block text-2xs text-fg-muted">{t("export.range.noMarks")}</span>
-                )}
               </p>
               {hasRange && (
                 <Button variant="ghost" onClick={() => setWholeSequence(!wholeSequence)}>

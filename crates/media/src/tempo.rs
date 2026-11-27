@@ -18,6 +18,9 @@ pub struct Tempo {
     graph: ff::filter::Graph,
     rate: u32,
     channels: u16,
+    /// Nombre d'étages `atempo` et vitesse en cours (courbe de vitesse, E1).
+    stages: usize,
+    current: f64,
     /// Échantillons déjà envoyés (horodatage des frames d'entrée).
     pushed: i64,
 }
@@ -25,9 +28,20 @@ pub struct Tempo {
 impl Tempo {
     /// `tempo` : la vitesse (0,1 à 10), constante.
     pub fn new(rate: u32, channels: u16, tempo: f64) -> Result<Tempo, MediaError> {
+        Tempo::variable(rate, channels, tempo, tempo)
+    }
+
+    /// Vitesse qui changera en cours de route (`set_rate`) : `slowest` est la plus petite qui
+    /// sera demandée (elle fixe le nombre d'étages), `tempo` celle du départ.
+    pub fn variable(
+        rate: u32,
+        channels: u16,
+        slowest: f64,
+        tempo: f64,
+    ) -> Result<Tempo, MediaError> {
         crate::init()?;
-        // Assez d'étages pour que chacun reste ≥ 0,5 en ralenti.
-        let slowest = tempo.clamp(0.05, 1.0);
+        // Assez d'étages pour que chacun reste ≥ 0,5 à la vitesse la plus lente.
+        let slowest = slowest.min(tempo).clamp(0.05, 1.0);
         let mut stages = 1;
         while slowest.powf(1.0 / stages as f64) < STAGE_MIN && stages < 6 {
             stages += 1;
@@ -63,8 +77,37 @@ impl Tempo {
             graph,
             rate,
             channels,
+            stages,
+            current: tempo,
             pushed: 0,
         })
+    }
+
+    /// Son d'entrée gardé par `atempo` avant d'être traité (une fenêtre par étage, la fenêtre
+    /// d'`atempo` = la puissance de 2 au-dessus de 1/24 s) : une nouvelle vitesse s'applique à ce
+    /// son-là d'abord, il faut donc la donner d'avance (courbe de vitesse).
+    pub fn latency_frames(&self) -> usize {
+        let window = (self.rate as usize / 24).next_power_of_two();
+        window * self.stages
+    }
+
+    /// Change la vitesse sans reconstruire le filtre (pas de saut dans le son).
+    pub fn set_rate(&mut self, tempo: f64) -> Result<(), MediaError> {
+        if (tempo - self.current).abs() < 1e-4 {
+            return Ok(());
+        }
+        let per_stage = tempo.powf(1.0 / self.stages as f64).max(STAGE_MIN);
+        for i in 0..self.stages {
+            crate::ffi::graph_command(
+                &mut self.graph,
+                &format!("atempo@t{i}"),
+                "tempo",
+                &format!("{per_stage}"),
+            )
+            .map_err(MediaError::decode)?;
+        }
+        self.current = tempo;
+        Ok(())
     }
 
     /// Envoie des échantillons (f32 entrelacés).

@@ -401,7 +401,9 @@ fn opening_the_reference_project_drops_ramps_reverse_playback_and_freeze_frames_
     }
     // La rampe devient la vitesse constante qui lit la même matière sur la même durée.
     let c3 = clip_by_id(&project, "c3");
-    let Speed::Constant { rate } = c3.props.speed;
+    let Speed::Constant { rate } = c3.props.speed else {
+        panic!("vitesse constante attendue");
+    };
     assert!((0.1..=10.0).contains(&rate));
     let span = c3.source_span().as_seconds_f64();
     let wanted = c3.duration.as_seconds_f64() * 1.38; // ≈ moyenne de la rampe : 3,0 / 0,6 / 0,6 / 3,0

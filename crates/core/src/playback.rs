@@ -5,10 +5,12 @@
 //! propriétés. Le rendu suit ainsi exactement le modèle, et c'est testable sans média.
 
 use crate::animation::ease;
+use crate::clip_effects::{ImageEffect, evaluate_stack};
 use crate::crop::Crop;
 use crate::graphics::TextSource;
 use crate::ids::{ClipId, MediaId, TrackId};
 use crate::model::{Clip, ClipSource, Sequence, Track, TrackKind, Vec2};
+use crate::parenting::{ParentFrame, chain_at};
 use crate::text_animators::{AnimatorFrame, PathFrame, active_animators, evaluate_path};
 use crate::time::Flicks;
 use crate::transitions::{
@@ -59,13 +61,19 @@ pub struct VideoLayer {
     pub tint: [f32; 4],
     /// Flou gaussien d'une transition Flou : rayon en pixels de séquence, 0 = aucun.
     pub blur: f32,
+    /// Repère de la chaîne des parents (0.5), appliqué APRÈS le placement du calque.
+    /// Identité sans parent.
+    pub parent: ParentFrame,
+    /// Effets d'image de la pile du clip (0.5), évalués, dans l'ordre, appliqués aux pixels du clip
+    /// (avant le repère des parents). Vide = dessin direct.
+    pub effects: Vec<ImageEffect>,
 }
 
 impl VideoLayer {
-    /// Agrandissement total à l'écran (échelle, échelle X/Y) : la résolution à
+    /// Agrandissement total à l'écran (échelle, échelle X/Y, parents) : la résolution à
     /// laquelle dessiner un texte ou une forme pour qu'ils restent nets.
     pub fn raster_scale(&self) -> f32 {
-        self.scale * self.scale_xy.x.max(self.scale_xy.y)
+        self.scale * self.scale_xy.x.max(self.scale_xy.y) * self.parent.scale.abs()
     }
 }
 
@@ -99,7 +107,7 @@ pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
         .filter(|t| t.kind == TrackKind::Video && !t.muted)
     {
         match moment_at(track, time) {
-            Some(TrackMoment::Clip(clip)) => layers.push(layer_for(clip, time)),
+            Some(TrackMoment::Clip(clip)) => layers.extend(layer_for(sequence, clip, time)),
             Some(TrackMoment::Transition {
                 transition,
                 from,
@@ -108,12 +116,19 @@ pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
             }) => {
                 let eased = ease(transition.easing, progress);
                 let size = (sequence.width as f32, sequence.height as f32);
-                let mut outgoing = layer_for(from, time);
-                let mut incoming = layer_for(to, time);
-                apply_transition(transition, eased, size, &mut outgoing, &mut incoming);
-                // Ordre inverse (retourné à la fin) : celui qui arrive est dessiné au-dessus.
-                layers.push(incoming);
-                layers.push(outgoing);
+                // Un nul (0.5) n'a pas de calque : seul l'autre côté de la transition est dessiné.
+                match (
+                    layer_for(sequence, from, time),
+                    layer_for(sequence, to, time),
+                ) {
+                    (Some(mut outgoing), Some(mut incoming)) => {
+                        apply_transition(transition, eased, size, &mut outgoing, &mut incoming);
+                        // Ordre inverse (retourné à la fin) : celui qui arrive est dessiné au-dessus.
+                        layers.push(incoming);
+                        layers.push(outgoing);
+                    }
+                    (outgoing, incoming) => layers.extend(incoming.into_iter().chain(outgoing)),
+                }
             }
             None => {}
         }
@@ -125,9 +140,11 @@ pub fn video_layers_at(sequence: &Sequence, time: Flicks) -> Vec<VideoLayer> {
 
 /// Le calque d'un clip à `time` (éventuellement hors du clip, dans les poignées d'une
 /// transition : les valeurs aux bords sont prolongées).
-fn layer_for(clip: &Clip, time: Flicks) -> VideoLayer {
+/// `None` pour un objet nul (0.5) : il n'est jamais dessiné.
+fn layer_for(sequence: &Sequence, clip: &Clip, time: Flicks) -> Option<VideoLayer> {
     let local = time - clip.timeline_start;
     let content = match &clip.source {
+        ClipSource::Null => return None,
         ClipSource::Media { id } => LayerContent::Media {
             media: id.clone(),
             // Vitesse constante (V4).
@@ -137,24 +154,32 @@ fn layer_for(clip: &Clip, time: Flicks) -> VideoLayer {
             reveal: text.reveal.value_at(local).clamp(0.0, 1.0),
             animators: active_animators(&text.animators, local),
             path: text.path.as_ref().map(|p| evaluate_path(p, local)),
-            text: text.clone(),
+            text: text.as_ref().clone(),
         },
     };
     let opacity = clip.props.opacity.value_at(local).clamp(0.0, 1.0) * clip.fade_factor(local);
     let t = &clip.props.transform;
-    VideoLayer {
+    // Pile d'effets (0.5) : les tremblements s'ajoutent au transform du clip, le reste se dessine.
+    let (motion, effects) = evaluate_stack(&clip.props.effects, local, sequence.fps);
+    let position = t.position.value_at(local);
+    Some(VideoLayer {
+        parent: chain_at(sequence, clip, time),
         clip: clip.id.clone(),
         content,
         opacity,
-        position: t.position.value_at(local),
-        scale: t.scale.value_at(local),
+        position: Vec2 {
+            x: position.x + motion.dx,
+            y: position.y + motion.dy,
+        },
+        scale: t.scale.value_at(local) * motion.scale,
         scale_xy: t.scale_xy.value_at(local),
-        rotation: t.rotation.value_at(local),
+        rotation: t.rotation.value_at(local) + motion.rotation,
         anchor: t.anchor,
         crop: clip.props.crop,
         tint: [0.0; 4],
         blur: 0.0,
-    }
+        effects,
+    })
 }
 
 /// Ce que fait une transition aux deux calques, à la progression `p` (easing appliqué).
@@ -274,6 +299,8 @@ impl PlayedClip {
         let clip = &self.clip;
         let local = time - clip.timeline_start;
         let mut gain = db_to_gain(clip.props.volume_db.value_at(local)) * clip.fade_factor(local);
+        // Son coupé pendant une rampe de vitesse (E1, `SpeedSound::Mute`).
+        gain *= clip.speed_sound_gain(local);
         let progress = |(start, duration): (Flicks, Flicks)| {
             ((time - start).0 as f64 / duration.0.max(1) as f64).clamp(0.0, 1.0) as f32
         };
@@ -311,9 +338,13 @@ pub fn video_clips_in_range(sequence: &Sequence, from: Flicks, to: Flicks) -> Ve
     clips_overlapping(tracks, from, to)
 }
 
-/// Clips audio audibles entre `from` et `to` (mute et solo pris en compte).
+/// Clips audio audibles entre `from` et `to` (mute et solo pris en compte). Un arrêt sur
+/// image (E1) n'a pas de son.
 pub fn audio_clips_in_range(sequence: &Sequence, from: Flicks, to: Flicks) -> Vec<PlayedClip> {
     clips_overlapping(audible_tracks(sequence), from, to)
+        .into_iter()
+        .filter(|p| p.clip.props.speed != crate::speed::Speed::Freeze)
+        .collect()
 }
 
 fn clips_overlapping<'a>(

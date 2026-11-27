@@ -9,6 +9,7 @@ use crate::error::CommandError;
 use crate::graphics::validate_text_style;
 use crate::ids::LinkId;
 use crate::model::*;
+use crate::speed::Speed;
 use crate::time::Flicks;
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +26,16 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
             clips_sorted_without_overlap(track)?;
             for clip in track.clips.iter() {
                 clip_is_valid(after, clip)?;
+                // Objet nul et parenté (0.5) : nul sur une piste vidéo, parent sain.
+                if clip.is_null() && track.kind != TrackKind::Video {
+                    return Err(invariant(format!(
+                        "null {} is not on a video track",
+                        clip.id
+                    )));
+                }
+                if let Some(problem) = crate::parenting::chain_problem(seq, clip) {
+                    return Err(invariant(problem));
+                }
                 // Animateurs et tracé d'un texte (0.3).
                 if let crate::model::ClipSource::Text(text) = &clip.source
                     && let Some(problem) = crate::text_animators::animators_problem(&text.animators)
@@ -35,6 +46,19 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
                         })
                 {
                     return Err(invariant(format!("clip {}: {problem}", clip.id)));
+                }
+                // Pile d'effets (0.5) : bornée et valide, sur une piste vidéo seulement.
+                if !clip.props.effects.is_empty() {
+                    let problem = if clip.is_null() {
+                        Some("a null object has no effects".to_owned())
+                    } else if track.kind == TrackKind::Video {
+                        crate::clip_effects::stack_problem(&clip.props.effects)
+                    } else {
+                        Some("effects are only allowed on video tracks".to_owned())
+                    };
+                    if let Some(problem) = problem {
+                        return Err(invariant(format!("clip {}: {problem}", clip.id)));
+                    }
                 }
             }
             // Transitions (V4) : sur une coupe, une par coupe, avec assez de matière.
@@ -107,7 +131,8 @@ fn clip_is_valid(project: &Project, clip: &Clip) -> Result<(), CommandError> {
             format!("clip {} starts before 0", clip.id),
         ));
     }
-    if clip.source_in < Flicks::ZERO {
+    // Clip inversé (E1) : sa matière finit à `source_in`, elle commence `span` plus tôt.
+    if clip.source_in < Flicks::ZERO || clip.material_range().0 < Flicks::ZERO {
         return Err(CommandError::out_of_range(
             "source_in",
             format!("clip {} starts before its media", clip.id),
@@ -122,6 +147,8 @@ fn clip_is_valid(project: &Project, clip: &Clip) -> Result<(), CommandError> {
                 .map_err(|d| invariant(format!("clip {}: {d}", clip.id)))?;
             return keyframes_valid(clip);
         }
+        // Objet nul (0.5) : ni fichier ni style.
+        ClipSource::Null => return keyframes_valid(clip),
     };
     let asset = project
         .asset(media)
@@ -132,7 +159,8 @@ fn clip_is_valid(project: &Project, clip: &Clip) -> Result<(), CommandError> {
     // dépend de la vitesse (V4).
     if let Some(info) = &asset.info
         && info.kind != MediaKind::Image
-        && clip.source_in + clip.source_span() > info.duration
+        && (clip.material_range().1 > info.duration
+            || (clip.props.speed == Speed::Freeze && clip.source_in >= info.duration))
     {
         return Err(CommandError::BeyondMediaEnd {
             clip: clip.id.clone(),

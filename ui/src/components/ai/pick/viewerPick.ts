@@ -1,6 +1,7 @@
 import type { Clip, Crop, MediaAsset, Sequence } from "../../../bindings";
 import { mediaOf } from "../../../project/clipSource";
 import { motionAt, numberAt } from "../../../project/motion";
+import { applyFrame, type ParentFrame, parentFrameAt } from "../../../project/parenting";
 import { FIT_VIEW, type ViewerView, frameRect as viewFrameRect } from "../../viewer/viewerView";
 import type { Rect } from "./timelinePick";
 
@@ -24,9 +25,14 @@ export type Layer = {
   trackIndex: number;
   /** Taille du calque dans le repère de ses masques (0.3) : pixels source, ou de séquence pour un dessin. */
   base: { width: number; height: number };
+  /** Repère de ses parents (0.5) : identité sans parent. Les gestes y ramènent leurs déplacements. */
+  parent: ParentFrame;
 };
 
 export { numberAt, vecAt } from "../../../project/motion";
+
+/** Côté du carré d'un objet nul sélectionné (0.5), en part du petit côté de la séquence. */
+const NULL_SIZE = 0.12;
 
 export type OrientedBox = {
   cx: number;
@@ -102,6 +108,8 @@ export function viewerLayers(
   /** Zoom et déplacement du viewer, et devicePixelRatio. */
   view: ViewerView = FIT_VIEW,
   dpr = 1,
+  /** Objets nuls (0.5) à montrer : invisibles à l'image, ils n'ont de poignées que sélectionnés. */
+  nulls: ReadonlySet<string> = new Set(),
 ): Layer[] {
   const frame = frameRect(sequence, area, view, dpr);
   const toScreen = frame.width / sequence.width;
@@ -114,12 +122,21 @@ export function viewerLayers(
       (c) => c.enabled && c.timeline_start <= now && now < c.timeline_start + c.duration,
     );
     if (!clip) continue;
+    const isNull = clip.source.type === "null";
+    if (isNull && !nulls.has(clip.id)) continue;
     // Média : ajusté au cadre. Texte ou forme (V3) : taille propre, en pixels de séquence.
+    // Nul : un carré fixe, mis à l'échelle et tourné comme lui.
     const mediaId = mediaOf(clip);
-    const info = mediaId ? media.find((m) => m.id === mediaId)?.info : graphics.get(clip.id);
+    const nullSide = Math.round(Math.min(sequence.width, sequence.height) * NULL_SIZE);
+    const info = isNull
+      ? { width: nullSide, height: nullSide }
+      : mediaId
+        ? media.find((m) => m.id === mediaId)?.info
+        : graphics.get(clip.id);
     if (!info || info.width === 0 || info.height === 0) continue;
     const local = now - clip.timeline_start;
-    if (numberAt(clip.props.opacity, local) <= 0) continue;
+    if (!isNull && numberAt(clip.props.opacity, local) <= 0) continue;
+    const parent = parentFrameAt(sequence, clip, now);
     const motion = motionAt(clip, local);
     const { scale, rotation, position, anchor, scaleXy } = motion;
     const fit = mediaId ? Math.min(sequence.width / info.width, sequence.height / info.height) : 1;
@@ -135,10 +152,11 @@ export function viewerLayers(
     ].map(([u = 0, v = 0]) => {
       const lx = k * scaleXy.x * (u * info.width - anchor.x);
       const ly = k * scaleXy.y * (v * info.height - anchor.y);
-      return {
+      // Puis le repère des parents (0.5), comme `Placement.parent` au rendu.
+      return applyFrame(parent, {
         x: position.x + fit * anchor.x + cos * lx - sin * ly,
         y: position.y + fit * anchor.y + sin * lx + cos * ly,
-      };
+      });
     });
     const [c0, c1, , c3] = corners;
     if (!c0 || !c1 || !c3) continue;
@@ -150,7 +168,7 @@ export function viewerLayers(
       cy: frame.y + frame.height / 2 + mid((c) => c.y) * toScreen,
       width: Math.hypot(c1.x - c0.x, c1.y - c0.y) * toScreen,
       height: Math.hypot(c3.x - c0.x, c3.y - c0.y) * toScreen,
-      rotation,
+      rotation: rotation + parent.rotation,
     };
     // Le recadrage (V4) masque l'image sans la déplacer : on montre et on attrape la partie
     // visible, et la boîte englobante est celle de cette partie.
@@ -173,6 +191,7 @@ export function viewerLayers(
       fit,
       trackIndex,
       base: { width: info.width, height: info.height },
+      parent,
     });
   }
   return layers;

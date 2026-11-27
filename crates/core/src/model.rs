@@ -12,7 +12,7 @@ use crate::crop::Crop;
 use crate::fades::Fade;
 use crate::graphics::TextSource;
 use crate::ids::{ClipId, LinkId, MarkerId, MediaId, ProjectId, RangeId, SequenceId, TrackId};
-use crate::speed::Speed;
+use crate::speed::{Speed, SpeedSound};
 use crate::time::{Flicks, Rational};
 use crate::transitions::Transition;
 use imbl::Vector;
@@ -27,7 +27,9 @@ use specta::Type;
 /// 4 (0.3) : texte animé et pistes de mouvement, qu'une app 0.2 ne saurait pas lire.
 /// 5 (0.3) : retrait des domaines supprimés de la v1 à l'ouverture (`persist::strip_removed_domains`).
 /// 6 (0.3) : ducking des pistes (`Track.ducking`), qu'une app 0.3.2 perdrait sans le dire.
-pub const FORMAT_VERSION: u32 = 6;
+/// 7 (0.5) : objets nuls et parenté (`ClipSource::Null`, `ClipProps.parent`). SEUL passage de
+/// la 0.5 : masques et effets y ajoutent leurs champs en `serde(default)` (docs/milestones/0.5.md).
+pub const FORMAT_VERSION: u32 = 7;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.
@@ -306,8 +308,13 @@ impl Clip {
     pub fn media(&self) -> Option<&MediaId> {
         match &self.source {
             ClipSource::Media { id } => Some(id),
-            ClipSource::Text(_) => None,
+            ClipSource::Text(_) | ClipSource::Null => None,
         }
+    }
+
+    /// Vrai pour un objet nul (0.5) : invisible, il ne sert que de parent à d'autres clips.
+    pub fn is_null(&self) -> bool {
+        matches!(self.source, ClipSource::Null)
     }
 
     /// Vrai pour un clip dessiné par Bobine (texte) plutôt que lu dans un fichier. Sa taille
@@ -324,13 +331,17 @@ impl Clip {
 // exactement le même JSON que l'ancienne forme. Un ancien projet se charge sans migration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
-#[allow(clippy::large_enum_variant)] // le texte pèse bien plus que les autres : un enum de plus de 400 octets reste simple à lire
 pub enum ClipSource {
     Media {
         id: MediaId,
     },
     /// A text clip (fields of `TextSource` next to `type`).
-    Text(TextSource),
+    // `Box` : le texte pèse plus de 400 octets ; dans le clip, il faisait déborder la pile des
+    // morceaux de 64 clips d'`imbl` en debug (0.5). Même JSON, mêmes types TS.
+    Text(Box<TextSource>),
+    /// A null object (0.5, see `AddNull`): never drawn nor heard. Its position, scale and
+    /// rotation (keyframes included) move the clips that have it as `parent`.
+    Null,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -351,13 +362,29 @@ pub struct ClipProps {
     /// Crop and rounded corners (V4), as fractions of the image.
     #[serde(default)]
     pub crop: Crop,
-    /// Playback speed (V4): constant. Media clips only.
+    /// Playback speed (V4): constant, a speed curve or a freeze frame (E1). Media clips only.
     #[serde(default)]
     pub speed: Speed,
+    /// Played backwards (E1). `source_in` is then the END of the media used: the frame shown
+    /// at the clip start. Media clips only.
+    // `#[serde(default)]` sur les champs de E1 : un projet 6 se charge sans migration.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reversed: bool,
+    /// The sound while the speed is not 100 % (E1): follows the speed, or cut.
+    #[serde(default, skip_serializing_if = "SpeedSound::is_follow")]
+    pub speed_sound: SpeedSound,
     /// Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
     /// 1 (strongest). Audio clips only.
     #[serde(default)]
     pub clean_voice: f32,
+    /// Parent clip (0.5, see `SetParent`), usually a null: this clip's position, scale and
+    /// rotation are then relative to the parent's, and it follows the parent's motion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ClipId>,
+    /// Effect stack (0.5), applied in order: see `AddEffect`. Video tracks only.
+    // Omis du JSON quand la pile est vide : un projet sans effet s'écrit comme avant.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<crate::clip_effects::ClipEffect>,
 }
 
 impl Default for ClipProps {
@@ -370,7 +397,11 @@ impl Default for ClipProps {
             fade_out: None,
             crop: Crop::default(),
             speed: Speed::default(),
+            reversed: false,
+            speed_sound: SpeedSound::Follow,
             clean_voice: 0.0,
+            parent: None,
+            effects: Vec::new(),
         }
     }
 }
@@ -541,6 +572,12 @@ pub enum PropPath {
     TextAnimator { animator: String, param: String },
     /// Text clips laid along a path (0.3): distance along the path, in pixels.
     TextPathOffset,
+    /// A parameter of an effect of the clip (0.5): `{effect: {effect: "fx1", param: "radius"}}`.
+    /// Numbers, bounded by the effect (see `AddEffect`).
+    Effect {
+        effect: crate::ids::EffectId,
+        param: String,
+    },
 }
 
 /// Value for a property: a number or a 2D vector, depending on the `PropPath`.

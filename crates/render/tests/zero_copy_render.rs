@@ -55,6 +55,7 @@ fn layer(frame: &VideoFrame) -> LayerDraw {
         opacity: 1.0,
         look: LayerLook::default(),
         blur: 0.0,
+        effects: Vec::new(),
     }
 }
 

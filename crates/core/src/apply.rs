@@ -48,6 +48,8 @@ pub fn apply_transaction(project: &Project, tx: &Transaction) -> Result<Applied,
     transitions::normalize(&mut next);
     // Marqueurs de clip qui suivent leur clip, marqueurs dont la piste ou le clip a disparu.
     crate::markers::normalize(project, &mut next);
+    // Enfants d'un parent disparu : ils gardent leur image (0.5).
+    crate::parenting::normalize(project, &mut next);
     invariants::check(project, &next)?;
     Ok(Applied {
         project: next,
@@ -97,6 +99,7 @@ fn apply_command(
         Command::RenameSequence(c) => sequences::rename_sequence(project, c),
         Command::DuplicateSequence(c) => sequences::duplicate_sequence(project, c),
         Command::SetActiveSequence(c) => sequences::set_active_sequence(project, c),
+        Command::DeleteSequence(c) => sequences::delete_sequence(project, c),
         Command::SetMediaRange(c) => sequences::set_media_range(project, c),
         Command::RemoveMediaRange(c) => sequences::remove_media_range(project, c),
         Command::RemoveMedia(c) => remove_media(project, c),
@@ -119,6 +122,20 @@ fn apply_command(
         Command::SetCrop(c) => clip_commands::set_crop(project, c),
         Command::SetCleanVoice(c) => clip_commands::set_clean_voice(project, c),
         Command::ReplaceClipMedia(c) => clip_commands::replace_clip_media(project, c),
+        Command::AddNull(c) => crate::parenting::add_null(project, c),
+        Command::SetParent(c) => crate::parenting::set_parent(project, c),
+        Command::ClearParent(c) => crate::parenting::clear_parent(project, c),
+        Command::AddEffect(c) => crate::effect_commands::add_effect(project, c),
+        Command::RemoveEffect(c) => crate::effect_commands::remove_effect(project, c),
+        Command::SetEffect(c) => crate::effect_commands::set_effect(project, c),
+        Command::MoveEffect(c) => crate::effect_commands::move_effect(project, c),
+        Command::DuplicateEffect(c) => crate::effect_commands::duplicate_effect(project, c),
+        Command::ApplyEffectPreset(c) => crate::effect_commands::apply_effect_preset(project, c),
+        Command::PunchIn(c) => crate::effect_commands::punch_in(project, c),
+        Command::SetSpeedCurve(c) => clip_commands::set_speed_curve(project, c),
+        Command::SetSpeedSound(c) => clip_commands::set_speed_sound(project, c),
+        Command::FreezeFrame(c) => clip_commands::freeze_frame(project, c),
+        Command::ReverseClip(c) => clip_commands::reverse_clip(project, c),
         Command::ImportFonts(c) => {
             for path in &c.paths {
                 if path.trim().is_empty() {
@@ -407,15 +424,22 @@ fn place_copies(
 
     // (piste, copie) pour chaque membre du groupe, ids comme pour `SplitClip`.
     let mut copies: Vec<(usize, Clip)> = Vec::new();
+    let mut renamed: Vec<(ClipId, ClipId)> = Vec::new();
     for (index, (track, mut copy)) in group.into_iter().enumerate() {
-        copy.id = if index == 0 {
+        let id = if index == 0 {
             new_id.clone()
         } else {
             new_id.derive(index as u32 + 1)
         };
+        renamed.push((copy.id.clone(), id.clone()));
+        copy.id = id;
         copy.link = new_link.clone();
         copy.timeline_start = copy.timeline_start + delta;
         copies.push((track, copy));
+    }
+    // Parenté (0.5) : copié avec son parent, un clip suit la copie du parent.
+    for (_, copy) in copies.iter_mut() {
+        crate::parenting::remap_parent(copy, &renamed);
     }
 
     let prefix = format!("{new_id}.e");
@@ -951,6 +975,7 @@ fn set_clip_prop(project: &mut Project, c: &SetClipProp) -> Result<(), CommandEr
     validate_value(&c.prop, c.value)?;
     let seq = active_mut(project)?;
     check_prop_applies(seq, &c.clip, &c.prop)?;
+    check_effect_value(seq, &c.clip, &c.prop, c.value)?;
     update_clip(seq, &c.clip, |clip| {
         if let (PropPath::Anchor, PropValue::Vec2(v)) = (&c.prop, c.value) {
             clip.props.transform.anchor = v;
@@ -1006,8 +1031,47 @@ pub(crate) fn check_prop_applies(
                 "the clip is not a text laid along a path (SetTextPath first)",
             )),
         },
+        // Paramètre d'un effet de la pile (0.5).
+        PropPath::Effect { effect, param } => {
+            let Some(found) = target.props.effects.iter().find(|e| &e.id == effect) else {
+                return Err(CommandError::out_of_range(
+                    "effect",
+                    format!("clip {id} has no effect {effect}"),
+                ));
+            };
+            if !found.kind.has_param(param) {
+                return Err(CommandError::out_of_range(
+                    "param",
+                    format!(
+                        "effect {effect} ({:?}) has no parameter \"{param}\"",
+                        found.kind
+                    ),
+                ));
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
+}
+
+/// Bornes d'un paramètre d'effet (le type de l'effet n'est connu qu'avec le clip).
+fn check_effect_value(
+    seq: &Sequence,
+    id: &ClipId,
+    prop: &PropPath,
+    value: PropValue,
+) -> Result<(), CommandError> {
+    if let (PropPath::Effect { effect, param }, PropValue::Number(v)) = (prop, value)
+        && let Some(found) = clip(seq, id)?
+            .props
+            .effects
+            .iter()
+            .find(|e| &e.id == effect)
+        && let Some(problem) = crate::clip_effects::value_problem(found.kind, param, v)
+    {
+        return Err(CommandError::out_of_range("effect", problem));
+    }
+    Ok(())
 }
 
 fn set_keyframe(project: &mut Project, c: &SetKeyframe) -> Result<(), CommandError> {
@@ -1019,6 +1083,7 @@ fn set_keyframe(project: &mut Project, c: &SetKeyframe) -> Result<(), CommandErr
     }
     let seq = active_mut(project)?;
     check_prop_applies(seq, &c.clip, &c.prop)?;
+    check_effect_value(seq, &c.clip, &c.prop, c.value)?;
     let duration = clip(seq, &c.clip)?.duration;
     if c.time < Flicks::ZERO || c.time > duration {
         return Err(CommandError::out_of_range(
@@ -1169,6 +1234,14 @@ pub(crate) fn shift_keyframes(clip: &mut Clip, delta: Flicks) {
     p.transform.scale = p.transform.scale.shifted(delta);
     p.transform.scale_xy = p.transform.scale_xy.shifted(delta);
     p.transform.rotation = p.transform.rotation.shifted(delta);
+    // Effets (0.5) : leurs keyframes suivent celles du clip.
+    for effect in p.effects.iter_mut() {
+        for anim in effect.params.values_mut() {
+            *anim = anim.shifted(delta);
+        }
+    }
+    // Courbe de vitesse (E1) : ses keyframes suivent le contenu comme les autres.
+    p.speed = p.speed.shifted(delta);
     match &mut clip.source {
         ClipSource::Text(text) => {
             text.reveal = text.reveal.shifted(delta);
@@ -1178,7 +1251,7 @@ pub(crate) fn shift_keyframes(clip: &mut Clip, delta: Flicks) {
             }
             text.path = text.path.as_ref().map(|p| p.shifted(delta));
         }
-        ClipSource::Media { .. } => {}
+        ClipSource::Media { .. } | ClipSource::Null => {}
     }
 }
 
@@ -1192,7 +1265,7 @@ fn add_text_clip(project: &mut Project, c: &AddTextClip) -> Result<(), CommandEr
         patch.apply_to(&mut style);
     }
     validate_text_style(&style).map_err(|detail| CommandError::out_of_range("style", detail))?;
-    let source = ClipSource::Text(TextSource::new(&c.text, style));
+    let source = ClipSource::Text(Box::new(TextSource::new(&c.text, style)));
     let place = GraphicPlacement {
         id: &c.id,
         track: &c.track,
@@ -1707,6 +1780,20 @@ fn cut(clip: &Clip, offset: Flicks, right_id: ClipId, right_link: Option<LinkId>
     (l.transform.scale, r.transform.scale) = p.transform.scale.split_at(offset);
     (l.transform.scale_xy, r.transform.scale_xy) = p.transform.scale_xy.split_at(offset);
     (l.transform.rotation, r.transform.rotation) = p.transform.rotation.split_at(offset);
+    // Effets (0.5) : chaque moitié garde la pile, keyframes coupées au même point.
+    for ((whole, left), right) in p
+        .effects
+        .iter()
+        .zip(l.effects.iter_mut())
+        .zip(r.effects.iter_mut())
+    {
+        for (key, anim) in &whole.params {
+            let (a, b) = anim.split_at(offset);
+            left.params.insert(key.clone(), a);
+            right.params.insert(key.clone(), b);
+        }
+    }
+    (l.speed, r.speed) = p.speed.split_at(offset);
     if let (ClipSource::Text(whole), ClipSource::Text(l), ClipSource::Text(r)) =
         (&clip.source, &mut left.source, &mut right.source)
     {

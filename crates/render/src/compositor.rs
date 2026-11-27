@@ -9,6 +9,7 @@
 //! 2. une passe finale réencode le résultat (courbe sRGB) dans la cible (écran ou export).
 
 use crate::blur::{BlurEngine, LayerGeo, PassSpec, plan, spread};
+use crate::effects::EffectDraw;
 use crate::layout::{Placement, ViewportRect, layer_matrix, layer_matrix_pixels, scale_frame};
 use std::collections::HashMap;
 
@@ -66,6 +67,9 @@ pub struct LayerDraw {
     /// Flou gaussien (transition Flou), rayon en pixels de SÉQUENCE. 0 : le calque est dessiné
     /// directement, sans coût en plus.
     pub blur: f32,
+    /// Effets d'image de la pile du clip (0.5), dans l'ordre, appliqués avant le flou de
+    /// transition. Vide : aucun coût en plus.
+    pub effects: Vec<EffectDraw>,
 }
 
 /// Apparence d'un calque ajoutée en V4. Les couleurs sont en sRGB « droit » (0 à 1),
@@ -91,7 +95,7 @@ impl Default for LayerLook {
 }
 
 /// sRGB (0 à 1) → lumière linéaire, comme `srgb_to_linear` du shader.
-fn srgb_to_linear(c: f32) -> f32 {
+pub(crate) fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 {
         c / 12.92
     } else {
@@ -630,7 +634,7 @@ impl Compositor {
             // Calque flouté : taille de la texture = taille de base du calque dans la
             // composition, plus une marge transparente pour les calques graphiques (le flou
             // déborde) ; un média n'a pas de marge (le flou ne doit pas assombrir ses bords).
-            if draw.blur <= 0.0 || !visible {
+            if (draw.blur <= 0.0 && draw.effects.is_empty()) || !visible {
                 plans.push(None);
                 continue;
             }
@@ -643,7 +647,8 @@ impl Compositor {
             );
             let margin_px = if draw.pixel_size.is_some() {
                 let room = (MAX_BLUR_SIZE - base_px.0.max(base_px.1)) / 2;
-                ((spread(draw.blur) * ratio).ceil() as u32)
+                (((spread(draw.blur) + crate::effects::spread(&draw.effects)) * ratio).ceil()
+                    as u32)
                     .min(MAX_MARGIN)
                     .min(room)
             } else {
@@ -651,7 +656,8 @@ impl Compositor {
             };
             let tex = (base_px.0 + 2 * margin_px, base_px.1 + 2 * margin_px);
             let geo = LayerGeo { size: tex, ratio };
-            let passes = plan(draw.blur, &geo);
+            let mut passes = crate::effects::plan(&draw.effects, &geo);
+            passes.extend(plan(draw.blur, &geo));
             if passes.is_empty() {
                 plans.push(None);
                 continue;

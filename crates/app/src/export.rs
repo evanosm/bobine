@@ -14,7 +14,7 @@ use crate::mixer::{BLOCK_FRAMES, SequenceMix};
 use crate::player::layer_draw;
 use crate::project;
 use crate::timeline::Timeline;
-use crate::video_pool::FRAME_TOLERANCE;
+use crate::video_pool::{FRAME_TOLERANCE, REVERSE_CHUNK, decode_chunk};
 use editor_core::Flicks;
 use editor_core::model::Project;
 use editor_core::playback::{LayerContent, video_layers_at};
@@ -306,6 +306,13 @@ struct ClipSource {
     upcoming: Option<VideoFrame>,
     ended: bool,
     still: Option<RgbaImage>,
+    /// Clip lu à l'envers (E1) : morceau de média décodé vers l'avant, servi en reculant
+    /// (même stratégie que le lecteur, `video_pool::decode_chunk`).
+    reversed: bool,
+    chunk: Vec<VideoFrame>,
+    /// Instant de l'image déjà envoyée au compositing : la même image demandée de nouveau
+    /// (vignettes Effets, plusieurs rendus du même instant) n'est pas renvoyée au GPU.
+    uploaded: Option<Flicks>,
 }
 
 impl ClipSource {
@@ -313,6 +320,7 @@ impl ClipSource {
         path: &Path,
         is_still: bool,
         keep_10bit: bool,
+        reversed: bool,
         gpu_frames: bool,
     ) -> Result<ClipSource, String> {
         if is_still {
@@ -322,6 +330,9 @@ impl ClipSource {
                 upcoming: None,
                 ended: false,
                 still: Some(decode_still_rgba(path).map_err(|e| e.to_string())?),
+                reversed: false,
+                chunk: Vec::new(),
+                uploaded: None,
             });
         }
         let mut decoder = VideoDecoder::open(
@@ -333,13 +344,17 @@ impl ClipSource {
         )
         .map_err(|e| e.to_string())?;
         // Zéro-copie (0.3, macOS) : l'image reste dans son CVPixelBuffer jusqu'au compositing.
-        decoder.set_gpu_frames(gpu_frames);
+        // Pas en lecture inverse : le morceau de 0,4 s garderait des dizaines de tampons du décodeur.
+        decoder.set_gpu_frames(gpu_frames && !reversed);
         Ok(ClipSource {
             decoder: Some(decoder),
             current: None,
             upcoming: None,
             ended: false,
             still: None,
+            reversed,
+            chunk: Vec::new(),
+            uploaded: None,
         })
     }
 
@@ -350,6 +365,22 @@ impl ClipSource {
         // Un petit écart d'arrondi (cadences différentes) ne doit pas faire sauter une image.
         // Même tolérance que le lecteur (`video_pool::FRAME_TOLERANCE`) : mêmes images.
         let tolerance = FRAME_TOLERANCE;
+        if self.reversed {
+            // Le morceau en mémoire couvre-t-il cet instant ? Sinon on décode celui qui finit à
+            // `time` (0,4 s de média).
+            let covered = self
+                .chunk
+                .first()
+                .is_some_and(|f| f.pts <= time + tolerance)
+                && self.chunk.last().is_some_and(|f| f.pts + tolerance >= time);
+            if !covered {
+                let from = (time - REVERSE_CHUNK).max(Flicks::ZERO);
+                let to = time + tolerance + Flicks(1);
+                self.chunk =
+                    decode_chunk(decoder, from, to, &|| false).map_err(|e| e.to_string())?;
+            }
+            return Ok(self.chunk.iter().rev().find(|f| f.pts <= time + tolerance));
+        }
         let backwards = self
             .current
             .as_ref()
@@ -445,8 +476,38 @@ impl ExportFrames {
         time: Flicks,
         renderer: &mut OffscreenRenderer,
     ) -> Result<Vec<LayerDraw>, String> {
+        self.draws_with_media_at(timeline, time, time, renderer)
+    }
+
+    /// Comme `draws`, mais les images des médias sont celles de `media_at` : placement, effets et
+    /// keyframes suivent `time`, l'image vidéo reste (boucles des vignettes Effets : le zoom bouge
+    /// sur une image fixe, sans décoder une image de plus).
+    pub(crate) fn draws_with_media_at(
+        &mut self,
+        timeline: &Timeline,
+        time: Flicks,
+        media_at: Flicks,
+        renderer: &mut OffscreenRenderer,
+    ) -> Result<Vec<LayerDraw>, String> {
         let sequence = &timeline.sequence;
-        let layers = video_layers_at(sequence, time);
+        let mut layers = video_layers_at(sequence, time);
+        if media_at != time {
+            let held = video_layers_at(sequence, media_at);
+            for layer in &mut layers {
+                let held_time =
+                    held.iter()
+                        .find(|h| h.clip == layer.clip)
+                        .and_then(|h| match h.content {
+                            LayerContent::Media { source_time, .. } => Some(source_time),
+                            _ => None,
+                        });
+                if let (LayerContent::Media { source_time, .. }, Some(held_time)) =
+                    (&mut layer.content, held_time)
+                {
+                    *source_time = held_time;
+                }
+            }
+        }
         // Libère les décodeurs des clips qui ne sont plus à l'image.
         self.sources
             .retain(|key, _| layers.iter().any(|l| &l.clip.0 == key));
@@ -474,9 +535,20 @@ impl ExportFrames {
             let key = layer.clip.0.clone();
             if !self.sources.contains_key(&key) {
                 let is_still = timeline.is_still(media);
+                let reversed = sequence
+                    .tracks
+                    .iter()
+                    .flat_map(|t| t.clips.iter())
+                    .any(|c| c.id == layer.clip && c.props.reversed);
                 self.sources.insert(
                     key.clone(),
-                    ClipSource::open(&source.path, is_still, self.keep_10bit, self.zero_copy)?,
+                    ClipSource::open(
+                        &source.path,
+                        is_still,
+                        self.keep_10bit,
+                        reversed,
+                        self.zero_copy,
+                    )?,
                 );
             }
             let Some(clip) = self.sources.get_mut(&key) else {
@@ -487,8 +559,17 @@ impl ExportFrames {
                 if !compositor.has_layer(&key) {
                     compositor.upload_rgba(&key, image.width, image.height, &image.data);
                 }
-            } else if let Some(frame) = clip.frame_at(*source_time)? {
-                upload_video_frame(compositor, &key, frame)?;
+            } else {
+                // Lu avant `frame_at`, qui emprunte `clip` tant que l'image sert.
+                let uploaded = clip.uploaded;
+                let mut sent = None;
+                if let Some(frame) = clip.frame_at(*source_time)? {
+                    if uploaded != Some(frame.pts) || !compositor.has_layer(&key) {
+                        upload_video_frame(compositor, &key, frame)?;
+                    }
+                    sent = Some(frame.pts);
+                }
+                clip.uploaded = sent.or(uploaded);
             }
             let size = LayerSize::Source(source.info.width, source.info.height);
             draws.push(layer_draw(layer, size));
@@ -1597,6 +1678,109 @@ mod v4_render_tests {
             // Pas une image noire.
             let lit = got.chunks(4).filter(|p| p[0] > 30 || p[1] > 30).count();
             assert!(lit > 1000, "{time:?} : image presque noire ({lit})");
+        }
+    }
+
+    /// E1 : une rampe (préréglage Impact) puis le même passage lu à l'envers.
+    fn ramp_and_reverse(path: &Path) -> Timeline {
+        let info = editor_media::probe(path).unwrap().to_media_info();
+        let mut editor = Editor::new(Project::new(ProjectId::new("p"), SequenceId::new("s")));
+        let clip = |id: &str, at: Flicks| {
+            Command::AddClip(AddClip {
+                id: ClipId::new(id),
+                media: MediaId::new("m"),
+                track: TrackId::new("s.v1"),
+                at,
+                source_in: Some(seconds(2.0)),
+                duration: Some(seconds(2.0)),
+                mode: None,
+            })
+        };
+        let dispatch = |editor: &mut Editor, commands: Vec<Command>| {
+            editor
+                .dispatch(&Transaction {
+                    label: "test".into(),
+                    origin: Origin::User,
+                    commands,
+                })
+                .unwrap();
+        };
+        dispatch(
+            &mut editor,
+            vec![
+                Command::ImportMedia(ImportMedia {
+                    assets: vec![ImportedAsset {
+                        id: MediaId::new("m"),
+                        path: path.display().to_string(),
+                        fingerprint: "fp".into(),
+                    }],
+                }),
+                Command::SetMediaInfo(SetMediaInfo {
+                    media: MediaId::new("m"),
+                    info,
+                }),
+                clip("ramp", Flicks::ZERO),
+                Command::SetSpeedCurve(SetSpeedCurve {
+                    clips: vec![ClipId::new("ramp")],
+                    preset: Some(editor_core::speed::SpeedPreset::Impact),
+                    keyframes: None,
+                    sound: None,
+                    ripple: true,
+                }),
+            ],
+        );
+        let end = editor.project().active().unwrap().tracks[0].clips[0].end();
+        dispatch(
+            &mut editor,
+            vec![
+                clip("back", end),
+                Command::ReverseClip(ReverseClip {
+                    clips: vec![ClipId::new("back")],
+                    reversed: true,
+                }),
+            ],
+        );
+        Timeline::from_project(editor.project(), &HashMap::new()).unwrap()
+    }
+
+    #[test]
+    fn a_speed_ramp_and_a_reversed_clip_render_the_same_in_playback_and_export() {
+        let _gpu = crate::GPU_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(path) = media("test-1080p60-noaudio.mp4") else {
+            eprintln!("bench/media absent (just media) : test ignoré");
+            return;
+        };
+        let Ok(mut played) = OffscreenRenderer::new(480, 270, false) else {
+            eprintln!("pas de GPU : test ignoré");
+            return;
+        };
+        let mut exported = OffscreenRenderer::new(480, 270, false).unwrap();
+        let timeline = ramp_and_reverse(&path);
+        let back = timeline.sequence.tracks[0].clips[1].clone();
+        let mut pool = VideoPool::new(false, 64 * 1024 * 1024);
+        let mut frames = ExportFrames::new(false);
+        // Rampe : rapide, ralenti du milieu, rapide ; puis le clip inversé, dans l'ordre.
+        let mut times: Vec<Flicks> = (1..8)
+            .map(|i| Flicks(back.timeline_start.0 * i / 8))
+            .collect();
+        times.extend((1..4).map(|i| back.timeline_start + Flicks(back.duration.0 * i / 4)));
+        for time in times {
+            let expected = {
+                let draws = frames.draws(&timeline, time, &mut exported).unwrap();
+                let size = (timeline.sequence.width, timeline.sequence.height);
+                exported.render(size, [1.0, 1.0], &draws).unwrap().to_vec()
+            };
+            let got = playback_frame(&mut pool, &mut played, &timeline, time);
+            let worst = got
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max()
+                .unwrap_or(0);
+            assert!(
+                worst <= 1,
+                "{time:?} : écart de {worst} entre lecture et export"
+            );
         }
     }
 }

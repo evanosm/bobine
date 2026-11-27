@@ -14,6 +14,7 @@ import { Toggle } from "../ui/Toggle";
 import { CropFields } from "./CropFields";
 import { MicroFadesToggle } from "./FadeFields";
 import { type SelectionGroups, sectionId } from "./inspectorSections";
+import { ParentField } from "./ParentField";
 import { type PropContext, PropField, type Selected } from "./PropField";
 import { ChipButton } from "./styleFields";
 import { VoiceCleanControl } from "./VoiceCleanControl";
@@ -104,6 +105,9 @@ export function FrameBlock({
             defaultValue={100}
           />
           {graphics.length > 0 && <QuickPositions clips={graphics} sequence={sequence} />}
+          {single && onVideoTracks.length === 1 && onVideoTracks[0] && (
+            <ParentField clip={onVideoTracks[0]} sequence={sequence} />
+          )}
         </>
       )}
       <Section id={sectionId("frame.more")} title={t("inspector.more")} level="advanced">

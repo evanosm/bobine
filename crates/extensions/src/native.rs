@@ -43,6 +43,8 @@ pub mod codes {
     pub const INVALID_PARAMS: &str = "invalid_params";
     /// Code d'erreur illisible renvoyé par un worker.
     pub const WORKER_ERROR: &str = "worker_error";
+    /// Plus assez de place sur le disque (images de travail ou rendu).
+    pub const DISK_FULL: &str = "disk_full";
 }
 
 /// La plateforme de ce build, au format des clés de `native` dans le manifeste.

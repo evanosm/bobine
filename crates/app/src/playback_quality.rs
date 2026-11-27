@@ -48,6 +48,20 @@ pub fn display_period(display_hz: Option<f64>) -> Duration {
     Duration::from_secs_f64(1.0 / display_hz.unwrap_or(DEFAULT_DISPLAY_HZ).max(1.0))
 }
 
+/// Viewer dans la webview (0.5-G), en lecture : sans VSync pour caler les images, le lecteur
+/// regarde deux fois par période d'écran (60 Hz si inconnue) si l'image a changé. Une cadence
+/// égale à celle de la séquence mais calée au hasard tombe près des changements d'image et en
+/// saute ou en double (mesuré : 14 % des images d'une vidéo 4K à 30 i/s jamais montrées).
+pub fn webview_poll_period(display_hz: Option<f64>) -> Duration {
+    display_period(display_hz) / 2
+}
+
+/// Viewer dans la webview : écart minimal entre deux images publiées (une par période d'écran,
+/// comme la VSync de la surface ; un peu moins pour ne pas manquer la période visée).
+pub fn webview_min_interval(display_hz: Option<f64>) -> Duration {
+    display_period(display_hz).mul_f64(0.85)
+}
+
 /// Cadence de dessin du viewer en lecture, ou `None` pour ne pas la limiter (fréquence d'écran
 /// inconnue : la VSync cadence seule). Jamais plus vite que l'écran, ni que la séquence : une
 /// séquence à 24 ou 30 i/s est dessinée à 60 Hz au plus (images composées ET animations
@@ -276,6 +290,16 @@ mod tests {
         // Une séquence 60 i/s garde son budget de 60 i/s, même sur un écran 120 Hz.
         let budget = frame_budget(Rational::new_unchecked(60, 1), Some(120.0));
         assert!(budget > Duration::from_micros(16_600));
+    }
+
+    #[test]
+    fn the_webview_viewer_looks_twice_per_screen_frame_and_publishes_once() {
+        let ms = |d: Duration| (d.as_secs_f64() * 1000.0 * 10.0).round() / 10.0;
+        assert_eq!(ms(webview_poll_period(None)), 8.3, "écran inconnu : 60 Hz");
+        assert_eq!(ms(webview_poll_period(Some(120.0))), 4.2);
+        // Une image publiée par période d'écran au plus, avec une marge pour ne pas la manquer.
+        let interval = webview_min_interval(None);
+        assert!(interval > webview_poll_period(None) && interval < display_period(None));
     }
 
     #[test]

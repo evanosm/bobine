@@ -7,6 +7,7 @@
 //! - `models` : téléchargement des modèles au premier usage ;
 //! - `llm` : appels aux LLM en BYOK (Anthropic, OpenAI, API compatibles OpenAI) ;
 //! - `queries` : requêtes en lecture seule sur le projet, pour l'agent ;
+//! - `look` : `look_sequence`, images composées de la séquence à quelques instants (rendues par l'app) ;
 //! - `agent` : la boucle demande → réponse ou transaction proposée, validée en dry-run ;
 //! - `dictation` : dictée à l'agent (transcription d'une phrase au relâchement, V2) ;
 //! - `context` : références typées des éléments pointés dans l'interface (puces, V2) ;
@@ -16,6 +17,7 @@ pub mod agent;
 pub mod context;
 pub mod dictation;
 pub mod llm;
+pub mod look;
 pub mod mcp;
 pub mod models;
 pub mod queries;

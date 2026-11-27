@@ -1,4 +1,5 @@
-import type { Command_Deserialize, Permission } from "../bindings";
+import type { Command_Deserialize, CopiedKeyframe, Permission } from "../bindings";
+import type { NullRequest } from "../project/parenting";
 
 /**
  * Protocole entre un plugin (dans son iframe isolée, `bobine-ext://`) et Bobine (lot P2,
@@ -28,6 +29,8 @@ export const METHODS = {
   "selection.get": ["project_read"],
   "project.propose": ["project_write"],
   "project.dispatch": ["project_write"],
+  // 0.5-H (Trackine) : un objet nul animé et ses enfants, proposés comme `project.propose`.
+  "project.null.create": ["project_write"],
   "ui.notify": [],
   "settings.get": [],
   "theme.get": [],
@@ -121,6 +124,53 @@ export function checkTransaction(params: unknown): {
   }
   // La Command API de Rust valide chaque commande en détail (dry-run) : un refus revient au plugin.
   return { label, commands: p.commands as Command_Deserialize[] };
+}
+
+/** Clips liés à un nul par un seul appel : autant qu'un plafond de commandes. */
+export const MAX_NULL_CHILDREN = MAX_COMMANDS;
+
+/**
+ * `project.null.create` (0.5-H, Trackine) : `{ label, at, duration?, keys?, children?, parentAt? }`.
+ * Temps en flicks comme les commandes ; `keys` = `CopiedKeyframe` relatifs au début du nul (comme
+ * `PasteKeyframes`) ; `children` = clips à lier, qui gardent leur image à `parentAt` (début de
+ * chaque clip par défaut). Rust valide chaque commande en détail.
+ */
+export function checkNullCreate(params: unknown): { label: string } & NullRequest {
+  if (typeof params !== "object" || params === null) {
+    throw new CallError("invalid_params", "expected { label, at, keys, children }");
+  }
+  const p = params as Record<string, unknown>;
+  const label = typeof p.label === "string" ? p.label.trim().slice(0, MAX_TEXT) : "";
+  if (!label) throw new CallError("invalid_params", "a non-empty label is required");
+  const flicks = (v: unknown, name: string, positive: boolean): number | null => {
+    if (v === undefined || v === null) return null;
+    if (typeof v !== "number" || !Number.isSafeInteger(v) || v < (positive ? 1 : 0)) {
+      throw new CallError("invalid_params", `${name} must be a whole number of flicks`);
+    }
+    return v;
+  };
+  const at = flicks(p.at, "at", false);
+  if (at === null) throw new CallError("invalid_params", "at is required (flicks)");
+  const keys = p.keys ?? [];
+  if (!Array.isArray(keys) || keys.length > MAX_COMMANDS * 20) {
+    throw new CallError("invalid_params", `keys: an array of at most ${MAX_COMMANDS * 20}`);
+  }
+  const children = p.children ?? [];
+  if (
+    !Array.isArray(children) ||
+    children.length > MAX_NULL_CHILDREN ||
+    !children.every((c) => typeof c === "string" && c.length > 0 && c.length <= 200)
+  ) {
+    throw new CallError("invalid_params", "children: an array of clip ids");
+  }
+  return {
+    label,
+    at,
+    duration: flicks(p.duration, "duration", true),
+    keys: keys as CopiedKeyframe[],
+    children: children as string[],
+    parentAt: flicks(p.parentAt, "parentAt", false),
+  };
 }
 
 /** Notification demandée par un plugin : un type connu, un texte court. */
@@ -280,6 +330,7 @@ export type EncodeBeginParams = {
   height: number;
   fps: { num: number; den: number };
   name: string;
+  frames: number | null;
 };
 
 /** `media.encode.begin` : côtés pairs, ≤ 8192, aire ≤ 8192 × 4320, cadence ≤ 240, un nom. */
@@ -309,7 +360,15 @@ export function checkEncodeBegin(params: unknown): EncodeBeginParams {
   }
   const name = typeof p.name === "string" ? p.name.trim().slice(0, MAX_TEXT) : "";
   if (!name) throw new CallError("invalid_params", "a non-empty name is required");
-  return { width, height, fps: { num, den }, name };
+  // Facultatif : nombre d'images prévu, pour refuser d'emblée un rendu sans place (`disk_full`).
+  const frames = p.frames ?? null;
+  if (
+    frames !== null &&
+    (typeof frames !== "number" || !Number.isInteger(frames) || frames < 1 || frames > 0xffff_ffff)
+  ) {
+    throw new CallError("invalid_params", "frames is a positive integer");
+  }
+  return { width, height, fps: { num, den }, name, frames };
 }
 
 /** `media.encode.append` / `finish` / `cancel` : la session, et le fichier brut pour `append`. */

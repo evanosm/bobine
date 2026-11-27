@@ -28,7 +28,7 @@ export function ClipHeader({ selected, single }: { selected: Selected[]; single:
     ? t("inspector.multiple", { count: selected.length })
     : file
       ? withoutExtension(file)
-      : graphicTitle(first.clip, t("text.untitled"));
+      : graphicTitle(first.clip, t("text.untitled"), t("timeline.nullClip"));
   const kind = asset?.info?.kind;
   return (
     <header className="flex items-center gap-3.5 pb-5">
@@ -93,8 +93,9 @@ function withoutExtension(file: string): string {
   return dot > 0 ? file.slice(0, dot) : file;
 }
 
-/** Titre d'un clip texte (son début), à défaut de nom de fichier. */
-function graphicTitle(clip: Clip, untitled: string): string {
+/** Titre d'un clip texte (son début) ou d'un objet nul (0.5), à défaut de nom de fichier. */
+function graphicTitle(clip: Clip, untitled: string, nullName: string): string {
   if (clip.source.type === "text") return clip.source.text.split("\n")[0] || untitled;
+  if (clip.source.type === "null") return nullName;
   return clip.id;
 }

@@ -120,6 +120,17 @@ export const commands = {
 	goToHistory: (snapshot: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("go_to_history", { snapshot }, options),
 	getClipValues: (clip: ClipId, time: Flicks, options?: InvokeOptions) => __TAURI_INVOKE<ClipValues | null>("get_clip_values", { clip, time }, options),
 	/**
+	 *  Catalogue des effets (0.5) : paramètres, bornes, préréglages. Le panneau Effets et
+	 *  l'Inspector le lisent, rien n'est recopié côté UI.
+	 */
+	getEffectCatalog: (options?: InvokeOptions) => __TAURI_INVOKE<EffectInfo[]>("get_effect_catalog", undefined, options),
+	/**
+	 *  Rend la planche des vignettes sur la séquence active : une bande PNG (en base64) par vignette,
+	 *  `None` pour une vignette dont les commandes sont refusées. Renvoie `None` si une demande plus
+	 *  récente est arrivée entre-temps (rendu périmé abandonné).
+	 */
+	renderEffectThumbs: (request: EffectThumbsRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<(string | null)[] | null>("render_effect_thumbs", { request }, options),
+	/**
 	 *  Enregistre le projet. `path` = `None` : le fichier courant (erreur s'il n'y en a pas,
 	 *  l'UI demande alors un emplacement).
 	 */
@@ -283,6 +294,8 @@ export const commands = {
 	detachViewer: (options?: InvokeOptions) => __TAURI_INVOKE<null>("detach_viewer", undefined, options),
 	/**  « Rattacher » : ferme la fenêtre du viewer (sa fermeture ramène l'image, voir `react`). */
 	attachViewer: (options?: InvokeOptions) => __TAURI_INVOKE<null>("attach_viewer", undefined, options),
+	/**  Le viewer de cette app passe-t-il par la webview ? (L'UI pose alors un canvas dans le trou.) */
+	viewerUsesWebview: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("viewer_uses_webview", undefined, options),
 	/**  Ouvre le micro et commence l'écoute. Sans effet si une écoute est déjà en cours. */
 	startListening: (options?: InvokeOptions) => __TAURI_INVOKE<null>("start_listening", undefined, options),
 	/**
@@ -414,7 +427,7 @@ export const commands = {
 	/**  Décode des images d'un média ou d'un clip pour le programme natif d'un plugin (`media.frames`). */
 	extensionMediaFrames: (id: string, request: FramesRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<FramesResult>("extension_media_frames", { id, request }, options),
 	/**  `media.encode.begin` : ouvre un rendu ProRes pour le plugin `id`. */
-	extensionEncodeBegin: (id: string, request: EncodeBegin, options?: InvokeOptions) => __TAURI_INVOKE<EncodeSession>("extension_encode_begin", { id, request }, options),
+	extensionEncodeBegin: (id: string, request: EncodeBegin_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<EncodeSession>("extension_encode_begin", { id, request }, options),
 	/**  `media.encode.append` : encode les images RGBA de `raw` (relatif au dossier de travail). */
 	extensionEncodeAppend: (id: string, session: string, raw: string, options?: InvokeOptions) => __TAURI_INVOKE<EncodeAppended>("extension_encode_append", { id, session, raw }, options),
 	/**  `media.encode.finish` : ferme le fichier et l'importe (une transaction nommée `label`). */
@@ -552,6 +565,57 @@ export type AddClip_Serialize = {
 	mode: EditMode | null,
 };
 
+/**
+ *  Add an effect to the stack of video clips (images, videos, texts), with a preset. Without
+ *  `preset`, the effect comes with the one a drag would give (it looks right at once).
+ *  `index`: place in the stack (0 = applied first), default at the end. The same `effect` id
+ *  is used on every clip (ids are unique within a clip). At most 16 effects per clip.
+ *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
+ *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
+ *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
+ */
+export type AddEffect = AddEffect_Serialize | AddEffect_Deserialize;
+
+/**
+ *  Add an effect to the stack of video clips (images, videos, texts), with a preset. Without
+ *  `preset`, the effect comes with the one a drag would give (it looks right at once).
+ *  `index`: place in the stack (0 = applied first), default at the end. The same `effect` id
+ *  is used on every clip (ids are unique within a clip). At most 16 effects per clip.
+ *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
+ *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
+ *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
+ */
+export type AddEffect_Deserialize = {
+	clips: ClipId[],
+	effect: EffectId,
+	kind: EffectKind,
+	preset?: string | null,
+	index?: number | null,
+};
+
+/**
+ *  Add an effect to the stack of video clips (images, videos, texts), with a preset. Without
+ *  `preset`, the effect comes with the one a drag would give (it looks right at once).
+ *  `index`: place in the stack (0 = applied first), default at the end. The same `effect` id
+ *  is used on every clip (ids are unique within a clip). At most 16 effects per clip.
+ *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
+ *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
+ *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
+ */
+export type AddEffect_Serialize = {
+	clips: ClipId[],
+	effect: EffectId,
+	kind: EffectKind,
+	preset: string | null,
+	index: number | null,
+};
+
 export type AddMarker = AddMarker_Serialize | AddMarker_Deserialize;
 
 export type AddMarker_Deserialize = {
@@ -562,6 +626,48 @@ export type AddMarker_Deserialize = {
 export type AddMarker_Serialize = {
 	/**  The id is generated by the caller. */
 	marker: Marker_Serialize,
+};
+
+/**
+ *  Add a null object (0.5): an invisible clip on a video track, never rendered. Animate its
+ *  position, scale and rotation like any clip (`SetKeyframe`, `PasteKeyframes`), then make
+ *  other clips follow it with `SetParent`. Example: `{id: "<new id>", track: "v2", at: 0,
+ *  duration: null}`.
+ */
+export type AddNull = AddNull_Serialize | AddNull_Deserialize;
+
+/**
+ *  Add a null object (0.5): an invisible clip on a video track, never rendered. Animate its
+ *  position, scale and rotation like any clip (`SetKeyframe`, `PasteKeyframes`), then make
+ *  other clips follow it with `SetParent`. Example: `{id: "<new id>", track: "v2", at: 0,
+ *  duration: null}`.
+ */
+export type AddNull_Deserialize = {
+	/**  New clip id, generated by the caller. */
+	id: ClipId,
+	/**  A video track with room at `at`. */
+	track: TrackId,
+	/**  Timeline position (snapped to the nearest frame). */
+	at: Flicks,
+	/**  Default: the project still image duration (5 s). */
+	duration?: Flicks | null,
+};
+
+/**
+ *  Add a null object (0.5): an invisible clip on a video track, never rendered. Animate its
+ *  position, scale and rotation like any clip (`SetKeyframe`, `PasteKeyframes`), then make
+ *  other clips follow it with `SetParent`. Example: `{id: "<new id>", track: "v2", at: 0,
+ *  duration: null}`.
+ */
+export type AddNull_Serialize = {
+	/**  New clip id, generated by the caller. */
+	id: ClipId,
+	/**  A video track with room at `at`. */
+	track: TrackId,
+	/**  Timeline position (snapped to the nearest frame). */
+	at: Flicks,
+	/**  Default: the project still image duration (5 s). */
+	duration: Flicks | null,
 };
 
 /**
@@ -922,6 +1028,13 @@ export type AppStats_Serialize = {
 	launch_to_ui_ready_ms: number | null,
 };
 
+/**  Reset an effect to one of its presets (see `AddEffect`); its keyframes are replaced. */
+export type ApplyEffectPreset = {
+	clips: ClipId[],
+	effect: EffectId,
+	preset: string,
+};
+
 export type AudioAnalysis = AudioAnalysis_Serialize | AudioAnalysis_Deserialize;
 
 export type AudioAnalysis_Deserialize = {
@@ -1131,7 +1244,58 @@ export type ClearAnimation_Serialize = {
 	at: Flicks | null,
 };
 
+/**
+ *  Detach clips from their parent (0.5). Each clip keeps its picture at every instant: its
+ *  keyframes are converted (one per frame when the parent was animated). Deleting a parent
+ *  does the same to its children.
+ */
+export type ClearParent = {
+	clips: ClipId[],
+};
+
 export type Clip = Clip_Serialize | Clip_Deserialize;
+
+/**
+ *  An effect in the stack of a clip. Effects are applied in list order, after the clip is
+ *  decoded and before it is placed in the frame.
+ */
+export type ClipEffect = ClipEffect_Serialize | ClipEffect_Deserialize;
+
+/**
+ *  An effect in the stack of a clip. Effects are applied in list order, after the clip is
+ *  decoded and before it is placed in the frame.
+ */
+export type ClipEffect_Deserialize = {
+	/**  Generated by the caller, unique among the effects of the clip. */
+	id: EffectId,
+	kind: EffectKind,
+	/**  A disabled effect stays in the stack but does nothing (and costs nothing). */
+	enabled: boolean,
+	/**  Random seed (shake): same seed, same movement, in the viewer and the export. */
+	seed: number,
+	/**  Numeric parameters by key (see `EffectKind`); a missing key takes its default. */
+	params: { [key in string]: Animatable<number | null> },
+	/**  Text settings: `color` ("#RRGGBB", flash) and `look` (filter). */
+	options?: { [key in string]: string },
+};
+
+/**
+ *  An effect in the stack of a clip. Effects are applied in list order, after the clip is
+ *  decoded and before it is placed in the frame.
+ */
+export type ClipEffect_Serialize = {
+	/**  Generated by the caller, unique among the effects of the clip. */
+	id: EffectId,
+	kind: EffectKind,
+	/**  A disabled effect stays in the stack but does nothing (and costs nothing). */
+	enabled: boolean,
+	/**  Random seed (shake): same seed, same movement, in the viewer and the export. */
+	seed: number,
+	/**  Numeric parameters by key (see `EffectKind`); a missing key takes its default. */
+	params: { [key in string]: Animatable<number | null> },
+	/**  Text settings: `color` ("#RRGGBB", flash) and `look` (filter). */
+	options: { [key in string]: string },
+};
 
 /**  Clip id. */
 export type ClipId = string;
@@ -1153,13 +1317,27 @@ export type ClipProps_Deserialize = {
 	fade_out?: Fade | null,
 	/**  Crop and rounded corners (V4), as fractions of the image. */
 	crop?: Crop,
-	/**  Playback speed (V4): constant. Media clips only. */
+	/**  Playback speed (V4): constant, a speed curve or a freeze frame (E1). Media clips only. */
 	speed?: Speed,
+	/**
+	 *  Played backwards (E1). `source_in` is then the END of the media used: the frame shown
+	 *  at the clip start. Media clips only.
+	 */
+	reversed?: boolean,
+	/**  The sound while the speed is not 100 % (E1): follows the speed, or cut. */
+	speed_sound?: SpeedSound,
 	/**
 	 *  Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
 	 *  1 (strongest). Audio clips only.
 	 */
 	clean_voice?: number | null,
+	/**
+	 *  Parent clip (0.5, see `SetParent`), usually a null: this clip's position, scale and
+	 *  rotation are then relative to the parent's, and it follows the parent's motion.
+	 */
+	parent?: ClipId | null,
+	/**  Effect stack (0.5), applied in order: see `AddEffect`. Video tracks only. */
+	effects?: ClipEffect_Deserialize[],
 };
 
 export type ClipProps_Serialize = {
@@ -1177,13 +1355,27 @@ export type ClipProps_Serialize = {
 	fade_out: Fade | null,
 	/**  Crop and rounded corners (V4), as fractions of the image. */
 	crop: Crop,
-	/**  Playback speed (V4): constant. Media clips only. */
+	/**  Playback speed (V4): constant, a speed curve or a freeze frame (E1). Media clips only. */
 	speed: Speed,
+	/**
+	 *  Played backwards (E1). `source_in` is then the END of the media used: the frame shown
+	 *  at the clip start. Media clips only.
+	 */
+	reversed?: boolean,
+	/**  The sound while the speed is not 100 % (E1): follows the speed, or cut. */
+	speed_sound?: SpeedSound,
 	/**
 	 *  Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
 	 *  1 (strongest). Audio clips only.
 	 */
 	clean_voice: number | null,
+	/**
+	 *  Parent clip (0.5, see `SetParent`), usually a null: this clip's position, scale and
+	 *  rotation are then relative to the parent's, and it follows the parent's motion.
+	 */
+	parent?: ClipId,
+	/**  Effect stack (0.5), applied in order: see `AddEffect`. Video tracks only. */
+	effects?: ClipEffect_Serialize[],
 };
 
 /**
@@ -1200,7 +1392,12 @@ export type ClipSource_Deserialize = { type: "media"; id: MediaId } |
 /**  A text clip (fields of `TextSource` next to `type`). */
 {
 	type: "text",
-} & TextSource_Deserialize;
+} & TextSource_Deserialize | 
+/**
+ *  A null object (0.5, see `AddNull`): never drawn nor heard. Its position, scale and
+ *  rotation (keyframes included) move the clips that have it as `parent`.
+ */
+({ type: "null" }) & { id?: never };
 
 /**
  *  What a clip shows or plays: a media file, a text (V3) or a shape (V3). Later
@@ -1210,7 +1407,12 @@ export type ClipSource_Serialize = { type: "media"; id: MediaId } |
 /**  A text clip (fields of `TextSource` next to `type`). */
 {
 	type: "text",
-} & TextSource_Serialize;
+} & TextSource_Serialize | 
+/**
+ *  A null object (0.5, see `AddNull`): never drawn nor heard. Its position, scale and
+ *  rotation (keyframes included) move the clips that have it as `parent`.
+ */
+({ type: "null" }) & { id?: never };
 
 /**
  *  Valeurs des propriétés d'un clip à l'instant `time` (temps de la séquence), keyframes
@@ -1235,6 +1437,8 @@ export type ClipValues = {
 	text_animators: { [key in string]: { [key in string]: number | null } },
 	/**  Texte sur un tracé (0.3) : décalage le long du tracé (0 sans tracé). */
 	text_path_offset: number | null,
+	/**  Effets de la pile (0.5) : chaque paramètre par id d'effet (défaut compris). */
+	effects: { [key in string]: { [key in string]: number | null } },
 };
 
 export type Clip_Deserialize = {
@@ -1306,7 +1510,7 @@ export type CommandContribution = {
 	title: { [key in string]: string },
 };
 
-export type CommandError = { code: "sequence_not_found"; sequence: SequenceId } | { code: "media_not_found"; media: MediaId } | { code: "media_not_ready"; media: MediaId } | { code: "track_not_found"; track: TrackId } | { code: "clip_not_found"; clip: ClipId } | { code: "marker_not_found"; marker: MarkerId } | { code: "range_not_found"; range: RangeId } | { code: "duplicate_id"; id: string } | { code: "track_locked"; track: TrackId } | { code: "wrong_track_kind"; track: TrackId } | { code: "wrong_clip_kind"; clip: ClipId; expected: string } | { code: "overlap"; track: TrackId; a: ClipId; b: ClipId } | { code: "no_free_audio_track"; clip: ClipId } | { code: "no_neighbor"; clip: ClipId } | { code: "out_of_range"; what: string; detail: string } | { code: "not_inside_clip"; clip: ClipId; time: Flicks } | { code: "beyond_media_end"; clip: ClipId } | { code: "wrong_value_type"; prop: PropPath; expected: string } | { code: "not_animatable"; prop: PropPath } | { code: "keyframe_not_found"; clip: ClipId; prop: PropPath; time: Flicks } | { code: "link_desync"; link: LinkId } | { code: "cannot_link" } | { code: "empty_transaction" } | { code: "nothing_to_undo" } | { code: "nothing_to_redo" } | { code: "transition_not_found"; transition: TransitionId } | { code: "not_enough_material"; clip: ClipId; available: Flicks } | { code: "invariant"; detail: string };
+export type CommandError = { code: "sequence_not_found"; sequence: SequenceId } | { code: "last_sequence"; sequence: SequenceId } | { code: "media_not_found"; media: MediaId } | { code: "media_not_ready"; media: MediaId } | { code: "track_not_found"; track: TrackId } | { code: "clip_not_found"; clip: ClipId } | { code: "marker_not_found"; marker: MarkerId } | { code: "range_not_found"; range: RangeId } | { code: "duplicate_id"; id: string } | { code: "track_locked"; track: TrackId } | { code: "wrong_track_kind"; track: TrackId } | { code: "wrong_clip_kind"; clip: ClipId; expected: string } | { code: "overlap"; track: TrackId; a: ClipId; b: ClipId } | { code: "no_free_audio_track"; clip: ClipId } | { code: "no_neighbor"; clip: ClipId } | { code: "out_of_range"; what: string; detail: string } | { code: "not_inside_clip"; clip: ClipId; time: Flicks } | { code: "beyond_media_end"; clip: ClipId } | { code: "wrong_value_type"; prop: PropPath; expected: string } | { code: "not_animatable"; prop: PropPath } | { code: "keyframe_not_found"; clip: ClipId; prop: PropPath; time: Flicks } | { code: "link_desync"; link: LinkId } | { code: "cannot_link" } | { code: "empty_transaction" } | { code: "nothing_to_undo" } | { code: "nothing_to_redo" } | { code: "transition_not_found"; transition: TransitionId } | { code: "not_enough_material"; clip: ClipId; available: Flicks } | { code: "invariant"; detail: string };
 
 /**  One editing command. `type` selects the command. */
 export type Command_Deserialize = {
@@ -1374,6 +1578,8 @@ export type Command_Deserialize = {
 } & DuplicateSequence_Deserialize | {
 	type: "SetActiveSequence",
 } & SetActiveSequence | {
+	type: "DeleteSequence",
+} & DeleteSequence | {
 	type: "SetMediaRange",
 } & SetMediaRange_Deserialize | {
 	type: "RemoveMediaRange",
@@ -1419,7 +1625,35 @@ export type Command_Deserialize = {
 	type: "SetCleanVoice",
 } & SetCleanVoice | {
 	type: "ReplaceClipMedia",
-} & ReplaceClipMedia;
+} & ReplaceClipMedia | {
+	type: "AddNull",
+} & AddNull_Deserialize | {
+	type: "SetParent",
+} & SetParent_Deserialize | {
+	type: "ClearParent",
+} & ClearParent | {
+	type: "AddEffect",
+} & AddEffect_Deserialize | {
+	type: "RemoveEffect",
+} & RemoveEffect | {
+	type: "SetEffect",
+} & SetEffect_Deserialize | {
+	type: "MoveEffect",
+} & MoveEffect | {
+	type: "DuplicateEffect",
+} & DuplicateEffect | {
+	type: "ApplyEffectPreset",
+} & ApplyEffectPreset | {
+	type: "PunchIn",
+} & PunchIn_Deserialize | {
+	type: "SetSpeedCurve",
+} & SetSpeedCurve_Deserialize | {
+	type: "SetSpeedSound",
+} & SetSpeedSound | {
+	type: "FreezeFrame",
+} & FreezeFrame_Deserialize | {
+	type: "ReverseClip",
+} & ReverseClip;
 
 /**  One editing command. `type` selects the command. */
 export type Command_Serialize = {
@@ -1487,6 +1721,8 @@ export type Command_Serialize = {
 } & DuplicateSequence_Serialize | {
 	type: "SetActiveSequence",
 } & SetActiveSequence | {
+	type: "DeleteSequence",
+} & DeleteSequence | {
 	type: "SetMediaRange",
 } & SetMediaRange_Serialize | {
 	type: "RemoveMediaRange",
@@ -1532,7 +1768,35 @@ export type Command_Serialize = {
 	type: "SetCleanVoice",
 } & SetCleanVoice | {
 	type: "ReplaceClipMedia",
-} & ReplaceClipMedia;
+} & ReplaceClipMedia | {
+	type: "AddNull",
+} & AddNull_Serialize | {
+	type: "SetParent",
+} & SetParent_Serialize | {
+	type: "ClearParent",
+} & ClearParent | {
+	type: "AddEffect",
+} & AddEffect_Serialize | {
+	type: "RemoveEffect",
+} & RemoveEffect | {
+	type: "SetEffect",
+} & SetEffect_Serialize | {
+	type: "MoveEffect",
+} & MoveEffect | {
+	type: "DuplicateEffect",
+} & DuplicateEffect | {
+	type: "ApplyEffectPreset",
+} & ApplyEffectPreset | {
+	type: "PunchIn",
+} & PunchIn_Serialize | {
+	type: "SetSpeedCurve",
+} & SetSpeedCurve_Serialize | {
+	type: "SetSpeedSound",
+} & SetSpeedSound | {
+	type: "FreezeFrame",
+} & FreezeFrame_Serialize | {
+	type: "ReverseClip",
+} & ReverseClip;
 
 /**  How existing clips adapt when the sequence size or ratio changes. */
 export type ConformStrategy = 
@@ -1698,6 +1962,16 @@ export type DeleteClips = {
 	ripple: boolean,
 };
 
+/**
+ *  Delete a sequence (composition) with its tracks, clips and markers. Media stay in the
+ *  project. The last sequence cannot be deleted (`last_sequence`). If it was the active one,
+ *  the next sequence (or the previous one if it was the last tab) becomes active.
+ *  Example: `{sequence: "s2"}`.
+ */
+export type DeleteSequence = {
+	sequence: SequenceId,
+};
+
 /**  Détecteur de parole : VAD Silero, ou seuil d'énergie (repli). */
 export type Detection = { type: "vad" } | { type: "rms"; threshold_db: number | null };
 
@@ -1810,6 +2084,13 @@ export type DuplicateClip_Serialize = {
 	mode: EditMode | null,
 };
 
+/**  Copy an effect (settings and keyframes) right after itself in the stack. */
+export type DuplicateEffect = {
+	clip: ClipId,
+	effect: EffectId,
+	new_effect: EffectId,
+};
+
 /**
  *  Copy a sequence (tracks, clips, markers, settings) and make the copy active, e.g. to try
  *  another format on the same edit. Ids inside the copy are derived: `<new_id>.<old id>`.
@@ -1872,17 +2153,126 @@ export type EditMode =
  */
 "insert";
 
+/**  Effect id (0.5): unique among the effects of one clip, generated by the caller. */
+export type EffectId = string;
+
+export type EffectInfo = {
+	kind: EffectKind,
+	params: EffectParamInfo[],
+	options: EffectOptionInfo[],
+	presets: EffectPresetInfo[],
+	/**  Preset applied by a drag or a click, without choosing. */
+	tap_in: string,
+};
+
+/**
+ *  What an effect does. Distances are in sequence pixels. Every parameter can be animated
+ *  with keyframes: `prop: {effect: {effect: "<id>", param: "<key>"}}`.
+ */
+export type EffectKind = 
+/**
+ *  Camera shake: `amplitude` (px), `frequency` (Hz), `rotation` (degrees), `zoom` (extra
+ *  scale in %, hides the moving edges), `decay` (seconds until it stops, 0 = never),
+ *  `motion_blur` (0 to 1, blur along the movement). Presets: `handheld`, `impact`, `earthquake`.
+ */
+"shake" | 
+/**
+ *  Flash at the start of the clip: `strength` (0 to 1), `frames` (length, the flash fades
+ *  out frame by frame), `offset` (frames after the clip start). Option `color` ("#RRGGBB").
+ *  Presets: `white`, `soft`, `black`.
+ */
+"flash" | 
+/**  Gaussian blur: `radius` (px). Presets: `light`, `medium`, `strong`. */
+"gaussian_blur" | 
+/**
+ *  Darkened edges: `amount` (0 to 1), `radius` (0 to 1.5), `softness` (0 to 1), `roundness`
+ *  (0 follows the frame, 1 circle). Presets: `subtle`, `cinema`, `tunnel`.
+ */
+"vignette" | 
+/**
+ *  Basic color correction in linear light: `exposure` (stops), `contrast`, `saturation`,
+ *  `temperature`, `tint`, `highlights`, `shadows`, `vibrance` (all -1 to 1, 0 = unchanged).
+ *  Presets: `auto_soft`, `punchy`, `bright`, `neutral`.
+ */
+"color" | 
+/**  Look (filter): option `look` (see `LOOKS`), `amount` (0 to 1). Presets: one per look. */
+"filter";
+
+export type EffectOptionInfo = {
+	key: string,
+	default: string,
+	/**  Empty = a "#RRGGBB" color; otherwise the allowed values. */
+	choices: string[],
+};
+
+/**  One parameter of an effect, for the UI. */
+export type EffectParamInfo = {
+	key: string,
+	min: number | null,
+	max: number | null,
+	default: number | null,
+	unit: ParamUnit,
+	advanced: boolean,
+};
+
+export type EffectPresetInfo = {
+	id: string,
+	/**  Every parameter of the effect with this preset (defaults included). */
+	values: { [key in string]: number | null },
+	options: { [key in string]: string },
+};
+
+/**  Une planche de vignettes à rendre. */
+export type EffectThumbsRequest = EffectThumbsRequest_Serialize | EffectThumbsRequest_Deserialize;
+
+/**  Une planche de vignettes à rendre. */
+export type EffectThumbsRequest_Deserialize = {
+	/**  Taille d'une image, en pixels ; la séquence la remplit (recadrée au centre). */
+	width: number,
+	height: number,
+	variants: ThumbVariant_Deserialize[],
+};
+
+/**  Une planche de vignettes à rendre. */
+export type EffectThumbsRequest_Serialize = {
+	/**  Taille d'une image, en pixels ; la séquence la remplit (recadrée au centre). */
+	width: number,
+	height: number,
+	variants: ThumbVariant_Serialize[],
+};
+
 export type EncodeAppended = {
 	/**  Images encodées depuis le début de la session. */
 	frames: number,
 };
 
 /**  `media.encode.begin` : taille et cadence du rendu, nom du fichier (sans extension). */
-export type EncodeBegin = {
+export type EncodeBegin = EncodeBegin_Serialize | EncodeBegin_Deserialize;
+
+/**  `media.encode.begin` : taille et cadence du rendu, nom du fichier (sans extension). */
+export type EncodeBegin_Deserialize = {
 	width: number,
 	height: number,
 	fps: Rational,
 	name: string,
+	/**
+	 *  Nombre d'images prévu : s'il est donné, le rendu est refusé d'emblée (`disk_full`) quand
+	 *  le disque n'a pas la place.
+	 */
+	frames?: number | null,
+};
+
+/**  `media.encode.begin` : taille et cadence du rendu, nom du fichier (sans extension). */
+export type EncodeBegin_Serialize = {
+	width: number,
+	height: number,
+	fps: Rational,
+	name: string,
+	/**
+	 *  Nombre d'images prévu : s'il est donné, le rendu est refusé d'emblée (`disk_full`) quand
+	 *  le disque n'a pas la place.
+	 */
+	frames: number | null,
 };
 
 export type EncodeFinished = {
@@ -2346,6 +2736,45 @@ export type FreeReason = "no_account" |
 /**  Jeton falsifié ou illisible. */
 "invalid";
 
+/**
+ *  Freeze frame: insert a still of the frame shown at `at` (sequence time, inside the video
+ *  `clip`) lasting `duration` (default 3 s). The clip is split at `at` and everything after
+ *  `at` on every unlocked track moves right by `duration` (the sound pauses too). The still is
+ *  a clip with `speed: {type: "freeze"}`, without sound. Split parts get ids `<new_id>.e.<n>`.
+ *  Example: `{clip: "c1", at: 1411200000, new_id: "still1", duration: 705600000}`.
+ */
+export type FreezeFrame = FreezeFrame_Serialize | FreezeFrame_Deserialize;
+
+/**
+ *  Freeze frame: insert a still of the frame shown at `at` (sequence time, inside the video
+ *  `clip`) lasting `duration` (default 3 s). The clip is split at `at` and everything after
+ *  `at` on every unlocked track moves right by `duration` (the sound pauses too). The still is
+ *  a clip with `speed: {type: "freeze"}`, without sound. Split parts get ids `<new_id>.e.<n>`.
+ *  Example: `{clip: "c1", at: 1411200000, new_id: "still1", duration: 705600000}`.
+ */
+export type FreezeFrame_Deserialize = {
+	clip: ClipId,
+	at: Flicks,
+	/**  Id of the still, generated by the caller. */
+	new_id: ClipId,
+	duration?: Flicks | null,
+};
+
+/**
+ *  Freeze frame: insert a still of the frame shown at `at` (sequence time, inside the video
+ *  `clip`) lasting `duration` (default 3 s). The clip is split at `at` and everything after
+ *  `at` on every unlocked track moves right by `duration` (the sound pauses too). The still is
+ *  a clip with `speed: {type: "freeze"}`, without sound. Split parts get ids `<new_id>.e.<n>`.
+ *  Example: `{clip: "c1", at: 1411200000, new_id: "still1", duration: 705600000}`.
+ */
+export type FreezeFrame_Serialize = {
+	clip: ClipId,
+	at: Flicks,
+	/**  Id of the still, generated by the caller. */
+	new_id: ClipId,
+	duration: Flicks | null,
+};
+
 export type GlowStyle = {
 	enabled: boolean,
 	color: string,
@@ -2539,6 +2968,8 @@ export type Listing_Deserialize = {
 	installed?: string | null,
 	/**  Cette version de Bobine peut la charger. */
 	supported: boolean,
+	/**  Versions de Bobine demandées (« >=0.6.0 ») quand celle-ci n'en fait pas partie. */
+	requires?: string | null,
 };
 
 /**  Une extension du catalogue, telle que l'UI la montre. */
@@ -2557,6 +2988,8 @@ export type Listing_Serialize = {
 	installed: string | null,
 	/**  Cette version de Bobine peut la charger. */
 	supported: boolean,
+	/**  Versions de Bobine demandées (« >=0.6.0 ») quand celle-ci n'en fait pas partie. */
+	requires: string | null,
 };
 
 export type Loudness = Loudness_Serialize | Loudness_Deserialize;
@@ -2979,6 +3412,13 @@ export type MoveClip_Serialize = {
 	at: Flicks,
 };
 
+/**  Move an effect in the stack of a clip (`index` 0 = applied first). */
+export type MoveEffect = {
+	clip: ClipId,
+	effect: EffectId,
+	index: number,
+};
+
 /**
  *  Move keyframes in time by `delta` (positive = later). They must stay within their clip.
  *  A moved keyframe replaces a keyframe that was not moved at the same time.
@@ -3119,6 +3559,21 @@ export type PanelContribution = {
 };
 
 export type PanelPlace = "library" | "inspector";
+
+/**  Unit of a parameter, for the UI and the agent. */
+export type ParamUnit = 
+/**  From -1 to 1, shown from -100 to 100. */
+"signed" | 
+/**  Fraction 0 to 1, shown as a percentage. */
+"fraction" | 
+/**  Sequence pixels. */
+"pixels" | "degrees" | "hertz" | "seconds" | 
+/**  Already a percentage. */
+"percent" | 
+/**  Exposure stops. */
+"ev" | 
+/**  Frames of the sequence. */
+"frames";
 
 /**
  *  Paste clips from a snapshot taken when they were copied, even if the originals were deleted
@@ -3355,6 +3810,11 @@ export type PlaybackStats_Deserialize = {
 	audio_latency_ms: number | null,
 	/**  Blocs audio joués en silence faute d'échantillons prêts (craquements possibles). */
 	audio_underruns: number,
+	/**
+	 *  Viewer dans la webview (0.5-G, Linux ou `BOBINE_VIEWER_WEBVIEW=1`) : mesures du transport.
+	 *  `None` = surface wgpu. Sur ce chemin, `acquire_ms_avg` est l'attente de la relecture.
+	 */
+	webview?: WebviewStats | null,
 };
 
 /**  Statistiques de lecture, lues par l'UI et par le bench. */
@@ -3428,6 +3888,11 @@ export type PlaybackStats_Serialize = {
 	audio_latency_ms: number | null,
 	/**  Blocs audio joués en silence faute d'échantillons prêts (craquements possibles). */
 	audio_underruns: number,
+	/**
+	 *  Viewer dans la webview (0.5-G, Linux ou `BOBINE_VIEWER_WEBVIEW=1`) : mesures du transport.
+	 *  `None` = surface wgpu. Sur ce chemin, `acquire_ms_avg` est l'attente de la relecture.
+	 */
+	webview: WebviewStats | null,
 };
 
 /**
@@ -3638,12 +4103,20 @@ export type PropPath =
  *  `{text_animator: {animator: "a1", param: "offset"}}`. Numbers: `start`, `end`, `offset`,
  *  `amount`, `opacity`, `scale`, `rotation`, `blur`, `tracking`. Vec2: `position`.
  */
-{ text_animator: {
+({ text_animator: {
 	animator: string,
 	param: string,
-} } | 
+} }) & { effect?: never } | 
 /**  Text clips laid along a path (0.3): distance along the path, in pixels. */
-"text_path_offset";
+"text_path_offset" | 
+/**
+ *  A parameter of an effect of the clip (0.5): `{effect: {effect: "fx1", param: "radius"}}`.
+ *  Numbers, bounded by the effect (see `AddEffect`).
+ */
+({ effect: {
+	effect: EffectId,
+	param: string,
+} }) & { text_animator?: never };
 
 /**  Value for a property: a number or a 2D vector, depending on the `PropPath`. */
 export type PropValue = number | null | Vec2;
@@ -3652,6 +4125,45 @@ export type PropValue = number | null | Vec2;
 export type ProxyPolicy = 
 /**  Pour toute source au-dessus de 1080p ou en HEVC 10 bits (défaut). */
 "auto" | "always" | "never";
+
+/**
+ *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
+ *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
+ *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
+ *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
+ *  amount: null, frames: null, release: null}`.
+ */
+export type PunchIn = PunchIn_Serialize | PunchIn_Deserialize;
+
+/**
+ *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
+ *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
+ *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
+ *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
+ *  amount: null, frames: null, release: null}`.
+ */
+export type PunchIn_Deserialize = {
+	clip: ClipId,
+	at: Flicks,
+	amount?: number | null,
+	frames?: number | null,
+	release?: number | null,
+};
+
+/**
+ *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
+ *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
+ *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
+ *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
+ *  amount: null, frames: null, release: null}`.
+ */
+export type PunchIn_Serialize = {
+	clip: ClipId,
+	at: Flicks,
+	amount: number | null,
+	frames: number | null,
+	release: number | null,
+};
 
 export type QuickAccess = QuickAccess_Serialize | QuickAccess_Deserialize;
 
@@ -3754,6 +4266,12 @@ export type RelinkMedia = {
 	path: string,
 	/**  Size + hash of the first and last megabytes of the new file (computed by the caller). */
 	fingerprint: string,
+};
+
+/**  Remove an effect from clips. */
+export type RemoveEffect = {
+	clips: ClipId[],
+	effect: EffectId,
 };
 
 /**
@@ -3868,6 +4386,16 @@ export type RevealEffect =
 "slide";
 
 export type RevealUnit = "word" | "letter";
+
+/**
+ *  Play media clips (and their linked clips) backwards, or forwards again. Position,
+ *  duration, speed and media used do not change; the sound plays backwards too.
+ *  Example: `{clips: ["c1"], reversed: true}`.
+ */
+export type ReverseClip = {
+	clips: ClipId[],
+	reversed: boolean,
+};
 
 /**
  *  Reverse keyframes in time: on each property, the selected keyframes are mirrored between
@@ -4107,6 +4635,47 @@ export type SetCrop_Serialize = {
 };
 
 /**
+ *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
+ *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
+ *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
+ *  options: {}, enabled: null, seed: null}`.
+ */
+export type SetEffect = SetEffect_Serialize | SetEffect_Deserialize;
+
+/**
+ *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
+ *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
+ *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
+ *  options: {}, enabled: null, seed: null}`.
+ */
+export type SetEffect_Deserialize = {
+	clips: ClipId[],
+	effect: EffectId,
+	params?: { [key in string]: number | null },
+	options?: { [key in string]: string },
+	enabled?: boolean | null,
+	seed?: number | null,
+};
+
+/**
+ *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
+ *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
+ *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
+ *  options: {}, enabled: null, seed: null}`.
+ */
+export type SetEffect_Serialize = {
+	clips: ClipId[],
+	effect: EffectId,
+	params: { [key in string]: number | null },
+	options: { [key in string]: string },
+	enabled: boolean | null,
+	seed: number | null,
+};
+
+/**
  *  Add or replace a keyframe. The property becomes animated if it was constant.
  *  Example, slow zoom over a 4 s clip: keyframes scale=1.0 at 0 and scale=1.1 at 2822400000.
  */
@@ -4209,6 +4778,44 @@ export type SetMediaRange_Serialize = {
 };
 
 /**
+ *  Make clips follow a parent (0.5), usually a null: their position, scale and rotation become
+ *  relative to the parent's position, scale and rotation (its stretch and anchor are not
+ *  passed on). Each clip keeps its picture at `at` (sequence time, default: the clip start):
+ *  its keyframes are converted, then it follows the parent's motion. Clips and parent are on
+ *  video tracks of the active sequence, any track; loops are refused (at most 16 levels).
+ *  Example: `{clips: ["title"], parent: "null1", at: null}`.
+ */
+export type SetParent = SetParent_Serialize | SetParent_Deserialize;
+
+/**
+ *  Make clips follow a parent (0.5), usually a null: their position, scale and rotation become
+ *  relative to the parent's position, scale and rotation (its stretch and anchor are not
+ *  passed on). Each clip keeps its picture at `at` (sequence time, default: the clip start):
+ *  its keyframes are converted, then it follows the parent's motion. Clips and parent are on
+ *  video tracks of the active sequence, any track; loops are refused (at most 16 levels).
+ *  Example: `{clips: ["title"], parent: "null1", at: null}`.
+ */
+export type SetParent_Deserialize = {
+	clips: ClipId[],
+	parent: ClipId,
+	at?: Flicks | null,
+};
+
+/**
+ *  Make clips follow a parent (0.5), usually a null: their position, scale and rotation become
+ *  relative to the parent's position, scale and rotation (its stretch and anchor are not
+ *  passed on). Each clip keeps its picture at `at` (sequence time, default: the clip start):
+ *  its keyframes are converted, then it follows the parent's motion. Clips and parent are on
+ *  video tracks of the active sequence, any track; loops are refused (at most 16 levels).
+ *  Example: `{clips: ["title"], parent: "null1", at: null}`.
+ */
+export type SetParent_Serialize = {
+	clips: ClipId[],
+	parent: ClipId,
+	at: Flicks | null,
+};
+
+/**
  *  Change the active sequence settings at any time, in ONE undo step. Omitted fields are left
  *  unchanged. Setting any value turns off the automatic settings from the first clip.
  * 
@@ -4280,6 +4887,66 @@ export type SetSequenceSettings_Serialize = {
 	conform: ConformStrategy | null,
 	/**  Tiny 3 ms fades at every audio clip edge so that cuts never click (on by default). */
 	micro_fades: boolean | null,
+};
+
+/**
+ *  Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own
+ *  `keyframes` (times relative to the clip start, in flicks; speed from 0.1 to 10; same easings
+ *  as other keyframes; 2 to 64 keyframes). The clip keeps the same media, so its duration
+ *  becomes the time it takes to read it along the curve (to the nearest frame). `sound`:
+ *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
+ *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
+ *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
+ *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
+ *  ripple: true}`.
+ */
+export type SetSpeedCurve = SetSpeedCurve_Serialize | SetSpeedCurve_Deserialize;
+
+/**
+ *  Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own
+ *  `keyframes` (times relative to the clip start, in flicks; speed from 0.1 to 10; same easings
+ *  as other keyframes; 2 to 64 keyframes). The clip keeps the same media, so its duration
+ *  becomes the time it takes to read it along the curve (to the nearest frame). `sound`:
+ *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
+ *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
+ *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
+ *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
+ *  ripple: true}`.
+ */
+export type SetSpeedCurve_Deserialize = {
+	clips: ClipId[],
+	preset?: SpeedPreset | null,
+	keyframes?: (Keyframe<number | null>)[] | null,
+	sound?: SpeedSound | null,
+	ripple: boolean,
+};
+
+/**
+ *  Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own
+ *  `keyframes` (times relative to the clip start, in flicks; speed from 0.1 to 10; same easings
+ *  as other keyframes; 2 to 64 keyframes). The clip keeps the same media, so its duration
+ *  becomes the time it takes to read it along the curve (to the nearest frame). `sound`:
+ *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
+ *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
+ *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
+ *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
+ *  ripple: true}`.
+ */
+export type SetSpeedCurve_Serialize = {
+	clips: ClipId[],
+	preset: SpeedPreset | null,
+	keyframes: (Keyframe<number | null>)[] | null,
+	sound: SpeedSound | null,
+	ripple: boolean,
+};
+
+/**
+ *  What the sound of media clips (and their linked clips) does while their speed is not
+ *  100 %: `follow` (keeps its pitch) or `mute`. Example: `{clips: ["c1"], sound: "mute"}`.
+ */
+export type SetSpeedSound = {
+	clips: ClipId[],
+	sound: SpeedSound,
 };
 
 /**
@@ -4607,7 +5274,38 @@ export type Speed =
  *  Constant speed: 1.0 = normal, 2.0 = twice as fast, 0.5 = slow motion (0.1 to 10).
  *  The sound keeps its pitch.
  */
-{ type: "constant"; rate: number | null };
+{ type: "constant"; rate: number | null } | 
+/**
+ *  Speed curve (speed ramp): the speed is animated by keyframes like any property (times
+ *  relative to the clip start, values from 0.1 to 10, same easings). 2 to 64 keyframes,
+ *  sorted by time. Before the first keyframe the speed is the first value, after the last
+ *  one the last value. The clip duration is the time it takes to read its media along the
+ *  curve. Frames are repeated in slow parts.
+ */
+{ type: "curve"; keyframes: (Keyframe<number | null>)[] } | 
+/**  Freeze frame: the frame at `source_in` for the whole clip, without sound. */
+{ type: "freeze" };
+
+/**  Speed curve presets, shapes over the clip from its start to its end. */
+export type SpeedPreset = 
+/**  Slow, then faster and faster (40 % to 250 %). Sound cut. */
+"ramp_up" | 
+/**  Fast, then slower and slower (250 % to 40 %). Sound cut. */
+"ramp_down" | 
+/**  Fast, very slow in the middle, fast again (300 %, 30 %, 300 %). Sound cut. */
+"impact" | 
+/**  Normal, slow motion in the middle (30 %), normal again. Sound follows. */
+"slow_middle";
+
+/**  What the sound of a clip does while its speed is not normal (ramp, slow motion). */
+export type SpeedSound = 
+/**  The sound follows the speed and keeps its pitch. */
+"follow" | 
+/**
+ *  The sound is cut wherever the speed is not 100 % (speed-ramp edits: the music is on
+ *  another track).
+ */
+"mute";
 
 /**
  *  Cut a clip (and its linked clips) in two at timeline time `at`. The left part keeps
@@ -4989,6 +5687,33 @@ export type Theme_Serialize = {
 	light: { [key in string]: string },
 	/**  Idem pour le thème sombre. */
 	dark: { [key in string]: string },
+};
+
+/**
+ *  Une vignette : les commandes qui posent son effet (sur une copie du projet) et les instants de
+ *  la séquence à rendre, dans l'ordre de la bande. Les images vidéo sont celles du plus petit
+ *  instant : dans une boucle, seuls placement, effets et keyframes avancent.
+ */
+export type ThumbVariant = ThumbVariant_Serialize | ThumbVariant_Deserialize;
+
+/**
+ *  Une vignette : les commandes qui posent son effet (sur une copie du projet) et les instants de
+ *  la séquence à rendre, dans l'ordre de la bande. Les images vidéo sont celles du plus petit
+ *  instant : dans une boucle, seuls placement, effets et keyframes avancent.
+ */
+export type ThumbVariant_Deserialize = {
+	commands: Command_Deserialize[],
+	times: Flicks[],
+};
+
+/**
+ *  Une vignette : les commandes qui posent son effet (sur une copie du projet) et les instants de
+ *  la séquence à rendre, dans l'ordre de la bande. Les images vidéo sont celles du plus petit
+ *  instant : dans une boucle, seuls placement, effets et keyframes avancent.
+ */
+export type ThumbVariant_Serialize = {
+	commands: Command_Serialize[],
+	times: Flicks[],
 };
 
 /**  Petite image RGBA, encodée en base64 pour passer par l'IPC JSON. */
@@ -5556,6 +6281,26 @@ export type Waveform = {
 	sample_rate: number,
 	bucket_frames: number,
 	peaks: number[],
+};
+
+/**  Mesures du transport, lues par les stats de lecture et le bench. */
+export type WebviewStats = {
+	/**  Images composées et publiées pour la webview. */
+	published: number,
+	/**  Images livrées à la webview. */
+	delivered: number,
+	/**  Images remplacées avant d'être prises (la webview était en retard) : sautées. */
+	skipped: number,
+	/**  De la publication à l'image dessinée dans le canvas (ms), mesuré par la webview. */
+	latency_ms_avg: number | null,
+	latency_ms_max: number | null,
+	/**  Temps passé par la webview à recevoir puis dessiner une image (ms). */
+	draw_ms_avg: number | null,
+	/**  Images comptées dans ces moyennes. */
+	reported: number,
+	/**  Taille de la dernière image publiée (pixels). */
+	width: number,
+	height: number,
 };
 
 export type Word = {

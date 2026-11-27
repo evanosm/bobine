@@ -302,6 +302,18 @@ select,
   }
 }
 
+/* Actions de la sélection dans la barre sous la timeline : apparition douce, rien d'autre ne bouge. */
+.bar-in {
+  animation: bar-in var(--dur-base) var(--ease-out);
+}
+
+@keyframes bar-in {
+  from {
+    opacity: 0;
+    transform: translateX(-4px);
+  }
+}
+
 /* Menus, popovers, infobulles (V0) : `--dur-base`, ease-out, opacité et léger déplacement. */
 .float-in {
   animation: float-in var(--dur-base) var(--ease-out);
@@ -685,6 +697,41 @@ select,
   60%,
   100% {
     clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Vignettes du panneau Effets (0.5) : l'image du montage rendue par le moteur avec l'effet
+ * (`project/effectThumbs.ts`). Fond neutre tant qu'il n'y a pas d'image. Une nouvelle image
+ * apparaît en fondu au-dessus de l'ancienne. Une boucle de mouvement est une bande de N images
+ * (largeur N × 100 %) qui défile par paliers ; lecture et mouvement réduit coupent l'animation,
+ * la bande montre alors sa première image, la plus parlante. */
+.effect-thumb {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-neutral-900);
+}
+.effect-thumb-img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  opacity: 0;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.effect-thumb-img[data-loaded="true"] {
+  opacity: 1;
+}
+.effect-thumb-loop {
+  animation-name: effect-loop;
+  animation-iteration-count: infinite;
+}
+@keyframes effect-loop {
+  to {
+    transform: translateX(-100%);
   }
 }
 

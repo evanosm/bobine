@@ -10,6 +10,7 @@ import {
   checkFrames,
   checkNativeCall,
   checkNotify,
+  checkNullCreate,
   checkPermission,
   checkPost,
   checkThumbnail,
@@ -200,8 +201,15 @@ describe("protocole des plugins", () => {
       height: 2160,
       fps,
       name: "Plan 4K",
+      frames: null,
     });
+    expect(checkEncodeBegin({ width: 64, height: 64, fps, name: "x", frames: 300 }).frames).toBe(
+      300,
+    );
     const bad = [
+      { width: 64, height: 64, fps, name: "x", frames: 0 },
+      { width: 64, height: 64, fps, name: "x", frames: 2.5 },
+      { width: 64, height: 64, fps, name: "x", frames: "300" },
       { width: 3841, height: 2160, fps, name: "x" },
       { width: 8194, height: 2160, fps, name: "x" },
       { width: 8192, height: 8192, fps, name: "x" },
@@ -224,5 +232,36 @@ describe("protocole des plugins", () => {
     expect([timeout.code, timeout.message]).toEqual(["timeout", "no answer after 60 s"]);
     expect(asCallError({ code: "Bad Code", message: "x" }).code).toBe("failed");
     expect(asCallError(new Error("boom")).code).toBe("failed");
+  });
+
+  it("crée un nul animé avec ses enfants sous la permission d'écrire le projet", () => {
+    expect(checkPermission("project.null.create", [{ type: "project_write" }])).toBe(
+      "project.null.create",
+    );
+    expect(() => checkPermission("project.null.create", [{ type: "project_read" }])).toThrow(
+      CallError,
+    );
+    expect(
+      checkNullCreate({ label: " Suivi ", at: 0, keys: [], children: ["t1"], parentAt: 30 }),
+    ).toEqual({
+      label: "Suivi",
+      at: 0,
+      duration: null,
+      keys: [],
+      children: ["t1"],
+      parentAt: 30,
+    });
+    for (const bad of [
+      null,
+      { at: 0 },
+      { label: "x" },
+      { label: "x", at: -1 },
+      { label: "x", at: 0.5 },
+      { label: "x", at: 0, duration: 0 },
+      { label: "x", at: 0, children: [3] },
+      { label: "x", at: 0, keys: "k" },
+    ]) {
+      expect(() => checkNullCreate(bad)).toThrow(CallError);
+    }
   });
 });

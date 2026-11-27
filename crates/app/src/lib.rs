@@ -7,8 +7,9 @@ mod bench;
 mod browser;
 mod commands;
 mod crash;
-mod default_plugins;
+mod disk_space;
 mod display;
+mod effect_thumbs;
 pub mod encoder_probe;
 mod export;
 mod export_queue;
@@ -22,6 +23,7 @@ mod graphics_layers;
 mod import;
 mod library;
 mod logging;
+mod look;
 mod marketplace;
 mod mcp_server;
 mod media_tasks;
@@ -44,6 +46,7 @@ mod timeline;
 mod ui_config;
 mod updates;
 mod video_pool;
+mod viewer_webview;
 mod viewer_window;
 mod voice;
 
@@ -104,6 +107,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             project::get_project_status,
             project::go_to_history,
             project::get_clip_values,
+            project::get_effect_catalog,
+            effect_thumbs::render_effect_thumbs,
             project::save_project,
             project::open_project,
             project::new_project,
@@ -165,6 +170,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             agent::attach_agent,
             viewer_window::detach_viewer,
             viewer_window::attach_viewer,
+            viewer_webview::viewer_uses_webview,
             voice::start_listening,
             voice::stop_listening,
             voice::cancel_listening,
@@ -286,6 +292,14 @@ pub fn run() {
                 });
             },
         )
+        // Images du viewer dessinées par la webview (0.5-G, Linux) : la requête attend la
+        // prochaine image, la réponse part du thread de rendu (jamais bloquant ici).
+        .register_asynchronous_uri_scheme_protocol(
+            viewer_webview::SCHEME,
+            |ctx, request, responder| {
+                viewer_webview::handle(ctx.app_handle(), request.uri(), responder);
+            },
+        )
         .manage(ProjectState::new_empty())
         .manage(project::ProjectFile::default())
         .manage(recovery::Autosave::default())
@@ -367,8 +381,6 @@ pub fn run() {
             updates::start_background(app.handle().clone());
             // Mesure : seulement si l'utilisateur l'a acceptée (V8).
             telemetry::start_background(app.handle().clone());
-            // Plugins maison (Trackine, Scaline) : installés une fois depuis la marketplace.
-            default_plugins::start_background(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

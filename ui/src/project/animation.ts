@@ -1,6 +1,6 @@
 import type { Animatable, Clip, Keyframe, PropPath, Vec2 } from "../bindings";
 import { ease } from "./easings";
-import { isTextAnimatorProp, propKey, textAnimatorProp } from "./props";
+import { effectProp, isEffectProp, isTextAnimatorProp, propKey, textAnimatorProp } from "./props";
 
 /**
  * Lecture des animations d'un clip (V5), sans état ni IPC : utilisé par la géométrie et le
@@ -27,6 +27,10 @@ export function animOf(
 ): Animatable<number | null> | Animatable<Vec2> | null {
   if (isTextAnimatorProp(prop)) {
     return animatorAnim(clip, prop.text_animator.animator, prop.text_animator.param);
+  }
+  if (isEffectProp(prop)) {
+    const effect = (clip.props.effects ?? []).find((e) => e.id === prop.effect.effect);
+    return effect?.params[prop.effect.param] ?? null;
   }
   switch (prop) {
     case "volume_db":
@@ -147,5 +151,9 @@ export function allProps(clip: Clip): PropPath[] {
     ].map((param) => textAnimatorProp(a.id, param)),
   );
   const path: PropPath[] = text?.path ? ["text_path_offset"] : [];
-  return [...ANIMATABLE, ...animators, ...path];
+  // Paramètres des effets (0.5) présents dans la pile.
+  const effects = (clip.props.effects ?? []).flatMap((e) =>
+    Object.keys(e.params).map((param) => effectProp(e.id, param)),
+  );
+  return [...ANIMATABLE, ...animators, ...path, ...effects];
 }

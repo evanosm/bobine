@@ -127,7 +127,7 @@ export function TimelineToolbar({ fps }: { fps: Rational }) {
         />
       </div>
       {/* Conteneur de requête : la barre passe en icônes seules quand la place manque. */}
-      <div className="@container flex min-w-0 flex-1 justify-center px-2">
+      <div className="@container flex min-w-0 flex-1 justify-start px-2">
         <ContextBar />
       </div>
       <IconButton

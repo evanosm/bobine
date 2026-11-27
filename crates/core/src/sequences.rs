@@ -176,13 +176,14 @@ fn conform_frame_rate(seq: &mut Sequence, media: &Vector<MediaAsset>) {
                 .find(|m| Some(&m.id) == clip.media())
                 .and_then(|m| m.info.as_ref())
                 && info.kind != MediaKind::Image
-                && clip.source_in + clip.source_span() > info.duration
+                && (clip.material_range().0 < Flicks::ZERO
+                    || clip.material_range().1 > info.duration)
             {
                 // Arrondi vers le bas : jamais au-delà de la fin du média.
                 let room = clip
                     .props
                     .speed
-                    .local_for_offset(info.duration - clip.source_in);
+                    .local_for_offset_floor(clip.room_ahead(info.duration));
                 clip.duration = Flicks::from_frame(room.to_frame_floor(fps), fps).max(one_frame);
             }
             crate::fades::clamp_fades(clip);
@@ -312,6 +313,9 @@ pub(crate) fn duplicate_sequence(
         for clip in track.clips.iter_mut() {
             clip.id = crate::ids::ClipId::new(prefix.derive(&clip.id).0);
             clip.link = clip.link.as_ref().map(|l| LinkId::new(prefix.derive(l).0));
+            // Parenté (0.5) : le parent est dans la copie, sous son id dérivé.
+            clip.props.parent =
+                (clip.props.parent.as_ref()).map(|p| crate::ids::ClipId::new(prefix.derive(p).0));
         }
         // Transitions (V4) : leur id et les clips qu'elles relient suivent la copie.
         for transition in track.transitions.iter_mut() {
@@ -338,6 +342,25 @@ pub(crate) fn set_active_sequence(
 ) -> Result<(), CommandError> {
     sequence_index(project, &c.sequence)?;
     project.active_sequence = c.sequence.clone();
+    Ok(())
+}
+
+pub(crate) fn delete_sequence(
+    project: &mut Project,
+    c: &DeleteSequence,
+) -> Result<(), CommandError> {
+    let index = sequence_index(project, &c.sequence)?;
+    if project.sequences.len() <= 1 {
+        return Err(CommandError::LastSequence {
+            sequence: c.sequence.clone(),
+        });
+    }
+    project.sequences.remove(index);
+    if project.active_sequence == c.sequence {
+        // L'onglet de droite prend sa place, sinon celui de gauche (c'était le dernier).
+        let next = index.min(project.sequences.len() - 1);
+        project.active_sequence = project.sequences[next].id.clone();
+    }
     Ok(())
 }
 

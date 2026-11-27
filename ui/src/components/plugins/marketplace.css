@@ -1,0 +1,36 @@
+/*
+ * Marketplace (onglets Parcourir et Installées) : vignette d'extension sobre, aux couleurs des panneaux de
+ * montage (pas de DA pellicule ici, décision de l'utilisateur du 2026-11-27), et arrivée des cartes en fondu.
+ */
+@layer components {
+  .ext-tile {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: var(--color-surface-raised);
+    box-shadow: inset 0 0 0 1px var(--color-border);
+    color: var(--color-fg);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .ext-tile > img {
+    width: 62%;
+    height: 62%;
+    object-fit: contain;
+  }
+
+  /* Cartes qui arrivent (premier chargement, fiche) : fondu et léger glissement, cascade courte
+   * posée en `animation-delay`. Coupé en mouvement réduit (tokens.css). */
+  .ext-enter {
+    animation: ext-enter var(--dur-base) var(--ease-out) both;
+  }
+}
+
+@keyframes ext-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}

@@ -58,6 +58,7 @@ import { askNewProject, openProjectDialog, saveProject, showHome } from "../proj
 import { importFolderWithDialog, importWithDialog } from "../project/importFiles";
 import * as keyframes from "../project/keyframes";
 import { nudgeLayers } from "../project/nudgeLayer";
+import { addNullCommands, frameAt } from "../project/parenting";
 import { sequenceEnd } from "../project/placement";
 import { playheadStore, seekTo, togglePlayback } from "../project/playhead";
 import { loopStore, playRange, toggleLoop } from "../project/rangePlay";
@@ -91,6 +92,14 @@ function sequence() {
 
 function hasClips(): boolean {
   return selectionStore.get().clips.length > 0;
+}
+
+/** Objet nul (0.5) à la tête de lecture, puis sélectionné : ses poignées apparaissent au viewer. */
+async function addNullAtPlayhead(): Promise<void> {
+  const project = projectStore.get().project;
+  if (!project) return;
+  const made = addNullCommands(project, frameAt(project, playheadStore.get().seconds));
+  if (made && (await run("history.addNull", made.commands))) selectClips([made.clip]);
 }
 
 /** Ce que montre le viewer (séquence, ou média du moniteur source) a une durée. */
@@ -866,6 +875,13 @@ export function useAppActions(): void {
       labelKey: "actions.text.addLowerThird",
       group: "edit",
       run: () => addText("lowerThird"),
+      enabled: () => sequence() !== null,
+    },
+    {
+      id: "motion.addNull",
+      labelKey: "actions.motion.addNull",
+      group: "edit",
+      run: () => void addNullAtPlayhead(),
       enabled: () => sequence() !== null,
     },
     {

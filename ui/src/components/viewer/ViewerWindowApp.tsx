@@ -5,6 +5,8 @@ import { hideSplash } from "../home/splash";
 import { Button } from "../ui/Button";
 import { AttachIcon } from "../ui/icons";
 import { attachViewer, keyStaysInViewerWindow, relayedKey, sendKeyToMain } from "./viewerWindow";
+import { WebviewCanvas } from "./WebviewCanvas";
+import { useViewerOnWebview } from "./webviewFrames";
 
 /** Délai sans mouvement avant de cacher « Rattacher » et le pointeur (rien sur l'image). */
 const IDLE_MS = 2000;
@@ -19,6 +21,8 @@ export function ViewerWindowApp() {
   const [active, setActive] = useState(true);
   const fullscreen = useRef(false);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const onWebview = useViewerOnWebview();
 
   useEffect(() => {
     hideSplash();
@@ -78,9 +82,12 @@ export function ViewerWindowApp() {
 
   return (
     <main
+      ref={mainRef}
       aria-label={t("viewer.detached.fullscreen")}
-      className={`relative h-dvh w-screen select-none ${active ? "" : "cursor-none"}`}
+      className={`relative h-dvh w-screen select-none ${active ? "" : "cursor-none"} ${onWebview ? "bg-black" : ""}`}
     >
+      {/* Image dessinée par la webview (0.5-G, Linux) : le moteur n'a pas de surface ici. */}
+      {onWebview && <WebviewCanvas container={mainRef} />}
       {/* macOS : barre de titre transparente au-dessus de l'image, la fenêtre se déplace par ici. */}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-8" />
       <div

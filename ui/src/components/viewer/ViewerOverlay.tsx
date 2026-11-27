@@ -14,6 +14,7 @@ import { createStore, useStore } from "../../lib/store";
 import { run } from "../../project/dispatch";
 import { useGraphicSizes } from "../../project/graphicSizes";
 import { motionAt } from "../../project/motion";
+import { applyFrame, type ParentFrame, turnBack } from "../../project/parenting";
 import { usePausedPlayhead } from "../../project/playhead";
 import { type SafeZone, safeZoneMargins } from "../../project/textPresets";
 import { useProject, useSequence } from "../../project/useProject";
@@ -104,6 +105,8 @@ type Gesture = {
   lastAngle: number;
   /** Rotation ajoutée depuis le début du geste (degrés). */
   turned: number;
+  /** Repère des parents (0.5) : un déplacement à l'écran y est ramené. */
+  parent: ParentFrame;
 };
 
 /**
@@ -120,6 +123,7 @@ type AnchorGesture = {
   position: Point;
   anchor: Point;
   next: { position: Point; anchor: Point };
+  parent: ParentFrame;
 };
 
 export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null> }) {
@@ -203,6 +207,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     sizes,
     view,
     dpr,
+    new Set(selection.clips),
   );
   const selected = layers.find((l) => selection.clips.includes(l.clip.id)) ?? null;
   const localTime = (clip: Clip) => {
@@ -263,6 +268,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       dragging: false,
       turned: 0,
       lastAngle: (Math.atan2(e.clientY - full.cy, e.clientX - full.cx) * 180) / Math.PI,
+      parent: layer.parent,
     };
   };
 
@@ -288,7 +294,8 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       } else {
         setGuides(NO_GUIDES);
       }
-      const d = { x: dx / toScreen, y: dy / toScreen };
+      // Enfant d'un parent (0.5) : le déplacement à l'écran passe dans le repère du parent.
+      const d = turnBack(g.parent, { x: dx / toScreen, y: dy / toScreen });
       next.position = {
         x: Math.round(g.position.x + d.x),
         y: Math.round(g.position.y + d.y),
@@ -309,6 +316,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
         toScreen,
         localRotation: g.rotation,
         scaleXy: g.scaleXy,
+        parent: g.parent,
       });
       next.scale = scaled.scale;
       next.position = scaled.position;
@@ -371,6 +379,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       rotation: m.rotation,
       ...start,
       next: start,
+      parent: layer.parent,
     };
   };
 
@@ -379,7 +388,10 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     if (!g) return;
     const next = moveAnchor({
       ...g,
-      delta: { x: (e.clientX - g.startX) / toScreen, y: (e.clientY - g.startY) / toScreen },
+      delta: turnBack(g.parent, {
+        x: (e.clientX - g.startX) / toScreen,
+        y: (e.clientY - g.startY) / toScreen,
+      }),
     });
     g.next = next;
     setAnchorLive(next);
@@ -519,10 +531,13 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
 
   // --- Point d'ancrage : croix déplaçable ------------------------------------------------
   const anchorLayer = selected && !editing && !cropMode ? selected : null;
-  /** L'ancre dans le repère de la séquence : `position + fit·ancre`. */
+  /** L'ancre dans le repère de la séquence : `position + fit·ancre`, passée par les parents (0.5). */
   const anchorWorld = (layer: Layer): Point => {
     const m = motionAt(layer.clip, secondsToFlicks(seconds) - layer.clip.timeline_start);
-    return { x: m.position.x + layer.fit * m.anchor.x, y: m.position.y + layer.fit * m.anchor.y };
+    return applyFrame(layer.parent, {
+      x: m.position.x + layer.fit * m.anchor.x,
+      y: m.position.y + layer.fit * m.anchor.y,
+    });
   };
 
   return (

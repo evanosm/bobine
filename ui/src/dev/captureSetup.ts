@@ -104,6 +104,15 @@ async function captureOpen(open: string): Promise<void> {
   }
   // `markers` : un marqueur sur le clip vidéo, un sur le son (sélectionné), un sur la règle.
   if (open === "markers") await captureMarkers();
+  // `fx` (0.5) : couleur, vignette, filtre et courbe de vitesse « Impact » sur le premier clip vidéo, puis un
+  // objet nul qui en devient le parent ; le clip reste sélectionné (section Effets et Vitesse de l'Inspector).
+  if (open === "fx") await captureEffects();
+  // `fx:speed` : fait défiler l'Inspector jusqu'à l'éditeur de la courbe de vitesse.
+  if (open === "fx:speed") {
+    await nextFrames(30);
+    const label = (await import("../i18n")).default.t("speed.curve");
+    document.querySelector(`svg[aria-label="${label}"]`)?.scrollIntoView({ block: "center" });
+  }
   // `select` : (re)sélectionne le premier clip après les autres directives (panneau de plugin qui suit
   // la sélection).
   if (open === "select") {
@@ -130,6 +139,43 @@ async function captureOpen(open: string): Promise<void> {
   // `viewer:back` : puis rattache au bout de 3 s, en pleine lecture.
   if (open === "viewer:play" || open === "viewer:back") runAction("playback.toggle");
   if (open === "viewer:back") setTimeout(attachViewer, 3000);
+}
+
+async function captureEffects(): Promise<void> {
+  const { run } = await import("../project/dispatch");
+  const { tileCommands } = await import("../project/effects");
+  const { newId } = await import("../lib/store");
+  await nextFrames(30);
+  const sequence = activeSequence(projectStore.get().project);
+  const track = sequence?.tracks.find((t) => t.clips.some((c) => c.source.type === "media"));
+  const clip = track?.clips.find((c) => c.source.type === "media");
+  if (!sequence || !track || !clip) return;
+  const tiles = [
+    { id: "color", kind: "color", preset: null },
+    { id: "vignette", kind: "vignette", preset: null },
+    { id: "filter", kind: "filter", preset: "cinema" },
+  ] as const;
+  for (const tile of tiles) {
+    await run("effects.history.add", tileCommands(tile, [clip], sequence, 0));
+  }
+  await run("effects.history.add", [
+    { type: "SetSpeedCurve", clips: [clip.id], preset: "impact", ripple: true },
+  ]);
+  // Un nul sur une piste vidéo libre au-dessus, parent du clip.
+  const nullId = newId();
+  const nullTrack = newId();
+  await run("effects.history.add", [
+    { type: "AddTrack", id: nullTrack, kind: "video", index: null },
+    {
+      type: "AddNull",
+      id: nullId,
+      track: nullTrack,
+      at: clip.timeline_start,
+      duration: clip.duration,
+    },
+    { type: "SetParent", clips: [clip.id], parent: nullId },
+  ]);
+  selectClips([clip.id]);
 }
 
 async function captureMarkers(): Promise<void> {

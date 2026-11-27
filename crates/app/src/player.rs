@@ -17,6 +17,7 @@ use crate::mixer::{MixMessage, Mixer};
 use crate::playback_quality::{self, AdaptiveScale, PlaybackQuality};
 use crate::timeline::Timeline;
 use crate::video_pool::{ClipFrame, VideoPool};
+use crate::viewer_webview::{Frames, WebviewStats};
 use editor_audio::{AudioClock, AudioOutput};
 use editor_core::Flicks;
 use editor_core::playback::video_layers_at;
@@ -96,6 +97,9 @@ pub struct PlaybackStats {
     pub audio_latency_ms: f64,
     /// Blocs audio joués en silence faute d'échantillons prêts (craquements possibles).
     pub audio_underruns: u32,
+    /// Viewer dans la webview (0.5-G, Linux ou `BOBINE_VIEWER_WEBVIEW=1`) : mesures du transport.
+    /// `None` = surface wgpu. Sur ce chemin, `acquire_ms_avg` est l'attente de la relecture.
+    pub webview: Option<WebviewStats>,
 }
 
 enum Message {
@@ -120,6 +124,10 @@ enum Message {
     Attach(Sender<()>),
     /// Nouvelle taille de la fenêtre du viewer détaché (pixels physiques).
     ResizeDetached(u32, u32),
+    /// Chemin webview : l'image va à la fenêtre du viewer détaché (taille en pixels physiques).
+    DetachToWebview(u32, u32, Sender<Result<(), String>>),
+    /// Recomposer l'image courante (une webview neuve attend sa première image).
+    Redraw,
     Shutdown,
 }
 
@@ -129,14 +137,24 @@ pub struct Player {
     stats: Arc<Mutex<PlaybackStats>>,
     /// Crée la surface de la fenêtre du viewer détaché sur le même GPU (thread principal).
     surfaces: SurfaceMaker,
+    /// Chemin webview (0.5-G) : la boîte de la dernière image, lue par le protocole
+    /// `bobine-viewer`. `None` = surface wgpu.
+    webview: Option<Arc<Frames>>,
 }
 
 impl Player {
-    /// Crée la surface GPU sur `window` puis démarre le thread de rendu (et le mixeur).
+    /// Crée la surface GPU sur `window` (ou, chemin webview, un viewer sans surface) puis démarre
+    /// le thread de rendu (et le mixeur).
     pub fn spawn(window: tauri::WebviewWindow) -> anyhow::Result<Player> {
         let size = window.inner_size()?;
         let display_hz = crate::display::max_refresh_hz();
-        let viewer = Viewer::new(window, size.width, size.height)?;
+        let (viewer, webview) = if crate::viewer_webview::enabled() {
+            tracing::info!("viewer dessiné par la webview (sans surface wgpu)");
+            let viewer = Viewer::for_webview(size.width, size.height)?;
+            (viewer, Some(Frames::new()))
+        } else {
+            (Viewer::new(window, size.width, size.height)?, None)
+        };
         let surfaces = viewer.surface_maker();
         let stats = Arc::new(Mutex::new(PlaybackStats {
             gpu: viewer.adapter_info().to_owned(),
@@ -160,16 +178,39 @@ impl Player {
         };
         let (tx, rx) = mpsc::channel();
         let thread_stats = Arc::clone(&stats);
+        let thread_webview = webview.clone();
         thread::Builder::new()
             .name("render".into())
             .spawn(move || {
-                RenderLoop::new(viewer, audio, mixer, rx, thread_stats, display_hz).run()
+                RenderLoop::new(viewer, audio, mixer, rx, thread_stats, display_hz)
+                    .with_webview(thread_webview)
+                    .run()
             })?;
         Ok(Player {
             tx,
             stats,
             surfaces,
+            webview,
         })
+    }
+
+    /// Chemin webview : la boîte de la dernière image (`None` = surface wgpu).
+    pub fn webview_frames(&self) -> Option<Arc<Frames>> {
+        self.webview.clone()
+    }
+
+    /// Recompose l'image courante (sans rien changer d'autre).
+    pub fn redraw(&self) {
+        let _ = self.tx.send(Message::Redraw);
+    }
+
+    /// Chemin webview : l'image part vers la fenêtre du viewer détaché. `reply` reçoit le verdict.
+    pub fn detach_to_webview(&self, width: u32, height: u32, reply: Sender<Result<(), String>>) {
+        if let Err(mpsc::SendError(Message::DetachToWebview(_, _, reply))) =
+            self.tx.send(Message::DetachToWebview(width, height, reply))
+        {
+            let _ = reply.send(Err("player stopped".into()));
+        }
     }
 
     /// Fabrique de la surface d'une autre fenêtre (viewer détaché).
@@ -255,7 +296,9 @@ impl Player {
     }
 
     pub fn stats(&self) -> PlaybackStats {
-        lock(&self.stats).clone()
+        let mut stats = lock(&self.stats).clone();
+        stats.webview = self.webview.as_ref().map(|frames| frames.stats());
+        stats
     }
 }
 
@@ -549,6 +592,12 @@ struct RenderLoop {
     scan: Option<(Flicks, Instant)>,
     /// La dernière image n'a pas été présentée (fenêtre cachée ou occultée) : à redemander.
     unpresented: bool,
+    /// Chemin webview (0.5-G) : chaque image composée y est publiée pour la webview.
+    webview: Option<Arc<Frames>>,
+    /// Images sautées par la webview au dernier compte (qualité Auto).
+    webview_skipped: u32,
+    /// Chemin webview : calques de la dernière image publiée (rien de changé, rien à envoyer).
+    last_draws: Vec<LayerDraw>,
 }
 
 /// Au-delà de cette vitesse avant, la navette saute d'image en image au lieu de tout décoder.
@@ -606,7 +655,15 @@ impl RenderLoop {
             next_render: None,
             scan: None,
             unpresented: false,
+            webview: None,
+            webview_skipped: 0,
+            last_draws: Vec::new(),
         }
+    }
+
+    fn with_webview(mut self, webview: Option<Arc<Frames>>) -> RenderLoop {
+        self.webview = webview;
+        self
     }
 
     fn run(mut self) {
@@ -668,10 +725,14 @@ impl RenderLoop {
                 let _span = tracing::trace_span!("player.advance").entered();
                 self.advance()
             };
-            let render_now = self.clock.is_running() || self.dirty || self.unpresented;
+            let playing = self.clock.is_running();
+            let render_now = if self.webview.is_some() {
+                self.webview_due(&draws, frame_started)
+            } else {
+                playing || self.dirty || self.unpresented
+            };
             if render_now {
                 // Qualité de lecture (0.3) : taille du compositing de CETTE image.
-                let playing = self.clock.is_running();
                 let scale = playback_quality::render_scale(self.quality, playing, &self.adaptive);
                 self.viewer.set_render_scale(scale);
                 let presented = match self.viewer.render(&draws) {
@@ -693,17 +754,53 @@ impl RenderLoop {
                 // Fenêtre cachée ou occultée (fenêtre du viewer pas encore affichée…) : l'image
                 // sera redemandée, sans attendre un message (`UNPRESENTED_RETRY`).
                 self.unpresented = !presented;
+                // Chemin webview : l'image relue part dans la boîte (la précédente, pas encore
+                // prise, est sautée).
+                if let (Some(frames), Some(image)) =
+                    (&self.webview, self.viewer.take_webview_image())
+                {
+                    frames.publish(image);
+                }
                 if presented {
                     self.count_presented_frame();
                     self.measure_frame(frame_started, playing, scale);
                 }
-                self.next_render = playing
-                    .then_some(self.timeline.as_ref())
-                    .flatten()
-                    .and_then(|t| playback_quality::render_period(t.sequence.fps, self.display_hz))
-                    .map(|period| frame_started + period.saturating_sub(PACING_MARGIN));
+                if self.webview.is_some() {
+                    self.last_draws = draws;
+                } else {
+                    self.next_render = playing
+                        .then_some(self.timeline.as_ref())
+                        .flatten()
+                        .and_then(|t| {
+                            playback_quality::render_period(t.sequence.fps, self.display_hz)
+                        })
+                        .map(|period| frame_started + period.saturating_sub(PACING_MARGIN));
+                }
+            }
+            // Chemin webview : pas de VSync pour cadencer la boucle, on regarde deux fois par
+            // période d'écran si l'image a changé (`webview_due`).
+            if self.webview.is_some() {
+                self.next_render = playing.then(|| {
+                    frame_started + playback_quality::webview_poll_period(self.display_hz)
+                });
             }
         }
+    }
+
+    /// Chemin webview : faut-il composer et publier une image ? À l'arrêt, comme la surface (un
+    /// changement). En lecture, seulement si l'image a changé (nouvelle image vidéo ou texte, calque
+    /// déplacé ou animé, réglage du viewer) et au plus une fois par période d'écran : chaque image
+    /// est relue et transmise, on n'envoie pas deux fois la même.
+    fn webview_due(&self, draws: &[LayerDraw], now: Instant) -> bool {
+        let changed = self.dirty || self.unpresented;
+        if !self.clock.is_running() {
+            return changed;
+        }
+        let spaced = self.last_present.is_none_or(|at| {
+            now.saturating_duration_since(at)
+                >= playback_quality::webview_min_interval(self.display_hz)
+        });
+        (changed || draws != self.last_draws.as_slice()) && spaced
     }
 
     /// Renvoie `false` pour arrêter la boucle.
@@ -785,6 +882,11 @@ impl RenderLoop {
                 let _ = reply.send(());
             }
             Message::ResizeDetached(w, h) => self.viewer.resize_detached(w, h),
+            Message::DetachToWebview(width, height, reply) => {
+                let result = self.viewer.detach_to_webview(width, height);
+                let _ = reply.send(result.map_err(|e| e.to_string()));
+            }
+            Message::Redraw => {} // `dirty` est posé ci-dessous
             Message::Shutdown => return false,
         }
         self.dirty = true;
@@ -1142,7 +1244,16 @@ impl RenderLoop {
         let Some(previous) = previous else {
             return;
         };
-        let interval = now - previous;
+        let mut interval = now - previous;
+        // Chemin webview : le rendu ne voit pas la webview. Une image sautée depuis la précédente
+        // = la webview n'a pas suivi, l'image compte comme trop lente (Auto baisse la taille).
+        if let Some(frames) = &self.webview {
+            let skipped = frames.stats().skipped;
+            if skipped > self.webview_skipped {
+                interval = interval.max(budget * 2);
+            }
+            self.webview_skipped = skipped;
+        }
         if playback_quality::is_slow(interval, budget) {
             stats.slow_frames += 1;
         }
@@ -1198,10 +1309,55 @@ pub fn layer_draw(layer: &editor_core::playback::VideoLayer, size: LayerSize) ->
             rotation_deg: layer.rotation,
             anchor: [layer.anchor.x, layer.anchor.y],
             scale_xy: [layer.scale_xy.x, layer.scale_xy.y],
+            // Objet nul et parenté (0.5) : repère des parents, appliqué après le placement.
+            parent: editor_render::ParentPlacement {
+                offset: [layer.parent.offset.x, layer.parent.offset.y],
+                scale: layer.parent.scale,
+                rotation_deg: layer.parent.rotation,
+            },
         },
         opacity: layer.opacity,
         look: layer_look(layer),
         blur: layer.blur,
+        effects: layer.effects.iter().map(effect_draw).collect(),
+    }
+}
+
+/// Un effet d'image évalué par `core` (0.5), tel que le compositing le dessine : la même
+/// conversion au viewer et à l'export.
+fn effect_draw(effect: &editor_core::clip_effects::ImageEffect) -> editor_render::EffectDraw {
+    use editor_core::clip_effects::ImageEffect;
+    use editor_render::{ColorValues, EffectDraw};
+    match *effect {
+        ImageEffect::Blur { radius } => EffectDraw::Blur { radius },
+        ImageEffect::MotionBlur { dx, dy } => EffectDraw::MotionBlur { dx, dy },
+        ImageEffect::Color(g) => EffectDraw::Color(ColorValues {
+            exposure: g.exposure,
+            contrast: g.contrast,
+            highlights: g.highlights,
+            shadows: g.shadows,
+            saturation: g.saturation,
+            vibrance: g.vibrance,
+            temperature: g.temperature,
+            tint: g.tint,
+            fade: g.fade,
+            split_shadows: g.split_shadows,
+            split_highlights: g.split_highlights,
+            split_amount: g.split_amount,
+            mono: g.mono,
+        }),
+        ImageEffect::Vignette {
+            amount,
+            radius,
+            softness,
+            roundness,
+        } => EffectDraw::Vignette {
+            amount,
+            radius,
+            softness,
+            roundness,
+        },
+        ImageEffect::Flash { color, amount } => EffectDraw::Flash { color, amount },
     }
 }
 
@@ -1233,6 +1389,61 @@ mod tests {
         let c2 = layers.iter().find(|l| l.clip.0 == "c2").unwrap();
         let draw = layer_draw(c2, LayerSize::Source(1920, 1080));
         assert_eq!(draw.placement.anchor, [120.0, -80.0]);
+    }
+
+    #[test]
+    fn the_parent_of_a_clip_reaches_the_placement_used_by_the_player_and_the_export() {
+        use editor_core::command::{AddNull, AddTextClip, AddTrack, SetClipProp, SetParent};
+        use editor_core::ids::{ClipId, ProjectId, SequenceId, TrackId};
+        use editor_core::model::{Project, PropPath, PropValue, TrackKind, Vec2};
+        use editor_core::{Command, Editor, Origin, Transaction};
+        let mut editor = Editor::new(Project::new(ProjectId::new("p"), SequenceId::new("s")));
+        let commands = vec![
+            Command::AddTrack(AddTrack {
+                id: TrackId::new("v2"),
+                kind: TrackKind::Video,
+                index: None,
+                name: None,
+            }),
+            Command::AddTextClip(AddTextClip {
+                id: ClipId::new("title"),
+                track: TrackId::new("s.v1"),
+                at: Flicks::ZERO,
+                duration: None,
+                text: "Jour 1".into(),
+                style: None,
+                position: None,
+                mode: None,
+            }),
+            Command::AddNull(AddNull {
+                id: ClipId::new("n"),
+                track: TrackId::new("v2"),
+                at: Flicks::ZERO,
+                duration: None,
+            }),
+            Command::SetParent(SetParent {
+                clips: vec![ClipId::new("title")],
+                parent: ClipId::new("n"),
+                at: None,
+            }),
+            Command::SetClipProp(SetClipProp {
+                clip: ClipId::new("n"),
+                prop: PropPath::Position,
+                value: PropValue::Vec2(Vec2 { x: 300.0, y: -50.0 }),
+            }),
+        ];
+        editor
+            .dispatch(&Transaction {
+                label: "test".into(),
+                origin: Origin::User,
+                commands,
+            })
+            .unwrap();
+        let layers = video_layers_at(editor.project().active().unwrap(), Flicks::from_seconds(1));
+        // Le nul n'est pas dessiné ; le titre porte son repère.
+        assert_eq!(layers.len(), 1);
+        let draw = layer_draw(&layers[0], LayerSize::Pixels([200.0, 100.0]));
+        assert_eq!(draw.placement.parent.offset, [300.0, -50.0]);
     }
 
     #[test]

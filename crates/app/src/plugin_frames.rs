@@ -434,7 +434,12 @@ fn decode_every_frame(
     Ok(stamps)
 }
 
-fn write_failed(error: std::io::Error) -> NativeError {
+/// Écriture en échec : `disk_full` si le disque est plein (le plugin peut le dire clairement).
+pub fn write_failed(error: std::io::Error) -> NativeError {
+    if crate::disk_space::is_full(&error) {
+        tracing::warn!(%error, "images pour un plugin : disque plein");
+        return NativeError::new(codes::DISK_FULL, "not enough disk space");
+    }
     NativeError::new("write_failed", error.to_string())
 }
 

@@ -16,7 +16,7 @@ import { run } from "../../project/dispatch";
 import { newKeyEasing } from "../../project/easings";
 import { clearAnimation } from "../../project/keyframes";
 import { seekTo } from "../../project/playhead";
-import { isTextAnimatorProp } from "../../project/props";
+import { isEffectProp, isTextAnimatorProp } from "../../project/props";
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../../time";
 import { agentRefAttr } from "../ai/pick/picker";
 import { ChevronLeftIcon, ChevronRightIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
@@ -79,6 +79,7 @@ function readValue(values: ClipValues, prop: PropPath, axis?: "x" | "y"): number
     const key = param === "position" ? `position.${axis ?? "x"}` : param;
     return values.text_animators[animator]?.[key] ?? 0;
   }
+  if (isEffectProp(prop)) return values.effects[prop.effect.effect]?.[prop.effect.param] ?? 0;
   if (prop === "text_path_offset") return values.text_path_offset ?? 0;
   switch (prop) {
     case "volume_db":

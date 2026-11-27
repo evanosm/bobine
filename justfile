@@ -8,6 +8,16 @@ bench_file := "bench/media/test-4k30-h264.mp4"
 default:
     @just --list
 
+# Garde target/ sous 5 Go (TARGET_CAP_GB) : caches incrémentaux vidés, puis cargo clean ; lancé par les recettes qui compilent
+[unix]
+target-cap:
+    @bash scripts/target-cap.sh
+
+# Garde target/ sous 5 Go (TARGET_CAP_GB) : caches incrémentaux vidés, puis cargo clean ; lancé par les recettes qui compilent
+[windows]
+target-cap:
+    powershell -ExecutionPolicy Bypass -File scripts/target-cap.ps1
+
 # Prépare le poste : outils, FFmpeg LGPL, dépendances front
 [windows]
 setup:
@@ -19,19 +29,19 @@ setup:
     bash scripts/setup-unix.sh
 
 # Lance l'app en développement (Vite + Tauri, rechargement à chaud du front)
-dev:
+dev: target-cap
     pnpm tauri dev
 
 # L'app de dev avec les services de compte de .env.app (agent par crédits, MCP selon les droits ; `pnpm dev` dans ../genez-suite-web avant)
 [windows]
-dev-release:
+dev-release: target-cap
     if (-not (Test-Path .env.app)) { Write-Error 'Fichier .env.app manquant : copier .env.app.example en .env.app et le remplir.'; exit 1 }
     Get-Content .env.app | Where-Object { $_ -match '^[A-Z_]+=' } | ForEach-Object { $k, $v = $_ -split '=', 2; Set-Item -Path "Env:$k" -Value $v }
     pnpm tauri dev
 
 # L'app de dev avec les services de compte de .env.app (agent par crédits, MCP selon les droits ; `pnpm dev` dans ../genez-suite-web avant)
 [unix]
-dev-release:
+dev-release: target-cap
     #!/usr/bin/env bash
     set -euo pipefail
     [ -f .env.app ] || { echo "Fichier .env.app manquant : copier .env.app.example en .env.app et le remplir." >&2; exit 1; }
@@ -39,13 +49,13 @@ dev-release:
     pnpm tauri dev
 
 # Tous les tests Rust et TypeScript
-test:
+test: target-cap
     cargo test --workspace
     pnpm --dir ui typecheck
     pnpm --dir ui test
 
 # Formatage, clippy (warnings = erreurs), Biome, typecheck : ce que vérifie la CI
-lint:
+lint: target-cap
     cargo fmt --all --check
     cargo clippy --workspace --all-targets -- -D warnings
     pnpm --dir ui lint
@@ -57,7 +67,7 @@ fmt:
     pnpm --dir ui format
 
 # Régénère les types TS partagés (ui/src/bindings.ts) et le schéma des commandes (schema/commands.json)
-schema:
+schema: target-cap
     cargo test -p editor-app export_typescript_bindings
     cargo test -p editor-core --test schema export_command_schema
 
@@ -109,7 +119,7 @@ bench-dispatch:
 
 # Mesure les budgets (build release) : `just bench` (1 piste) ou `just bench multitrack`
 [windows]
-bench scenario="single" file=bench_file seconds="60":
+bench scenario="single" file=bench_file seconds="60": target-cap
     cargo run -q -p editor-media --release --example decode_bench -- {{file}}
     pnpm --dir ui build
     cargo build -p editor-app --release --features tauri/custom-protocol
@@ -118,7 +128,7 @@ bench scenario="single" file=bench_file seconds="60":
 
 # Mesure les budgets (build release) : `just bench` (1 piste) ou `just bench multitrack`
 [unix]
-bench scenario="single" file=bench_file seconds="60":
+bench scenario="single" file=bench_file seconds="60": target-cap
     cargo run -q -p editor-media --release --example decode_bench -- {{file}}
     pnpm --dir ui build
     cargo build -p editor-app --release --features tauri/custom-protocol
@@ -129,7 +139,7 @@ bench scenario="single" file=bench_file seconds="60":
 # (ouvrir avec `tracy-profiler`), puis les zones les plus chères. Demande Tracy (`brew install tracy`).
 # Mêmes variables que `just bench` (EDITOR_BENCH_QUALITY, EDITOR_BENCH_PROXIES…).
 [unix]
-profile scenario="single" file=bench_file seconds="20":
+profile scenario="single" file=bench_file seconds="20": target-cap
     #!/usr/bin/env bash
     set -euo pipefail
     pnpm --dir ui build
@@ -154,11 +164,11 @@ icons:
 # Installeur local (NSIS / dmg / AppImage) dans target/release/bundle, FFmpeg LGPL inclus.
 # Sans mises à jour signées ni passerelle MCP : c'est la CI de release qui les ajoute.
 [windows]
-build:
+build: target-cap
     python scripts/release-config.py --local
     pnpm tauri build --config crates/app/tauri.release.conf.json
 
 [unix]
-build:
+build: target-cap
     python3 scripts/release-config.py --local
     pnpm tauri build --config crates/app/tauri.release.conf.json

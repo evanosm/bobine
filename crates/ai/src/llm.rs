@@ -75,6 +75,74 @@ pub struct ToolResult {
     pub id: String,
     pub content: String,
     pub is_error: bool,
+    /// Images jointes au texte (`look_sequence`), dans l'ordre où le texte les décrit.
+    pub images: Vec<ToolImage>,
+}
+
+/// Une image donnée au modèle : PNG encodé en base64 (une seule fois, à la création).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ToolImage {
+    pub width: u32,
+    pub height: u32,
+    pub png_base64: String,
+}
+
+impl ToolImage {
+    pub fn png(width: u32, height: u32, png: &[u8]) -> ToolImage {
+        use base64::Engine;
+        ToolImage {
+            width,
+            height,
+            png_base64: base64::engine::general_purpose::STANDARD.encode(png),
+        }
+    }
+}
+
+/// Texte mis à la place des images d'un tour plus ancien : une image n'est envoyée qu'une
+/// fois au modèle, puis effacée de l'historique (perception-v1, §8 : payée une seule fois).
+const IMAGE_ALREADY_SEEN: &str = "[The images of this result were shown once and removed to save tokens; call the tool again to see them.]";
+
+/// Le contenu d'un résultat d'outil, avec la note qui remplace ses images si elles ont déjà
+/// été vues.
+fn result_text(result: &ToolResult, images_shown: bool) -> String {
+    if result.images.is_empty() || images_shown {
+        result.content.clone()
+    } else {
+        format!("{}\n{IMAGE_ALREADY_SEEN}", result.content)
+    }
+}
+
+/// Rang du dernier tour de résultats d'outils : seules ses images partent avec la requête.
+fn last_results_turn(turns: &[Turn]) -> Option<usize> {
+    turns
+        .iter()
+        .rposition(|t| matches!(t, Turn::ToolResults(_)))
+}
+
+/// Copie d'une requête ou d'une réponse pour le journal local : chaque image en base64
+/// (Anthropic, OpenAI, MCP) remplacée par sa taille. Sans ça, une capture pèse des centaines
+/// de Ko par ligne de journal.
+pub fn without_image_data(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, v)| {
+                    let replaced = match v.as_str() {
+                        Some(text)
+                            if (key == "data" && text.len() > 256)
+                                || (key == "url" && text.starts_with("data:")) =>
+                        {
+                            Value::String(format!("<image, {} base64 chars>", text.len()))
+                        }
+                        _ => without_image_data(v),
+                    };
+                    (key.clone(), replaced)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_image_data).collect()),
+        other => other.clone(),
+    }
 }
 
 /// Un tour de conversation, indépendant du fournisseur.
@@ -260,7 +328,8 @@ fn anthropic_request(
     turns: &[Turn],
 ) -> HttpRequest {
     let mut messages = Vec::new();
-    for turn in turns {
+    let last_results = last_results_turn(turns);
+    for (index, turn) in turns.iter().enumerate() {
         match turn {
             Turn::User(text) => messages.push(json!({"role": "user", "content": text})),
             Turn::Assistant { raw } => {
@@ -268,13 +337,26 @@ fn anthropic_request(
             }
             // Tous les résultats d'un même tour vont dans UN message utilisateur.
             Turn::ToolResults(results) => {
+                let show_images = Some(index) == last_results;
                 let blocks: Vec<Value> = results
                     .iter()
                     .map(|r| {
+                        let text = result_text(r, show_images);
+                        // Avec des images : un bloc texte puis un bloc image par capture.
+                        let content = if show_images && !r.images.is_empty() {
+                            let mut parts = vec![json!({"type": "text", "text": text})];
+                            parts.extend(r.images.iter().map(|image| {
+                                json!({"type": "image", "source": {"type": "base64",
+                                    "media_type": "image/png", "data": image.png_base64}})
+                            }));
+                            Value::Array(parts)
+                        } else {
+                            Value::String(text)
+                        };
                         json!({
                             "type": "tool_result",
                             "tool_use_id": r.id,
-                            "content": r.content,
+                            "content": content,
                             "is_error": r.is_error,
                         })
                     })
@@ -346,23 +428,43 @@ fn openai_request(
     turns: &[Turn],
 ) -> HttpRequest {
     let mut messages = vec![json!({"role": "system", "content": system})];
-    for turn in turns {
+    let last_results = last_results_turn(turns);
+    for (index, turn) in turns.iter().enumerate() {
         match turn {
             Turn::User(text) => messages.push(json!({"role": "user", "content": text})),
             Turn::Assistant { raw } => messages.push(raw.clone()),
             // Chez OpenAI, un message `tool` par résultat.
             Turn::ToolResults(results) => {
+                let show_images = Some(index) == last_results;
                 for r in results {
+                    let text = result_text(r, show_images);
                     let content = if r.is_error {
-                        format!("ERROR: {}", r.content)
+                        format!("ERROR: {text}")
                     } else {
-                        r.content.clone()
+                        text
                     };
                     messages.push(json!({
                         "role": "tool",
                         "tool_call_id": r.id,
                         "content": content,
                     }));
+                }
+                // Un message `tool` ne porte que du texte : les images suivent dans un message
+                // utilisateur.
+                let images: Vec<Value> = results
+                    .iter()
+                    .filter(|_| show_images)
+                    .flat_map(|r| r.images.iter())
+                    .map(|image| {
+                        json!({"type": "image_url", "image_url":
+                            {"url": format!("data:image/png;base64,{}", image.png_base64)}})
+                    })
+                    .collect();
+                if !images.is_empty() {
+                    let mut content = vec![json!({"type": "text",
+                        "text": "Images returned by the tool results above, in order."})];
+                    content.extend(images);
+                    messages.push(json!({"role": "user", "content": content}));
                 }
             }
         }
@@ -621,11 +723,13 @@ mod tests {
                 id: "a".into(),
                 content: "1".into(),
                 is_error: false,
+                images: Vec::new(),
             },
             ToolResult {
                 id: "b".into(),
                 content: "bad".into(),
                 is_error: true,
+                images: Vec::new(),
             },
         ]);
         let a = build_request(
@@ -641,6 +745,56 @@ mod tests {
         // Message système + deux messages `tool`.
         assert_eq!(o.body["messages"].as_array().unwrap().len(), 3);
         assert_eq!(o.body["messages"][2]["content"], "ERROR: bad");
+    }
+
+    fn look_result(id: &str) -> Turn {
+        Turn::ToolResults(vec![ToolResult {
+            id: id.into(),
+            content: "{\"images\":[{\"frame\":12}]}".into(),
+            is_error: false,
+            images: vec![ToolImage::png(4, 2, &[1, 2, 3])],
+        }])
+    }
+
+    #[test]
+    fn images_of_the_last_tool_results_are_sent_and_older_ones_are_removed() {
+        let turns = [
+            look_result("old"),
+            Turn::Assistant { raw: json!([]) },
+            look_result("new"),
+        ];
+        let a = build_request(&config(ProviderKind::Anthropic), "", &[], &turns).unwrap();
+        let old = &a.body["messages"][0]["content"][0]["content"];
+        assert!(old.as_str().unwrap().contains("removed to save tokens"));
+        let new = &a.body["messages"][2]["content"][0]["content"];
+        assert_eq!(new[0]["type"], "text");
+        assert_eq!(new[1]["type"], "image");
+        assert_eq!(new[1]["source"]["media_type"], "image/png");
+
+        let o = build_request(&config(ProviderKind::OpenAi), "", &[], &turns).unwrap();
+        let messages = o.body["messages"].as_array().unwrap();
+        // Système, `tool` (ancien, sans image), assistant, `tool`, puis l'utilisateur avec l'image.
+        assert_eq!(messages.len(), 5);
+        let last = &messages[4]["content"];
+        assert!(
+            last[1]["image_url"]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+    }
+
+    #[test]
+    fn the_journal_keeps_the_image_size_not_its_data() {
+        let image = "A".repeat(1000);
+        let body = json!({"content": [
+            {"type": "image", "data": image, "mimeType": "image/png"},
+            {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{image}")}},
+            {"type": "text", "text": "short"}
+        ]});
+        let logged = without_image_data(&body).to_string();
+        assert!(!logged.contains(&image));
+        assert!(logged.contains("short"));
     }
 
     #[test]

@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { browserStore } from "../browser/store";
 import { FilesPanel } from "../components/browser/FilesPanel";
 import { quickAccessPanel } from "../components/browser/QuickAccessPanel";
+import { EffectsPanel } from "../components/effects/EffectsPanel";
 import { ExportPanel } from "../components/export/ExportPanel";
 import { HistoryPanel } from "../components/history/HistoryPanel";
 import { InspectorPanel } from "../components/inspector/InspectorPanel";
@@ -25,6 +26,7 @@ import {
   SearchIcon,
   StatsIcon,
   StoreIcon,
+  SwatchIcon,
   TextIcon,
   TimelineIcon,
   TranscriptIcon,
@@ -92,6 +94,8 @@ export const PANELS: PanelDef[] = [
     icon: TransitionIcon,
     component: TransitionsPanel,
   },
+  // 0.5 (lot E2) : effets d'image, posés d'un geste, dans la bibliothèque à côté de Transitions.
+  { id: "effects", titleKey: "panels.effects", icon: SwatchIcon, component: EffectsPanel },
   // V5 : éditeur d'easing en grand (layout Keyframes).
   { id: "curve", titleKey: "panels.curve", icon: KeyframeIcon, component: CurvePanel },
   { id: "export", titleKey: "panels.export", icon: ReelIcon, component: ExportPanel, hidden: true },

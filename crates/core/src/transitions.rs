@@ -109,19 +109,13 @@ pub fn default_duration() -> Flicks {
 /// Matière disponible (temps de timeline) AVANT le début du clip. `None` = illimitée
 /// (image fixe, texte).
 pub fn material_before(project: &Project, clip: &Clip) -> Option<Flicks> {
-    media_duration(project, clip)?;
-    Some(timeline_time(clip, clip.source_in))
+    // Selon la vitesse au bord du clip et son sens (E1), arrondi vers le bas.
+    Some(clip.spare_time(media_duration(project, clip)?).0)
 }
 
 /// Matière disponible APRÈS la fin du clip. `None` = illimitée.
 pub fn material_after(project: &Project, clip: &Clip) -> Option<Flicks> {
-    let media = media_duration(project, clip)? - (clip.source_in + clip.source_span());
-    Some(timeline_time(clip, media))
-}
-
-/// Temps de timeline qu'il faut pour lire `media` à la vitesse du clip, arrondi vers le bas.
-fn timeline_time(clip: &Clip, media: Flicks) -> Flicks {
-    Flicks((media.0.max(0) as f64 / clip.props.speed.rate()).floor() as i64)
+    Some(clip.spare_time(media_duration(project, clip)?).1)
 }
 
 /// Durée du média lu par le clip, `None` si elle ne limite rien (image, texte…).

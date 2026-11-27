@@ -1,14 +1,21 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { actionLabel, actionsVersion, getAction, isEnabled } from "../../actions/registry";
-import type { Clip } from "../../bindings";
+import type { Clip, SpeedPreset } from "../../bindings";
 import { tk } from "../../i18n";
 import { focusInspectorSection } from "../../layout/inspectorFocus";
 import { activeChrome, isPanelOpen, layoutStore, showPanel } from "../../layout/store";
 import { createStore, useStore } from "../../lib/store";
 import { rateLabel } from "../../project/clipTiming";
-import { usePausedPlayhead } from "../../project/playhead";
-import { setSpeed } from "../../project/retouch";
+import { playheadStore, usePausedPlayhead } from "../../project/playhead";
+import {
+  freezeFrame,
+  previewSpeedCurve,
+  reverseClips,
+  setSpeed,
+  setSpeedPreset,
+} from "../../project/retouch";
+import { presetKeys, presetOf, SPEED_PRESETS, speedPath } from "../../project/speedCurves";
 import { useSequence } from "../../project/useProject";
 import { useSelection } from "../../state/selection";
 import { secondsToFlicks } from "../../time";
@@ -29,6 +36,7 @@ import {
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { Tooltip } from "../ui/Tooltip";
+import { speedPill } from "./draw";
 
 /**
  * Barre contextuelle flottante au-dessus de la timeline (V0, façon Clipchamp) : 5 à 7 boutons
@@ -53,7 +61,23 @@ type Entry =
   /** V4 : ouvre l'onglet qui porte les fondus (Vidéo, sinon Audio). */
   | { kind: "fade" };
 
-/** Boutons visibles et contenu de « … », selon qu'un clip est sélectionné ou non (testé). */
+/** Boutons fixes : ils gardent leur place, avec ou sans sélection. */
+const COMMON: Entry[] = [
+  { kind: "action", id: "timeline.cut", icon: BladeIcon, short: "contextBar.cut" },
+  { kind: "action", id: "text.add", icon: TextIcon, short: "contextBar.text" },
+  {
+    kind: "action",
+    id: "ai.removeSilences",
+    icon: SparklesIcon,
+    short: "contextBar.silences",
+    ai: true,
+  },
+];
+
+/**
+ * Boutons de la barre : `common` ne bouge jamais ; `selection` s'ajoute à DROITE quand un clip
+ * est sélectionné (rien d'autre ne se déplace) ; `more` = contenu de « … » (testé).
+ */
 export function contextEntries(
   hasClip: boolean,
   hasAudio: boolean,
@@ -67,22 +91,14 @@ export function contextEntries(
    */
   playheadInside = false,
 ): {
-  main: Entry[];
+  common: Entry[];
+  selection: Entry[];
   more: string[];
 } {
   if (!hasClip) {
     return {
-      main: [
-        { kind: "action", id: "timeline.cut", icon: BladeIcon, short: "contextBar.cut" },
-        { kind: "action", id: "text.add", icon: TextIcon, short: "contextBar.text" },
-        {
-          kind: "action",
-          id: "ai.removeSilences",
-          icon: SparklesIcon,
-          short: "contextBar.silences",
-          ai: true,
-        },
-      ],
+      common: COMMON,
+      selection: [],
       more: [
         "timeline.addMarker",
         "timeline.defaultTransition",
@@ -113,8 +129,7 @@ export function contextEntries(
     icon: EyeOffIcon,
     short: "contextBar.disable",
   };
-  let main: Entry[] = [
-    { kind: "action", id: "timeline.cut", icon: BladeIcon, short: "contextBar.split" },
+  let selection: Entry[] = [
     ...(hasGraphic ? [{ kind: "text" } as const] : []),
     ...(hasAudio ? [{ kind: "volume" } as const] : []),
     ...(hasMedia ? [{ kind: "speed" } as const] : []),
@@ -123,10 +138,11 @@ export function contextEntries(
     // Même geste que la touche Suppr (audit P0-1) : le libellé dit ce qui va se passer.
     { kind: "action", id: "edit.delete", icon: TrashIcon, short: "contextBar.delete" },
   ];
-  // Sept boutons au plus : le fondu reste dans « … » (Fondu d'entrée, de sortie).
-  if (main.length > 7) main = main.filter((e) => e.kind !== "fade");
+  // Six boutons de sélection au plus : le fondu reste dans « … » (Fondu d'entrée, de sortie).
+  if (selection.length > 6) selection = selection.filter((e) => e.kind !== "fade");
   return {
-    main,
+    common: COMMON,
+    selection,
     more: [
       "edit.copy",
       "edit.rippleDelete",
@@ -153,7 +169,7 @@ export function ContextBar() {
     .flatMap((tr) => tr.clips)
     .filter((c) => selection.clips.includes(c.id));
   // Un clip texte.
-  const graphic = selectedClips.find((c) => c.source.type !== "media");
+  const graphic = selectedClips.find((c) => c.source.type === "text");
   const hasMedia = selectedClips.some((c) => c.source.type === "media");
   // Position à l'arrêt seulement : pas de rendu par image pendant la lecture.
   // Pendant la lecture, on garde la dernière position à l'arrêt : la barre ne change pas.
@@ -164,13 +180,11 @@ export function ContextBar() {
   const playheadInside = selectedClips.some(
     (c) => at > c.timeline_start && at < c.timeline_start + c.duration,
   );
-  const { main, more } = contextEntries(
-    hasClip,
-    hasAudio,
-    graphic !== undefined,
-    hasMedia,
-    playheadInside,
-  );
+  const {
+    common,
+    selection: selectionEntries,
+    more,
+  } = contextEntries(hasClip, hasAudio, graphic !== undefined, hasMedia, playheadInside);
   const mediaClips = selectedClips.filter((c) => c.source.type === "media");
   // L'Inspector traduit le nom (`fade` : Animation pour l'image, Son pour l'audio).
   const openTab = (section: string) => {
@@ -180,6 +194,43 @@ export function ContextBar() {
       showPanel("inspector");
   };
 
+  const renderEntry = (entry: Entry) =>
+    entry.kind === "text" ? (
+      <BarButton
+        key="text"
+        icon={TextIcon}
+        label={t("contextBar.textStyle")}
+        enabled
+        onClick={() => openTab("style")}
+      />
+    ) : entry.kind === "speed" ? (
+      <SpeedMenu key="speed" clips={mediaClips} onMore={() => openTab("speed")} />
+    ) : entry.kind === "fade" ? (
+      <BarButton
+        key="fade"
+        icon={TransitionIcon}
+        label={t("contextBar.fade")}
+        enabled
+        onClick={() => openTab("fade")}
+      />
+    ) : entry.kind === "volume" ? (
+      <BarButton
+        key="volume"
+        icon={VolumeIcon}
+        label={t("contextBar.volume")}
+        enabled
+        onClick={() => openTab("volume")}
+      />
+    ) : (
+      <ActionButton
+        key={entry.id}
+        id={entry.id}
+        icon={entry.icon}
+        short={tk(entry.short)}
+        ai={entry.ai ?? false}
+      />
+    );
+
   return (
     <div
       role="toolbar"
@@ -187,43 +238,7 @@ export function ContextBar() {
       // Jamais plus large que sa place : elle ne recouvre pas les boutons de zoom voisins.
       className="flex h-9 min-w-0 max-w-full items-center gap-0.5 overflow-hidden rounded-lg bg-surface-raised px-1 shadow-[var(--shadow-float)]"
     >
-      {main.map((entry) =>
-        entry.kind === "text" ? (
-          <BarButton
-            key="text"
-            icon={TextIcon}
-            label={t("contextBar.text")}
-            enabled
-            onClick={() => openTab("style")}
-          />
-        ) : entry.kind === "speed" ? (
-          <SpeedMenu key="speed" clips={mediaClips} onMore={() => openTab("speed")} />
-        ) : entry.kind === "fade" ? (
-          <BarButton
-            key="fade"
-            icon={TransitionIcon}
-            label={t("contextBar.fade")}
-            enabled
-            onClick={() => openTab("fade")}
-          />
-        ) : entry.kind === "volume" ? (
-          <BarButton
-            key="volume"
-            icon={VolumeIcon}
-            label={t("contextBar.volume")}
-            enabled
-            onClick={() => openTab("volume")}
-          />
-        ) : (
-          <ActionButton
-            key={entry.id}
-            id={entry.id}
-            icon={entry.icon}
-            short={tk(entry.short)}
-            ai={entry.ai ?? false}
-          />
-        ),
-      )}
+      {common.map(renderEntry)}
       <span className="mx-0.5 h-4 w-px bg-border-strong" />
       <Menu>
         <Tooltip label={t("contextBar.more")}>
@@ -244,6 +259,13 @@ export function ContextBar() {
           ))}
         </MenuContent>
       </Menu>
+      {/* Actions du clip : à droite des fixes, elles entrent sans déplacer les autres boutons. */}
+      {selectionEntries.length > 0 && (
+        <div className="bar-in flex items-center gap-0.5">
+          <span className="mx-0.5 h-4 w-px bg-border-strong" />
+          {selectionEntries.map(renderEntry)}
+        </div>
+      )}
     </div>
   );
 }
@@ -282,6 +304,8 @@ function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
   const first = clips[0];
   const ids = clips.map((c) => c.id);
   const speed = first?.props.speed ?? { type: "constant" as const, rate: 1 };
+  const previewPreset = (preset: SpeedPreset | null) =>
+    previewSpeedCurve(ids, preset ? { preset } : null, true);
   return (
     <Menu open={open} onOpenChange={speedMenuOpen.set}>
       <Tooltip label={t("contextBar.speedTip")} actionId="timeline.speed">
@@ -293,9 +317,7 @@ function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
           >
             <SkipForwardIcon size={16} className="text-fg-muted" aria-hidden />
             <span className="truncate @max-[40rem]:hidden">
-              {speed.type === "constant" && (speed.rate ?? 1) !== 1
-                ? rateLabel(speed.rate ?? 1, i18n.language)
-                : t("contextBar.speed")}
+              {(first && speedPill(first, i18n.language)) ?? t("contextBar.speed")}
             </span>
           </button>
         </MenuTrigger>
@@ -311,6 +333,39 @@ function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
             {rateLabel(rate, i18n.language)}
           </MenuItem>
         ))}
+        <MenuSeparator />
+        <MenuLabel>{t("speed.presets")}</MenuLabel>
+        {SPEED_PRESETS.map((p) => (
+          <MenuItem
+            key={p.id}
+            checked={first ? presetOf(first) === p.id : false}
+            onSelect={() => setSpeedPreset(ids, p.id, true)}
+            onHighlight={(on) => previewPreset(on ? p.id : null)}
+          >
+            <span className="flex items-center gap-2">
+              <svg viewBox="0 0 30 16" className="h-4 w-7.5 shrink-0 text-fg-muted" aria-hidden>
+                <path
+                  d={speedPath(presetKeys(p.id), 30, 16, 2)}
+                  className="fill-none stroke-current"
+                  strokeWidth={1.25}
+                />
+              </svg>
+              {tk(`speed.tiles.${p.id}`)}
+            </span>
+          </MenuItem>
+        ))}
+        <MenuItem
+          onSelect={() => first && freezeFrame(first, secondsToFlicks(playheadStore.get().seconds))}
+        >
+          {t("speed.tiles.freeze")}
+        </MenuItem>
+        <MenuItem
+          checked={!!first?.props.reversed}
+          toggle
+          onSelect={() => reverseClips(ids, !first?.props.reversed)}
+        >
+          {t("speed.reverse")}
+        </MenuItem>
         <MenuSeparator />
         <MenuItem onSelect={onMore}>{t("contextBar.speedMore")}</MenuItem>
       </MenuContent>

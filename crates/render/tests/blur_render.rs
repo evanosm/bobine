@@ -25,6 +25,7 @@ fn layer(size: (u32, u32), pixel_size: Option<[f32; 2]>, blur: f32) -> LayerDraw
         opacity: 1.0,
         look: LayerLook::default(),
         blur,
+        effects: Vec::new(),
     }
 }
 

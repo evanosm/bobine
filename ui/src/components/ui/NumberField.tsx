@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { formatNumber, parseNumber } from "../../lib/format";
 import { ResetIcon } from "./icons";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./Menu";
+import { Tooltip } from "./Tooltip";
 
 /**
  * Champ numérique (knowledge/04) : chaque valeur s'édite de trois façons —
@@ -211,12 +212,10 @@ export function NumberField({
   // Valeur modifiée (règle de knowledge/04, V0) : un point à côté du libellé et « Réinitialiser »
   // toujours visible. Une valeur par défaut ne montre rien.
   const modified = value != null && !isDefault;
-  const mixedTitle = isMixed ? t("inspector.mixedValues") : undefined;
-  const input = (
+  const field = (
     <input
       ref={inputRef}
       aria-label={label}
-      title={mixedTitle}
       className="tabular min-w-0 flex-1 bg-transparent px-1.5 text-right text-fg outline-none disabled:text-fg-subtle"
       value={text}
       disabled={disabled}
@@ -227,6 +226,7 @@ export function NumberField({
       onFocus={(e) => e.currentTarget.select()}
     />
   );
+  const input = isMixed ? <Tooltip label={t("inspector.mixedValues")}>{field}</Tooltip> : field;
   const scrubProps = {
     onPointerDown: onLabelDown,
     onPointerMove: onLabelMove,
@@ -241,6 +241,16 @@ export function NumberField({
       if (resetChoices?.[0]) resetChoices[0].onSelect();
       else if (!isDefault) onCommit(defaultValue);
     };
+    const scrubLabel = (
+      // biome-ignore lint/a11y/noStaticElementInteractions: glisser et double-clic sont des raccourcis, la valeur se tape aussi dans le champ
+      <span
+        className={`shrink-0 cursor-ew-resize truncate pl-2.5 text-2xs ${animated ? "text-fg" : "text-fg-muted"}`}
+        {...scrubProps}
+        onDoubleClick={reset}
+      >
+        {label}
+      </span>
+    );
     return (
       <div className="flex h-row min-w-0 items-center gap-1">
         {keyframe !== undefined && (
@@ -249,15 +259,7 @@ export function NumberField({
         <div
           className={`flex h-field min-w-0 flex-1 items-center rounded-md transition-colors duration-(--dur-fast) ease-(--ease-out) focus-within:shadow-[inset_0_0_0_1px_var(--color-accent)] bg-field hover:bg-field-hover`}
         >
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: glisser et double-clic sont des raccourcis, la valeur se tape aussi dans le champ */}
-          <span
-            className={`shrink-0 cursor-ew-resize truncate pl-2.5 text-2xs ${animated ? "text-fg" : "text-fg-muted"}`}
-            {...scrubProps}
-            onDoubleClick={reset}
-            title={t("inspector.scrubHintCompact")}
-          >
-            {label}
-          </span>
+          <Tooltip label={t("inspector.scrubHintCompact")}>{scrubLabel}</Tooltip>
           {input}
           <span className="pr-1.5 text-2xs text-fg-muted">{unit}</span>
         </div>
@@ -268,20 +270,21 @@ export function NumberField({
   return (
     <div className="group flex h-row items-center gap-2">
       <span className="flex w-4 shrink-0 justify-center">{keyframe}</span>
-      <span
-        className={`w-24 shrink-0 cursor-ew-resize truncate transition-colors duration-(--dur-fast) ease-(--ease-out) ${animated ? "text-fg" : "text-fg-muted"}`}
-        {...scrubProps}
-        title={t("inspector.scrubHint")}
-      >
-        {label}
-        {modified && (
-          <span
-            role="img"
-            aria-label={t("inspector.modified")}
-            className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle"
-          />
-        )}
-      </span>
+      <Tooltip label={t("inspector.scrubHint")}>
+        <span
+          className={`w-24 shrink-0 cursor-ew-resize truncate transition-colors duration-(--dur-fast) ease-(--ease-out) ${animated ? "text-fg" : "text-fg-muted"}`}
+          {...scrubProps}
+        >
+          {label}
+          {modified && (
+            <span
+              role="img"
+              aria-label={t("inspector.modified")}
+              className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle"
+            />
+          )}
+        </span>
+      </Tooltip>
       <div
         className={`flex h-field min-w-0 flex-1 items-center rounded-md transition-colors duration-(--dur-fast) ease-(--ease-out) focus-within:shadow-[inset_0_0_0_1px_var(--color-accent)] bg-field hover:bg-field-hover`}
       >
@@ -290,17 +293,18 @@ export function NumberField({
       </div>
       {resetChoices ? (
         <Menu>
-          <MenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={t("inspector.reset")}
-              title={t("inspector.reset")}
-              disabled={disabled}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-fg-muted hover:text-fg"
-            >
-              <ResetIcon size={14} aria-hidden />
-            </button>
-          </MenuTrigger>
+          <Tooltip label={t("inspector.reset")}>
+            <MenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("inspector.reset")}
+                disabled={disabled}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-fg-muted hover:text-fg"
+              >
+                <ResetIcon size={14} aria-hidden />
+              </button>
+            </MenuTrigger>
+          </Tooltip>
           <MenuContent align="end">
             {resetChoices.map((choice) => (
               <MenuItem key={choice.label} onSelect={choice.onSelect}>
@@ -310,16 +314,17 @@ export function NumberField({
           </MenuContent>
         </Menu>
       ) : (
-        <button
-          type="button"
-          aria-label={t("inspector.reset")}
-          title={t("inspector.reset")}
-          disabled={disabled || isDefault}
-          onClick={() => onCommit(defaultValue)}
-          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity duration-(--dur-fast) ease-(--ease-out) hover:text-fg focus-visible:opacity-100 disabled:invisible ${modified ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-        >
-          <ResetIcon size={14} aria-hidden />
-        </button>
+        <Tooltip label={t("inspector.reset")}>
+          <button
+            type="button"
+            aria-label={t("inspector.reset")}
+            disabled={disabled || isDefault}
+            onClick={() => onCommit(defaultValue)}
+            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-sm text-fg-muted transition-opacity duration-(--dur-fast) ease-(--ease-out) hover:text-fg focus-visible:opacity-100 disabled:invisible ${modified ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+          >
+            <ResetIcon size={14} aria-hidden />
+          </button>
+        </Tooltip>
       )}
     </div>
   );

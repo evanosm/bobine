@@ -37,6 +37,9 @@ specta-typescript.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 imbl.workspace = true
+# Images de `look_sequence` envoyées à Bob et aux clients MCP (0.5-C) ; images de référence du rendu.
+png = "0.18.1"
+base64.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 tracing-appender.workspace = true
@@ -53,8 +56,6 @@ objc2.workspace = true
 [dev-dependencies]
 # Runtime simulé de Tauri : teste le plugin de mise à jour sans fenêtre.
 tauri = { workspace = true, features = ["test"] }
-# Images de référence du rendu (T4) : même version que `editor-graphics`.
-png = "0.18.1"
 # Paquets d'extension forgés dans les tests de la marketplace.
 zip.workspace = true
 

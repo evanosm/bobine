@@ -765,3 +765,114 @@ fn a_sped_up_clip_shows_the_same_image_on_both_sides_of_a_split() {
     .unwrap();
     assert_eq!(clip(&e, "r").source_time_at(s(1)), before);
 }
+
+// ---------------------------------------------------------------------------------------
+// Durée après un changement de vitesse (0.5-C : arrondie à l'image inférieure avant)
+// ---------------------------------------------------------------------------------------
+
+/// Éditeur dont la séquence est à `fps`, avec `n` images de cette cadence de l'interview
+/// posées à 0.
+fn clip_of_frames(fps: editor_core::Rational, n: i64) -> Editor {
+    let mut e = editor();
+    e.dispatch(&tx(vec![Command::SetSequenceSettings(
+        SetSequenceSettings {
+            width: None,
+            height: None,
+            fps: Some(fps),
+            auto_settings: Some(false),
+            conform: None,
+            micro_fades: None,
+        },
+    )]))
+    .expect("cadence de la séquence");
+    e.dispatch(&tx(vec![clip_at(
+        "c1",
+        INTERVIEW,
+        VIDEO_TRACK,
+        s(0),
+        s(0),
+        Flicks::from_frame(n, fps),
+    )]))
+    .expect("clip de n images");
+    e
+}
+
+fn set_speed(e: &mut Editor, rate: f32) {
+    e.dispatch(&tx(vec![Command::SetClipSpeed(SetClipSpeed {
+        clips: vec![ClipId::new("c1")],
+        rate,
+        ripple: true,
+    })]))
+    .expect("nouvelle vitesse");
+}
+
+/// `n` images lues à `num/den` × : l'image la plus proche de `n × den / num` (une moitié
+/// arrondie au-dessus), calculée en entiers.
+fn nearest_frames(n: i64, num: i64, den: i64) -> i64 {
+    (2 * n * den + num) / (2 * num)
+}
+
+#[test]
+fn a_new_speed_gives_the_duration_rounded_to_the_nearest_frame() {
+    let rates: [(f32, i64, i64); 5] = [
+        (0.5, 1, 2),
+        (0.33, 33, 100),
+        (2.0, 2, 1),
+        (1.5, 3, 2),
+        (0.8, 4, 5),
+    ];
+    let cadences = [
+        (24, 1),
+        (25, 1),
+        (30, 1),
+        (60, 1),
+        (24_000, 1001),
+        (30_000, 1001),
+    ];
+    let mut wrong = Vec::new();
+    for (num, den) in cadences {
+        let fps = editor_core::Rational::new_unchecked(num, den);
+        for n in [1, 7, 33, 100, 149] {
+            for (rate, r_num, r_den) in rates {
+                let mut e = clip_of_frames(fps, n);
+                set_speed(&mut e, rate);
+                let got = clip(&e, "c1").duration;
+                let expected = Flicks::from_frame(nearest_frames(n, r_num, r_den).max(1), fps);
+                if got != expected {
+                    wrong.push(format!(
+                        "{num}/{den} i/s, {n} images à {rate} : {} images au lieu de {}",
+                        got.to_frame_nearest(fps),
+                        expected.to_frame_nearest(fps)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn slowing_down_then_back_to_normal_speed_gives_back_the_same_duration() {
+    let fps = editor_core::Rational::new_unchecked(30_000, 1001);
+    for n in [33, 100, 149] {
+        let mut e = clip_of_frames(fps, n);
+        set_speed(&mut e, 0.33);
+        set_speed(&mut e, 1.0);
+        assert_eq!(
+            clip(&e, "c1").duration,
+            Flicks::from_frame(n, fps),
+            "{n} images"
+        );
+    }
+}
+
+#[test]
+fn a_slowed_clip_that_ends_on_the_media_end_stops_at_its_last_whole_frame() {
+    // Toute l'interview (300 images) à 0,7 × : 428,57 images ; la 429e lirait après la fin
+    // du média.
+    let mut e = editor_with_interview();
+    set_speed(&mut e, 0.7);
+    assert_eq!(clip(&e, "c1").duration, frames(428));
+    let c1 = clip(&e, "c1");
+    assert!(c1.source_in + c1.source_span() <= s(10));
+}

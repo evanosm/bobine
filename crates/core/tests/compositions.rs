@@ -357,6 +357,91 @@ fn switching_to_an_unknown_sequence_is_refused() {
     assert!(matches!(error, CommandError::SequenceNotFound { .. }));
 }
 
+fn delete(sequence: &str) -> Command {
+    Command::DeleteSequence(DeleteSequence {
+        sequence: SequenceId::new(sequence),
+    })
+}
+
+/// Trois compositions `s`, `b`, `c` dans cet ordre ; `c` (la dernière créée) est active.
+fn three_sequences() -> Editor {
+    let mut e = editor_with_interview();
+    let create = |id: &str| {
+        Command::CreateSequence(CreateSequence {
+            id: SequenceId::new(id),
+            name: id.to_uppercase(),
+            width: None,
+            height: None,
+            fps: None,
+        })
+    };
+    e.dispatch(&tx(vec![create("b"), create("c")])).unwrap();
+    e
+}
+
+fn sequence_ids(e: &Editor) -> Vec<&str> {
+    e.project()
+        .sequences
+        .iter()
+        .map(|s| s.id.0.as_str())
+        .collect()
+}
+
+#[test]
+fn deleting_the_active_sequence_shows_the_next_tab_and_one_undo_brings_it_back() {
+    let mut e = three_sequences();
+    e.dispatch(&tx(vec![
+        Command::SetActiveSequence(SetActiveSequence {
+            sequence: SequenceId::new("s"),
+        }),
+        delete("s"),
+    ]))
+    .unwrap();
+    assert_eq!(sequence_ids(&e), ["b", "c"]);
+    assert_eq!(e.project().active_sequence.0, "b");
+    // Les médias restent dans le projet.
+    assert!(e.project().asset(&MediaId::new(INTERVIEW)).is_some());
+    e.undo().unwrap();
+    assert_eq!(sequence_ids(&e), ["s", "b", "c"]);
+    assert_eq!(e.project().active_sequence.0, "c");
+    let restored = &e.project().sequences[0];
+    assert!(
+        restored
+            .tracks
+            .iter()
+            .any(|t| t.clips.iter().any(|c| c.id.0 == "c1"))
+    );
+}
+
+#[test]
+fn deleting_the_last_tab_while_it_is_active_shows_the_previous_one() {
+    let mut e = three_sequences();
+    e.dispatch(&tx(vec![delete("c")])).unwrap();
+    assert_eq!(e.project().active_sequence.0, "b");
+}
+
+#[test]
+fn deleting_another_sequence_keeps_the_active_one() {
+    let mut e = three_sequences();
+    e.dispatch(&tx(vec![delete("s")])).unwrap();
+    assert_eq!(e.project().active_sequence.0, "c");
+}
+
+#[test]
+fn the_last_sequence_of_a_project_cannot_be_deleted() {
+    let mut e = editor_with_interview();
+    let error = e.dispatch(&tx(vec![delete("s")])).unwrap_err();
+    assert!(matches!(error, CommandError::LastSequence { .. }));
+    assert_eq!(sequence_ids(&e), ["s"]);
+}
+
+#[test]
+fn deleting_an_unknown_sequence_is_refused() {
+    let mut e = three_sequences();
+    let error = e.dispatch(&tx(vec![delete("nope")])).unwrap_err();
+    assert!(matches!(error, CommandError::SequenceNotFound { .. }));
+}
+
 // --- Plages des médias (dérush) ------------------------------------------------------------
 
 fn range(id: &str, kind: MediaRangeKind, start: Flicks, end: Flicks) -> Command {

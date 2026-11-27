@@ -26,7 +26,8 @@
 | `context.rs` | `ContextRef` (V2) : élément pointé par l'utilisateur (clip, piste, keyframe, marqueur, plage, calque du viewer, propriété, média, transition (V4)), décrit par les requêtes ; cibles du curseur pendant une lecture (`query_targets`) |
 | `dictation.rs` | Dictée (V2) : modèle whisper chargé au début de l'écoute, transcription d'une phrase avec une fenêtre d'encodeur réduite à sa durée (`audio_ctx`), 16 kHz mono, vumètre |
 | `agent.rs` | Conversation suivie (`history`, `pending`), puces (`references`), étapes en streaming (`AgentProgress`) ; outils du LLM (requêtes dont `search_transcripts` + `propose_transaction`, schéma généré depuis `schema/commands.json`), prompt système (dérush : favoris en `SetMediaRange` ; formats : `SetSequenceSettings` + `conform`), boucle avec validation en dry-run et 3 tentatives au plus |
-| `mcp.rs` | Les mêmes outils en JSON-RPC (MCP) : `initialize`, `tools/list`, `tools/call`, `get_proposal_status`. Le transport est dans l'app |
+| `look.rs` | `look_sequence` (0.5-C, perception PE-3) : lecture de la demande (numéros d'image, timecodes `HH:MM:SS:FF` comme l'affichage, 6 instants au plus, taille), texte qui accompagne les images. Le rendu est fait par l'hôte (`AgentHost::render_sequence`) : ce crate ne produit aucun pixel. Seules les images du dernier tour partent au modèle ; journaux sans les octets (`llm::without_image_data`) |
+| `mcp.rs` | Les mêmes outils en JSON-RPC (MCP) : `initialize`, `tools/list`, `tools/call`, `get_proposal_status` ; les images de `look_sequence` en contenus `image` (PNG) après le texte. Le transport est dans l'app |
 
 ## Tester
 

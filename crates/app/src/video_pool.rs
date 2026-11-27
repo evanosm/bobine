@@ -63,6 +63,10 @@ const FORWARD_SKIP: Flicks = Flicks(2 * FLICKS_PER_SECOND);
 /// jamais sauter une image. La même règle sert à l'export : mêmes images des deux côtés.
 pub const FRAME_TOLERANCE: Flicks = Flicks(FLICKS_PER_SECOND / 1000);
 
+/// Lecture inverse (E1) : le décodeur recule par morceaux de média de cette durée (seek au
+/// début du morceau, décodage vers l'avant, frames envoyées de la plus récente à la plus ancienne).
+pub const REVERSE_CHUNK: Flicks = Flicks(FLICKS_PER_SECOND * 2 / 5);
+
 /// Ce qu'un décodeur de clip envoie au rendu.
 pub enum ClipFrame {
     Video {
@@ -275,7 +279,9 @@ impl VideoPool {
             let Some(source) = timeline.source(media) else {
                 continue;
             };
-            let file = VideoFile::choose(source, self.use_proxies);
+            // Lecture inverse (E1) : le proxy (toutes images clés) s'il existe, même si les
+            // originaux sont demandés : reculer dans un original coûte cher.
+            let file = VideoFile::choose(source, self.use_proxies || clip.props.reversed);
             let span = (played.start, played.end);
             let up_to_date = self.workers.get_mut(&clip.id).is_some_and(|w| {
                 let same = same_decoding(&w.clip, clip) && w.file == file && w.span == span;
@@ -432,7 +438,8 @@ impl VideoPool {
             hardware: file.hardware,
             ..self.options
         };
-        let gpu_frames = self.gpu_frames && options.hardware;
+        // Pas en lecture inverse : un morceau de 0,4 s garderait des dizaines de tampons du décodeur.
+        let gpu_frames = self.gpu_frames && options.hardware && !clip.props.reversed;
         let spawned = thread::Builder::new()
             .name("clip-video".into())
             .spawn(move || {
@@ -488,6 +495,7 @@ fn same_decoding(a: &Clip, b: &Clip) -> bool {
         && a.duration == b.duration
         && a.timeline_start == b.timeline_start
         && a.props.speed == b.props.speed
+        && a.props.reversed == b.props.reversed
 }
 
 /// Précharge dans le cache les frames du proxy autour de `media_time` (±1 s), pour que les
@@ -570,16 +578,29 @@ fn decode_clip(
         let superseded = || {
             shared.stop.load(Ordering::Relaxed) || shared.request().generation != request.generation
         };
-        let outcome = send_forwards(
-            clip,
-            end,
-            file,
-            &mut decoder,
-            tx,
-            shared,
-            request,
-            &superseded,
-        );
+        let outcome = if clip.props.reversed {
+            send_backwards(
+                clip,
+                end,
+                file,
+                &mut decoder,
+                tx,
+                shared,
+                request,
+                &superseded,
+            )
+        } else {
+            send_forwards(
+                clip,
+                end,
+                file,
+                &mut decoder,
+                tx,
+                shared,
+                request,
+                &superseded,
+            )
+        };
         match outcome {
             Next::Continue => {}
             Next::NewRequest => continue 'requests,
@@ -647,6 +668,83 @@ fn send_forwards(
         };
     }
     Next::Continue
+}
+
+/// Lecture inverse (E1) : morceaux de `REVERSE_CHUNK` décodés vers l'avant puis envoyés du
+/// plus récent au plus ancien. Le décodeur n'est jamais relancé, seulement repositionné.
+#[allow(clippy::too_many_arguments)]
+fn send_backwards(
+    clip: &Clip,
+    end: Flicks,
+    file: &VideoFile,
+    decoder: &mut VideoDecoder,
+    tx: &SyncSender<(u64, ClipFrame)>,
+    shared: &Shared,
+    request: Request,
+    superseded: &dyn Fn() -> bool,
+) -> Next {
+    // Borne haute (exclue) de ce qui reste à montrer, en temps du média.
+    let mut cursor =
+        clip.source_time_at(request.start - clip.timeline_start) + FRAME_TOLERANCE + Flicks(1);
+    while cursor > Flicks::ZERO {
+        let from = (cursor - REVERSE_CHUNK).max(Flicks::ZERO);
+        let frames = match decode_chunk(decoder, from, cursor, superseded) {
+            Ok(frames) => frames,
+            Err(e) => {
+                tracing::warn!(error = %e, "lecture inverse impossible");
+                return Next::Stop;
+            }
+        };
+        if superseded() {
+            return Next::NewRequest;
+        }
+        // Chaque frame s'affiche dès que le temps du média passe sous la frame suivante.
+        let mut upper = cursor;
+        for frame in frames.iter().rev() {
+            let shown_from = upper - FRAME_TOLERANCE - Flicks(1);
+            let time = (clip.timeline_start + clip.local_at_source(shown_from)).max(request.start);
+            if time >= end {
+                return Next::Continue;
+            }
+            upper = frame.pts;
+            let frame = Arc::new(file.fix(frame.clone()));
+            match send(
+                tx,
+                shared,
+                request.generation,
+                ClipFrame::Video { time, frame },
+            ) {
+                Next::Continue => {}
+                other => return other,
+            }
+        }
+        // Morceau suivant : juste avant la plus ancienne frame envoyée (toujours en reculant).
+        cursor = match frames.first() {
+            Some(first) if first.pts < cursor => first.pts,
+            _ => from,
+        };
+    }
+    Next::Continue
+}
+
+/// Frames du média entre `from` et `to` (exclu), dans l'ordre : la frame affichée à `from`
+/// (qui peut commencer un peu avant), puis les suivantes. Partagé avec l'export.
+pub fn decode_chunk(
+    decoder: &mut VideoDecoder,
+    from: Flicks,
+    to: Flicks,
+    superseded: &dyn Fn() -> bool,
+) -> Result<Vec<VideoFrame>, editor_media::MediaError> {
+    let mut frames = Vec::new();
+    let mut next = decoder.seek_unless(from, superseded)?;
+    while let Some(frame) = next {
+        if frame.pts >= to || superseded() {
+            break;
+        }
+        frames.push(frame);
+        next = decoder.next_frame()?;
+    }
+    Ok(frames)
 }
 
 /// Envoie une frame au rendu. Si le canal est plein (le rendu n'en a pas encore besoin),

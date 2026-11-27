@@ -1,4 +1,4 @@
-//! T4 : images de référence du rendu. Dix montages types sont rendus hors écran par le chemin
+//! T4 : images de référence du rendu. Onze montages types sont rendus hors écran par le chemin
 //! de l'EXPORT (`ExportFrames`, images décodées copiées sur le CPU) puis comparés :
 //! 1. aux autres chemins qui doivent donner la même image : export en zéro-copie (macOS),
 //!    lecteur (`VideoPool` comme dans l'app, zéro-copie sous macOS), cache du lecteur (image
@@ -317,6 +317,39 @@ fn crop() -> Option<Case> {
             },
         })]);
     case("06-crop", &montage, 0.5)
+}
+
+/// 0.5 (lot E2) : une pile d'effets d'image et un tremblement, sur une vidéo et sur un titre.
+fn effects_stack() -> Option<Case> {
+    use editor_core::clip_effects::EffectKind;
+    let mut montage = Montage::new();
+    montage
+        .import("m", &fixture("camera-1080p-h264-aac.mp4")?)
+        .run(vec![Command::AddTrack(AddTrack {
+            id: TrackId::new("under"),
+            kind: TrackKind::Video,
+            index: Some(1),
+            name: None,
+        })])
+        .clip("v", "m", "under", 0.0, 1.0)
+        .text("Bobine");
+    let add = |clip: &str, effect: &str, kind, preset: &str| {
+        Command::AddEffect(AddEffect {
+            clips: vec![ClipId::new(clip)],
+            effect: editor_core::ids::EffectId::new(effect),
+            kind,
+            preset: Some(preset.into()),
+            index: None,
+        })
+    };
+    montage.run(vec![
+        add("v", "look", EffectKind::Filter, "cinema"),
+        add("v", "color", EffectKind::Color, "punchy"),
+        add("v", "vignette", EffectKind::Vignette, "cinema"),
+        add("v", "shake", EffectKind::Shake, "impact"),
+        add("t", "blur", EffectKind::GaussianBlur, "light"),
+    ]);
+    case("11-effects-stack", &montage, 0.2)
 }
 
 fn simple_text() -> Option<Case> {
@@ -743,13 +776,13 @@ fn check(case: &Case, with_proxy: bool) -> String {
 }
 
 #[test]
-fn ten_typical_montages_render_like_their_reference_images_on_every_path() {
+fn typical_montages_render_like_their_reference_images_on_every_path() {
     // Un test GPU à la fois (voir `GPU_TESTS`).
     let _gpu = crate::GPU_TESTS.lock().unwrap_or_else(|e| e.into_inner());
     if renderer().is_none() {
         return;
     }
-    let cases: [(BuildCase, bool); 10] = [
+    let cases: [(BuildCase, bool); 11] = [
         (video_1080p, true),
         (vertical_in_horizontal, false),
         (hdr_hlg, false),
@@ -760,6 +793,7 @@ fn ten_typical_montages_render_like_their_reference_images_on_every_path() {
         (animated_text, false),
         (crossfade, false),
         (blur_transition, false),
+        (effects_stack, false),
     ];
     let mut failures = String::new();
     for (build, with_proxy) in cases {

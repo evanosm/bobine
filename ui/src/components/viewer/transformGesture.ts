@@ -1,4 +1,5 @@
 import type { Crop } from "../../bindings";
+import { type ParentFrame, turnBack } from "../../project/parenting";
 import { boxLocal, boxPoint, type OrientedBox } from "../ai/pick/viewerPick";
 
 /**
@@ -43,6 +44,8 @@ export type ScaleInput = {
   /** Rotation et échelles séparées du clip, pour la compensation d'ancre. */
   localRotation?: number;
   scaleXy?: Point;
+  /** Repère des parents du clip (0.5) : le glissement du centre y est ramené. */
+  parent?: ParentFrame;
 };
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -64,10 +67,11 @@ export function scaleFromHandle(input: ScaleInput): { scale: number; position: P
   const nextScale = Math.max(0.01, round3(scale * along));
   const ratio = nextScale / scale;
   // Le centre se rapproche ou s'éloigne du pivot dans le même rapport.
-  const worldShift = {
+  const screenShift = {
     x: (pivot.x + (center.x - pivot.x) * ratio - center.x) / toScreen,
     y: (pivot.y + (center.y - pivot.y) * ratio - center.y) / toScreen,
   };
+  const worldShift = input.parent ? turnBack(input.parent, screenShift) : screenShift;
   // Avec une ancre décalée, le rendu met le calque à l'échelle autour de l'ancre : on
   // compense pour que seul le pivot choisi reste fixe.
   const a = ((input.localRotation ?? box.rotation) * Math.PI) / 180;

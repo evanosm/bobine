@@ -55,6 +55,8 @@ import { useViewerRect, useViewerView } from "./useViewerRect";
 import { safeZoneStore, ViewerOverlay, viewerSnapStore } from "./ViewerOverlay";
 import { frameRect, setViewerZoom, viewerViewStore, ZOOM_STEPS, zoomOf } from "./viewerView";
 import { attachViewer, viewerDetachedStore } from "./viewerWindow";
+import { WebviewCanvas } from "./WebviewCanvas";
+import { useViewerOnWebview } from "./webviewFrames";
 
 /**
  * Viewer de la séquence. La zone `viewer-hole` est volontairement TRANSPARENTE : l'image y
@@ -106,6 +108,7 @@ export function ViewerPanel() {
   const playing = usePlaying();
   // Viewer détaché (0.3.3) : l'image est dans une autre fenêtre, le transport reste ici.
   const detached = useStore(viewerDetachedStore);
+  const onWebview = useViewerOnWebview();
   useEffect(syncPlaybackQuality, []);
   // Moniteur source (V1) : le viewer montre un média, avec sa cadence et sa durée.
   const sourceAsset = assetOf(project, source.media);
@@ -183,12 +186,16 @@ export function ViewerPanel() {
       <div className="group/viewer relative flex min-h-0 flex-1 flex-col">
         {/* Scène (ambiance aérée) : une marge autour de l'image, peinte par wgpu dans la couleur
           `viewer-surround` (aucun fond CSS ici). Le liseré du cadre est posé par-dessus, dans
-          cette marge. `overflow-hidden` : rien ne déborde sur les panneaux voisins. */}
-        <div className="relative min-h-0 flex-1 overflow-hidden p-(--spacing-viewer-inset)">
+          cette marge. `overflow-hidden` : rien ne déborde sur les panneaux voisins. Image dessinée
+          par la webview (0.5-G, Linux) : pas de surface dessous, la scène a son propre fond. */}
+        <div
+          className={`relative min-h-0 flex-1 overflow-hidden p-(--spacing-viewer-inset) ${onWebview ? "bg-viewer-surround" : ""}`}
+        >
           {hasContent && canvas && !detached && <FrameDecor hole={holeRef} canvas={canvas} />}
           {/* `overflow-hidden` : image zoomée, poignées et repères sont découpés au bord du trou,
             comme l'image wgpu. */}
           <div ref={holeRef} data-viewer-drop className="relative h-full overflow-hidden">
+            {onWebview && !detached && <WebviewCanvas container={holeRef} />}
             {hasContent && !detached && <ReducedQualityBadge />}
             {/* Poignées, édition directe et zones sûres (V3) : jamais sur un rush. */}
             {hasContent && !sourceAsset && !detached && <ViewerOverlay hole={holeRef} />}

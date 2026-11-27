@@ -89,6 +89,12 @@ fn prop_json(clip: &Clip, prop: &PropPath) -> Value {
                 .map_or(Ok(Value::Null), |p| serde_json::to_value(&p.offset)),
             _ => Ok(Value::Null),
         },
+        PropPath::Effect { effect, param } => p
+            .effects
+            .iter()
+            .find(|e| &e.id == effect)
+            .and_then(|e| e.params.get(param))
+            .map_or(Ok(Value::Null), serde_json::to_value),
     };
     value.unwrap_or(Value::Null)
 }

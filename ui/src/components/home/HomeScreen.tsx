@@ -246,7 +246,6 @@ function DropZone({ compact = false }: { compact?: boolean }) {
     return (
       <div className="flex flex-col items-center gap-1 rounded-(--radius-panel) border border-dashed border-border-strong px-6 py-6 text-center">
         <p className="text-sm font-medium text-fg">{t("home.dropTitle")}</p>
-        <p className="text-2xs text-fg-muted">{t("home.dropHint")}</p>
         <Button variant="secondary" icon={FolderOpenIcon} onClick={choose}>
           {t("home.chooseFiles")}
         </Button>
@@ -257,7 +256,6 @@ function DropZone({ compact = false }: { compact?: boolean }) {
     <div className="flex w-full flex-col items-center gap-3 rounded-(--radius-panel) border border-dashed border-border-strong px-8 py-12 text-center">
       <GhostTimeline />
       <p className="text-2xl font-semibold tracking-tight text-fg">{t("home.dropTitle")}</p>
-      <p className="max-w-md text-sm text-fg-muted">{t("home.dropHint")}</p>
       <Button variant="primary" icon={FolderOpenIcon} onClick={choose}>
         {t("home.chooseFiles")}
       </Button>

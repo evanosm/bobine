@@ -3,11 +3,13 @@
 #![allow(clippy::unwrap_used)] // code de test : un unwrap qui échoue fait échouer le test, c'est voulu
 
 use editor_ai::agent::{self, AgentError, AgentHost, AgentRequest, UiContext, ValidProposal};
-use editor_ai::llm::{HttpRequest, LlmConfig, LlmError, ProviderKind, Transport};
+use editor_ai::llm::{HttpRequest, LlmConfig, LlmError, ProviderKind, ToolImage, Transport};
 use editor_ai::mcp::{self, TransactionSink, TransactionStatus};
 use editor_ai::silences::{SilenceParams, SilencePlan};
 use editor_ai::transcript::Transcript;
-use editor_core::command::{AddClip, Command, ImportMedia, ImportedAsset, SetMediaInfo};
+use editor_core::command::{
+    AddClip, Command, CreateSequence, ImportMedia, ImportedAsset, SetMediaInfo,
+};
 use editor_core::ids::{ClipId, MediaId, ProjectId, SequenceId, TrackId};
 use editor_core::model::{MediaInfo, MediaKind, Project};
 use editor_core::{Flicks, Origin, Rational, Transaction, apply_transaction};
@@ -467,6 +469,151 @@ fn mcp_read_only_tools_answer_with_project_data() {
     );
     let unknown = mcp::handle(&host, &Sink::default(), &rpc("nope", json!({}))).unwrap();
     assert_eq!(unknown["error"]["code"], -32601);
+}
+
+/// Hôte qui « rend » la séquence : une fausse image par instant, et les instants demandés.
+struct LookHost {
+    project: Project,
+    rendered: RefCell<Vec<(Vec<Flicks>, u32)>>,
+}
+
+impl LookHost {
+    fn new() -> LookHost {
+        LookHost {
+            project: project(),
+            rendered: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl AgentHost for LookHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        None
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+    fn render_sequence(&self, times: &[Flicks], size: u32) -> Result<Vec<ToolImage>, String> {
+        self.rendered.borrow_mut().push((times.to_vec(), size));
+        Ok(times
+            .iter()
+            .map(|_| ToolImage::png(size, size * 9 / 16, &[137; 600]))
+            .collect())
+    }
+}
+
+#[test]
+fn mcp_look_sequence_returns_the_composed_images_after_their_description() {
+    let host = LookHost::new();
+    let call = rpc(
+        "tools/call",
+        json!({"name": "look_sequence", "arguments": {"frames": [0], "timecodes": ["00:00:02:00"]}}),
+    );
+    let reply = mcp::handle(&host, &Sink::default(), &call).unwrap();
+    let content = reply["result"]["content"].as_array().unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    assert_eq!(content.len(), 3);
+    let text: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text["images"][1]["timecode"], "00:00:02:00");
+    assert_eq!(content[1]["type"], "image");
+    assert_eq!(content[1]["mimeType"], "image/png");
+    assert!(!content[1]["data"].as_str().unwrap().is_empty());
+    // Deux instants : une planche à 512 px, rendue en une fois.
+    let rendered = host.rendered.borrow();
+    assert_eq!(rendered.len(), 1);
+    assert_eq!(rendered[0].1, 512);
+    assert_eq!(rendered[0].0[1], Flicks::from_seconds(2));
+}
+
+#[test]
+fn mcp_look_sequence_outside_the_sequence_is_an_error_without_rendering() {
+    let host = LookHost::new();
+    let call = rpc(
+        "tools/call",
+        json!({"name": "look_sequence", "arguments": {"frames": [1_000_000]}}),
+    );
+    let reply = mcp::handle(&host, &Sink::default(), &call).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    assert!(host.rendered.borrow().is_empty());
+}
+
+#[test]
+fn mcp_deleting_the_only_sequence_is_refused_and_another_one_is_deleted() {
+    let host = Host { project: project() };
+    let sink = Sink::default();
+    let delete = |sequence: &str| {
+        rpc(
+            "tools/call",
+            json!({"name": "apply_transaction", "arguments": {"label": "Supprimer",
+                "commands": [{"type": "DeleteSequence", "sequence": sequence}]}}),
+        )
+    };
+    let reply = mcp::handle(&host, &sink, &delete("s")).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    let error = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(error.contains("last one"), "{error}");
+
+    let mut two = Host { project: project() };
+    let created = Transaction {
+        label: "b".into(),
+        origin: Origin::User,
+        commands: vec![Command::CreateSequence(CreateSequence {
+            id: SequenceId("b".into()),
+            name: "B".into(),
+            width: None,
+            height: None,
+            fps: None,
+        })],
+    };
+    two.project = apply_transaction(&two.project, &created).unwrap().project;
+    let reply = mcp::handle(&two, &sink, &delete("s")).unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    assert_eq!(sink.applied.borrow().len(), 1);
+}
+
+#[test]
+fn bob_sees_the_rendered_images_once_in_the_next_request() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "look_sequence", json!({"frames": [10]})),
+        anthropic_tool("t2", "find_clips", json!({"name": "musique"})),
+        anthropic_text("Le titre est bien lisible."),
+    ]);
+    let host = LookHost::new();
+    let mut journal = Vec::new();
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Le titre est-il lisible ?"),
+        &host,
+        &transport,
+        &mut |_, body| journal.push(body.to_string()),
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    assert!(outcome.proposal.is_none());
+    assert_eq!(host.rendered.borrow()[0].1, 768);
+    let requests = transport.requests.borrow();
+    // 2e requête : le résultat porte l'image.
+    let result = &requests[1].body["messages"][2]["content"][0]["content"];
+    assert_eq!(result[1]["type"], "image");
+    // 3e requête : l'image déjà vue est retirée de l'historique.
+    let older = &requests[2].body["messages"][2]["content"][0]["content"];
+    assert!(older.as_str().unwrap().contains("removed to save tokens"));
+    // Le journal ne garde pas les octets de l'image.
+    let image = requests[1].body["messages"][2]["content"][0]["content"][1]["source"]["data"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(journal.iter().all(|line| !line.contains(&image)));
 }
 
 #[test]
