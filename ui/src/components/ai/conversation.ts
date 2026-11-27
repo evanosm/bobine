@@ -1,4 +1,10 @@
-import { type AgentProgress, type ChatTurn, commands, events } from "../../bindings";
+import {
+  type AgentAsk_Deserialize as AgentAsk,
+  type AgentProgress,
+  type ChatTurn,
+  commands,
+  events,
+} from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { warnConfigNotSaved } from "../../lib/ipc";
 import { createStore, newId } from "../../lib/store";
@@ -6,18 +12,19 @@ import { track } from "../../lib/track";
 import { activeCommands, applyProposal, proposalStore } from "../../project/proposal";
 import { projectStore } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
-import { loadAccount, loadUsage } from "../account/account";
+import { loadAccount, loadUsage, usageStore } from "../account/account";
 import {
   agentDraft,
   agentStore,
   aiSettingsOpen,
   aiSettingsStore,
-  formatCost,
+  creditsText,
   isFailure,
   readLabel,
   replayCommands,
   showProposal,
 } from "./agent";
+import { agentAccess } from "./agentAccess";
 import {
   chipsStore,
   clearChips,
@@ -26,6 +33,13 @@ import {
   selectionChip,
 } from "./context";
 import { cursorRead, cursorThinking, hideCursor } from "./cursor";
+import {
+  clearEstimate,
+  DEFAULT_FACTOR_MILLI,
+  estimateAsk,
+  estimateStore,
+  recordDemand,
+} from "./estimate";
 import { currentSkills } from "./skills";
 
 /**
@@ -60,10 +74,11 @@ export type ChatMessage =
       detail?: string | undefined;
       /** Demande à renvoyer par « Réessayer » (erreur réseau ou du fournisseur). */
       retry?: string | undefined;
-      /** Quota et packs vides (402 du proxy) : le message propose les offres, rien n'est bloqué. */
-      quota?: boolean | undefined;
+      /** Plus de crédits (402 du proxy) : le message propose d'en acheter ; seul Bob s'arrête. */
+      exhausted?: boolean | undefined;
       proposal: { label: string; count: number; status: ProposalStatus } | null;
-      cost: string | null;
+      /** Crédits décomptés par le serveur pour cette demande (absent des anciennes conversations). */
+      credits?: number | null | undefined;
     };
 
 export type Conversation = { id: string; createdAt: number; messages: ChatMessage[] };
@@ -226,6 +241,37 @@ function pendingAgentProposal() {
   return { label: proposal.label, origin: proposal.origin, commands: activeCommands(proposal) };
 }
 
+/** La demande telle qu'elle partirait maintenant (puces, sélection, conversation, skills). */
+function askFor(text: string): AgentAsk {
+  const project = projectStore.get().project;
+  const selection = selectionChip(selectionStore.get(), project);
+  const shownSelection = selection && dismissedSelection.get() !== selection.key ? selection : null;
+  return {
+    prompt: text,
+    language: i18n.language,
+    references: referencesToSend(chipsStore.get(), shownSelection),
+    history: historyOf(currentConversation().messages),
+    pending: pendingAgentProposal(),
+    skills: currentSkills().map((s) => s.id),
+  };
+}
+
+/** Réestime la demande en cours de saisie (Rust, sans réseau), au plus tard 400 ms après la frappe. */
+let estimateTimer: ReturnType<typeof setTimeout> | undefined;
+function scheduleEstimate(): void {
+  clearTimeout(estimateTimer);
+  estimateTimer = setTimeout(() => {
+    const text = inputStore.get().trim();
+    if (!text || agentStore.get().running || agentAccess() !== "credits") {
+      clearEstimate();
+      return;
+    }
+    const usage = usageStore.get();
+    const factor = usage.state === "ready" ? usage.usage.credits?.factor_milli : undefined;
+    void estimateAsk(askFor(text), factor ?? DEFAULT_FACTOR_MILLI);
+  }, 400);
+}
+
 /**
  * Envoie une demande à l'agent avec les puces de contexte et la conversation. Renvoie `true`
  * si elle est partie (la palette peut se fermer).
@@ -258,11 +304,13 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
     streaming: true,
     error: false,
     proposal: null,
-    cost: null,
+    credits: null,
   };
   updateCurrent((c) => ({ ...c, messages: [...c.messages, userMessage, agentMessage] }));
   clearChips();
   inputStore.set("");
+  // Estimation faite avant l'envoi : comparée ensuite au coût réel pour recaler les suivantes.
+  const estimated = estimateStore.get().raw;
   streamingId = agentId;
   agentStore.set({ running: true, prompt: text, cancelled: false });
   cursorThinking();
@@ -280,7 +328,8 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       finish(agentId, tk("agent.errors.cancelled"), true);
       return true;
     }
-    const cost = formatCost(outcome);
+    const cost = creditsText(outcome.credits);
+    recordDemand(estimated, outcome.credits ?? null);
     const proposal = outcome.proposal;
     updateMessage(agentId, (m) =>
       m.role === "agent"
@@ -288,7 +337,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
             ...m,
             text: outcome.message || (proposal ? "" : tk("agent.noProposal")),
             streaming: false,
-            cost,
+            credits: outcome.credits ?? null,
             proposal: proposal
               ? {
                   label: proposal.transaction.label || text,
@@ -308,7 +357,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
         label: proposal.transaction.label || text,
         list,
         diff: proposal.diff,
-        cost,
+        ...(cost ? { cost } : {}),
         messageId: agentId,
         reformulate: () => agentDraft.set({ open: true, text }),
         // Appliquée ou annulée ; « remplacée » a déjà été notée si une relance l'a remplacée.
@@ -328,7 +377,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       return true;
     }
     const failure = describeFailure(error);
-    if (failure.quota) {
+    if (failure.exhausted) {
       track("quota_reached", { source: "agent" });
       track("paywall_shown", { source: "agent" });
       void loadUsage();
@@ -342,7 +391,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
             text: failure.text,
             detail: failure.detail,
             retry: failure.retryable ? text : undefined,
-            quota: failure.quota || undefined,
+            exhausted: failure.exhausted || undefined,
             streaming: false,
             error: true,
           }
@@ -369,7 +418,7 @@ export function describeFailure(error: unknown): {
   text: string;
   detail: string | undefined;
   retryable: boolean;
-  quota: boolean;
+  exhausted: boolean;
 } {
   if (isFailure(error)) {
     const retryable = error.code === "network" || error.code === "provider";
@@ -377,14 +426,14 @@ export function describeFailure(error: unknown): {
       text: tk(`agent.errors.${error.code}`),
       detail: retryable && error.detail ? error.detail : undefined,
       retryable,
-      quota: error.code === "quota_exceeded",
+      exhausted: error.code === "credits_exhausted",
     };
   }
   return {
     text: tk("agent.errors.unexpected"),
     detail: errorText(error),
     retryable: true,
-    quota: false,
+    exhausted: false,
   };
 }
 
@@ -425,6 +474,11 @@ export function startConversationSync(): void {
   if (started) return;
   started = true;
   void events.agentProgressEvent.listen((e) => onProgress(e.payload.progress));
+  // Estimation en crédits de la demande en cours de saisie (affichée au-delà de 10 crédits).
+  for (const store of [inputStore, chipsStore, usageStore, conversationsStore] as {
+    subscribe: (l: () => void) => () => void;
+  }[])
+    store.subscribe(scheduleEstimate);
   let project: string | null = null;
   const follow = () => {
     const file = projectStore.get().status?.file ?? "";

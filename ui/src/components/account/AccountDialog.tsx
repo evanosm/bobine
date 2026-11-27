@@ -16,15 +16,19 @@ import {
   greetingOf,
   initialOf,
   loadAccount,
+  loadReferral,
   loadUsage,
+  openBuyCredits,
   openPricing,
   openSitePage,
   planOf,
+  referralStore,
   saveFirstName,
   setConsent,
   signOut,
   usageStore,
 } from "./account";
+import { formatCredits, REFERRAL_CREDITS } from "./credits";
 import { SignInFlow } from "./SignInFlow";
 import { UsageView } from "./Usage";
 
@@ -48,7 +52,7 @@ export function AccountDialog() {
 
   useEffect(() => {
     if (!open) return;
-    void loadAccount(true).then(loadUsage);
+    void loadAccount(true).then(() => Promise.all([loadUsage(), loadReferral()]));
   }, [open]);
 
   const done = (view: AccountView) => {
@@ -136,23 +140,61 @@ function SignedIn({ account }: { account: AccountView }) {
       {usage.state === "ready" && <UsageView usage={usage.usage} />}
       {account.pricing_available && (
         <div className="flex flex-wrap gap-2">
-          {plan !== "free" && (
-            <Button onClick={() => void openPricing("account", "packs")}>
-              {t("account.buyPack")}
-            </Button>
-          )}
+          <Button onClick={() => openBuyCredits("account")}>{t("account.credits.buy")}</Button>
           <Button
             variant={plan === "free" ? "secondary" : "ghost"}
             onClick={() => void openPricing("account")}
           >
             {t("account.seePlans")}
           </Button>
-          <Button variant="ghost" onClick={() => void openSitePage("referral")}>
-            {t("account.referral")}
-          </Button>
         </div>
       )}
+      <ReferralView />
     </div>
+  );
+}
+
+/** Code de parrainage et ce qu'il rapporte, copiable d'un clic ; le détail vit sur le site. */
+function ReferralView() {
+  const { t } = useTranslation();
+  const referral = useStore(referralStore);
+  if (!referral) return null;
+  const copy = () => {
+    void navigator.clipboard
+      .writeText(referral.url)
+      .then(() => notify("ok", t("account.referral.copied")))
+      .catch(() => notify("error", t("account.referral.copyFailed")));
+  };
+  return (
+    <section
+      aria-label={t("account.referral.title")}
+      className="flex flex-col gap-1.5 border-t border-border pt-3"
+    >
+      <div className="flex items-center gap-2">
+        <h3 className="text-2xs font-semibold text-fg-muted">{t("account.referral.title")}</h3>
+        <Tooltip label={t("account.referral.hint")} side="top">
+          <span className="tabular text-2xs text-fg-muted">
+            {t("account.referral.reward", { n: formatCredits(REFERRAL_CREDITS) })}
+          </span>
+        </Tooltip>
+      </div>
+      <div className="flex items-center gap-2">
+        <code className="selectable tabular rounded-sm bg-surface-raised px-2 py-1 text-sm tracking-widest text-fg">
+          {referral.code}
+        </code>
+        <Button variant="secondary" onClick={copy}>
+          {t("account.referral.copy")}
+        </Button>
+        <Button variant="ghost" onClick={() => void openSitePage("referral")}>
+          {t("account.referral.more")}
+        </Button>
+        {referral.rewarded > 0 && (
+          <span className="tabular ml-auto text-2xs text-fg-muted">
+            {t("account.referral.rewarded", { count: referral.rewarded })}
+          </span>
+        )}
+      </div>
+    </section>
   );
 }
 

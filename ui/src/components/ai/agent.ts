@@ -1,6 +1,5 @@
 import {
   type AgentFailure,
-  type AgentOutcome,
   type AiSettings_Serialize as AiSettings,
   type Command_Deserialize,
   commands,
@@ -19,6 +18,7 @@ import { highlightClips, propose } from "../../project/proposal";
 import { projectStore } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { flicksToSeconds } from "../../time";
+import { formatCredits } from "../account/credits";
 import { commandTarget } from "./commandTargets";
 import { AGENT_NAME, mcpCursorRead, replay } from "./cursor";
 import { clientLabel, cursorPhrase } from "./cursorPhrases";
@@ -65,23 +65,13 @@ function cutsOf(list: Command_Deserialize[]): { start: Flicks; end: Flicks }[] {
   );
 }
 
-export function formatCost(outcome: AgentOutcome): string {
-  const tokens = new Intl.NumberFormat(i18n.language);
-  const usage = tk("agent.usage", {
-    input: tokens.format(
-      outcome.usage.input_tokens +
-        outcome.usage.cache_read_tokens +
-        outcome.usage.cache_write_tokens,
-    ),
-    output: tokens.format(outcome.usage.output_tokens),
-  });
-  if (outcome.cost_eur == null) return usage;
-  const euros = new Intl.NumberFormat(i18n.language, {
-    style: "currency",
-    currency: "EUR",
-    maximumFractionDigits: outcome.cost_eur < 0.01 ? 4 : 2,
-  }).format(outcome.cost_eur);
-  return `${usage} · ${euros}`;
+/**
+ * Coût d'une demande tel que le serveur l'a décompté : « 5 crédits ». Jamais de tokens ni
+ * d'euros ; rien si le proxy n'a rien dit.
+ */
+export function creditsText(credits: number | null | undefined): string | undefined {
+  if (credits == null) return undefined;
+  return tk("agent.credits.charged", { count: credits, n: formatCredits(credits) });
 }
 
 /** Montre une transaction proposée (agent ou client MCP) en prévisualisation. */

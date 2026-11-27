@@ -10,24 +10,27 @@
 //!
 //! Les mêmes outils servent au serveur MCP (`mcp`) : aucune logique propre au MCP.
 
+pub use crate::commands::proposal_schema;
+use crate::commands::{self, DESCRIBE_COMMANDS};
 use crate::context::{self, ContextRef};
+use crate::cut_list::{self, CUT_LIST};
 use crate::llm::{
-    LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage, ToolResult, Transport, Turn,
-    Usage, build_request, estimate_cost_eur, parse_response, without_image_data,
+    DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage, ToolResult,
+    Transport, Turn, Usage, build_request, demand_usage, estimate_credits, parse_response,
+    without_image_data,
 };
 use crate::look::{self, LOOK_SEQUENCE};
 use crate::queries::{self, ClipFilter};
-use crate::silences::{SilenceParams, SilencePlan};
+use crate::silences::{SilenceParams, SilencePlan, TimelineCut};
 use crate::transcript::Transcript;
 use editor_core::ids::ClipId;
-use editor_core::model::Project;
+use editor_core::model::{Project, Sequence};
 use editor_core::{
-    Command, Flicks, Origin, PreviewDiff, Transaction, apply_transaction, editor::diff,
+    Command, Flicks, Origin, PreviewDiff, Rational, Transaction, apply_transaction, editor::diff,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
-use std::collections::BTreeSet;
 
 /// Ce que l'interface sait et que le projet ne contient pas.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -83,6 +86,12 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
             images,
         });
     }
+    if name == DESCRIBE_COMMANDS {
+        return commands::run_describe(input).map(|value| ToolOutput {
+            text: value.to_string(),
+            images: Vec::new(),
+        });
+    }
     run_query(host, name, input).map(|value| ToolOutput {
         text: value.to_string(),
         images: Vec::new(),
@@ -96,42 +105,39 @@ pub const PROPOSE: &str = "propose_transaction";
 /// schéma est généré depuis `schema/commands.json` (le schéma des commandes du core).
 pub fn tool_definitions() -> Vec<ToolDef> {
     let object = |properties: Value, required: &[&str]| json!({"type": "object", "properties": properties, "required": required});
+    let clips = json!({"type": "array", "items": {"type": "string"},
+        "description": "Clip ids (audio or linked video clips)."});
     vec![
         ToolDef {
             name: "get_sequence_summary".into(),
-            description: "Compact summary of the active sequence: tracks (id, kind, index), clips \
-                (id, source file name, start, duration, props) and imported media. Times are \
-                given in seconds (`*_s`) and in flicks."
+            description: "The active sequence again (same format as in the editor state), up to \
+                400 clips."
                 .into(),
             input_schema: object(json!({}), &[]),
         },
         ToolDef {
             name: "get_selection".into(),
-            description: "Ids of the clips selected on the timeline and of the media selected \
-                in the Media panel."
-                .into(),
+            description: "Ids of the selected timeline clips and Media panel media.".into(),
             input_schema: object(json!({}), &[]),
         },
         ToolDef {
             name: "get_playhead".into(),
-            description: "Current playhead position on the timeline.".into(),
+            description: "Playhead position (`playhead_f`).".into(),
             input_schema: object(json!({}), &[]),
         },
         ToolDef {
             name: "get_clips_in_range".into(),
-            description: "Clips overlapping a timeline range, on all tracks.".into(),
+            description: "Clips overlapping the timeline frames [start_f, end_f), all tracks."
+                .into(),
             input_schema: object(
-                json!({
-                    "start_s": {"type": "number", "description": "Range start, in seconds."},
-                    "end_s": {"type": "number", "description": "Range end, in seconds."}
-                }),
-                &["start_s", "end_s"],
+                json!({"start_f": {"type": "integer"}, "end_f": {"type": "integer"}}),
+                &["start_f", "end_f"],
             ),
         },
         ToolDef {
             name: "find_clips".into(),
-            description: "Find clips by source file name (case-insensitive substring), track \
-                id, media id, kind (`video`/`audio`) or enabled state. Every filter is optional."
+            description: "Find clips by source file name (case-insensitive substring), track, \
+                media, kind or enabled state. Every filter is optional."
                 .into(),
             input_schema: object(
                 json!({
@@ -146,155 +152,96 @@ pub fn tool_definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "get_transcript".into(),
-            description: "Word-level transcript of a media (if it was transcribed), with the \
-                timeline position of each word for every clip that shows it. Word timings are \
-                approximate (about 0.1 s)."
-                .into(),
-            input_schema: object(json!({"media": {"type": "string"}}), &["media"]),
-        },
-        ToolDef {
-            name: "search_transcripts".into(),
-            description: "Search a phrase in the transcripts of ALL transcribed media (rushes), \
-                case, accents and punctuation ignored. Returns the passages found, in MEDIA time \
-                (seconds and flicks), with the sentence around them. Use it for \"find the parts \
-                where I talk about X\", then propose `SetMediaRange` commands (kind `favorite`) \
-                on those passages, or clips built from them."
+            description: "Transcript of a media by sentence: `media_f` (media time) and, for each \
+                clip showing it, `on` (timeline frames). `words: true` adds `[word, start_f, \
+                end_f]` on the first `on` clip (about 0.1 s precise): ask only to cut on a word."
                 .into(),
             input_schema: object(
-                json!({
-                    "query": {"type": "string", "description": "Words to find, e.g. \"price\"."}
-                }),
-                &["query"],
+                json!({"media": {"type": "string"}, "words": {"type": "boolean"}}),
+                &["media"],
             ),
         },
         ToolDef {
+            name: "search_transcripts".into(),
+            description: "Search a phrase in ALL transcripts (case, accents, punctuation \
+                ignored): passages in MEDIA frames (`media_f`) with their sentence. For \"find \
+                where I talk about X\": `SetMediaRange` (kind `favorite`) on them, or clips built \
+                from them."
+                .into(),
+            input_schema: object(json!({"query": {"type": "string"}}), &["query"]),
+        },
+        ToolDef {
             name: "get_silences".into(),
-            description: "Detect silences (voice activity detection) in the given clips and \
-                return the ready-made commands that remove them (ripple delete, linked clips \
-                included) plus the removed timeline ranges. Read-only: propose the returned \
-                commands with propose_transaction to apply them."
+            description: "Detect silences (voice activity) in clips. Returns `cut_list`: pass it \
+                as `clips` to the `cut_list` tool, unchanged, to remove them."
                 .into(),
             input_schema: object(
                 json!({
-                    "clips": {"type": "array", "items": {"type": "string"},
-                        "description": "Clip ids (audio or linked video clips)."},
-                    "min_silence_s": {"type": "number",
-                        "description": "Minimum silence length to remove. Default 0.5."},
+                    "clips": clips.clone(),
+                    "min_silence_s": {"type": "number", "description": "Default 0.5."},
                     "margin_s": {"type": "number",
-                        "description": "Kept before and after speech. Default 0.15."},
+                        "description": "Kept around speech. Default 0.15."},
                     "failed_takes": {"type": "boolean",
-                        "description": "Also remove failed takes (false starts) found in the \
-                            transcript. Default false."}
+                        "description": "Also remove failed takes. Default false."}
                 }),
                 &["clips"],
             ),
         },
         ToolDef {
             name: "get_retakes".into(),
-            description: "Find failed takes (false starts) in the transcript of the given clips: \
-                a sentence the speaker abandoned and started again. Returns each one with the \
-                removed and the kept take (text and media time) and the ready-made commands that \
-                remove the abandoned takes (ripple delete, linked clips included). Read-only: \
-                propose the returned commands with propose_transaction. Needs a transcript."
+            description: "Failed takes (a sentence abandoned and started again) in the \
+                transcript of clips: removed and kept take (text, media frames), and `cut_list` \
+                that removes them (pass it to the `cut_list` tool)."
                 .into(),
-            input_schema: object(
-                json!({
-                    "clips": {"type": "array", "items": {"type": "string"},
-                        "description": "Clip ids (audio or linked video clips)."}
-                }),
-                &["clips"],
-            ),
+            input_schema: object(json!({"clips": clips}), &["clips"]),
         },
         look::tool_definition(),
+        cut_list::tool_definition(),
+        ToolDef {
+            name: DESCRIBE_COMMANDS.into(),
+            description: "Exact JSON schema of the named commands (fields, types, enums, \
+                examples). Call it once, for all the commands you will use whose fields are not \
+                obvious from the catalog in `propose_transaction`."
+                .into(),
+            input_schema: commands::describe_tool_input(),
+        },
         ToolDef {
             name: PROPOSE.into(),
-            description: "Propose ONE transaction (label + commands) answering the request. It \
-                is validated on a copy of the project; if invalid, the error is returned and you \
-                can fix it. If valid, it is shown to the user as a preview and applied only if \
-                they click Apply. Call it once you know the exact commands."
-                .into(),
-            input_schema: proposal_schema(),
+            description: format!(
+                "Propose ONE transaction (label + commands) answering the request. It is \
+                validated on a copy of the project; if invalid, the error (with the schema of the \
+                faulty command) is returned and you fix it. If valid, the user previews it and \
+                applies it or not.\n{}",
+                command_catalog()
+            ),
+            input_schema: commands::light_proposal_schema(),
         },
     ]
 }
 
-/// Commandes réservées à l'application : l'agent n'importe aucun fichier.
-const FORBIDDEN: [&str; 3] = ["ImportMedia", "SetMediaInfo", "ImportFonts"];
-
-/// Schéma de `propose_transaction` : celui de `Transaction` (core), sans `origin` (toujours
-/// `ai`) ni les commandes réservées, et sans les définitions devenues inutiles.
-pub fn proposal_schema() -> Value {
-    let mut schema: Value =
-        serde_json::from_str(&editor_core::command_schema_json()).unwrap_or(Value::Null);
-    if let Some(root) = schema.as_object_mut() {
-        root.remove("$schema");
-        root.remove("title");
-    }
-    if let Some(props) = schema["properties"].as_object_mut() {
-        props.remove("origin");
-    }
-    schema["required"] = json!(["label", "commands"]);
-    if let Some(variants) = schema
-        .pointer_mut("/$defs/Command/oneOf")
-        .and_then(Value::as_array_mut)
-    {
-        variants.retain(|v| {
-            let name = v.pointer("/properties/type/const").and_then(Value::as_str);
-            !name.is_some_and(|n| FORBIDDEN.contains(&n))
-        });
-    }
-    prune_definitions(&mut schema);
-    schema
-}
-
-/// Retire de `$defs` les définitions qui ne sont plus référencées.
-fn prune_definitions(schema: &mut Value) {
-    let defs = schema["$defs"].clone();
-    let mut used = BTreeSet::new();
-    let mut pending = Vec::new();
-    // On part de tout sauf `$defs`, puis on suit les `$ref` de proche en proche.
-    let mut root = schema.clone();
-    if let Some(map) = root.as_object_mut() {
-        map.remove("$defs");
-    }
-    collect_refs(&root, &mut pending);
-    while let Some(name) = pending.pop() {
-        if used.insert(name.clone())
-            && let Some(def) = defs.get(&name)
-        {
-            collect_refs(def, &mut pending);
-        }
-    }
-    if let Some(map) = schema["$defs"].as_object_mut() {
-        map.retain(|name, _| used.contains(name));
-    }
-}
-
-fn collect_refs(value: &Value, out: &mut Vec<String>) {
-    match value {
-        Value::Object(map) => {
-            for (key, v) in map {
-                if key == "$ref"
-                    && let Some(name) = v.as_str().and_then(|r| r.strip_prefix("#/$defs/"))
-                {
-                    out.push(name.to_string());
-                }
-                collect_refs(v, out);
-            }
-        }
-        Value::Array(items) => items.iter().for_each(|v| collect_refs(v, out)),
-        _ => {}
-    }
+/// Le catalogue des commandes, avec la façon de le lire. Partagé avec le MCP.
+pub fn command_catalog() -> String {
+    format!(
+        "Commands: `Name required [optional]: summary`. Each command is an object \
+        `{{\"type\": Name, ...fields}}`.\n{}",
+        commands::catalog()
+    )
 }
 
 /// Exécute une requête en lecture seule. `Err` : message renvoyé au modèle.
 pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Value, String> {
-    let seconds = |key: &str| {
+    let fps = queries::agent_fps(&host.project());
+    // Un instant de la timeline : `<key>_f` en images (la règle), ou `<key>_s` en secondes
+    // (clients MCP plus anciens).
+    let time = |key: &str| {
+        if let Some(frame) = input.get(format!("{key}_f")).and_then(Value::as_i64) {
+            return Ok(Flicks::from_frame(frame, fps));
+        }
         input
-            .get(key)
+            .get(format!("{key}_s"))
             .and_then(Value::as_f64)
             .map(|s| Flicks((s * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64))
-            .ok_or_else(|| format!("missing number `{key}`"))
+            .ok_or_else(|| format!("missing integer `{key}_f`"))
     };
     match name {
         "get_sequence_summary" => Ok(queries::sequence_summary(&host.project(), 400)),
@@ -304,12 +251,12 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
         }
         "get_playhead" => {
             let ui = host.ui_context();
-            Ok(json!({"playhead": ui.playhead, "playhead_s": ui.playhead.as_seconds_f64()}))
+            Ok(json!({"playhead_f": ui.playhead.to_frame_nearest(fps)}))
         }
         "get_clips_in_range" => Ok(queries::clips_in_range(
             &host.project(),
-            seconds("start_s")?,
-            seconds("end_s")?,
+            time("start")?,
+            time("end")?,
         )),
         "find_clips" => {
             let filter: ClipFilter =
@@ -321,8 +268,14 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
                 .get("media")
                 .and_then(Value::as_str)
                 .ok_or("missing string `media`")?;
+            let words = input.get("words").and_then(Value::as_bool) == Some(true);
             match host.transcript(media) {
-                Some(t) => Ok(queries::transcript_on_timeline(&host.project(), media, &t)),
+                Some(t) => Ok(queries::transcript_on_timeline(
+                    &host.project(),
+                    media,
+                    &t,
+                    words,
+                )),
                 None => Err(format!(
                     "media `{media}` has no transcript. Tell the user to transcribe it first \
                      (right click on the media > Transcribe)."
@@ -372,11 +325,12 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let plan = host.silences(&clips, &params)?;
+            let project = host.project();
+            let sequence = project.active().ok_or("no active sequence")?;
             Ok(json!({
-                "removed_s": plan.removed_seconds,
-                "total_s": plan.total_seconds,
-                "cuts": plan.cuts,
-                "commands": plan.commands,
+                "removed_f": seconds_to_frames(plan.removed_seconds, fps),
+                "total_f": seconds_to_frames(plan.total_seconds, fps),
+                "cut_list": cuts_by_clip(sequence, &clips, &plan.cuts),
             }))
         }
         "get_retakes" => {
@@ -438,15 +392,24 @@ fn retakes_json(host: &dyn AgentHost, clips: &[ClipId]) -> Result<Value, String>
         crate::silences::CutMode::Ripple,
         &format!("take-{}", editor_core::ids::new_id()),
     );
+    let fps = sequence.fps;
+    let span = |s: &crate::silences::Span| {
+        [
+            seconds_to_frames(s.start, fps),
+            seconds_to_frames(s.end, fps),
+        ]
+    };
+    // `BTreeMap` : ordre stable d'une requête à l'autre (cache de prompt).
+    let by_media: std::collections::BTreeMap<_, _> = by_media.into_iter().collect();
     let retakes: Vec<Value> = by_media
         .iter()
         .flat_map(|(media, found)| {
             found.iter().map(move |r| {
                 json!({
                     "media": media,
-                    "removed_s": [r.removed.start, r.removed.end],
+                    "removed_media_f": span(&r.removed),
                     "removed_text": r.removed_text,
-                    "kept_s": [r.kept.start, r.kept.end],
+                    "kept_media_f": span(&r.kept),
                     "kept_text": r.kept_text,
                 })
             })
@@ -454,17 +417,52 @@ fn retakes_json(host: &dyn AgentHost, clips: &[ClipId]) -> Result<Value, String>
         .collect();
     Ok(json!({
         "retakes": retakes,
-        "removed_s": plan.removed_seconds,
-        "cuts": plan.cuts,
-        "commands": plan.commands,
+        "removed_f": seconds_to_frames(plan.removed_seconds, fps),
+        "cut_list": cuts_by_clip(sequence, clips, &plan.cuts),
     }))
+}
+
+/// Secondes (calcul des silences) → images, pour l'affichage au modèle seulement.
+fn seconds_to_frames(seconds: f64, fps: Rational) -> i64 {
+    (seconds * f64::from(fps.num) / f64::from(fps.den.max(1))).round() as i64
+}
+
+/// Les coupes d'un plan (silences, prises ratées) rangées par clip, au format `clips` de
+/// `cut_list` : Bob les propose telles quelles avec `cut_list` au lieu de recopier des
+/// commandes en flicks (la sortie coûte 5 fois l'entrée). Les coupes du plan sont déjà sur des
+/// images entières.
+fn cuts_by_clip(sequence: &Sequence, targets: &[ClipId], cuts: &[TimelineCut]) -> Value {
+    let fps = sequence.fps;
+    let mut entries: Vec<(ClipId, Vec<[i64; 2]>)> = Vec::new();
+    for cut in cuts {
+        let owner = sequence
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .filter(|c| targets.contains(&c.id))
+            .find(|c| c.timeline_start <= cut.start && cut.end <= c.end());
+        let Some(owner) = owner else { continue };
+        let range = [
+            cut.start.to_frame_nearest(fps),
+            cut.end.to_frame_nearest(fps),
+        ];
+        match entries.iter_mut().find(|(id, _)| *id == owner.id) {
+            Some((_, ranges)) => ranges.push(range),
+            None => entries.push((owner.id.clone(), vec![range])),
+        }
+    }
+    entries
+        .iter()
+        .map(|(id, ranges)| json!({"clip": id, "remove": ranges}))
+        .collect()
 }
 
 /// Ce que le modèle envoie à `propose_transaction`.
 #[derive(Deserialize)]
 struct Proposed {
     label: String,
-    commands: Vec<Command>,
+    /// Décodées une par une (`commands::decode`) : l'erreur cite la commande fautive.
+    commands: Vec<Value>,
 }
 
 /// Une transaction proposée et validée en dry-run.
@@ -481,7 +479,9 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     if proposed.commands.is_empty() {
         return Err("the transaction has no command".into());
     }
-    if let Some(c) = proposed.commands.iter().find(|c| {
+    let commands = commands::decode(&proposed.commands, queries::agent_fps(project))?;
+    // Deuxième barrière, sur les commandes décodées : l'agent n'importe rien.
+    if let Some(c) = commands.iter().find(|c| {
         matches!(
             c,
             Command::ImportMedia(_) | Command::SetMediaInfo(_) | Command::ImportFonts(_)
@@ -492,7 +492,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     let transaction = Transaction {
         label: proposed.label.trim().to_string(),
         origin: Origin::Ai,
-        commands: proposed.commands,
+        commands,
     };
     let applied = apply_transaction(project, &transaction)
         .map_err(|e| format!("the transaction was rejected: {e}"))?;
@@ -502,45 +502,61 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     })
 }
 
+/// `cut_list` : construit la transaction de coupes (`cut_list::build`) puis la valide comme une
+/// proposition écrite. Renvoie aussi le texte pour le modèle (coupes, images retirées).
+pub fn propose_cuts(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+) -> Result<(ValidProposal, String), String> {
+    let sequence = project.active().ok_or("no active sequence")?;
+    let (label, commands) = cut_list::build(sequence, input, id_prefix)?;
+    let text = cut_list::summary(sequence, &commands);
+    let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+    Ok((valid, text))
+}
+
 /// Le prompt système (en anglais, knowledge/06). `language` : langue de l'interface.
-pub fn system_prompt(language: &str, id_prefix: &str) -> String {
+pub fn system_prompt(language: &str) -> String {
     let language = if language.starts_with("fr") {
         "French"
     } else {
         "English"
     };
     format!(
-        "You are the editing assistant of Bobine, a video editor. The user asks for an edit in \
-natural language (French or English). You answer with ONE transaction proposed through the \
-`{PROPOSE}` tool; the user previews it on the timeline and decides to apply it or not.
+        "You are the editing assistant of Bobine, a video editor. The user asks in natural \
+language. You answer with ONE proposal: `{CUT_LIST}` for an edit made of cuts, `{PROPOSE}` for \
+anything else; the user previews it on the timeline and applies it or not.
 
 Rules:
-- Use the read-only tools to find the clips, tracks and times you need. Never guess an id.
-- Times in commands are integers in flicks: 1 second = 705600000 flicks. Query results give \
-seconds (`*_s`) and flicks. Compute flicks exactly (seconds x 705600000).
-- New ids (clips, tracks, markers, `id_prefix`) must be unique: start them with `{id_prefix}-`.
-- Clip positions (`transform.position`) are offsets of the clip center from the sequence center, \
-in sequence pixels (+x right, +y down). Scale 1.0 = 100 %. Volume in dB (0 = unchanged). \
-Opacity 0.0 to 1.0. Keyframe times are relative to the clip start.
-- \"The music\", \"the voice\", \"the interview\": find the clip by its source file name or track.
-- Logging rushes: \"find the parts where I talk about X\", \"keep the best takes\" produce \
-`SetMediaRange` commands (kind `favorite` or `rejected`, media time) found with \
-`search_transcripts`, or a proposed edit. A project can hold several sequences (compositions): \
-`CreateSequence`, `DuplicateSequence`, `SetActiveSequence`, `DeleteSequence` (never the last \
-one). To check how the edit looks (a title, a crop, an animation), `{LOOK_SEQUENCE}` renders the \
-active sequence at a few frames; ask only for the frames you need. To change \
-the format or frame rate at any time, use `SetSequenceSettings` with `conform` (`fit`, `fill`, \
-`keep_pixel_size`). There is no automatic vertical version and no reframing of a horizontal \
-project: if asked to make a horizontal project vertical, say it is not offered and that the user \
-can pick a vertical format in the composition settings themselves; do not change the \
-orientation yourself.
-- Rough cut: \"remove the silences\" (and hesitations) uses `get_silences` with `failed_takes` \
-false; \"remove the blanks and the failed takes\" uses `get_silences` alone with `failed_takes` \
-true (one plan, propose its commands as they are, never two plans in one transaction). \"Remove \
-the failed takes\", \"the false starts\", \"keep only the last take\" without silences uses \
-`get_retakes`. Both need a transcript for the takes. After any proposal that removes takes, call \
-`get_retakes` if needed and list each one in your answer as removed « … » / kept « … », so the \
-user can check that no good take goes.
+- Find ids and times with the read-only tools. Never guess an id.
+- Times: every time you read is a frame number at the active sequence frame rate (`*_f`, `fps` in \
+`sequence`; end frames are excluded). In commands write a time as \"<frames>f\" (\"125f\", \
+\"-3f\" for a negative move); Bobine converts it exactly. Keyframe times count from the clip start. \
+Only clip `props` and keyframe lists keep the raw unit, flicks (1 s = 705600000).
+- Commands are listed in `{PROPOSE}`. For the exact fields of those you will use, ONE \
+`{DESCRIBE_COMMANDS}` call naming them all.
+- New ids (clips, tracks, markers, `id_prefix` fields) start with the editor state `ids` prefix and `-`.
+- `transform.position`: offset of the clip center from the sequence center, in sequence pixels \
+(+x right, +y down). Scale 1.0 = 100 %. Volume in dB (0 = unchanged). Opacity 0 to 1.
+- \"The music\", \"the voice\", \"the interview\": find the clip by its file name or track.
+- An edit made of cuts (highlights, dead parts, best moments, a shorter version) is a \
+`{CUT_LIST}`: per clip, the frame ranges to keep or remove; list together the clips that must stay \
+in sync (gameplay and facecam).
+- Rough cut: \"remove the silences\" (and hesitations): `get_silences`, `failed_takes` false; \"the \
+blanks and the failed takes\": `get_silences` alone, `failed_takes` true; \"the failed takes\", \
+\"the false starts\", \"keep only the last take\": `get_retakes`. Propose the returned `cut_list` \
+as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. After removing takes, \
+list each one in your answer as removed « … » / kept « … ».
+- Logging rushes: \"find where I talk about X\", \"keep the best takes\": `SetMediaRange` (kind \
+`favorite` or `rejected`, media frames) from `search_transcripts`, or an edit.
+- Sequences (compositions): `CreateSequence`, `DuplicateSequence`, `SetActiveSequence`, \
+`DeleteSequence` (never the last one). Format or frame rate: `SetSequenceSettings` with `conform` \
+(`fit`, `fill`, `keep_pixel_size`). No automatic vertical version or reframing: if asked to make a \
+horizontal project vertical, say so and that the user can pick a vertical format in the \
+composition settings; do not change the orientation yourself.
+- To check how the edit looks (title, crop, animation), `{LOOK_SEQUENCE}` renders the active \
+sequence at the few frames you ask for.
 - \"Lower the music under the voice\" (ducking) is a TRACK setting, computed live while playing \
 and exporting: it follows every later edit, never write volume keyframes for it. ONE transaction: \
 `SetTrackState` with `role: \"voice\"` on each voice track whose `role` is not already voice (the \
@@ -706,9 +722,12 @@ pub struct AgentOutcome {
     /// Réponse du modèle (une phrase, ou une question s'il manque une information).
     pub message: String,
     pub proposal: Option<ValidProposal>,
+    /// Tokens consommés : pour le journal, jamais affichés.
     pub usage: Usage,
-    /// Estimation en euros, si le prix du modèle est connu.
-    pub cost_eur: Option<f64>,
+    /// Crédits décomptés par le proxy pour toute la demande ; `None` hors du proxy.
+    pub credits: Option<u32>,
+    /// Solde du compte après la demande (mois et packs), d'après le proxy.
+    pub credits_remaining: Option<u32>,
     /// Propositions refusées par la validation avant la bonne.
     pub failed_attempts: u32,
 }
@@ -732,30 +751,31 @@ pub const MAX_ATTEMPTS: u32 = 3;
 /// Appels au modèle par demande, au plus (requêtes comprises).
 const MAX_STEPS: usize = 12;
 
-/// Lance l'agent sur une demande. `journal` reçoit chaque requête et réponse (journal local),
-/// `cancelled` est consulté entre deux appels.
-pub fn run(
-    config: &LlmConfig,
-    request: &AgentRequest,
-    host: &dyn AgentHost,
-    transport: &dyn Transport,
-    journal: &mut dyn FnMut(&str, &Value),
-    progress: &mut dyn FnMut(AgentProgress),
-    cancelled: &dyn Fn() -> bool,
-) -> Result<AgentOutcome, AgentError> {
+/// Ce qui part au premier appel d'une demande : outils, prompt système, conversation.
+struct Opening {
+    tools: Vec<ToolDef>,
+    system: String,
+    turns: Vec<Turn>,
+    project: Project,
+}
+
+fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost) -> Opening {
+    // Outils puis prompt système : identiques d'une demande à l'autre (rien qui change par
+    // demande, comme le préfixe des ids), donc relus depuis le cache de prompt.
     let tools = tool_definitions();
-    let system =
-        system_prompt(&request.language, &request.id_prefix) + &skills_section(&request.skills);
+    let system = system_prompt(&request.language) + &skills_section(&request.skills);
     // Contexte envoyé d'emblée : résumé de la séquence, sélection, tête de lecture. Le
     // transcript seulement si l'agent le demande (outil).
     let ui = host.ui_context();
     let project = host.project();
     let mut context = json!({
+        "ids": request.id_prefix,
         "sequence": queries::sequence_summary(&project, request.max_context_clips),
-        "selection": {"clips": ui.selected_clips, "media": ui.selected_media},
-        "playhead": ui.playhead,
-        "playhead_s": ui.playhead.as_seconds_f64(),
+        "playhead_f": ui.playhead.to_frame_nearest(queries::agent_fps(&project)),
     });
+    if !ui.selected_clips.is_empty() || !ui.selected_media.is_empty() {
+        context["selection"] = json!({"clips": ui.selected_clips, "media": ui.selected_media});
+    }
     // Puces de contexte : chaque référence est décrite par les requêtes en lecture seule.
     if !request.references.is_empty() {
         context["references"] = context::describe_all(&project, &request.references);
@@ -767,15 +787,125 @@ pub fn run(
     let mut turns = Vec::new();
     for turn in &request.history {
         turns.push(Turn::User(turn.user.clone()));
-        turns.push(assistant_text(config.provider, &turn.assistant));
+        turns.push(assistant_text(provider, &turn.assistant));
     }
     turns.push(Turn::User(format!(
         "Editor state:\n{context}\n\nRequest: {}",
         request.prompt.trim()
     )));
+    Opening {
+        tools,
+        system,
+        turns,
+        project,
+    }
+}
+
+/// Tokens estimés d'un texte ou d'un JSON (~3,5 caractères par token, comme
+/// `tests/request_size.rs`).
+fn estimated_tokens(bytes: usize) -> u32 {
+    u32::try_from(bytes * 2 / 7).unwrap_or(u32::MAX)
+}
+
+/// Une demande ordinaire : 3 appels, ~800 tokens de sortie chacun (réflexion comprise), ~1 500
+/// tokens de résultats d'outils par tour (docs/compte/credits.md §1.5). Recalée ensuite par l'UI
+/// sur les demandes réelles de l'utilisateur.
+const USUAL_DEMAND: DemandShape = DemandShape {
+    calls: 3,
+    output_per_call: 800,
+    growth_per_call: 1_500,
+};
+
+/// Estime en crédits une demande avant de l'envoyer, sans réseau : la requête du premier appel
+/// est construite comme par `run` (préfixe et état mesurés), plus les transcripts des médias
+/// pointés, que Bob lira (un tour de plus). `warm` : préfixe encore dans le cache (une demande
+/// il y a moins de 5 min). `None` si le prix du modèle n'est pas connu.
+pub fn estimate_demand_credits(
+    config: &LlmConfig,
+    request: &AgentRequest,
+    host: &dyn AgentHost,
+    warm: bool,
+    factor_milli: u32,
+) -> Option<u32> {
+    let opening = opening(config.provider, request, host);
+    let tools = serde_json::to_string(&opening.tools).map_or(0, |t| t.len());
+    let prefix = estimated_tokens(opening.system.len() + tools);
+    let state: usize = opening
+        .turns
+        .iter()
+        .map(|turn| match turn {
+            Turn::User(text) => text.len(),
+            Turn::Assistant { raw } => raw.to_string().len(),
+            Turn::ToolResults(_) => 0,
+        })
+        .sum();
+    let transcripts = estimated_tokens(referenced_transcripts_bytes(
+        &opening.project,
+        &request.references,
+        host,
+    ));
+    let mut shape = USUAL_DEMAND;
+    if transcripts > 0 {
+        shape.calls += 1;
+        shape.growth_per_call += transcripts / shape.calls;
+    }
+    let usage = demand_usage(prefix, estimated_tokens(state), shape, warm);
+    estimate_credits(config.provider, &config.model, usage, factor_milli)
+}
+
+/// Taille des transcripts que Bob lirait pour les médias et clips pointés (tels que
+/// `get_transcript` les rend).
+fn referenced_transcripts_bytes(
+    project: &Project,
+    references: &[ContextRef],
+    host: &dyn AgentHost,
+) -> usize {
+    let mut media: Vec<String> = Vec::new();
+    for reference in references {
+        let id = match reference {
+            ContextRef::Media { media } => Some(media.0.clone()),
+            ContextRef::Clip { clip } | ContextRef::Layer { clip } => {
+                context::find_clip(project, clip).and_then(|(_, c)| c.media().map(|m| m.0.clone()))
+            }
+            _ => None,
+        };
+        if let Some(id) = id
+            && !media.contains(&id)
+        {
+            media.push(id);
+        }
+    }
+    media
+        .iter()
+        .filter_map(|id| {
+            let transcript = host.transcript(id)?;
+            let rendered = queries::transcript_on_timeline(project, id, &transcript, false);
+            Some(rendered.to_string().len())
+        })
+        .sum()
+}
+
+/// Lance l'agent sur une demande. `journal` reçoit chaque requête et réponse (journal local),
+/// `cancelled` est consulté entre deux appels.
+pub fn run(
+    config: &LlmConfig,
+    request: &AgentRequest,
+    host: &dyn AgentHost,
+    transport: &dyn Transport,
+    journal: &mut dyn FnMut(&str, &Value),
+    progress: &mut dyn FnMut(AgentProgress),
+    cancelled: &dyn Fn() -> bool,
+) -> Result<AgentOutcome, AgentError> {
+    let Opening {
+        tools,
+        system,
+        mut turns,
+        project,
+    } = opening(config.provider, request, host);
     let mut usage = Usage::default();
     let mut failed = 0;
-    let cost = |usage: Usage| estimate_cost_eur(config.provider, &config.model, usage);
+    // Dernier décompte du proxy : il porte le total de la demande et le solde.
+    let mut receipt = None;
 
     for _ in 0..MAX_STEPS {
         if cancelled() {
@@ -800,6 +930,9 @@ pub fn run(
         }
         let reply = parse_response(config.provider, &body?)?;
         usage.add(reply.usage);
+        if reply.credits.is_some() {
+            receipt = reply.credits;
+        }
         if reply.stop == StopReason::Refusal {
             return Err(AgentError::Refused);
         }
@@ -822,7 +955,8 @@ pub fn run(
                 message: reply.text.trim().to_string(),
                 proposal: None,
                 usage,
-                cost_eur: cost(usage),
+                credits: receipt.map(|r| r.demand_credits),
+                credits_remaining: receipt.map(|r| r.credits_remaining),
                 failed_attempts: failed,
             });
         }
@@ -831,12 +965,26 @@ pub fn run(
         // Erreur de la proposition refusée dans ce tour (une seule tentative par tour).
         let mut rejected: Option<String> = None;
         for call in &reply.calls {
-            let result = if call.name == PROPOSE {
-                match validate_proposal(&host.project(), &call.input) {
-                    Ok(valid) => {
+            // Les deux outils qui proposent : une transaction écrite, ou des coupes construites
+            // ici (`cut_list`).
+            let proposed = match call.name.as_str() {
+                PROPOSE => Some(
+                    validate_proposal(&host.project(), &call.input)
+                        .map(|valid| (valid, "Valid. Shown to the user as a preview.".to_string())),
+                ),
+                CUT_LIST => Some(propose_cuts(
+                    &host.project(),
+                    &call.input,
+                    &request.id_prefix,
+                )),
+                _ => None,
+            };
+            let result = if let Some(proposed) = proposed {
+                match proposed {
+                    Ok((valid, text)) => {
                         accepted = Some(valid);
                         Ok(ToolOutput {
-                            text: "Valid. Shown to the user as a preview.".to_string(),
+                            text,
                             images: Vec::new(),
                         })
                     }
@@ -880,7 +1028,8 @@ pub fn run(
                 message: reply.text.trim().to_string(),
                 proposal: Some(proposal),
                 usage,
-                cost_eur: cost(usage),
+                credits: receipt.map(|r| r.demand_credits),
+                credits_remaining: receipt.map(|r| r.credits_remaining),
                 failed_attempts: failed,
             });
         }

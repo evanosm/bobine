@@ -7,15 +7,16 @@
     "plan": "team",
     "seats": 4,
     "quota": {
-      "requests": 1200,
-      "edit_hours": 48,
+      "requests": 2000,
+      "edit_hours": 0,
       "storage_gb": 2000
     },
+    "credits": 10000,
     "period_end": 1796860800,
     "mcp": false,
     "plugins": true,
     "iat": 1795089600,
     "exp": 1795694400
   },
-  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJwbGFuIjoidGVhbSIsInNlYXRzIjo0LCJxdW90YSI6eyJyZXF1ZXN0cyI6MTIwMCwiZWRpdF9ob3VycyI6NDgsInN0b3JhZ2VfZ2IiOjIwMDB9LCJwZXJpb2RfZW5kIjoxNzk2ODYwODAwLCJtY3AiOmZhbHNlLCJwbHVnaW5zIjp0cnVlLCJpYXQiOjE3OTUwODk2MDAsImV4cCI6MTc5NTY5NDQwMH0.eYFcYqqGOheaBhWmW6tiWlnL5-ApxuzWWDUB8m-epdgyA7hq4mPxx-ANdfkLT0RLYIzJFxvYUH9yvaOudMT9BQ"
+  "token": "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJwbGFuIjoidGVhbSIsInNlYXRzIjo0LCJxdW90YSI6eyJyZXF1ZXN0cyI6MjAwMCwiZWRpdF9ob3VycyI6MCwic3RvcmFnZV9nYiI6MjAwMH0sImNyZWRpdHMiOjEwMDAwLCJwZXJpb2RfZW5kIjoxNzk2ODYwODAwLCJtY3AiOmZhbHNlLCJwbHVnaW5zIjp0cnVlLCJpYXQiOjE3OTUwODk2MDAsImV4cCI6MTc5NTY5NDQwMH0.CvcEY_sZYFLcS6zefE4rPbC_Mg7H9_z2xBmY5lYlQHL0F4i0cuXg2qFZ_sFZHo9bhGYT0EoyRzycpK4rUTjlCg"
 }

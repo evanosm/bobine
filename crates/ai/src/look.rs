@@ -84,7 +84,7 @@ pub fn timecode(frame: i64, fps: Rational) -> String {
 }
 
 /// Inverse de `timecode`.
-fn parse_timecode(text: &str, fps: Rational) -> Result<i64, String> {
+pub(crate) fn parse_timecode(text: &str, fps: Rational) -> Result<i64, String> {
     let bad = || format!("invalid timecode `{text}`: expected HH:MM:SS:FF");
     let parts: Vec<i64> = text
         .trim()

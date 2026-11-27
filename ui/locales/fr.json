@@ -1210,7 +1210,6 @@
     }
   },
   "agent": {
-    "usage": "{{input}} tokens en entrée, {{output}} en sortie",
     "noProposal": "Bob n'a rien proposé.",
     "mcpProposal": "Proposition d'un client MCP",
     "errors": {
@@ -1223,10 +1222,14 @@
       "unfinished": "Bob n'a pas fini. Simplifie ta demande.",
       "cancelled": "Demande annulée.",
       "unavailable": "Bob n'existe pas dans cette version.",
-      "quota_exceeded": "Plus de demandes ce mois-ci. Prends un pack ou une offre.",
       "service_down": "Bob est indisponible. Réessaie plus tard.",
       "unexpected": "Une erreur inattendue est survenue.",
-      "sign_in_required": "Connecte-toi pour utiliser Bob."
+      "sign_in_required": "Connecte-toi pour utiliser Bob.",
+      "credits_exhausted": "Plus de crédits pour Bob. Achètes-en pour continuer."
+    },
+    "credits": {
+      "charged_one": "{{n}} crédit",
+      "charged_other": "{{n}} crédits"
     }
   },
   "agentSummary": {
@@ -1455,15 +1458,18 @@
     "newMessage": "Nouveau message",
     "signIn": "Connecte-toi pour utiliser Bob.",
     "signInAction": "Se connecter",
-    "creditsLeft_one": "{{count}} demande restante",
-    "creditsLeft_other": "{{count}} demandes restantes",
-    "creditsLow_one": "Il te reste {{count}} demande ce mois-ci.",
-    "creditsLow_other": "Il te reste {{count}} demandes ce mois-ci.",
-    "creditsOut": "Plus de demandes ce mois-ci.",
+    "creditsLeft_one": "{{n}} crédit",
+    "creditsLeft_other": "{{n}} crédits",
+    "creditsLow_one": "Il te reste {{n}} crédit.",
+    "creditsLow_other": "Il te reste {{n}} crédits.",
+    "creditsOut": "Plus de crédits ce mois-ci.",
     "more": "Plus d'options",
     "examplesSignIn": "Connecte-toi pour les essayer",
-    "creditsOutOn": "Plus de demandes avant le {{date}}.",
-    "applyOnTimeline": "Applique ou refuse depuis la barre de la timeline."
+    "creditsOutOn": "Plus de crédits. Ils reviennent le {{date}}.",
+    "applyOnTimeline": "Applique ou refuse depuis la barre de la timeline.",
+    "creditsTooFew_one": "Cette demande coûte ≈ {{estimate}} crédits, il t'en reste {{n}}.",
+    "creditsTooFew_other": "Cette demande coûte ≈ {{estimate}} crédits, il t'en reste {{n}}.",
+    "estimate": "≈ {{n}} crédits"
   },
   "contextBar": {
     "title": "Actions rapides",
@@ -1643,6 +1649,7 @@
     "get_transcript": "lit le transcript",
     "search_transcripts": "cherche dans les transcripts",
     "get_silences": "détecte les silences",
+    "describe_commands": "relit le détail des commandes",
     "other": "lit le projet"
   },
   "agentCursor": {
@@ -2056,18 +2063,6 @@
       "team": "Entreprise",
       "founder": "Fondateur"
     },
-    "usage": {
-      "title": "Ce mois-ci",
-      "requests": "Demandes à Bob",
-      "ofCount": "{{used}} sur {{limit}}",
-      "rushes": "Rushes montés par Bob",
-      "ofHours": "{{used}} h sur {{limit}} h",
-      "rushesNotIncluded": "Montage de rushes non inclus.",
-      "pack": "Pack : {{requests}} demandes, {{hours}} h",
-      "packRequests": "Pack restant : {{requests}} demandes",
-      "renews": "Les compteurs repartent le {{date}}.",
-      "unit": "Un message = une demande. Un échec ne compte pas."
-    },
     "telemetry": {
       "title": "Mesure d'usage",
       "toggle": "Partager des mesures d'usage",
@@ -2081,13 +2076,22 @@
       "server": "Problème côté serveur. Réessaie.",
       "cancelled": "Connexion arrêtée."
     },
-    "buyPack": "Acheter un pack",
-    "winback": "Reviens au Pro : −30 %.",
-    "referral": "Inviter un ami : 50 demandes chacun",
+    "referral": {
+      "title": "Parrainage",
+      "reward": "{{n}} crédits chacun",
+      "hint": "Ton ami et toi recevez chacun 250 crédits à son premier paiement : un abonnement ou au moins 20 € de crédits.",
+      "copy": "Copier le lien",
+      "copied": "Lien d'invitation copié.",
+      "copyFailed": "Copie impossible. Prends le code à la main.",
+      "more": "Voir sur le site",
+      "rewarded_one": "{{count}} ami a déjà payé",
+      "rewarded_other": "{{count}} amis ont déjà payé"
+    },
     "trial": {
       "title_one": "Essai Pro : {{count}} jour restant",
       "title_other": "Essai Pro : {{count}} jours restants",
-      "included": "Essai : {{requests}} demandes et {{hours}} h de rushes."
+      "included_one": "Essai : {{n}} crédit.",
+      "included_other": "Essai : {{n}} crédits."
     },
     "pastDue": {
       "title": "Paiement refusé",
@@ -2096,11 +2100,11 @@
       "dismiss": "Fermer"
     },
     "notices": {
-      "quota80_one": "Il te reste {{count}} demande ce mois-ci.",
-      "quota80_other": "Il te reste {{count}} demandes ce mois-ci.",
-      "quota0": "Plus de demandes jusqu'à la prochaine période.",
-      "trialStart": "Essai Pro de 7 jours lancé : 30 demandes, 1 h de rushes.",
-      "trialEnd": "Essai terminé. Choisis une offre pour garder Bob."
+      "trialStart": "Essai Pro de 7 jours lancé : 200 crédits.",
+      "trialEnd": "Essai terminé. Choisis une offre pour garder Bob.",
+      "creditsLow_one": "Il te reste {{n}} crédit ce mois-ci.",
+      "creditsLow_other": "Il te reste {{n}} crédits ce mois-ci.",
+      "creditsZero": "Plus de crédits pour Bob ce mois-ci."
     },
     "signIn": {
       "title": "Se connecter à Bobine",
@@ -2135,8 +2139,30 @@
     },
     "firstName": "Prénom",
     "firstNamePlaceholder": "Ton prénom",
-    "buyPackWeb": "Acheter un pack (navigateur)",
-    "seePlansWeb": "Voir les offres (navigateur)"
+    "credits": {
+      "title": "Crédits",
+      "month": "Crédits du mois",
+      "used": "{{used}} sur {{limit}} utilisés",
+      "unit": "Chaque demande à Bob coûte au moins 1 crédit, selon son ampleur. Montage, export et transcription restent gratuits.",
+      "balance_one": "{{n}} crédit",
+      "balance_other": "{{n}} crédits",
+      "packs_one": "Crédits achetés : {{n}}",
+      "packs_other": "Crédits achetés : {{n}}",
+      "renews": "Tes crédits du mois reviennent le {{date}}.",
+      "renewsShort": "jusqu'au {{date}}",
+      "buy": "Acheter des crédits"
+    },
+    "buy": {
+      "title": "Acheter des crédits",
+      "received": "Tu reçois",
+      "bonus": "+{{bonus}} %",
+      "price": "{{price}} le crédit",
+      "priceHint": "Plus le montant est grand, moins le crédit coûte. Les crédits achetés n'expirent pas.",
+      "amount": "Montant",
+      "tiers": "Paliers de bonus",
+      "tier": "{{amount}} : +{{bonus}} %",
+      "pay": "Payer {{amount}}"
+    }
   },
   "keys": {
     "shift": "Maj",

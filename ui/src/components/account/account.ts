@@ -4,6 +4,7 @@ import {
   commands,
   type Plan,
   type PricingTarget,
+  type Referral_Serialize as Referral,
   type MonthlyUsage_Serialize as Usage,
 } from "../../bindings";
 import i18n, { tk } from "../../i18n";
@@ -89,9 +90,40 @@ export async function refreshCredits(): Promise<void> {
   await loadUsage();
 }
 
-/** Heures de rushes à partir de secondes, une décimale. */
-export function hoursOf(seconds: number): number {
-  return Math.round((seconds / 3600) * 10) / 10;
+/** Écran d'achat de crédits (pack modulable) ouvert. */
+export const buyCreditsOpen = createStore(false);
+
+/** Ouvre l'écran d'achat ; `source` nourrit l'entonnoir comme `openPricing`. */
+export function openBuyCredits(source: string): void {
+  track("paywall_shown", { source, target: "credits" });
+  buyCreditsOpen.set(true);
+}
+
+/**
+ * Achète `amount` euros TTC de crédits : le serveur calcule les crédits et crée la transaction,
+ * le paiement s'ouvre dans le navigateur. Au retour, le focus relit le solde.
+ */
+export async function buyCredits(amount: number): Promise<boolean> {
+  track("checkout_started", { source: "credits", target: "credits", amount });
+  try {
+    await commands.buyCredits(amount);
+    return true;
+  } catch (error) {
+    notify("error", accountErrorText(error));
+    return false;
+  }
+}
+
+/** Parrainage du compte, lu à l'ouverture de la fenêtre du compte. */
+export const referralStore = createStore<Referral | null>(null);
+
+export async function loadReferral(): Promise<void> {
+  if (!accountStore.get()?.signed_in) return;
+  try {
+    referralStore.set(await commands.getReferral());
+  } catch {
+    // Hors ligne ou serveur ancien : la ligne de parrainage ne s'affiche pas.
+  }
 }
 
 /** Part du quota consommée, entre 0 et 1 (limite nulle : tout est consommé). */
@@ -197,6 +229,7 @@ export function isCompleteCode(code: string): boolean {
 export async function signOut(): Promise<void> {
   accountStore.set(await commands.signOut());
   usageStore.set({ state: "idle" });
+  referralStore.set(null);
 }
 
 /** Bandeau « paiement refusé » fermé pour cette session (il revient au prochain lancement). */

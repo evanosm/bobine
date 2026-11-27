@@ -1,21 +1,31 @@
 //! Requêtes en lecture seule exposées à l'agent et au client MCP (knowledge/06, brique 3) :
-//! résumé de la séquence, clips d'un intervalle, recherche de clips, mots du transcript
-//! placés sur la timeline. Fonctions pures sur le projet : rien n'est modifié.
+//! résumé de la séquence, clips d'un intervalle, recherche de clips, phrases du transcript
+//! placées sur la timeline. Fonctions pures sur le projet : rien n'est modifié.
 //!
-//! Les temps sont donnés deux fois : en secondes (`*_s`, pour comprendre) et en flicks
-//! (pour écrire les commandes, qui n'acceptent que des flicks).
+//! Format compact (perception-v1 §6.1 et §6.2) : JSON sans espaces ni valeurs par défaut, et
+//! TOUS les temps en numéros d'image à la cadence de la séquence active (`*_f`). Un LLM se
+//! trompe sur des flicks à 12 chiffres, pas sur un entier ; il les réécrit `"125f"` dans ses
+//! commandes (`commands::decode` les convertit exactement). Les propriétés d'un clip (`props`,
+//! keyframes compris) gardent les unités du modèle (flicks).
 
 use crate::transcript::Transcript;
-use editor_core::Flicks;
 use editor_core::ids::MediaId;
-use editor_core::model::{Clip, ClipSource, MediaRange, Project, Sequence, TrackKind};
+use editor_core::model::{Clip, ClipProps, ClipSource, MediaRange, Project, Sequence, TrackKind};
+use editor_core::{Flicks, Rational};
 use serde::Serialize;
 use serde_json::{Value, json};
 use specta::Type;
 
-/// Secondes arrondies au millième, pour un JSON lisible.
-fn seconds(t: Flicks) -> f64 {
-    (t.as_seconds_f64() * 1000.0).round() / 1000.0
+/// Cadence de la séquence active : l'unité de tous les temps rendus à l'agent.
+pub fn agent_fps(project: &Project) -> Rational {
+    project
+        .active()
+        .map_or(Rational::new_unchecked(25, 1), |s| s.fps)
+}
+
+/// Un instant ou une durée en images (arrondi à l'image la plus proche).
+fn frames(t: Flicks, fps: Rational) -> i64 {
+    t.to_frame_nearest(fps)
 }
 
 /// Nom de fichier d'un média (sans le dossier), ou son id s'il est inconnu. Un clip texte
@@ -31,36 +41,70 @@ fn media_name(project: &Project, clip: &Clip) -> String {
     };
     project
         .asset(media)
-        .map(|a| {
-            a.path
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or(&a.path)
-                .to_string()
-        })
+        .map(|a| file_name(&a.path))
         .unwrap_or_else(|| media.to_string())
 }
 
+fn file_name(path: &str) -> String {
+    path.rsplit(['/', '\\']).next().unwrap_or(path).to_string()
+}
+
+/// Ce qui diffère de `default`, ou `None` si rien ne diffère. Descend dans les objets, sauf
+/// ceux qui portent un `type` (valeur animée, vitesse…) : ils restent entiers pour garder leur
+/// sens.
+fn changed(value: &Value, default: &Value) -> Option<Value> {
+    match (value, default) {
+        (Value::Object(map), Value::Object(base)) if !map.contains_key("type") => {
+            let kept: serde_json::Map<String, Value> = map
+                .iter()
+                .filter_map(|(key, v)| {
+                    let diff = match base.get(key) {
+                        Some(b) => changed(v, b),
+                        None if v.is_null() => None,
+                        None => Some(v.clone()),
+                    };
+                    diff.map(|d| (key.clone(), d))
+                })
+                .collect();
+            (!kept.is_empty()).then_some(Value::Object(kept))
+        }
+        _ => (value != default).then(|| value.clone()),
+    }
+}
+
+/// Un clip en JSON compact : début et fin (exclue) en images de la séquence, point d'entrée
+/// dans le média s'il n'est pas 0, et seulement les propriétés changées.
 fn clip_json(project: &Project, track: &str, clip: &Clip) -> Value {
-    json!({
+    let fps = agent_fps(project);
+    let mut out = json!({
         "id": clip.id,
         "track": track,
         "name": media_name(project, clip),
-        "media": clip.media(),
-        // Texte (V3) : contenu et style, pour que l'agent puisse les modifier.
-        "text": match &clip.source {
-            ClipSource::Text(text) => serde_json::to_value(text).unwrap_or(Value::Null),
-            _ => Value::Null,
-        },
-        "start_s": seconds(clip.timeline_start),
-        "end_s": seconds(clip.end()),
-        "start": clip.timeline_start,
-        "duration": clip.duration,
-        "source_in": clip.source_in,
-        "enabled": clip.enabled,
-        "link": clip.link,
-        "props": clip.props,
-    })
+        "start_f": frames(clip.timeline_start, fps),
+        "end_f": frames(clip.end(), fps),
+    });
+    if let Some(media) = clip.media() {
+        out["media"] = json!(media);
+    }
+    if clip.source_in != Flicks::ZERO {
+        out["in_f"] = json!(frames(clip.source_in, fps));
+    }
+    if !clip.enabled {
+        out["enabled"] = json!(false);
+    }
+    if let Some(link) = &clip.link {
+        out["link"] = json!(link);
+    }
+    // Texte (V3) : contenu et style, pour que l'agent puisse les modifier.
+    if let ClipSource::Text(text) = &clip.source {
+        out["text"] = serde_json::to_value(text).unwrap_or(Value::Null);
+    }
+    let props = serde_json::to_value(&clip.props).unwrap_or(Value::Null);
+    let defaults = serde_json::to_value(ClipProps::default()).unwrap_or(Value::Null);
+    if let Some(props) = changed(&props, &defaults) {
+        out["props"] = props;
+    }
+    out
 }
 
 /// Nom d'un type de piste en JSON (`video`, `audio`).
@@ -71,19 +115,19 @@ pub fn track_kind_name(kind: TrackKind) -> &'static str {
     }
 }
 
-/// Résumé compact de la séquence active : pistes, clips (id, nom, début, durée), médias.
-/// Au-delà de `max_clips`, la liste est tronquée (taille du contexte bornée).
+/// Résumé compact de la séquence active : pistes, clips (id, nom, images), médias. Au-delà de
+/// `max_clips`, la liste est tronquée (taille du contexte bornée).
 pub fn sequence_summary(project: &Project, max_clips: usize) -> Value {
     let Some(sequence) = project.active() else {
         return json!({"error": "no active sequence"});
     };
+    let fps = sequence.fps;
     let mut remaining = max_clips;
     let mut truncated = false;
     let tracks: Vec<Value> = sequence
         .tracks
         .iter()
-        .enumerate()
-        .map(|(index, track)| {
+        .map(|track| {
             let clips: Vec<Value> = track
                 .clips
                 .iter()
@@ -98,90 +142,124 @@ pub fn sequence_summary(project: &Project, max_clips: usize) -> Value {
                 })
                 .map(|c| clip_json(project, &track.id.to_string(), c))
                 .collect();
-            json!({
+            let mut out = json!({
                 "id": track.id,
                 "kind": track_kind_name(track.kind),
-                "index": index,
                 "name": track.name,
-                "muted": track.muted,
-                "locked": track.locked,
-                // Table de mixage (V6) : volume, balance, rôle et ducking de la piste.
-                "volume_db": track.volume_db,
-                "pan": track.pan,
-                "role": track.role,
-                "ducking": track.ducking,
                 "clips": clips,
-                // Transitions sur les coupes (V4) : `from` finit là où `to` commence.
-                "transitions": track.transitions.iter().map(|t| json!({
-                    "id": t.id,
-                    "from": t.from,
-                    "to": t.to,
-                    "kind": t.kind,
-                    "duration": t.duration,
-                    "duration_s": seconds(t.duration),
-                    "direction": t.direction,
-                })).collect::<Vec<_>>(),
-            })
+            });
+            // Table de mixage (V6) : seulement ce qui n'est pas réglé par défaut.
+            if track.muted {
+                out["muted"] = json!(true);
+            }
+            if track.solo {
+                out["solo"] = json!(true);
+            }
+            if track.locked {
+                out["locked"] = json!(true);
+            }
+            if track.volume_db != 0.0 {
+                out["volume_db"] = json!(track.volume_db);
+            }
+            if track.pan != 0.0 {
+                out["pan"] = json!(track.pan);
+            }
+            if let Some(role) = serde_json::to_value(track.role)
+                .ok()
+                .filter(|r| r != "unset")
+            {
+                out["role"] = role;
+            }
+            if !track.ducking.is_default() {
+                out["ducking"] = json!({
+                    "enabled": track.ducking.enabled,
+                    "amount_db": track.ducking.amount_db,
+                });
+            }
+            // Transitions sur les coupes (V4) : `from` finit là où `to` commence.
+            if !track.transitions.is_empty() {
+                out["transitions"] = track
+                    .transitions
+                    .iter()
+                    .map(|t| {
+                        json!({
+                            "id": t.id,
+                            "from": t.from,
+                            "to": t.to,
+                            "kind": t.kind,
+                            "dur_f": frames(t.duration, fps),
+                            "direction": t.direction,
+                        })
+                    })
+                    .collect();
+            }
+            out
         })
         .collect();
     let media: Vec<Value> = project
         .media
         .iter()
         .map(|m| {
-            json!({
-                "id": m.id,
-                "name": m.path.rsplit(['/', '\\']).next().unwrap_or(&m.path),
-                "kind": m.info.as_ref().map(|i| i.kind),
-                "duration_s": m.info.as_ref().map(|i| seconds(i.duration)),
-                "duration": m.info.as_ref().map(|i| i.duration),
-                "width": m.info.as_ref().map(|i| i.width),
-                "height": m.info.as_ref().map(|i| i.height),
-                "ranges": m.ranges.iter().map(range_json).collect::<Vec<_>>(),
-            })
+            let mut out = json!({"id": m.id, "name": file_name(&m.path)});
+            if let Some(info) = &m.info {
+                out["kind"] = json!(info.kind);
+                out["dur_f"] = json!(frames(info.duration, fps));
+                if info.width > 0 {
+                    out["size"] = json!(format!("{}x{}", info.width, info.height));
+                }
+            }
+            if !m.ranges.is_empty() {
+                out["ranges"] = m.ranges.iter().map(|r| range_json(r, fps)).collect();
+            }
+            out
         })
         .collect();
-    // Toutes les compositions du projet (V1) : l'agent peut en créer, en dupliquer, en changer.
-    let sequences: Vec<Value> = project
-        .sequences
-        .iter()
-        .map(|s| {
-            json!({
-                "id": s.id,
-                "name": s.name,
-                "width": s.width,
-                "height": s.height,
-                "fps": format!("{}/{}", s.fps.num, s.fps.den),
-                "active": s.id == project.active_sequence,
-            })
-        })
-        .collect();
-    json!({
-        "sequences": sequences,
+    let mut out = json!({
         "sequence": {
+            "id": sequence.id,
             "name": sequence.name,
-            "width": sequence.width,
-            "height": sequence.height,
-            "fps": format!("{}/{}", sequence.fps.num, sequence.fps.den),
-            "duration_s": seconds(sequence.duration()),
-            "duration": sequence.duration(),
+            "size": format!("{}x{}", sequence.width, sequence.height),
+            "fps": format!("{}/{}", fps.num, fps.den),
+            "end_f": frames(sequence.duration(), fps),
         },
         "tracks": tracks,
         "media": media,
-        "truncated": truncated,
-    })
+    });
+    // Toutes les compositions du projet (V1), s'il y en a plusieurs : l'agent peut en créer,
+    // en dupliquer, en changer.
+    if project.sequences.len() > 1 {
+        out["sequences"] = project
+            .sequences
+            .iter()
+            .map(|s| {
+                json!({
+                    "id": s.id,
+                    "name": s.name,
+                    "size": format!("{}x{}", s.width, s.height),
+                    "fps": format!("{}/{}", s.fps.num, s.fps.den),
+                    "active": s.id == project.active_sequence,
+                })
+            })
+            .collect();
+    }
+    if truncated {
+        out["truncated"] = json!(true);
+    }
+    out
 }
 
 /// Une plage marquée sur un média (favori, rejet, points I/O), en temps du média.
-fn range_json(r: &MediaRange) -> Value {
-    json!({
+fn range_json(r: &MediaRange, fps: Rational) -> Value {
+    let mut out = json!({
         "id": r.id,
         "kind": r.kind,
-        "start_s": seconds(r.start),
-        "end_s": seconds(r.end),
-        "start": r.start,
-        "end": r.end,
-        "label": r.label,
-    })
+        "start_f": frames(r.start, fps),
+        "end_f": frames(r.end, fps),
+    });
+    if !r.label.is_empty() {
+        out["label"] = json!(r.label);
+    }
+    out
 }
 
 fn all_clips(sequence: &Sequence) -> impl Iterator<Item = (String, &Clip)> {
@@ -252,51 +330,77 @@ pub fn find_clips(project: &Project, filter: &ClipFilter) -> Value {
     json!(clips)
 }
 
-/// Les mots du transcript d'un média, avec leur position sur la timeline pour chaque clip
-/// de ce média qui les montre (`timeline`, en flicks ; absent si le mot n'est pas monté).
-pub fn transcript_on_timeline(project: &Project, media: &str, transcript: &Transcript) -> Value {
-    let clips: Vec<&Clip> = project
-        .active()
-        .map(|s| {
-            all_clips(s)
-                .map(|(_, c)| c)
-                .filter(|c| c.media().is_some_and(|id| id.0 == media))
-                .collect()
-        })
-        .unwrap_or_default();
-    let words: Vec<Value> = transcript
-        .words()
+/// Secondes du transcript → flicks.
+fn flicks(seconds: f64) -> Flicks {
+    Flicks((seconds * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64)
+}
+
+/// Le transcript d'un média, phrase par phrase : texte, plage dans le MÉDIA (`media_f`) et, pour
+/// chaque clip qui en montre une partie (un seul par groupe de clips liés), la plage sur la
+/// TIMELINE (`on`). Avec `words`, les mots de chaque phrase `[texte, début, fin]` en images de
+/// la timeline sur le premier clip de `on` (en images du média si la phrase n'est pas montée).
+pub fn transcript_on_timeline(
+    project: &Project,
+    media: &str,
+    transcript: &Transcript,
+    words: bool,
+) -> Value {
+    let fps = agent_fps(project);
+    let mut clips: Vec<&Clip> = Vec::new();
+    if let Some(sequence) = project.active() {
+        for (_, clip) in all_clips(sequence) {
+            let shows_media = clip.media().is_some_and(|id| id.0 == media);
+            // Un représentant par groupe lié : le son lié montre les mêmes phrases.
+            let linked_known = clip.link.is_some() && clips.iter().any(|c| c.link == clip.link);
+            if shows_media && !linked_known {
+                clips.push(clip);
+            }
+        }
+    }
+    // Média → timeline, selon la vitesse du clip (V4).
+    let on_timeline = |clip: &Clip, at: Flicks| clip.timeline_start + clip.local_at_source(at);
+    let sentences: Vec<Value> = transcript
+        .segments
         .iter()
-        .map(|w| {
-            let start = Flicks((w.start * editor_core::time::FLICKS_PER_SECOND as f64) as i64);
-            let end = Flicks((w.end * editor_core::time::FLICKS_PER_SECOND as f64) as i64);
-            // Sur la timeline : chaque clip qui couvre le mot entier.
-            let placed: Vec<Value> = clips
+        .map(|segment| {
+            let (start, end) = (flicks(segment.start), flicks(segment.end));
+            let placed: Vec<(&Clip, Flicks, Flicks)> = clips
                 .iter()
-                .filter(|c| {
+                .filter_map(|c| {
                     let (from, to) = c.material_range();
-                    start >= from && end <= to
-                })
-                .map(|c| {
-                    // Média → timeline, selon la vitesse du clip (V4).
-                    let at = c.timeline_start + c.local_at_source(start);
-                    json!({
-                        "clip": c.id,
-                        "start": at,
-                        "end": c.timeline_start + c.local_at_source(end),
-                        "start_s": seconds(at),
-                    })
+                    let (a, b) = (start.max(from), end.min(to));
+                    (b > a).then(|| (*c, on_timeline(c, a), on_timeline(c, b)))
                 })
                 .collect();
-            json!({
-                "text": w.text.trim(),
-                "media_start_s": (w.start * 1000.0).round() / 1000.0,
-                "media_end_s": (w.end * 1000.0).round() / 1000.0,
-                "timeline": placed,
-            })
+            let mut out = json!({
+                "text": segment.text.trim(),
+                "media_f": [frames(start, fps), frames(end, fps)],
+            });
+            if !placed.is_empty() {
+                out["on"] = placed
+                    .iter()
+                    .map(|(c, a, b)| json!({"clip": c.id, "f": [frames(*a, fps), frames(*b, fps)]}))
+                    .collect();
+            }
+            if words {
+                let first = placed.first().map(|(c, _, _)| *c);
+                out["words"] = segment
+                    .words
+                    .iter()
+                    .map(|w| {
+                        let (a, b) = (flicks(w.start), flicks(w.end));
+                        let (a, b) = match first {
+                            Some(c) => (on_timeline(c, a), on_timeline(c, b)),
+                            None => (a, b),
+                        };
+                        json!([w.text.trim(), frames(a, fps), frames(b, fps)])
+                    })
+                    .collect();
+            }
+            out
         })
         .collect();
-    json!({"language": transcript.language, "words": words})
+    json!({"language": transcript.language, "sentences": sentences})
 }
 
 /// Un passage trouvé dans un transcript, en temps du MÉDIA (pas de la timeline).
@@ -327,10 +431,6 @@ fn normalize(text: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn flicks(seconds: f64) -> Flicks {
-    Flicks((seconds * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64)
 }
 
 /// Cherche une phrase dans les transcripts de plusieurs médias (layout Dérush, outil de
@@ -393,25 +493,16 @@ pub fn search_transcripts(
     hits
 }
 
-/// Version JSON pour l'agent : secondes et flicks, nom du fichier.
+/// Version JSON pour l'agent : plage dans le MÉDIA en images de la séquence, nom du fichier.
 pub fn transcript_hits_json(project: &Project, hits: &[TranscriptHit]) -> Value {
+    let fps = agent_fps(project);
     let hits: Vec<Value> = hits
         .iter()
         .map(|h| {
-            let name = project.asset(&h.media).map(|a| {
-                a.path
-                    .rsplit(['/', '\\'])
-                    .next()
-                    .unwrap_or(&a.path)
-                    .to_string()
-            });
             json!({
                 "media": h.media,
-                "name": name,
-                "start_s": seconds(h.start),
-                "end_s": seconds(h.end),
-                "start": h.start,
-                "end": h.end,
+                "name": project.asset(&h.media).map(|a| file_name(&a.path)),
+                "media_f": [frames(h.start, fps), frames(h.end, fps)],
                 "text": h.text,
             })
         })
@@ -470,14 +561,36 @@ mod tests {
     }
 
     #[test]
-    fn summary_lists_clips_with_seconds_and_flicks() {
+    fn summary_lists_clips_in_sequence_frames_without_default_values() {
         let summary = sequence_summary(&project(), 100);
+        assert_eq!(summary["sequence"]["fps"], "25/1");
         let clip = &summary["tracks"][0]["clips"][0];
-        assert_eq!(clip["id"], "c1");
-        assert_eq!(clip["name"], "interview.mp4");
-        assert_eq!(clip["start_s"], 2.0);
-        assert_eq!(clip["start"], Flicks::from_seconds(2).0);
-        assert_eq!(summary["truncated"], false);
+        assert_eq!(
+            clip,
+            &json!({"id": "c1", "track": "s.v1", "name": "interview.mp4", "media": "m",
+                "start_f": 50, "end_f": 300})
+        );
+        assert!(summary.get("truncated").is_none());
+    }
+
+    #[test]
+    fn only_the_changed_clip_properties_are_listed() {
+        let mut p = project();
+        let tx = Transaction {
+            label: "x".into(),
+            origin: Origin::User,
+            commands: vec![
+                serde_json::from_value(json!({"type": "SetClipProp", "clip": "c1",
+                    "prop": "scale", "value": 1.5}))
+                .unwrap(),
+            ],
+        };
+        p = apply_transaction(&p, &tx).unwrap().project;
+        let summary = sequence_summary(&p, 100);
+        assert_eq!(
+            summary["tracks"][0]["clips"][0]["props"],
+            json!({"transform": {"scale": {"type": "static", "value": 1.5}}})
+        );
     }
 
     #[test]
@@ -564,14 +677,18 @@ mod tests {
     }
 
     #[test]
-    fn the_summary_lists_sequences_and_media_ranges() {
+    fn the_summary_lists_the_media_and_the_other_sequences_only_when_there_are_some() {
         let summary = sequence_summary(&project(), 100);
-        assert_eq!(summary["sequences"][0]["active"], true);
-        assert_eq!(summary["media"][0]["ranges"].as_array().unwrap().len(), 0);
+        assert!(summary.get("sequences").is_none());
+        assert_eq!(
+            summary["media"][0],
+            json!({"id": "m", "name": "interview.mp4", "kind": "video", "dur_f": 250,
+                "size": "1920x1080"})
+        );
     }
 
     #[test]
-    fn transcript_words_are_placed_on_the_timeline() {
+    fn the_transcript_comes_by_sentence_placed_on_the_timeline_with_words_on_request() {
         use crate::transcript::{Segment, Word};
         let word = |text: &str, start: f64| Word {
             text: text.into(),
@@ -582,17 +699,33 @@ mod tests {
         let transcript = Transcript {
             language: "fr".into(),
             model: "base".into(),
-            segments: vec![Segment {
-                text: "bon alors".into(),
-                start: 1.0,
-                end: 2.0,
-                words: vec![word("bon", 1.0), word("alors", 20.0)],
-            }],
+            segments: vec![
+                Segment {
+                    text: " bon alors".into(),
+                    start: 1.0,
+                    end: 2.0,
+                    words: vec![word("bon", 1.0), word("alors", 1.4)],
+                },
+                Segment {
+                    text: " plus tard".into(),
+                    start: 20.0,
+                    end: 21.0,
+                    words: vec![word("plus", 20.0)],
+                },
+            ],
         };
-        let out = transcript_on_timeline(&project(), "m", &transcript);
-        // « bon » à 1 s du média, clip posé à 2 s : 3 s sur la timeline.
-        assert_eq!(out["words"][0]["timeline"][0]["start_s"], 3.0);
-        // « alors » à 20 s : hors du média monté.
-        assert_eq!(out["words"][1]["timeline"].as_array().unwrap().len(), 0);
+        let out = transcript_on_timeline(&project(), "m", &transcript, false);
+        // 1 s du média, clip posé à 2 s : de 3 s à 4 s sur la timeline (images 75 à 100).
+        assert_eq!(
+            out["sentences"][0],
+            json!({"text": "bon alors", "media_f": [25, 50], "on": [{"clip": "c1", "f": [75, 100]}]})
+        );
+        // À 20 s : hors du média monté, pas de `on`.
+        assert!(out["sentences"][1].get("on").is_none());
+        let with_words = transcript_on_timeline(&project(), "m", &transcript, true);
+        assert_eq!(
+            with_words["sentences"][0]["words"][1],
+            json!(["alors", 85, 98])
+        );
     }
 }

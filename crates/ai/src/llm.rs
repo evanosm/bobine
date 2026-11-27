@@ -50,7 +50,14 @@ pub struct LlmConfig {
     pub model: String,
     pub base_url: String,
     pub api_key: Option<String>,
+    /// Identifiant de la demande (un UUID par message de l'utilisateur), envoyé au proxy de
+    /// crédits sur chaque appel de la demande (`x-bobine-demand-id`) : le serveur arrondit
+    /// une seule fois par demande. `None` hors du proxy.
+    pub demand_id: Option<String>,
 }
+
+/// En-tête qui relie les appels d'une même demande au proxy de crédits.
+pub const DEMAND_ID_HEADER: &str = "x-bobine-demand-id";
 
 /// Un outil proposé au modèle.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -203,6 +210,33 @@ pub struct LlmReply {
     pub raw: Value,
     pub stop: StopReason,
     pub usage: Usage,
+    /// Ce que le proxy de crédits a décompté (champ `bobine` de la réponse) ; `None` ailleurs.
+    pub credits: Option<CreditReceipt>,
+}
+
+/// Décompte du proxy de crédits, renvoyé avec chaque appel (champ `bobine` du corps ; les
+/// mêmes valeurs sont dans les en-têtes `x-bobine-credits-*`, que le transport ne lit pas).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+pub struct CreditReceipt {
+    /// Crédits de toute la demande jusqu'ici (tous ses appels, arrondis une fois).
+    pub demand_credits: u32,
+    /// Solde du compte après cet appel (mois et packs).
+    pub credits_remaining: u32,
+}
+
+/// Lit le champ `bobine` d'une réponse du proxy, ou `None` s'il manque ou est mal formé.
+pub fn credit_receipt(body: &Value) -> Option<CreditReceipt> {
+    let bobine = body.get("bobine")?;
+    let read = |name: &str| {
+        bobine
+            .get(name)
+            .and_then(Value::as_u64)
+            .and_then(|v| u32::try_from(v).ok())
+    };
+    Some(CreditReceipt {
+        demand_credits: read("demand_credits")?,
+        credits_remaining: read("credits_remaining")?,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -288,6 +322,26 @@ const ANTHROPIC_VERSION: &str = "2026-10-21";
 const ANTHROPIC_FALLBACK_BETA: &str = "server-side-fallback-2026-07-01";
 /// Plafond de tokens générés par appel (une transaction tient largement dedans).
 const MAX_OUTPUT_TOKENS: u32 = 16_000;
+/// Effort de Bob (`output_config.effort`) sur `bobine-agent` (Sonnet 5.5, `high` par défaut) et
+/// `bobine-edit` (Opus 5.5) : `medium` réfléchit et écrit moins qu'`high` (la sortie coûte 5
+/// fois l'entrée) sans perdre en justesse sur une transaction. Le proxy de crédits relaie
+/// seulement `low`, `medium` et `high`. On n'envoie JAMAIS `thinking` ni `budget_tokens` :
+/// la réflexion reste celle que le modèle règle lui-même selon l'effort.
+pub const AGENT_EFFORT: &str = "medium";
+/// Effort du tier léger (`bobine-light`, Haiku 5.5) : tâches courtes et cadrées.
+pub const LIGHT_EFFORT: &str = "low";
+
+/// L'effort à demander pour ce modèle, ou `None` s'il ne le prend pas (Haiku en direct,
+/// modèles inconnus).
+fn effort_for(model: &str) -> Option<&'static str> {
+    match model {
+        "bobine-light" => Some(LIGHT_EFFORT),
+        "bobine-agent" | "bobine-edit" | "claude-opus-5-5" | "claude-sonnet-5-5" => {
+            Some(AGENT_EFFORT)
+        }
+        _ => None,
+    }
+}
 
 fn base_url(config: &LlmConfig) -> String {
     let base = if config.base_url.trim().is_empty() {
@@ -381,10 +435,13 @@ fn anthropic_request(
         "system": system,
         "tools": tools,
         "messages": messages,
-        // Cache de prompt : les outils (≈ 6 000 tokens, le schéma des commandes) et le début
-        // de la conversation sont relus depuis le cache aux appels suivants de la boucle.
+        // Cache de prompt : les outils, le prompt système et le début de la conversation sont
+        // relus depuis le cache aux appels suivants de la boucle.
         "cache_control": {"type": "ephemeral"},
     });
+    if let Some(effort) = effort_for(&config.model) {
+        body["output_config"] = json!({"effort": effort});
+    }
     let mut headers = vec![
         (
             "anthropic-version".to_string(),
@@ -392,6 +449,9 @@ fn anthropic_request(
         ),
         ("x-api-key".to_string(), key.unwrap_or_default()),
     ];
+    if let Some(demand) = &config.demand_id {
+        headers.push((DEMAND_ID_HEADER.to_string(), demand.clone()));
+    }
     // Modèle de repli côté serveur : seulement pour les modèles qui le proposent.
     if supports_fallbacks(&config.model) {
         body["fallbacks"] = json!("default");
@@ -550,6 +610,7 @@ fn parse_anthropic(body: &Value) -> Result<LlmReply, LlmError> {
         raw: Value::Array(content.clone()),
         stop,
         usage,
+        credits: credit_receipt(body),
     })
 }
 
@@ -618,22 +679,21 @@ fn parse_openai(body: &Value) -> Result<LlmReply, LlmError> {
         raw: message.clone(),
         stop,
         usage,
+        credits: credit_receipt(body),
     })
 }
 
-/// Taux de conversion fixe pour l'estimation en euros (POC : affichage indicatif).
-pub const USD_TO_EUR: f64 = 0.92;
-
 /// Prix public en dollars par million de tokens : (entrée, sortie, lecture du cache).
-/// Identifiants exacts : un modèle inconnu n'a pas d'estimation plutôt qu'une fausse.
+/// Identifiants exacts : un modèle inconnu n'a pas d'estimation plutôt qu'une fausse. Les
+/// tiers du proxy de crédits suivent le modèle qu'ils servent (`pricing.ts` du serveur).
 fn price_per_million_usd(provider: ProviderKind, model: &str) -> Option<(f64, f64, f64)> {
     match provider {
         // Un modèle local ne coûte rien.
         ProviderKind::OpenAiCompatible => Some((0.0, 0.0, 0.0)),
         ProviderKind::Anthropic => match model {
-            "claude-opus-5-5" => Some((4.0, 20.0, 0.20)),
-            "claude-sonnet-5-5" => Some((2.0, 10.0, 0.10)),
-            "claude-haiku-5-5" => Some((0.10, 0.50, 0.01)),
+            "claude-opus-5-5" | "bobine-edit" => Some((4.0, 20.0, 0.20)),
+            "claude-sonnet-5-5" | "bobine-agent" => Some((2.0, 10.0, 0.10)),
+            "claude-haiku-5-5" | "bobine-light" => Some((0.10, 0.50, 0.01)),
             "claude-fable-5-2" => Some((8.0, 40.0, 0.20)),
             "claude-fable-5-1" => Some((10.0, 50.0, 0.25)),
             "claude-fable-5" => Some((10.0, 50.0, 1.0)),
@@ -644,15 +704,81 @@ fn price_per_million_usd(provider: ProviderKind, model: &str) -> Option<(f64, f6
     }
 }
 
-/// Coût estimé en euros, ou `None` si le prix du modèle n'est pas connu. L'écriture dans le
-/// cache coûte 1,25 fois l'entrée.
-pub fn estimate_cost_eur(provider: ProviderKind, model: &str, usage: Usage) -> Option<f64> {
+/// 1 crédit = 1 centime de dollar de coût réel = 10 000 micro-dollars (docs/compte/credits.md).
+pub const MICRO_USD_PER_CREDIT: u64 = 10_000;
+/// Coefficient du serveur au lancement, en millièmes (1,00). Le vrai vient de `/v1/me/usage`.
+pub const DEFAULT_FACTOR_MILLI: u32 = 1_000;
+
+/// Coût en micro-dollars, ou `None` si le prix du modèle n'est pas connu. L'écriture dans le
+/// cache coûte 1,25 fois l'entrée. Un prix « par million de tokens » est un prix en
+/// micro-dollars par token.
+fn cost_usd_micros(provider: ProviderKind, model: &str, usage: Usage) -> Option<u64> {
     let (input, output, cache_read) = price_per_million_usd(provider, model)?;
-    let input_cost = f64::from(usage.input_tokens) * input
+    let micros = f64::from(usage.input_tokens) * input
         + f64::from(usage.cache_read_tokens) * cache_read
-        + f64::from(usage.cache_write_tokens) * input * 1.25;
-    let usd = (input_cost + f64::from(usage.output_tokens) * output) / 1_000_000.0;
-    Some(usd * USD_TO_EUR)
+        + f64::from(usage.cache_write_tokens) * input * 1.25
+        + f64::from(usage.output_tokens) * output;
+    // Arrondi au micro-dollar avant le calcul en entiers : pas d'écart de flottant à la limite
+    // d'un crédit.
+    Some(micros.round() as u64)
+}
+
+/// Crédits d'un coût, au même barème que le serveur : `max(1, plafond(coût × k / 10 000))`,
+/// k en millièmes. Une demande coûte toujours au moins 1 crédit.
+pub fn credits_for_cost(cost_usd_micros: u64, factor_milli: u32) -> u32 {
+    let scaled = cost_usd_micros * u64::from(factor_milli);
+    let per_credit = MICRO_USD_PER_CREDIT * 1_000;
+    let credits = scaled.div_ceil(per_credit).max(1);
+    u32::try_from(credits).unwrap_or(u32::MAX)
+}
+
+/// Crédits estimés pour cette consommation, ou `None` si le prix du modèle n'est pas connu.
+pub fn estimate_credits(
+    provider: ProviderKind,
+    model: &str,
+    usage: Usage,
+    factor_milli: u32,
+) -> Option<u32> {
+    cost_usd_micros(provider, model, usage).map(|cost| credits_for_cost(cost, factor_milli))
+}
+
+/// Forme typique d'une demande, pour l'estimer avant de l'envoyer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DemandShape {
+    /// Appels au modèle (tours d'outils compris).
+    pub calls: u32,
+    /// Sortie par appel (réflexion comprise).
+    pub output_per_call: u32,
+    /// Ce que chaque tour d'outils ajoute à la conversation (résultats des outils).
+    pub growth_per_call: u32,
+}
+
+/// Consommation probable d'une demande. Le préfixe (outils, prompt système) est lu dans le
+/// cache s'il est encore chaud (`warm`, 5 min), sinon écrit ; la conversation entière est mise
+/// en cache à chaque appel (`cache_control` de la requête) : l'appel suivant relit tout et
+/// n'écrit que ce que le tour précédent a ajouté.
+pub fn demand_usage(
+    prefix_tokens: u32,
+    state_tokens: u32,
+    shape: DemandShape,
+    warm: bool,
+) -> Usage {
+    let mut usage = Usage::default();
+    if warm {
+        usage.cache_read_tokens += prefix_tokens;
+        usage.cache_write_tokens += state_tokens;
+    } else {
+        usage.cache_write_tokens += prefix_tokens + state_tokens;
+    }
+    let step = shape.growth_per_call + shape.output_per_call;
+    let mut context = prefix_tokens + state_tokens;
+    for _ in 1..shape.calls {
+        usage.cache_read_tokens += context;
+        usage.cache_write_tokens += step;
+        context += step;
+    }
+    usage.output_tokens = shape.calls * shape.output_per_call;
+    usage
 }
 
 #[cfg(test)]
@@ -669,6 +795,7 @@ mod tests {
             },
             base_url: String::new(),
             api_key: Some("sk-test".into()),
+            demand_id: None,
         }
     }
 
@@ -695,6 +822,32 @@ mod tests {
         assert_eq!(request.body["fallbacks"], "default");
         assert_eq!(request.body["cache_control"]["type"], "ephemeral");
         assert_eq!(request.body["system"], "sys");
+    }
+
+    #[test]
+    fn bob_asks_for_a_medium_effort_and_never_sends_thinking() {
+        let mut c = config(ProviderKind::Anthropic);
+        for (model, effort) in [
+            ("bobine-agent", Some("medium")),
+            ("bobine-edit", Some("medium")),
+            ("bobine-light", Some("low")),
+            ("claude-haiku-5-5", None),
+        ] {
+            c.model = model.into();
+            let body = build_request(&c, "", &[], &[Turn::User("hi".into())])
+                .unwrap()
+                .body;
+            assert_eq!(
+                body.pointer("/output_config/effort")
+                    .and_then(Value::as_str),
+                effort,
+                "{model}"
+            );
+            let text = body.to_string();
+            assert!(!text.contains("thinking") && !text.contains("budget_tokens"));
+        }
+        let openai = build_request(&config(ProviderKind::OpenAi), "", &[], &[]).unwrap();
+        assert!(openai.body.get("output_config").is_none());
     }
 
     #[test]
@@ -828,29 +981,129 @@ mod tests {
     }
 
     #[test]
-    fn cost_is_estimated_for_known_models_only() {
+    fn the_demand_id_is_sent_on_every_call_to_the_credits_proxy() {
+        let mut with_demand = config(ProviderKind::Anthropic);
+        with_demand.demand_id = Some("6f1c3c1e-6c55-4a43-9d4e-0a8f3f5b2c11".into());
+        let request = build_request(&with_demand, "sys", &[], &[Turn::User("hi".into())]).unwrap();
+        assert!(request.headers.contains(&(
+            "x-bobine-demand-id".to_string(),
+            "6f1c3c1e-6c55-4a43-9d4e-0a8f3f5b2c11".to_string()
+        )));
+        let without = build_request(
+            &config(ProviderKind::Anthropic),
+            "sys",
+            &[],
+            &[Turn::User("hi".into())],
+        )
+        .unwrap();
+        assert!(
+            without
+                .headers
+                .iter()
+                .all(|(name, _)| name != DEMAND_ID_HEADER)
+        );
+    }
+
+    #[test]
+    fn the_credits_charged_by_the_proxy_are_read_from_the_bobine_field() {
+        let body = json!({"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+            "bobine": {"demand_credits": 7, "credits_remaining": 1_233}});
+        let reply = parse_response(ProviderKind::Anthropic, &body).unwrap();
+        assert_eq!(
+            reply.credits,
+            Some(CreditReceipt {
+                demand_credits: 7,
+                credits_remaining: 1_233
+            })
+        );
+        // Une réponse de l'API directe, ou un champ mal formé : rien de décompté.
+        let direct = json!({"content": [], "stop_reason": "end_turn", "usage": {}});
+        assert_eq!(
+            parse_response(ProviderKind::Anthropic, &direct)
+                .unwrap()
+                .credits,
+            None
+        );
+        assert_eq!(
+            credit_receipt(&json!({"bobine": {"demand_credits": "7"}})),
+            None
+        );
+    }
+
+    #[test]
+    fn credits_follow_the_server_scale_with_a_minimum_of_one() {
+        // 1 crédit = 10 000 micro-dollars, arrondi au-dessus, au moins 1.
+        assert_eq!(credits_for_cost(0, 1_000), 1);
+        assert_eq!(credits_for_cost(3_000, 1_000), 1);
+        assert_eq!(credits_for_cost(10_000, 1_000), 1);
+        assert_eq!(credits_for_cost(10_001, 1_000), 2);
+        assert_eq!(credits_for_cost(45_000, 1_000), 5);
+        // k = 1,20 : 45 000 × 1,2 = 54 000 → 6 crédits.
+        assert_eq!(credits_for_cost(45_000, 1_200), 6);
+    }
+
+    #[test]
+    fn credits_are_estimated_per_model_and_proxy_tier() {
         let usage = Usage {
             input_tokens: 1_000_000,
             output_tokens: 100_000,
             ..Usage::default()
         };
-        let opus = estimate_cost_eur(ProviderKind::Anthropic, "claude-opus-5-5", usage).unwrap();
-        assert!((opus - 6.0 * USD_TO_EUR).abs() < 1e-9);
-        // Un million de tokens lus en cache : 0,20 $ pour Opus 5.5.
+        // Opus 5.5 : 4 $ + 2 $ = 6 $ = 600 crédits ; le tier `bobine-edit` le sert.
+        let opus = estimate_credits(ProviderKind::Anthropic, "claude-opus-5-5", usage, 1_000);
+        assert_eq!(opus, Some(600));
+        assert_eq!(
+            estimate_credits(ProviderKind::Anthropic, "bobine-edit", usage, 1_000),
+            opus
+        );
+        // Sonnet 5.5 (`bobine-agent`) : 2 $ + 1 $ ; Haiku 5.5 (`bobine-light`) : 0,10 $ + 0,05 $.
+        assert_eq!(
+            estimate_credits(ProviderKind::Anthropic, "bobine-agent", usage, 1_000),
+            Some(300)
+        );
+        assert_eq!(
+            estimate_credits(ProviderKind::Anthropic, "bobine-light", usage, 1_000),
+            Some(15)
+        );
+        // Lecture du cache : 1 M de tokens à 0,20 $ pour Opus ; écriture à 1,25 fois l'entrée.
         let cached = Usage {
             cache_read_tokens: 1_000_000,
+            cache_write_tokens: 1_000_000,
             ..Usage::default()
         };
-        let read = estimate_cost_eur(ProviderKind::Anthropic, "claude-opus-5-5", cached).unwrap();
-        assert!((read - 0.2 * USD_TO_EUR).abs() < 1e-9);
         assert_eq!(
-            estimate_cost_eur(ProviderKind::Anthropic, "claude-opus-5", usage),
+            estimate_credits(ProviderKind::Anthropic, "bobine-edit", cached, 1_000),
+            Some(20 + 500)
+        );
+        assert_eq!(
+            estimate_credits(ProviderKind::Anthropic, "claude-opus-5", usage, 1_000),
             None
         );
-        assert_eq!(estimate_cost_eur(ProviderKind::OpenAi, "x", usage), None);
         assert_eq!(
-            estimate_cost_eur(ProviderKind::OpenAiCompatible, "llama", usage),
-            Some(0.0)
+            estimate_credits(ProviderKind::OpenAi, "x", usage, 1_000),
+            None
         );
+    }
+
+    #[test]
+    fn a_usual_sonnet_demand_is_estimated_around_five_credits_and_a_cold_one_higher() {
+        // Repères de docs/compte/credits.md §1.5 : préfixe de 12 000 tokens, état de 4 000,
+        // 3 appels, ~800 tokens de sortie par appel.
+        let shape = DemandShape {
+            calls: 3,
+            output_per_call: 800,
+            growth_per_call: 1_500,
+        };
+        let warm = demand_usage(12_000, 4_000, shape, true);
+        let cold = demand_usage(12_000, 4_000, shape, false);
+        assert_eq!(warm.output_tokens, 2_400);
+        assert!(cold.cache_write_tokens > warm.cache_write_tokens);
+        let credits =
+            |usage| estimate_credits(ProviderKind::Anthropic, "bobine-agent", usage, 1_000);
+        let warm_credits = credits(warm).unwrap();
+        let cold_credits = credits(cold).unwrap();
+        assert!((4..=7).contains(&warm_credits), "{warm_credits}");
+        assert!((7..=10).contains(&cold_credits), "{cold_credits}");
     }
 }

@@ -241,14 +241,27 @@ export const commands = {
 	 *  du modèle (une réponse à une question, ou une question s'il manque une information).
 	 */
 	askAgent: (request: AgentAsk_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AgentOutcome_Serialize>("ask_agent", { request }, options),
+	/**
+	 *  Crédits que coûterait cette demande, estimés sans réseau (même barème que le serveur ;
+	 *  `factor_milli` vient de `/v1/me/usage`). `None` sans services de compte. Une estimation
+	 *  fausse n'engage à rien : le coût affiché après la demande est celui du serveur.
+	 */
+	estimateAgentCredits: (request: AgentAsk_Deserialize, factorMilli: number, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("estimate_agent_credits", { request, factorMilli }, options),
 	/**  État du compte, sans réseau. */
 	accountStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AccountView_Serialize>("account_status", undefined, options),
 	/**  Renouvelle la session et les droits (au lancement, après un achat). */
 	refreshAccount: (options?: InvokeOptions) => __TAURI_INVOKE<AccountView_Serialize>("refresh_account", undefined, options),
-	/**  Consommation du mois (demandes, secondes de rushes, packs restants), lue sur l'API Bobine. */
+	/**  Consommation du mois (crédits du mois et des packs), lue sur l'API Bobine. */
 	getUsage: (options?: InvokeOptions) => __TAURI_INVOKE<MonthlyUsage_Serialize>("get_usage", undefined, options),
-	/**  Ouvre une page du site (offres, packs, compte, parrainage). */
+	/**  Ouvre une page du site (offres, compte, parrainage). */
 	openPricing: (target: PricingTarget, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_pricing", { target }, options),
+	/**  Code de parrainage du compte et ce qu'il a rapporté, lus sur l'API Bobine. */
+	getReferral: (options?: InvokeOptions) => __TAURI_INVOKE<Referral_Serialize>("get_referral", undefined, options),
+	/**
+	 *  Achat d'un pack modulable (5 à 1 000 € TTC) : le serveur calcule les crédits et crée la
+	 *  transaction, le paiement s'ouvre dans le navigateur. Au retour, le focus relit le solde.
+	 */
+	buyCredits: (amountEur: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("buy_credits", { amountEur }, options),
 	/**  Connexion par Google dans le navigateur du système (proposée dans l'UI à partir de la 0.3). */
 	signInWithProvider: (provider: OAuthProvider, options?: InvokeOptions) => __TAURI_INVOKE<AccountView_Serialize>("sign_in_with_provider", { provider }, options),
 	/**
@@ -462,9 +475,17 @@ export const events = {
 
 /* Types */
 /**  L'offre effective de l'app à un instant donné. */
-export type Access = { status: "active"; claims: Claims } | 
+export type Access = Access_Serialize | Access_Deserialize;
+
+/**  L'offre effective de l'app à un instant donné. */
+export type Access_Deserialize = { status: "active"; claims: Claims_Deserialize } | 
 /**  Jeton expiré mais encore dans la période de grâce (pas de réseau pour le renouveler). */
-{ status: "grace"; claims: Claims; seconds_left: number } | { status: "free"; reason: FreeReason };
+{ status: "grace"; claims: Claims_Deserialize; seconds_left: number } | { status: "free"; reason: FreeReason };
+
+/**  L'offre effective de l'app à un instant donné. */
+export type Access_Serialize = { status: "active"; claims: Claims_Serialize } | 
+/**  Jeton expiré mais encore dans la période de grâce (pas de réseau pour le renouveler). */
+{ status: "grace"; claims: Claims_Serialize; seconds_left: number } | { status: "free"; reason: FreeReason };
 
 /**  Pourquoi une action du compte a échoué. Code stable, traduit côté UI. */
 export type AccountErrorCode = 
@@ -494,7 +515,7 @@ export type AccountView_Deserialize = {
 	/**  Prénom donné par l'utilisateur (accueil « Bonjour … », pastille du compte). */
 	first_name?: string | null,
 	/**  Offre effective, quota à afficher, période de grâce. */
-	access: Access,
+	access: Access_Deserialize,
 	/**  Le site est joignable : l'UI peut proposer « Voir les offres ». */
 	pricing_available: boolean,
 };
@@ -508,7 +529,7 @@ export type AccountView_Serialize = {
 	/**  Prénom donné par l'utilisateur (accueil « Bonjour … », pastille du compte). */
 	first_name: string | null,
 	/**  Offre effective, quota à afficher, période de grâce. */
-	access: Access,
+	access: Access_Serialize,
 	/**  Le site est joignable : l'UI peut proposer « Voir les offres ». */
 	pricing_available: boolean,
 };
@@ -865,8 +886,11 @@ export type AgentAsk_Serialize = {
 export type AgentErrorCode = "missing_key" | "missing_model" | "network" | "provider" | "refused" | "invalid_proposals" | "unfinished" | "cancelled" | 
 /**  Release sans fournisseur direct : l'agent intégré arrive avec l'offre Pro (V8). */
 "unavailable" | 
-/**  Le proxy Bobine a répondu 402 : quota et packs vides (l'UI propose un pack ou une offre). */
-"quota_exceeded" | 
+/**
+ *  Le proxy Bobine a répondu 402 (`credits_exhausted`) : plus de crédits, ni du mois ni des
+ *  packs. Seul Bob s'arrête ; l'UI propose d'acheter des crédits.
+ */
+"credits_exhausted" | 
 /**  Release avec comptes, sans session : l'UI propose de se connecter. */
 "sign_in_required" | 
 /**  Le proxy Bobine a répondu 503 : panne de notre côté (solde ou clé du fournisseur), déjà signalée. */
@@ -886,9 +910,12 @@ export type AgentOutcome_Deserialize = {
 	/**  Réponse du modèle (une phrase, ou une question s'il manque une information). */
 	message: string,
 	proposal?: ValidProposal_Deserialize | null,
+	/**  Tokens consommés : pour le journal, jamais affichés. */
 	usage: Usage,
-	/**  Estimation en euros, si le prix du modèle est connu. */
-	cost_eur?: number | null,
+	/**  Crédits décomptés par le proxy pour toute la demande ; `None` hors du proxy. */
+	credits?: number | null,
+	/**  Solde du compte après la demande (mois et packs), d'après le proxy. */
+	credits_remaining?: number | null,
 	/**  Propositions refusées par la validation avant la bonne. */
 	failed_attempts: number,
 };
@@ -898,9 +925,12 @@ export type AgentOutcome_Serialize = {
 	/**  Réponse du modèle (une phrase, ou une question s'il manque une information). */
 	message: string,
 	proposal: ValidProposal_Serialize | null,
+	/**  Tokens consommés : pour le journal, jamais affichés. */
 	usage: Usage,
-	/**  Estimation en euros, si le prix du modèle est connu. */
-	cost_eur: number | null,
+	/**  Crédits décomptés par le proxy pour toute la demande ; `None` hors du proxy. */
+	credits: number | null,
+	/**  Solde du compte après la demande (mois et packs), d'après le proxy. */
+	credits_remaining: number | null,
 	/**  Propositions refusées par la validation avant la bonne. */
 	failed_attempts: number,
 };
@@ -1203,14 +1233,49 @@ export type ChatTurn = {
 };
 
 /**  Ce que dit un jeton valide. */
-export type Claims = {
+export type Claims = Claims_Serialize | Claims_Deserialize;
+
+/**  Ce que dit un jeton valide. */
+export type Claims_Deserialize = {
 	/**  Identifiant du compte. */
 	sub: string,
 	plan: Plan,
 	/**  Sièges (Entreprise) ; 1 pour les autres offres. */
 	seats: number,
-	/**  Quota total du compte pour la période (sièges compris). */
+	/**
+	 *  Quota total du compte pour la période (sièges compris). Ancienne unité, encore émise
+	 *  pour les apps d'avant les crédits ; l'app ne l'affiche plus.
+	 */
 	quota: Quota,
+	/**
+	 *  Crédits du mois du compte (sièges compris). `serde(default)` : un jeton émis avant les
+	 *  crédits se relit avec 0, et le solde vient alors de `/v1/me/usage`.
+	 */
+	credits?: number,
+	/**  Fin de la période d'abonnement en cours (secondes Unix). */
+	period_end: number,
+	/**  Émission et expiration du jeton (secondes Unix). */
+	iat: number,
+	exp: number,
+};
+
+/**  Ce que dit un jeton valide. */
+export type Claims_Serialize = {
+	/**  Identifiant du compte. */
+	sub: string,
+	plan: Plan,
+	/**  Sièges (Entreprise) ; 1 pour les autres offres. */
+	seats: number,
+	/**
+	 *  Quota total du compte pour la période (sièges compris). Ancienne unité, encore émise
+	 *  pour les apps d'avant les crédits ; l'app ne l'affiche plus.
+	 */
+	quota: Quota,
+	/**
+	 *  Crédits du mois du compte (sièges compris). `serde(default)` : un jeton émis avant les
+	 *  crédits se relit avec 0, et le solde vient alors de `/v1/me/usage`.
+	 */
+	credits: number,
 	/**  Fin de la période d'abonnement en cours (secondes Unix). */
 	period_end: number,
 	/**  Émission et expiration du jeton (secondes Unix). */
@@ -1905,6 +1970,16 @@ export type CreateSequence_Serialize = {
 	width: number | null,
 	height: number | null,
 	fps: Rational | null,
+};
+
+/**  Crédits du mois (docs/compte/credits.md) : 1 crédit = 1 centime de dollar de coût réel. */
+export type CreditUsage = {
+	used: number,
+	limit: number,
+	/**  Reste du mois (packs non compris). */
+	left: number,
+	/**  Coefficient du serveur en millièmes (1 000 = 1,00), pour estimer une demande. */
+	factor_milli: number,
 };
 
 /**
@@ -3354,9 +3429,15 @@ export type MonthlyUsage_Deserialize = {
 	seats: number,
 	period_start?: string | null,
 	period_end?: string | null,
+	/**
+	 *  Anciens compteurs (demandes, secondes de rushs), toujours servis par l'API ; l'app
+	 *  n'affiche plus que `credits`.
+	 */
 	requests: Counter,
 	edit_seconds: Counter,
 	packs: PackLeft_Deserialize[],
+	/**  Crédits du mois ; `None` avec un serveur d'avant les crédits. */
+	credits?: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status?: string | null,
 	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
@@ -3372,9 +3453,15 @@ export type MonthlyUsage_Serialize = {
 	seats: number,
 	period_start: string | null,
 	period_end: string | null,
+	/**
+	 *  Anciens compteurs (demandes, secondes de rushs), toujours servis par l'API ; l'app
+	 *  n'affiche plus que `credits`.
+	 */
 	requests: Counter,
 	edit_seconds: Counter,
 	packs: PackLeft_Serialize[],
+	/**  Crédits du mois ; `None` avec un serveur d'avant les crédits. */
+	credits: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status: string | null,
 	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
@@ -3526,22 +3613,28 @@ export type Origin = "user" | "ai" |
 /**  A plugin (extension) acting with the `project:write` permission; the label names it. */
 "plugin";
 
-/**  Un pack acheté, entamé quand le quota du mois est vide. */
+/**  Un pack acheté, entamé quand les crédits du mois sont épuisés. */
 export type PackLeft = PackLeft_Serialize | PackLeft_Deserialize;
 
-/**  Un pack acheté, entamé quand le quota du mois est vide. */
+/**  Un pack acheté, entamé quand les crédits du mois sont épuisés. */
 export type PackLeft_Deserialize = {
 	id: string,
+	/**  Ancienne unité (apps d'avant les crédits), encore servie par l'API. */
 	requests_left: number,
 	edit_seconds_left: number,
+	/**  Crédits restants du pack ; `None` si le serveur ne les donne pas encore. */
+	credits_left?: number | null,
 	expires_at?: string | null,
 };
 
-/**  Un pack acheté, entamé quand le quota du mois est vide. */
+/**  Un pack acheté, entamé quand les crédits du mois sont épuisés. */
 export type PackLeft_Serialize = {
 	id: string,
+	/**  Ancienne unité (apps d'avant les crédits), encore servie par l'API. */
 	requests_left: number,
 	edit_seconds_left: number,
+	/**  Crédits restants du pack ; `None` si le serveur ne les donne pas encore. */
+	credits_left: number | null,
 	expires_at: string | null,
 };
 
@@ -3951,8 +4044,6 @@ export type PreviousPeriod = {
 
 /**  Où ouvrir la page des offres. */
 export type PricingTarget = "plans" | 
-/**  Section « Packs » (`/tarifs#packs`) : ajouter des crédits sans changer d'offre. */
-"packs" | 
 /**  Page du compte (`/compte`) : carte bancaire, abonnement. */
 "account" | 
 /**  Parrainage (`/compte#parrainage`). */
@@ -4254,6 +4345,31 @@ export type RecoveryEntry_Serialize = {
 	origin: string | null,
 	/**  Date de la copie, en secondes depuis 1970. */
 	saved_at: number,
+};
+
+/**  Parrainage du compte (`GET /v1/me/referral`). */
+export type Referral = Referral_Serialize | Referral_Deserialize;
+
+/**  Parrainage du compte (`GET /v1/me/referral`). */
+export type Referral_Deserialize = {
+	/**  Code de 8 caractères, créé à la première lecture. */
+	code: string,
+	/**  Lien d'invitation (`…/?ref=CODE`). */
+	url: string,
+	/**  Filleuls inscrits, et ceux dont le premier paiement a déjà rapporté des crédits. */
+	invited?: number,
+	rewarded?: number,
+};
+
+/**  Parrainage du compte (`GET /v1/me/referral`). */
+export type Referral_Serialize = {
+	/**  Code de 8 caractères, créé à la première lecture. */
+	code: string,
+	/**  Lien d'invitation (`…/?ref=CODE`). */
+	url: string,
+	/**  Filleuls inscrits, et ceux dont le premier paiement a déjà rapporté des crédits. */
+	invited: number,
+	rewarded: number,
 };
 
 /**

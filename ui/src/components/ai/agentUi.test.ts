@@ -233,7 +233,7 @@ describe("conversation suivie", () => {
       streaming: false,
       error: false,
       proposal: null,
-      cost: null,
+      credits: null,
       ...extra,
     }) as ChatMessage;
 

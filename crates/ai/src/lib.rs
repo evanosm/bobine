@@ -8,13 +8,17 @@
 //! - `llm` : appels aux LLM en BYOK (Anthropic, OpenAI, API compatibles OpenAI) ;
 //! - `queries` : requêtes en lecture seule sur le projet, pour l'agent ;
 //! - `look` : `look_sequence`, images composées de la séquence à quelques instants (rendues par l'app) ;
+//! - `commands` : catalogue des commandes, schéma exact à la demande (`describe_commands`), décodage ;
+//! - `cut_list` : transaction de coupes construite à partir de plages en images (PE-1) ;
 //! - `agent` : la boucle demande → réponse ou transaction proposée, validée en dry-run ;
 //! - `dictation` : dictée à l'agent (transcription d'une phrase au relâchement, V2) ;
 //! - `context` : références typées des éléments pointés dans l'interface (puces, V2) ;
 //! - `mcp` : les mêmes outils exposés en JSON-RPC à un client MCP externe.
 
 pub mod agent;
+pub mod commands;
 pub mod context;
+pub mod cut_list;
 pub mod dictation;
 pub mod llm;
 pub mod look;

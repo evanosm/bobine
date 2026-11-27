@@ -9,6 +9,7 @@
 //! jeton, et le petit binaire stdio `bobine-mcp`) est dans l'app.
 
 use crate::agent::{self, AgentHost, PROPOSE, ToolOutput, ValidProposal};
+use crate::cut_list::CUT_LIST;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
@@ -47,7 +48,24 @@ pub fn tools() -> Vec<Value> {
             if t.name == PROPOSE {
                 json!({
                     "name": APPLY,
-                    "description": "Apply ONE transaction (label + commands) to the project. It                         is validated on a copy of the project first; if invalid, nothing changes                         and the error is returned so you can fix it. If valid, it is applied                         immediately as a single undo step, and Bobine shows the user what was                         done with an Undo button. Returns a `transaction_id`.",
+                    "description": format!(
+                        "Apply ONE transaction (label + commands) to the project. It is \
+                        validated on a copy of the project first; if invalid, nothing changes \
+                        and the error (with the schema of the faulty command) is returned so you \
+                        can fix it. If valid, it is applied immediately as a single undo step, \
+                        and Bobine shows the user what was done with an Undo button. Returns a \
+                        `transaction_id`. Exact fields: `describe_commands`.\n{}",
+                        agent::command_catalog()
+                    ),
+                    "inputSchema": t.input_schema,
+                })
+            } else if t.name == CUT_LIST {
+                json!({
+                    "name": t.name,
+                    "description": format!(
+                        "{} Here it is applied immediately, like {APPLY}.",
+                        t.description
+                    ),
                     "inputSchema": t.input_schema,
                 })
             } else {
@@ -70,7 +88,7 @@ pub fn tools() -> Vec<Value> {
 
 /// Instructions données au client à l'initialisation (règles de l'agent intégré).
 fn instructions() -> String {
-    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction. Times are integers in flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
+    "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction, or cut_list for an edit made of cuts (ranges to keep or remove per clip). Times you read are frame numbers at the active sequence frame rate (`*_f`). In commands, write a time as \"<frames>f\" (\"125f\") or as integer flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The commands are listed in apply_transaction; describe_commands gives the exact schema of the ones you name (`all: true` for every command). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
         .to_string()
 }
 
@@ -134,21 +152,13 @@ pub fn handle(host: &dyn AgentHost, sink: &dyn TransactionSink, message: &Value)
 
 fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input: &Value) -> Value {
     match name {
-        APPLY => match agent::validate_proposal(&host.project(), input) {
-            Ok(valid) => match sink.apply(valid) {
-                Ok(transaction_id) => tool_result(
-                    json!({
-                        "transaction_id": transaction_id,
-                        "status": "applied",
-                        "message": "Applied as one undo step. The user can undo it from Bobine.",
-                    })
-                    .to_string(),
-                    false,
-                ),
-                Err(e) => tool_result(e, true),
-            },
-            Err(e) => tool_result(e, true),
-        },
+        APPLY => apply(sink, agent::validate_proposal(&host.project(), input)),
+        // Coupes construites par Bobine, appliquées comme `apply_transaction`.
+        CUT_LIST => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed = agent::propose_cuts(&host.project(), input, &prefix);
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
         "get_transaction_status" => {
             let id = input
                 .get("transaction_id")
@@ -165,6 +175,22 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
             Ok(output) => tool_result_with_images(output),
             Err(e) => tool_result(e, true),
         },
+    }
+}
+
+/// Applique une transaction validée (ou rend l'erreur de validation au client).
+fn apply(sink: &dyn TransactionSink, validated: Result<ValidProposal, String>) -> Value {
+    match validated.and_then(|valid| sink.apply(valid)) {
+        Ok(transaction_id) => tool_result(
+            json!({
+                "transaction_id": transaction_id,
+                "status": "applied",
+                "message": "Applied as one undo step. The user can undo it from Bobine.",
+            })
+            .to_string(),
+            false,
+        ),
+        Err(e) => tool_result(e, true),
     }
 }
 

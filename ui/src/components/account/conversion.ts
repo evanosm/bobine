@@ -1,45 +1,30 @@
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
-import { requestsLeft } from "../ai/agentAccess";
+import { creditsLeftOf, creditsStage } from "./credits";
 
 /**
- * Messages de conversion (V8) : avertissements de quota, essai Pro. Le récapitulatif du mois et le
- * conseil après une absence sont retirés (0.4.3). Ici, uniquement des fonctions pures : l'état déjà
- * montré est passé en entrée et ressort en sortie, `sync.ts` le garde et affiche les messages.
+ * Messages de conversion (V8) : solde de crédits bas ou à zéro, essai Pro. Le récapitulatif du
+ * mois et le conseil après une absence sont retirés (0.4.3). Ici, uniquement des fonctions pures :
+ * l'état déjà montré est passé en entrée et ressort en sortie, `sync.ts` le garde et affiche les
+ * messages.
  */
 
-/** Part du quota du mois à partir de laquelle on prévient. */
-export const WARN_SHARE = 0.8;
 const DAY_MS = 86_400_000;
 
 /** Ce que l'utilisateur a déjà vu ; chaque champ est absent tant que rien n'a été montré. */
 export type Seen = {
-  /** `period_start` pour lequel l'avertissement à 80 % / à 0 a été montré. */
-  quota80?: string;
-  quota0?: string;
+  /** `period_start` pour lequel l'alerte de solde bas / à zéro a été montrée. */
+  creditsLow?: string;
+  creditsZero?: string;
   /** Essai vu : début, et fin tant qu'on n'a pas annoncé qu'il est fini. */
   trialStartedAt?: string;
   trialEndsAt?: string | null;
 };
 
 export type ConversionNotice =
-  | { kind: "quota80"; left: number }
-  | { kind: "quota0" }
+  | { kind: "creditsLow"; left: number }
+  | { kind: "creditsZero" }
   | { kind: "trialStart" }
   | { kind: "trialEnd" };
-
-/** Un pack couvre-t-il la suite ? Alors le quota du mois seul ne dit rien d'inquiétant. */
-function packRequests(usage: Usage): number {
-  return usage.packs.reduce((sum, pack) => sum + pack.requests_left, 0);
-}
-
-/** Avertissement de quota dû : « il reste N demandes » à 80 %, « plus rien » à 0. */
-export function quotaStage(usage: Usage): "quota80" | "quota0" | null {
-  const { used, limit } = usage.requests;
-  if (limit <= 0) return null;
-  if (requestsLeft(usage) <= 0) return "quota0";
-  if (packRequests(usage) === 0 && used / limit >= WARN_SHARE) return "quota80";
-  return null;
-}
 
 /** Jours entiers restants d'un essai (au moins 1 tant qu'il court). */
 export function trialDaysLeft(endsAt: string, now: number): number {
@@ -50,7 +35,7 @@ export function trialDaysLeft(endsAt: string, now: number): number {
 
 /**
  * Messages à montrer maintenant pour ces compteurs, et ce qu'il faut retenir. Chaque message est
- * montré une seule fois (par période pour le quota, par essai pour l'essai).
+ * montré une seule fois (par période pour le solde, par essai pour l'essai).
  */
 export function conversionNotices(
   usage: Usage,
@@ -74,13 +59,13 @@ export function conversionNotices(
     if (ended) next.trialEndsAt = null;
   }
 
-  const stage = quotaStage(usage);
-  if (stage === "quota0" && seen.quota0 !== period) {
-    notices.push({ kind: "quota0" });
-    next.quota0 = period;
-  } else if (stage === "quota80" && seen.quota80 !== period) {
-    notices.push({ kind: "quota80", left: requestsLeft(usage) });
-    next.quota80 = period;
+  const stage = creditsStage(usage);
+  if (stage === "creditsZero" && seen.creditsZero !== period) {
+    notices.push({ kind: "creditsZero" });
+    next.creditsZero = period;
+  } else if (stage === "creditsLow" && seen.creditsLow !== period) {
+    notices.push({ kind: "creditsLow", left: creditsLeftOf(usage) ?? 0 });
+    next.creditsLow = period;
   }
   return { notices, seen: next };
 }

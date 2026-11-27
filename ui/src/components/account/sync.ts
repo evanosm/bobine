@@ -4,19 +4,21 @@ import { notify } from "../../lib/notifications";
 import { track } from "../../lib/track";
 import { proposalResolvedStore } from "../../project/proposal";
 import { agentStore } from "../ai/agent";
-import { agentAccess, canBuyPack } from "../ai/agentAccess";
+import { agentAccess } from "../ai/agentAccess";
 import { exportStatusStore } from "../export/exportStore";
 import {
   accountStore,
   loadAccount,
   loadConsent,
   loadUsage,
+  openBuyCredits,
   openPricing,
   refreshCredits,
   rememberForSplash,
   usageStore,
 } from "./account";
 import { type ConversionNotice, conversionNotices, loadSeen, saveSeen } from "./conversion";
+import { formatCredits } from "./credits";
 
 const FOCUS_REFRESH_MS = 30_000;
 
@@ -76,23 +78,23 @@ export function startAccountSync(): void {
 
 function showNotice(notice: ConversionNotice): void {
   const plans = { label: tk("account.seePlans"), run: () => void openPricing("notice") };
+  const buy = (source: string) => ({
+    label: tk("account.credits.buy"),
+    run: () => openBuyCredits(source),
+  });
   switch (notice.kind) {
-    case "quota80": {
-      track("paywall_shown", { source: "quota_80" });
-      const action = canBuyPack()
-        ? { label: tk("account.buyPack"), run: () => void openPricing("notice", "packs") }
-        : plans;
-      notify("info", tk("account.notices.quota80", { count: notice.left }), action);
+    case "creditsLow":
+      track("paywall_shown", { source: "credits_low" });
+      notify(
+        "info",
+        tk("account.notices.creditsLow", { count: notice.left, n: formatCredits(notice.left) }),
+        buy("credits_low"),
+      );
       return;
-    }
-    case "quota0": {
-      track("paywall_shown", { source: "quota_0" });
-      const action = canBuyPack()
-        ? { label: tk("account.buyPack"), run: () => void openPricing("notice", "packs") }
-        : plans;
-      notify("info", tk("account.notices.quota0"), action);
+    case "creditsZero":
+      track("paywall_shown", { source: "credits_zero" });
+      notify("info", tk("account.notices.creditsZero"), buy("credits_zero"));
       return;
-    }
     case "trialStart":
       notify("info", tk("account.notices.trialStart"));
       return;

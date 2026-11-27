@@ -1,7 +1,8 @@
 //! Le jeton de droits signé par l'API (dépôt genez, `src/server/api/entitlement.ts`) passe le vérificateur de l'app.
 //! Le jeton de référence est produit par l'API avec une clé de TEST ; `test/api/entitlement.test.ts` du dépôt genez
 //! vérifie que l'API produit ce même jeton, octet pour octet. `fixtures/entitlement.json` en est une COPIE : la
-//! remplacer par celle de genez à chaque changement des droits.
+//! remplacer par celle de genez à chaque changement des droits. (2026-11-27 : `credits` ajouté et jeton
+//! re-signé dans ce dépôt avec la clé de test, en attendant la fixture régénérée par l'API.)
 
 use editor_account::{Access, Plan, Quota, access, decode_public_key, verify};
 
@@ -22,15 +23,18 @@ fn a_token_signed_by_the_api_is_accepted_by_the_app() {
     assert_eq!(claims.sub, "11111111-1111-4111-8111-111111111111");
     assert_eq!(claims.plan, Plan::Team);
     assert_eq!(claims.seats, 4);
-    // Entreprise : quota par siège × 4 sièges.
+    // Depuis les crédits, `quota` n'est plus servi qu'en équivalents pour les apps anciennes :
+    // demandes = crédits / 5, plus d'heures de rushs ; le stockage reste par siège × 4.
     assert_eq!(
         claims.quota,
         Quota {
-            requests: Plan::Team.default_quota().requests * 4,
-            edit_hours: Plan::Team.default_quota().edit_hours * 4,
+            requests: 2500 * 4 / 5,
+            edit_hours: 0,
             storage_gb: Plan::Team.default_quota().storage_gb * 4,
         }
     );
+    // Crédits du mois : 2 500 par siège.
+    assert_eq!(claims.credits, Plan::Team.default_credits() * 4);
     assert_eq!(claims.exp - claims.iat, 7 * 24 * 3600);
 }
 

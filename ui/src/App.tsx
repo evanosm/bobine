@@ -8,6 +8,7 @@ import { commands } from "./bindings";
 import { useBrowserActions } from "./browser/actions";
 import { draftAccess, startBrowserSync } from "./browser/store";
 import { AccountDialog } from "./components/account/AccountDialog";
+import { BuyCreditsDialog } from "./components/account/BuyCreditsDialog";
 import { ConsentNotice } from "./components/account/ConsentNotice";
 import { FeedbackDialog } from "./components/account/FeedbackDialog";
 import { PastDueNotice } from "./components/account/PastDueNotice";
@@ -208,6 +209,7 @@ export function App() {
             <HelpDialogs />
             <PluginsDialog />
             <AccountDialog />
+            <BuyCreditsDialog />
             <FeedbackDialog />
             <AccessDialog />
             <DragGhost />

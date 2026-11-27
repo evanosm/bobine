@@ -215,6 +215,21 @@ fn frame_ceil(seconds: f64, fps: Rational) -> Flicks {
     Flicks::from_frame(frame, fps)
 }
 
+/// Les pistes d'un clip et de tous les clips qui lui sont liés (vidéo + son) : une coupe en
+/// ripple doit toutes les lister.
+pub fn linked_tracks(sequence: &Sequence, clip: &Clip) -> Vec<TrackId> {
+    sequence
+        .tracks
+        .iter()
+        .filter(|t| {
+            t.clips
+                .iter()
+                .any(|c| c.id == clip.id || (clip.link.is_some() && c.link == clip.link))
+        })
+        .map(|t| t.id.clone())
+        .collect()
+}
+
 /// La transaction qui retire `spans_for(clip)` de chaque clip visé. Les coupes sont
 /// alignées sur les frames, VERS L'INTÉRIEUR du silence (on ne coupe jamais de la parole).
 ///
@@ -251,12 +266,7 @@ pub fn plan(
         {
             continue;
         }
-        let tracks: Vec<TrackId> = clips
-            .iter()
-            .filter(|(_, c)| c.id == clip.id || (clip.link.is_some() && c.link == clip.link))
-            .map(|(t, _)| t.clone())
-            .collect();
-        groups.push((clip.clone(), tracks));
+        groups.push((clip.clone(), linked_tracks(sequence, clip)));
     }
 
     // Les coupes de chaque clip, en temps de timeline.

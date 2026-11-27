@@ -28,7 +28,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
@@ -200,10 +200,26 @@ pub fn append_journal(app: &AppHandle, file: &str, kind: &str, data: &Value) {
 
 // --- Demande à l'agent ----------------------------------------------------------------------
 
-/// Annulation de la demande en cours.
+/// Annulation de la demande en cours, et l'heure de la dernière demande (le préfixe de Bob reste
+/// 5 min dans le cache de prompt : l'estimation de la suivante en dépend).
 #[derive(Default)]
 pub struct AgentJob {
     cancel: Arc<AtomicBool>,
+    last_ask: Mutex<Option<Instant>>,
+}
+
+/// Durée de vie du cache de prompt chez le fournisseur.
+const PROMPT_CACHE_TTL: Duration = Duration::from_secs(5 * 60);
+
+impl AgentJob {
+    fn cache_is_warm(&self) -> bool {
+        let last = *self.last_ask.lock().unwrap_or_else(|p| p.into_inner());
+        last.is_some_and(|at| at.elapsed() < PROMPT_CACHE_TTL)
+    }
+
+    fn mark_asked(&self) {
+        *self.last_ask.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+    }
 }
 
 /// Catégorie d'échec, traduite par l'UI (`agent.errors.<code>`).
@@ -220,8 +236,9 @@ pub enum AgentErrorCode {
     Cancelled,
     /// Release sans fournisseur direct : l'agent intégré arrive avec l'offre Pro (V8).
     Unavailable,
-    /// Le proxy Bobine a répondu 402 : quota et packs vides (l'UI propose un pack ou une offre).
-    QuotaExceeded,
+    /// Le proxy Bobine a répondu 402 (`credits_exhausted`) : plus de crédits, ni du mois ni des
+    /// packs. Seul Bob s'arrête ; l'UI propose d'acheter des crédits.
+    CreditsExhausted,
     /// Release avec comptes, sans session : l'UI propose de se connecter.
     SignInRequired,
     /// Le proxy Bobine a répondu 503 : panne de notre côté (solde ou clé du fournisseur), déjà signalée.
@@ -240,7 +257,7 @@ fn failure(error: &AgentError) -> AgentFailure {
         AgentError::Llm(LlmError::MissingKey) => AgentErrorCode::MissingKey,
         AgentError::Llm(LlmError::MissingModel) => AgentErrorCode::MissingModel,
         AgentError::Llm(LlmError::Network(_)) => AgentErrorCode::Network,
-        AgentError::Llm(LlmError::Http { status: 402, .. }) => AgentErrorCode::QuotaExceeded,
+        AgentError::Llm(LlmError::Http { status: 402, .. }) => AgentErrorCode::CreditsExhausted,
         AgentError::Llm(LlmError::Http { status: 503, .. }) => AgentErrorCode::ServiceDown,
         AgentError::Llm(_) => AgentErrorCode::Provider,
         AgentError::Refused => AgentErrorCode::Refused,
@@ -292,13 +309,30 @@ fn read_session() -> Option<Session> {
 }
 
 /// Le proxy de crédits (V8, knowledge/13 §8) parle l'API Messages : le jeton de session remplace
-/// la clé du fournisseur. C'est le seul chemin vers un modèle.
-fn credits_config(session: Session) -> LlmConfig {
+/// la clé du fournisseur. C'est le seul chemin vers un modèle. `demand_id` relie les appels d'une
+/// même demande (le serveur arrondit les crédits une fois par demande).
+fn credits_config(session: Session, demand_id: Option<String>) -> LlmConfig {
     LlmConfig {
         provider: ProviderKind::Anthropic,
         model: CREDITS_MODEL.to_string(),
         base_url: format!("{}/v1/llm", session.api_url.trim_end_matches('/')),
         api_key: Some(session.token),
+        demand_id,
+    }
+}
+
+/// La demande telle que Bob la reçoit : skills installés et cochés, nouveau préfixe d'ids.
+fn agent_request(app: &AppHandle, ask: AgentAsk, settings: &AiSettings) -> AgentRequest {
+    let skills = crate::extensions::active_skills(app, &ask.language, &ask.skills);
+    AgentRequest {
+        prompt: ask.prompt,
+        language: ask.language,
+        max_context_clips: settings.max_context_clips as usize,
+        id_prefix: format!("ai-{}", editor_core::ids::new_id().to_lowercase()),
+        references: ask.references,
+        history: ask.history,
+        pending: ask.pending,
+        skills,
     }
 }
 
@@ -318,8 +352,9 @@ pub async fn ask_agent(
         .ok()
         .flatten();
     let config = match session {
-        Some(session) => credits_config(session),
-        // Un build avec comptes demande de se connecter (15 demandes gratuites par mois) ; sans
+        // Un identifiant par message de l'utilisateur, le même pour tous les appels de Bob.
+        Some(session) => credits_config(session, Some(editor_account::pkce::random_uuid())),
+        // Un build avec comptes demande de se connecter (15 crédits offerts par mois) ; sans
         // services de compte, l'agent n'existe pas.
         None if crate::account::config().is_some() => {
             return Err(AgentFailure {
@@ -336,20 +371,11 @@ pub async fn ask_agent(
     };
     let cancel = job.cancel.clone();
     cancel.store(false, Ordering::Relaxed);
+    job.mark_asked();
     let busy = app.state::<crate::quit::Work>().begin_agent();
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = busy;
-        let skills = crate::extensions::active_skills(&app, &request.language, &request.skills);
-        let request = AgentRequest {
-            prompt: request.prompt,
-            language: request.language,
-            max_context_clips: settings.max_context_clips as usize,
-            id_prefix: format!("ai-{}", editor_core::ids::new_id().to_lowercase()),
-            references: request.references,
-            history: request.history,
-            pending: request.pending,
-            skills,
-        };
+        let request = agent_request(&app, request, &settings);
         let host = AppHost { app: app.clone() };
         // Un modèle de pointe peut réfléchir plusieurs dizaines de secondes par appel.
         let transport = HttpTransport::new(Duration::from_secs(300));
@@ -380,6 +406,7 @@ pub async fn ask_agent(
                 ms = started.elapsed().as_millis() as u64,
                 input = o.usage.total_input(),
                 output = o.usage.output_tokens,
+                credits = o.credits.unwrap_or(0),
                 proposal = o.proposal.is_some(),
                 "demande à l'agent"
             ),
@@ -392,6 +419,41 @@ pub async fn ask_agent(
         code: AgentErrorCode::Unfinished,
         detail: e.to_string(),
     })?
+}
+
+/// Crédits que coûterait cette demande, estimés sans réseau (même barème que le serveur ;
+/// `factor_milli` vient de `/v1/me/usage`). `None` sans services de compte. Une estimation
+/// fausse n'engage à rien : le coût affiché après la demande est celui du serveur.
+#[tauri::command]
+#[specta::specta]
+pub async fn estimate_agent_credits(
+    request: AgentAsk,
+    factor_milli: u32,
+    app: AppHandle,
+    job: State<'_, AgentJob>,
+) -> Result<Option<u32>, String> {
+    if crate::account::config().is_none() {
+        return Ok(None);
+    }
+    let warm = job.cache_is_warm();
+    let settings = load_settings(&app);
+    let estimate = tauri::async_runtime::spawn_blocking(move || {
+        let request = agent_request(&app, request, &settings);
+        let host = AppHost { app: app.clone() };
+        // Ni jeton ni adresse : rien ne part, seuls le modèle et le barème comptent.
+        let config = credits_config(
+            Session {
+                api_url: String::new(),
+                token: String::new(),
+            },
+            None,
+        );
+        agent::estimate_demand_credits(&config, &request, &host, warm, factor_milli)
+    })
+    .await
+    .ok()
+    .flatten();
+    Ok(estimate)
 }
 
 /// Annule la demande en cours (prise en compte avant le prochain appel au modèle).
@@ -491,12 +553,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_402_from_the_credits_proxy_is_a_quota_failure_not_a_provider_error() {
-        let quota = AgentError::Llm(LlmError::Http {
+    fn a_402_from_the_credits_proxy_means_credits_exhausted_not_a_provider_error() {
+        let exhausted = AgentError::Llm(LlmError::Http {
             status: 402,
-            message: "quota_exceeded".into(),
+            message: "credits_exhausted".into(),
         });
-        assert_eq!(failure(&quota).code, AgentErrorCode::QuotaExceeded);
+        assert_eq!(failure(&exhausted).code, AgentErrorCode::CreditsExhausted);
         let other = AgentError::Llm(LlmError::Http {
             status: 500,
             message: "boom".into(),
@@ -515,15 +577,29 @@ mod tests {
 
     #[test]
     fn the_agent_always_goes_through_the_credits_proxy_with_the_session_token() {
-        let config = credits_config(Session {
-            api_url: "https://api.example.test/".into(),
-            token: "session-token".into(),
-        });
+        let config = credits_config(
+            Session {
+                api_url: "https://api.example.test/".into(),
+                token: "session-token".into(),
+            },
+            Some("demand-1".into()),
+        );
         // Le serveur choisit le vrai modèle ; l'app ne connaît que le tier.
         assert_eq!(config.provider, ProviderKind::Anthropic);
         assert_eq!(config.model, "bobine-agent");
         assert_eq!(config.base_url, "https://api.example.test/v1/llm");
         assert_eq!(config.api_key.as_deref(), Some("session-token"));
+        assert_eq!(config.demand_id.as_deref(), Some("demand-1"));
+    }
+
+    #[test]
+    fn the_prompt_cache_is_warm_only_within_five_minutes_of_the_last_demand() {
+        let job = AgentJob::default();
+        assert!(!job.cache_is_warm());
+        job.mark_asked();
+        assert!(job.cache_is_warm());
+        *job.last_ask.lock().unwrap() = Instant::now().checked_sub(PROMPT_CACHE_TTL);
+        assert!(!job.cache_is_warm());
     }
 
     #[test]

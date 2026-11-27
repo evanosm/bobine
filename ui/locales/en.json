@@ -1210,7 +1210,6 @@
     }
   },
   "agent": {
-    "usage": "{{input}} input tokens, {{output}} output",
     "noProposal": "Bob proposed nothing.",
     "mcpProposal": "Proposal from an MCP client",
     "errors": {
@@ -1223,10 +1222,14 @@
       "unfinished": "Bob didn't finish. Simplify your request.",
       "cancelled": "Request cancelled.",
       "unavailable": "Bob isn't in this build.",
-      "quota_exceeded": "No requests left this month. Get a pack or a plan.",
       "service_down": "Bob is unavailable. Try again later.",
       "unexpected": "An unexpected error occurred.",
-      "sign_in_required": "Sign in to use Bob."
+      "sign_in_required": "Sign in to use Bob.",
+      "credits_exhausted": "No credits left for Bob. Buy some to go on."
+    },
+    "credits": {
+      "charged_one": "{{n}} credit",
+      "charged_other": "{{n}} credits"
     }
   },
   "agentSummary": {
@@ -1454,15 +1457,18 @@
     "newMessage": "New message",
     "signIn": "Sign in to use Bob.",
     "signInAction": "Sign in",
-    "creditsLeft_one": "{{count}} request left",
-    "creditsLeft_other": "{{count}} requests left",
-    "creditsLow_one": "{{count}} request left this month.",
-    "creditsLow_other": "{{count}} requests left this month.",
-    "creditsOut": "No requests left this month.",
+    "creditsLeft_one": "{{n}} credit",
+    "creditsLeft_other": "{{n}} credits",
+    "creditsLow_one": "{{n}} credit left.",
+    "creditsLow_other": "{{n}} credits left.",
+    "creditsOut": "No credits left this month.",
     "more": "More options",
     "examplesSignIn": "Sign in to try them",
-    "creditsOutOn": "No requests left until {{date}}.",
-    "applyOnTimeline": "Apply or reject from the timeline bar."
+    "creditsOutOn": "No credits left. They come back on {{date}}.",
+    "applyOnTimeline": "Apply or reject from the timeline bar.",
+    "creditsTooFew_one": "This request costs ≈ {{estimate}} credits, you have {{n}} left.",
+    "creditsTooFew_other": "This request costs ≈ {{estimate}} credits, you have {{n}} left.",
+    "estimate": "≈ {{n}} credits"
   },
   "contextBar": {
     "title": "Quick actions",
@@ -1642,6 +1648,7 @@
     "get_transcript": "reads the transcript",
     "search_transcripts": "searches the transcripts",
     "get_silences": "detects silences",
+    "describe_commands": "reads the command details",
     "other": "reads the project"
   },
   "agentCursor": {
@@ -2055,18 +2062,6 @@
       "team": "Enterprise",
       "founder": "Founder"
     },
-    "usage": {
-      "title": "This month",
-      "requests": "Requests to Bob",
-      "ofCount": "{{used}} of {{limit}}",
-      "rushes": "Rushes edited by Bob",
-      "ofHours": "{{used}} h of {{limit}} h",
-      "rushesNotIncluded": "Rush editing not included.",
-      "pack": "Pack: {{requests}} requests, {{hours}} h",
-      "packRequests": "Pack left: {{requests}} requests",
-      "renews": "Counters reset on {{date}}.",
-      "unit": "One message = one request. A failure doesn't count."
-    },
     "telemetry": {
       "title": "Usage data",
       "toggle": "Share usage data",
@@ -2080,13 +2075,22 @@
       "server": "Server problem. Try again.",
       "cancelled": "Sign-in stopped."
     },
-    "buyPack": "Buy a pack",
-    "winback": "Come back to Pro: 30% off.",
-    "referral": "Invite a friend: 50 requests each",
+    "referral": {
+      "title": "Referral",
+      "reward": "{{n}} credits each",
+      "hint": "You and your friend each get 250 credits on their first payment: a subscription or at least €20 of credits.",
+      "copy": "Copy link",
+      "copied": "Invite link copied.",
+      "copyFailed": "Couldn't copy. Take the code by hand.",
+      "more": "See on the website",
+      "rewarded_one": "{{count}} friend has paid",
+      "rewarded_other": "{{count}} friends have paid"
+    },
     "trial": {
       "title_one": "Pro trial: {{count}} day left",
       "title_other": "Pro trial: {{count}} days left",
-      "included": "Trial: {{requests}} requests and {{hours}} h of rushes."
+      "included_one": "Trial: {{n}} credit.",
+      "included_other": "Trial: {{n}} credits."
     },
     "pastDue": {
       "title": "Payment declined",
@@ -2095,11 +2099,11 @@
       "dismiss": "Close"
     },
     "notices": {
-      "quota80_one": "You have {{count}} request left this month.",
-      "quota80_other": "You have {{count}} requests left this month.",
-      "quota0": "No requests left until the next period.",
-      "trialStart": "7-day Pro trial started: 30 requests, 1 h of rushes.",
-      "trialEnd": "Trial over. Pick a plan to keep Bob."
+      "trialStart": "7-day Pro trial started: 200 credits.",
+      "trialEnd": "Trial over. Pick a plan to keep Bob.",
+      "creditsLow_one": "You have {{n}} credit left this month.",
+      "creditsLow_other": "You have {{n}} credits left this month.",
+      "creditsZero": "No credits left for Bob this month."
     },
     "signIn": {
       "title": "Sign in to Bobine",
@@ -2134,8 +2138,30 @@
     },
     "firstName": "First name",
     "firstNamePlaceholder": "Your first name",
-    "buyPackWeb": "Buy a pack (browser)",
-    "seePlansWeb": "See plans (browser)"
+    "credits": {
+      "title": "Credits",
+      "month": "This month's credits",
+      "used": "{{used}} of {{limit}} used",
+      "unit": "Each request to Bob costs at least 1 credit, depending on its size. Editing, export and transcription stay free.",
+      "balance_one": "{{n}} credit",
+      "balance_other": "{{n}} credits",
+      "packs_one": "Bought credits: {{n}}",
+      "packs_other": "Bought credits: {{n}}",
+      "renews": "Your monthly credits come back on {{date}}.",
+      "renewsShort": "until {{date}}",
+      "buy": "Buy credits"
+    },
+    "buy": {
+      "title": "Buy credits",
+      "received": "You get",
+      "bonus": "+{{bonus}}%",
+      "price": "{{price}} per credit",
+      "priceHint": "The bigger the amount, the cheaper each credit. Bought credits never expire.",
+      "amount": "Amount",
+      "tiers": "Bonus tiers",
+      "tier": "{{amount}}: +{{bonus}}%",
+      "pay": "Pay {{amount}}"
+    }
   },
   "keys": {
     "shift": "Shift",

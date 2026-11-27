@@ -12,4 +12,4 @@ pub use entitlement::{
     Access, CLOCK_TOLERANCE_SECONDS, Claims, FreeReason, GRACE_SECONDS, TokenError, access,
     decode_public_key, trusted_now, verify,
 };
-pub use plan::{Plan, Quota};
+pub use plan::{Plan, Quota, REFERRAL_CREDITS};

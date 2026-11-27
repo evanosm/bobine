@@ -1,11 +1,13 @@
 import { AnimatePresence, m } from "motion/react";
 import { type KeyboardEvent, memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { tk } from "../../i18n";
 import { useSlideMotion } from "../../layout/panelMotion";
 import { setAgentCollapsed, useLayout } from "../../layout/store";
 import { useStore } from "../../lib/store";
 import { projectStore } from "../../project/useProject";
-import { openPricing } from "../account/account";
+import { formatCredits } from "../account/credits";
+import { renewDate } from "../account/Usage";
 import { Button, IconButton } from "../ui/Button";
 import {
   AttachIcon,
@@ -22,6 +24,7 @@ import {
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { Tooltip } from "../ui/Tooltip";
 import { AgentButton, AgentGlyph, agentButtonState } from "./AgentButton";
+import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage } from "./conversation";
@@ -161,17 +164,14 @@ function Step({ step }: { step: { tool: string; input: string; result: string; o
 const Message = memo(function Message({
   message,
   onRetry,
-  canBuyPack,
-  winback,
+  onBuy,
   onUndo,
 }: {
   message: ChatMessage;
   /** « Annuler » sous la dernière proposition appliquée (même geste que Ctrl+Z). */
   onUndo?: (() => void) | undefined;
-  /** Quota vide : un pack (offre payante) ou les offres. */
-  canBuyPack: boolean;
-  /** Remise de retour offerte par le site : une ligne de plus sous le quota vide. */
-  winback: boolean;
+  /** Plus de crédits : une action, en acheter. */
+  onBuy: () => void;
   /** « Réessayer » sous la dernière erreur, quand l'agent est libre. */
   onRetry?: ((prompt: string) => void) | undefined;
 }) {
@@ -230,19 +230,10 @@ const Message = memo(function Message({
           <p className="selectable mt-1 break-words">{message.detail}</p>
         </details>
       )}
-      {message.quota && winback && <p className="text-sm text-fg-muted">{t("account.winback")}</p>}
-      {message.quota && (
-        <div className="flex flex-wrap gap-2">
-          {canBuyPack && (
-            <Button variant="secondary" onClick={() => void openPricing("agent", "packs")}>
-              {t("account.buyPackWeb")}
-            </Button>
-          )}
-          <Button
-            variant={canBuyPack ? "ghost" : "secondary"}
-            onClick={() => void openPricing("agent")}
-          >
-            {t("account.seePlansWeb")}
+      {message.exhausted && (
+        <div>
+          <Button variant="secondary" onClick={onBuy}>
+            {t("account.credits.buy")}
           </Button>
         </div>
       )}
@@ -265,7 +256,9 @@ const Message = memo(function Message({
           )}
         </p>
       )}
-      {message.cost && <p className="tabular text-2xs text-fg-subtle">{message.cost}</p>}
+      {message.credits != null && (
+        <p className="tabular text-2xs text-fg-subtle">{creditsText(message.credits)}</p>
+      )}
     </div>
   );
 });
@@ -305,11 +298,24 @@ function ChipView({
   );
 }
 
-/** « 14 décembre » : jour de remise à zéro du quota, vide si inconnu. */
-function resetDate(iso: string | null, language: string): string {
-  const date = iso ? new Date(iso) : null;
-  if (!date || Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(language, { day: "numeric", month: "long" });
+/**
+ * La ligne de solde sous le champ : demande qui ne tiendrait pas, solde vide (et quand il
+ * revient), ou solde bas. Une ligne, une action (acheter des crédits) à côté.
+ */
+function creditsLine(view: AgentView, language: string): string {
+  const left = view.credits ?? 0;
+  if (view.credits === 0) {
+    const date = renewDate(view.resetsAt, language);
+    return date ? tk("agentSidebar.creditsOutOn", { date }) : tk("agentSidebar.creditsOut");
+  }
+  if (view.blocked && view.estimate !== null) {
+    return tk("agentSidebar.creditsTooFew", {
+      estimate: formatCredits(view.estimate),
+      count: left,
+      n: formatCredits(left),
+    });
+  }
+  return tk("agentSidebar.creditsLow", { count: left, n: formatCredits(left) });
 }
 
 /** La mention `@` en cours de saisie (texte après le dernier `@` du mot courant), ou `null`. */
@@ -329,8 +335,12 @@ export function AgentPanel({
 }) {
   const { t, i18n } = useTranslation();
   // Pas de compte dans ce build : rien ne part. Pas connecté : la demande est gardée, la connexion s'ouvre.
-  const canAsk = view.access !== "none";
+  // À zéro, ou quand l'estimation dépasse le solde : seul Bob s'arrête, une action pour repartir.
+  const outOfCredits = view.access === "credits" && view.credits === 0;
+  const canAsk = view.access !== "none" && !outOfCredits;
+  const canSend = canAsk && !view.blocked;
   const signedOut = view.access === "signIn";
+  const buy = useCallback(() => act({ type: "buyCredits" }), [act]);
   const showButtons = detached || !view.barShown;
   const [text, setText] = useState(view.input);
   const [mention, setMention] = useState<string | null>(null);
@@ -393,7 +403,7 @@ export function AgentPanel({
   };
   const send = (value = text) => {
     // Agent absent de ce build : rien ne part, la note du bas explique.
-    if (!value.trim() || view.running || !canAsk) return;
+    if (!value.trim() || view.running || !canSend) return;
     act({ type: "send", text: value });
     if (!signedOut) setText("");
     setSuggestions([]);
@@ -484,7 +494,10 @@ export function AgentPanel({
               {view.running
                 ? t("agentCursor.thinking")
                 : view.access === "credits" && view.credits !== null
-                  ? t("agentSidebar.creditsLeft", { count: view.credits })
+                  ? t("agentSidebar.creditsLeft", {
+                      count: view.credits,
+                      n: formatCredits(view.credits),
+                    })
                   : t("app.name")}
             </span>
           </span>
@@ -593,8 +606,7 @@ export function AgentPanel({
                 key={m.id}
                 message={m}
                 onRetry={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
-                canBuyPack={view.canBuyPack}
-                winback={view.winback}
+                onBuy={buy}
                 onUndo={m === last && view.canUndo ? undoLast : undefined}
               />
             ))
@@ -688,24 +700,20 @@ export function AgentPanel({
             </Button>
           </div>
         )}
-        {view.access === "credits" && view.credits !== null && view.quota !== null && (
-          <div className="flex items-center gap-2 rounded-md bg-surface-raised p-2">
-            <Tooltip label={t("account.usage.unit")} side="top">
-              <p role="status" className="min-w-0 flex-1 text-2xs text-fg-muted">
-                {view.credits === 0
-                  ? resetDate(view.resetsAt, i18n.language)
-                    ? t("agentSidebar.creditsOutOn", {
-                        date: resetDate(view.resetsAt, i18n.language),
-                      })
-                    : t("agentSidebar.creditsOut")
-                  : t("agentSidebar.creditsLow", { count: view.credits })}
-              </p>
-            </Tooltip>
-            <Button variant="secondary" onClick={() => act({ type: "buyCredits" })}>
-              {view.canBuyPack ? t("account.buyPackWeb") : t("account.seePlansWeb")}
-            </Button>
-          </div>
-        )}
+        {view.access === "credits" &&
+          view.credits !== null &&
+          (view.stage !== null || view.blocked) && (
+            <div className="flex items-center gap-2 rounded-md bg-surface-raised p-2">
+              <Tooltip label={t("account.credits.unit")} side="top">
+                <p role="status" className="tabular min-w-0 flex-1 text-2xs text-fg-muted">
+                  {creditsLine(view, i18n.language)}
+                </p>
+              </Tooltip>
+              <Button variant="secondary" onClick={buy}>
+                {t("account.credits.buy")}
+              </Button>
+            </div>
+          )}
         {hasContext && (
           <div className="flex items-center gap-1">
             {(["explain", "edit", "animate"] as const).map((key) => (
@@ -818,10 +826,14 @@ export function AgentPanel({
               onClick={() => act({ type: "picker" })}
             />
             <SkillPicker skills={view.skills} act={act} disabled={view.running} />
-            {/* Le compteur de demandes est sur la bande du haut ; l'aide du clavier, sur « Envoyer »
-                (la place va au sélecteur de skills). */}
-            <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">
-              {listening && t("voice.micOpen")}
+            {/* Le solde est sur la bande du haut ; l'aide du clavier, sur « Envoyer » (la place va
+                au sélecteur de skills). Une demande lourde montre son coût estimé avant l'envoi. */}
+            <span className="tabular min-w-0 flex-1 truncate text-right text-2xs text-fg-subtle">
+              {listening
+                ? t("voice.micOpen")
+                : view.estimate !== null && !view.running && canSend
+                  ? t("agentSidebar.estimate", { n: formatCredits(view.estimate) })
+                  : null}
             </span>
             {view.running ? (
               <Button variant="ghost" onClick={() => act({ type: "cancel" })}>
@@ -832,9 +844,9 @@ export function AgentPanel({
                 {/* Un bouton désactivé ne reçoit pas le survol : l'enveloppe le reçoit. */}
                 <span className="inline-flex">
                   <Button
-                    variant={text.trim() && canAsk ? "primary" : "secondary"}
+                    variant={text.trim() && canSend ? "primary" : "secondary"}
                     icon={SparklesIcon}
-                    disabled={!text.trim() || !canAsk}
+                    disabled={!text.trim() || !canSend}
                     onClick={() => send()}
                   >
                     {t("agentSidebar.send")}

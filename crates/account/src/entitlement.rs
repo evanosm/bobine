@@ -23,8 +23,13 @@ pub struct Claims {
     pub plan: Plan,
     /// Sièges (Entreprise) ; 1 pour les autres offres.
     pub seats: u32,
-    /// Quota total du compte pour la période (sièges compris).
+    /// Quota total du compte pour la période (sièges compris). Ancienne unité, encore émise
+    /// pour les apps d'avant les crédits ; l'app ne l'affiche plus.
     pub quota: Quota,
+    /// Crédits du mois du compte (sièges compris). `serde(default)` : un jeton émis avant les
+    /// crédits se relit avec 0, et le solde vient alors de `/v1/me/usage`.
+    #[serde(default)]
+    pub credits: u32,
     /// Fin de la période d'abonnement en cours (secondes Unix).
     pub period_end: i64,
     /// Émission et expiration du jeton (secondes Unix).
@@ -101,6 +106,14 @@ impl Access {
         match self {
             Access::Active { claims } | Access::Grace { claims, .. } => claims.quota,
             Access::Free { .. } => Plan::Free.default_quota(),
+        }
+    }
+
+    /// Crédits du mois selon le jeton (0 pour un jeton d'avant les crédits).
+    pub fn credits(&self) -> u32 {
+        match self {
+            Access::Active { claims } | Access::Grace { claims, .. } => claims.credits,
+            Access::Free { .. } => Plan::Free.default_credits(),
         }
     }
 }
@@ -212,6 +225,7 @@ mod tests {
             plan,
             seats: 1,
             quota: plan.default_quota(),
+            credits: plan.default_credits(),
             period_end: exp + 30 * 24 * 3600,
             iat: exp - GRACE_SECONDS,
             exp,
@@ -231,6 +245,33 @@ mod tests {
         let signature = URL_SAFE_NO_PAD.encode(keys.sign(signed.as_bytes()).as_ref());
         let claims = verify(&format!("{signed}.{signature}"), keys.public_key().as_ref()).unwrap();
         assert_eq!(claims.plan, Plan::Pro);
+    }
+
+    #[test]
+    fn a_token_issued_before_credits_is_still_accepted_with_zero_credits() {
+        let keys = key_pair();
+        let mut sent = serde_json::to_value(claims(Plan::Pro, NOW + 3600)).unwrap();
+        sent.as_object_mut().unwrap().remove("credits");
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"EdDSA","typ":"JWT"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&sent).unwrap());
+        let signed = format!("{header}.{payload}");
+        let signature = URL_SAFE_NO_PAD.encode(keys.sign(signed.as_bytes()).as_ref());
+        let token = format!("{signed}.{signature}");
+        let access = access(Some(&token), keys.public_key().as_ref(), NOW);
+        assert_eq!(access.plan(), Plan::Pro);
+        assert_eq!(access.credits(), 0);
+    }
+
+    #[test]
+    fn a_token_with_credits_gives_its_monthly_credits() {
+        let keys = key_pair();
+        let token = sign(&keys, "EdDSA", &claims(Plan::Starter, NOW + 3600));
+        let access = access(Some(&token), keys.public_key().as_ref(), NOW);
+        assert_eq!(access.credits(), 400);
+        assert_eq!(
+            super::access(None, keys.public_key().as_ref(), NOW).credits(),
+            15
+        );
     }
 
     // Fabrique un jeton comme le ferait l'API Bobine.

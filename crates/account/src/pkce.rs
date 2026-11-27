@@ -38,6 +38,27 @@ pub fn random_token(bytes: usize) -> String {
     URL_SAFE_NO_PAD.encode(buf)
 }
 
+/// UUID v4 aléatoire (`8-4-4-4-12` en hexadécimal) : l'identifiant d'une demande à Bob
+/// (`x-bobine-demand-id`, que le proxy n'accepte que sous cette forme).
+pub fn random_uuid() -> String {
+    let mut b = [0u8; 16];
+    SystemRandom::new()
+        .fill(&mut b)
+        .expect("générateur aléatoire du système indisponible");
+    // Version 4 (aléatoire) et variante RFC 4122 : les bits que tout lecteur d'UUID vérifie.
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let hex: String = b.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!(
+        "{}-{}-{}-{}-{}",
+        &hex[0..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..32]
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,6 +72,23 @@ mod tests {
             challenge_for("dBjftJeZ4CVP-mJ0kzc3iV7ou2ijCxyMH7-JQKSMwaw"),
             "K_xnkauS9pFCzZ_yAni15R9eTRQHhQ0f95vZhzurLTs"
         );
+    }
+
+    #[test]
+    fn a_demand_id_is_a_unique_version_4_uuid() {
+        let id = random_uuid();
+        let parts: Vec<&str> = id.split('-').collect();
+        assert_eq!(
+            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(id.chars().all(|c| c == '-' || c.is_ascii_hexdigit()));
+        assert!(parts[2].starts_with('4'));
+        assert!(matches!(
+            parts[3].chars().next(),
+            Some('8' | '9' | 'a' | 'b')
+        ));
+        assert_ne!(id, random_uuid());
     }
 
     #[test]

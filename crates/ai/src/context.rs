@@ -42,12 +42,13 @@ pub enum ContextRef {
     Transition { transition: TransitionId },
 }
 
-fn seconds(t: Flicks) -> f64 {
-    (t.as_seconds_f64() * 1000.0).round() / 1000.0
+/// Un instant ou une durée en images de la séquence active (l'unité de l'agent).
+fn frames(project: &Project, t: Flicks) -> i64 {
+    t.to_frame_nearest(queries::agent_fps(project))
 }
 
 /// Le clip `id` de la séquence active, avec l'id de sa piste.
-fn find_clip<'a>(project: &'a Project, id: &ClipId) -> Option<(String, &'a Clip)> {
+pub(crate) fn find_clip<'a>(project: &'a Project, id: &ClipId) -> Option<(String, &'a Clip)> {
     project.active()?.tracks.iter().find_map(|t| {
         t.clips
             .iter()
@@ -159,8 +160,8 @@ pub fn describe(project: &Project, reference: &ContextRef) -> Result<Value, Stri
                 "clip": clip,
                 "prop": prop,
                 "time": time,
-                "time_s": seconds(*time),
-                "timeline_s": seconds(c.timeline_start + *time),
+                "time_f": frames(project, *time),
+                "timeline_f": frames(project, c.timeline_start + *time),
                 "property": prop_json(c, prop),
             }))
         }
@@ -174,16 +175,14 @@ pub fn describe(project: &Project, reference: &ContextRef) -> Result<Value, Stri
             Ok(json!({
                 "what": "a marker",
                 "marker": m,
-                "time_s": seconds(m.time),
-                "duration_s": seconds(m.duration),
+                "time_f": frames(project, m.time),
+                "dur_f": frames(project, m.duration),
             }))
         }
         ContextRef::Range { start, end } => Ok(json!({
             "what": "a timeline range",
-            "start": start,
-            "end": end,
-            "start_s": seconds(*start),
-            "end_s": seconds(*end),
+            "start_f": frames(project, *start),
+            "end_f": frames(project, *end),
             "clips": queries::clips_in_range(project, *start, *end),
         })),
         ContextRef::Property { clip, prop } => {
@@ -214,8 +213,8 @@ pub fn describe(project: &Project, reference: &ContextRef) -> Result<Value, Stri
                 "what": "a transition on the cut between two clips (change it with SetTransitionParams, remove it with RemoveTransition)",
                 "transition": t,
                 "track": track,
-                "cut_s": cut.map(seconds),
-                "duration_s": seconds(t.duration),
+                "cut_f": cut.map(|t| frames(project, t)),
+                "dur_f": frames(project, t.duration),
             }))
         }
         ContextRef::Media { media } => {
@@ -226,7 +225,7 @@ pub fn describe(project: &Project, reference: &ContextRef) -> Result<Value, Stri
                 "what": "an imported media (rush)",
                 "media": media,
                 "name": asset.path.rsplit(['/', '\\']).next().unwrap_or(&asset.path),
-                "duration_s": asset.info.as_ref().map(|i| seconds(i.duration)),
+                "dur_f": asset.info.as_ref().map(|i| frames(project, i.duration)),
                 "ranges": asset.ranges,
             }))
         }
@@ -247,14 +246,18 @@ pub fn describe_all(project: &Project, references: &[ContextRef]) -> Value {
 
 /// Ce que regarde une requête en lecture seule (le curseur « Bobine » le désigne, V2).
 pub fn query_targets(name: &str, input: &Value, project: &Project) -> Vec<ContextRef> {
+    // `<key>_f` en images de la séquence, ou `<key>_s` en secondes (clients plus anciens).
     let flicks = |key: &str| {
+        if let Some(frame) = input.get(format!("{key}_f")).and_then(Value::as_i64) {
+            return Some(Flicks::from_frame(frame, queries::agent_fps(project)));
+        }
         input
-            .get(key)
+            .get(format!("{key}_s"))
             .and_then(Value::as_f64)
             .map(|s| Flicks((s * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64))
     };
     match name {
-        "get_clips_in_range" => match (flicks("start_s"), flicks("end_s")) {
+        "get_clips_in_range" => match (flicks("start"), flicks("end")) {
             (Some(start), Some(end)) => vec![ContextRef::Range { start, end }],
             _ => Vec::new(),
         },

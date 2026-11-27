@@ -583,7 +583,7 @@ pub async fn set_first_name(first_name: String) -> Result<AccountView, AccountFa
     .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
 }
 
-/// Consommation du mois (demandes, secondes de rushes, packs restants), lue sur l'API Bobine.
+/// Consommation du mois (crédits du mois et des packs), lue sur l'API Bobine.
 #[tauri::command]
 #[specta::specta]
 pub async fn get_usage() -> Result<MonthlyUsage, AccountFailure> {
@@ -598,13 +598,68 @@ pub async fn get_usage() -> Result<MonthlyUsage, AccountFailure> {
     .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
 }
 
+/// Code de parrainage du compte et ce qu'il a rapporté, lus sur l'API Bobine.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_referral() -> Result<auth::Referral, AccountFailure> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let config = require_config()?;
+        let session =
+            fresh_session().ok_or_else(|| failure(AccountErrorCode::Refused, "not signed in"))?;
+        let body = send(&auth::referral(&config, &session.access_token))?;
+        auth::parse_referral(&body).map_err(|e| failure(AccountErrorCode::Server, e.to_string()))
+    })
+    .await
+    .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
+}
+
+/// Achat d'un pack modulable (5 à 1 000 € TTC) : le serveur calcule les crédits et crée la
+/// transaction, le paiement s'ouvre dans le navigateur. Au retour, le focus relit le solde.
+#[tauri::command]
+#[specta::specta]
+pub async fn buy_credits(amount_eur: u32) -> Result<(), AccountFailure> {
+    if !(auth::PACK_MIN_EUR..=auth::PACK_MAX_EUR).contains(&amount_eur) {
+        return Err(failure(AccountErrorCode::Refused, "amount out of bounds"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = require_config()?;
+        let session =
+            fresh_session().ok_or_else(|| failure(AccountErrorCode::Refused, "not signed in"))?;
+        let body = send(&auth::buy_credits(
+            &config,
+            &session.access_token,
+            amount_eur,
+        ))?;
+        let checkout = auth::parse_pack_checkout(&body)
+            .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?;
+        let url = checkout_url(&checkout)
+            .ok_or_else(|| failure(AccountErrorCode::NotConfigured, "no checkout address"))?;
+        crate::feedback::open_url(&url).map_err(|e| failure(AccountErrorCode::Network, e))
+    })
+    .await
+    .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
+}
+
+/// Adresse du paiement : celle du serveur (https seulement, `open_url` le vérifie), sinon la page
+/// du compte du site avec la transaction (`_ptxn`, que Paddle.js ouvre de lui-même).
+fn checkout_url(checkout: &auth::PackCheckout) -> Option<String> {
+    if let Some(url) = &checkout.checkout_url {
+        return Some(url.clone());
+    }
+    let id = checkout.transaction_id.as_deref()?;
+    // Un identifiant de transaction Paddle : lettres, chiffres et `_` seulement.
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let account = site_target_url(PricingTarget::Account)?;
+    Some(format!("{account}?_ptxn={id}"))
+}
+
 /// Où ouvrir la page des offres.
 #[derive(Debug, Clone, Copy, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum PricingTarget {
     Plans,
-    /// Section « Packs » (`/tarifs#packs`) : ajouter des crédits sans changer d'offre.
-    Packs,
     /// Page du compte (`/compte`) : carte bancaire, abonnement.
     Account,
     /// Parrainage (`/compte#parrainage`).
@@ -617,13 +672,12 @@ fn site_target_url(target: PricingTarget) -> Option<String> {
     let site = site.trim_end_matches('/');
     Some(match target {
         PricingTarget::Plans => format!("{site}/tarifs"),
-        PricingTarget::Packs => format!("{site}/tarifs#packs"),
         PricingTarget::Account => format!("{site}/compte"),
         PricingTarget::Referral => format!("{site}/compte#parrainage"),
     })
 }
 
-/// Ouvre une page du site (offres, packs, compte, parrainage).
+/// Ouvre une page du site (offres, compte, parrainage).
 #[tauri::command]
 #[specta::specta]
 pub fn open_pricing(target: PricingTarget) -> Result<(), AccountFailure> {

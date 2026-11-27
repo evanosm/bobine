@@ -7,19 +7,19 @@ import {
   accountStore,
   firstNameOf,
   greetingOf,
-  hoursOf,
   initialOf,
   loadUsage,
   openAccount,
+  openBuyCredits,
   openPricing,
   openSitePage,
   planOf,
   signOut,
   usageStore,
-  usedShare,
 } from "./account";
 import { trialDaysLeft } from "./conversion";
-import { Meter } from "./Usage";
+import { creditsLeftOf, creditsStage, formatCredits } from "./credits";
+import { Balance, MonthMeter, renewDate } from "./Usage";
 
 /**
  * Compte dans la barre du haut (docs/ux-refonte/connexion.md) : « Se connecter » tant qu'on ne
@@ -28,7 +28,7 @@ import { Meter } from "./Usage";
  * et la déconnexion. Rien sans services de compte.
  */
 export function AccountMenu() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const account = useStore(accountStore);
   const usage = useStore(usageStore);
   if (!account?.configured) return null;
@@ -54,7 +54,16 @@ export function AccountMenu() {
       ? Math.max(1, Math.ceil(account.access.seconds_left / 86400))
       : null;
   const grace = graceDays !== null;
-  const badge = trial ? t("account.menu.trialBadge", { count: trialDays }) : planName;
+  // La pastille reste calme : le solde n'y paraît que s'il est bas ou vide.
+  const stage = usage.state === "ready" ? creditsStage(usage.usage) : null;
+  const left = usage.state === "ready" ? creditsLeftOf(usage.usage) : null;
+  const renews = usage.state === "ready" ? renewDate(usage.usage.period_end, i18n.language) : null;
+  const badge =
+    stage && left !== null
+      ? t("account.credits.balance", { count: left, n: formatCredits(left) })
+      : trial
+        ? t("account.menu.trialBadge", { count: trialDays })
+        : planName;
   const tone = trial ? "trial" : plan === "free" ? "free" : "paid";
   const initial = initialOf(name ?? account.email);
 
@@ -72,7 +81,9 @@ export function AccountMenu() {
         >
           {name && <span className="max-w-28 truncate font-medium">{name}</span>}
           <span className="plan-chip" data-tone={tone}>
-            {grace && <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />}
+            {(grace || stage) && (
+              <span className="h-1.5 w-1.5 rounded-full bg-warning" aria-hidden />
+            )}
             {badge}
           </span>
           <span className="avatar h-6 w-6 text-2xs" aria-hidden>
@@ -113,26 +124,17 @@ export function AccountMenu() {
             )}
           </div>
         </div>
-        {usage.state === "ready" && (
+        {usage.state === "ready" && usage.usage.credits && (
           <div className="flex flex-col gap-2.5 rounded-md bg-hover px-2 py-2.5">
-            <Meter
-              label={t("account.usage.requests")}
-              value={t("account.usage.ofCount", {
-                used: usage.usage.requests.used,
-                limit: usage.usage.requests.limit,
-              })}
-              share={usedShare(usage.usage.requests)}
-            />
-            {usage.usage.edit_seconds.limit > 0 && (
-              <Meter
-                label={t("account.usage.rushes")}
-                value={t("account.usage.ofHours", {
-                  used: hoursOf(usage.usage.edit_seconds.used),
-                  limit: hoursOf(usage.usage.edit_seconds.limit),
-                })}
-                share={usedShare(usage.usage.edit_seconds)}
-              />
-            )}
+            <div className="flex items-baseline justify-between gap-2">
+              <Balance usage={usage.usage} className="text-md font-semibold text-fg" />
+              {renews && (
+                <span className="text-2xs text-fg-muted">
+                  {t("account.credits.renewsShort", { date: renews })}
+                </span>
+              )}
+            </div>
+            <MonthMeter usage={usage.usage} />
           </div>
         )}
         {usage.state === "error" && (
@@ -147,14 +149,12 @@ export function AccountMenu() {
                 {plan === "free" || trial ? t("account.seePlans") : t("account.menu.changePlan")}
               </span>
             </MenuItem>
-            {plan !== "free" && (
-              <MenuItem onSelect={() => void openPricing("account_menu", "packs")}>
-                <span className="flex items-center gap-2">
-                  <span className="w-4" aria-hidden />
-                  {t("account.buyPack")}
-                </span>
-              </MenuItem>
-            )}
+            <MenuItem onSelect={() => openBuyCredits("account_menu")}>
+              <span className="flex items-center gap-2">
+                <span className="w-4" aria-hidden />
+                {t("account.credits.buy")}
+              </span>
+            </MenuItem>
             <MenuItem onSelect={() => void openSitePage("account")}>
               <span className="flex items-center gap-2">
                 <CardIcon size={16} className="text-fg-muted" aria-hidden />

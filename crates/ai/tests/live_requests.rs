@@ -14,7 +14,9 @@
 #![allow(clippy::unwrap_used)] // code de test : un unwrap qui échoue fait échouer le test, c'est voulu
 
 use editor_ai::agent::{self, AgentHost, AgentRequest, UiContext};
-use editor_ai::llm::{HttpTransport, LlmConfig, ProviderKind};
+use editor_ai::llm::{
+    DEFAULT_FACTOR_MILLI, HttpTransport, LlmConfig, ProviderKind, estimate_credits,
+};
 use editor_ai::silences::{self, SilenceParams, SilencePlan, Span};
 use editor_ai::transcript::{Segment, Transcript, Word};
 use editor_core::command::{
@@ -478,11 +480,12 @@ fn run_live_on(base: &Project, checks: &[(&'static str, &'static str, Check)]) -
         model,
         base_url: String::new(),
         api_key: Some(key),
+        demand_id: None,
     };
     let transport = HttpTransport::new(Duration::from_secs(300));
     let before = base.clone();
     let mut passed = 0;
-    let mut cost = 0.0;
+    let mut credits = 0;
     for (i, (fr, en, check)) in checks.iter().enumerate() {
         let prompt = if language == "en" { en } else { fr };
         let host = Host {
@@ -507,7 +510,13 @@ fn run_live_on(base: &Project, checks: &[(&'static str, &'static str, Check)]) -
         );
         let verdict = match &outcome {
             Ok(o) => {
-                cost += o.cost_eur.unwrap_or(0.0);
+                credits += estimate_credits(
+                    config.provider,
+                    &config.model,
+                    o.usage,
+                    DEFAULT_FACTOR_MILLI,
+                )
+                .unwrap_or(0);
                 match &o.proposal {
                     Some(p) if o.failed_attempts == 0 => {
                         let after = apply_transaction(&before, &p.transaction).unwrap().project;
@@ -527,7 +536,7 @@ fn run_live_on(base: &Project, checks: &[(&'static str, &'static str, Check)]) -
         println!("{:>2}. {prompt}\n    → {verdict}", i + 1);
     }
     println!(
-        "\n{passed}/{} au premier essai, coût estimé {cost:.3} €",
+        "\n{passed}/{} au premier essai, ≈ {credits} crédits",
         checks.len()
     );
     passed
@@ -1054,13 +1063,12 @@ fn derush_tools_produce_what_the_main_path_checks_expect() {
     ];
     for (tool, input, index) in cases {
         let result = agent::run_query(&host, tool, &input).unwrap();
-        let commands: Vec<Command> = serde_json::from_value(result["commands"].clone()).unwrap();
-        let tx = Transaction {
-            label: tool.into(),
-            origin: Origin::Ai,
-            commands,
-        };
-        let after = apply_transaction(&before, &tx).unwrap().project;
+        // Bob passe le `cut_list` rendu tel quel à l'outil `cut_list`.
+        let cuts = serde_json::json!({"label": tool, "clips": result["cut_list"]});
+        let (proposal, _) = agent::propose_cuts(&before, &cuts, "ai-1").unwrap();
+        let after = apply_transaction(&before, &proposal.transaction)
+            .unwrap()
+            .project;
         let (fr, _, check) = &checks[index];
         assert!(
             check(&before, &after),

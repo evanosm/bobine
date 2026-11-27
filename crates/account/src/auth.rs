@@ -267,13 +267,28 @@ pub struct Counter {
     pub limit: u32,
 }
 
-/// Un pack acheté, entamé quand le quota du mois est vide.
+/// Un pack acheté, entamé quand les crédits du mois sont épuisés.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct PackLeft {
     pub id: String,
+    /// Ancienne unité (apps d'avant les crédits), encore servie par l'API.
     pub requests_left: u32,
     pub edit_seconds_left: u32,
+    /// Crédits restants du pack ; `None` si le serveur ne les donne pas encore.
+    #[serde(default)]
+    pub credits_left: Option<u32>,
     pub expires_at: Option<String>,
+}
+
+/// Crédits du mois (docs/compte/credits.md) : 1 crédit = 1 centime de dollar de coût réel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CreditUsage {
+    pub used: u32,
+    pub limit: u32,
+    /// Reste du mois (packs non compris).
+    pub left: u32,
+    /// Coefficient du serveur en millièmes (1 000 = 1,00), pour estimer une demande.
+    pub factor_milli: u32,
 }
 
 /// Consommation du mois, en unités que l'utilisateur comprend (jamais de jetons).
@@ -283,9 +298,14 @@ pub struct MonthlyUsage {
     pub seats: u32,
     pub period_start: Option<String>,
     pub period_end: Option<String>,
+    /// Anciens compteurs (demandes, secondes de rushs), toujours servis par l'API ; l'app
+    /// n'affiche plus que `credits`.
     pub requests: Counter,
     pub edit_seconds: Counter,
     pub packs: Vec<PackLeft>,
+    /// Crédits du mois ; `None` avec un serveur d'avant les crédits.
+    #[serde(default)]
+    pub credits: Option<CreditUsage>,
     /// `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement.
     #[serde(default)]
     pub subscription_status: Option<String>,
@@ -337,6 +357,76 @@ pub fn usage(config: &AuthConfig, access_token: &str) -> ApiRequest {
 /// Lit la réponse de `GET /v1/me/usage`.
 pub fn parse_usage(body: &Value) -> Result<MonthlyUsage, AuthError> {
     serde_json::from_value(body.clone()).map_err(|e| AuthError::BadResponse(e.to_string()))
+}
+
+/// Parrainage du compte (`GET /v1/me/referral`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Referral {
+    /// Code de 8 caractères, créé à la première lecture.
+    pub code: String,
+    /// Lien d'invitation (`…/?ref=CODE`).
+    pub url: String,
+    /// Filleuls inscrits, et ceux dont le premier paiement a déjà rapporté des crédits.
+    #[serde(default)]
+    pub invited: u32,
+    #[serde(default)]
+    pub rewarded: u32,
+}
+
+/// Demande le code de parrainage du compte.
+pub fn referral(config: &AuthConfig, access_token: &str) -> ApiRequest {
+    ApiRequest {
+        method: Method::Get,
+        url: format!("{}/v1/me/referral", trim(&config.api_url)),
+        headers: vec![("authorization".into(), format!("Bearer {access_token}"))],
+        body: None,
+    }
+}
+
+pub fn parse_referral(body: &Value) -> Result<Referral, AuthError> {
+    serde_json::from_value(body.clone()).map_err(|e| AuthError::BadResponse(e.to_string()))
+}
+
+/// Bornes d'un achat de crédits, en euros TTC (docs/compte/credits.md §2.6).
+pub const PACK_MIN_EUR: u32 = 5;
+pub const PACK_MAX_EUR: u32 = 1_000;
+
+/// Achat d'un pack modulable : le serveur calcule les crédits à partir du montant TTC et crée la
+/// transaction Paddle. Jamais un nombre de crédits venu de l'app.
+pub fn buy_credits(config: &AuthConfig, access_token: &str, amount_eur: u32) -> ApiRequest {
+    post(
+        format!("{}/v1/billing/credits", trim(&config.api_url)),
+        vec![
+            ("authorization".into(), format!("Bearer {access_token}")),
+            ("content-type".into(), "application/json".into()),
+        ],
+        json!({ "amount_eur": amount_eur }),
+    )
+}
+
+/// Où payer un pack : l'adresse du paiement si le serveur la donne, sinon la transaction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackCheckout {
+    pub checkout_url: Option<String>,
+    pub transaction_id: Option<String>,
+}
+
+pub fn parse_pack_checkout(body: &Value) -> Result<PackCheckout, AuthError> {
+    let text = |name: &str| {
+        body.get(name)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    };
+    let checkout = PackCheckout {
+        checkout_url: text("checkout_url").or_else(|| text("url")),
+        transaction_id: text("transaction_id"),
+    };
+    if checkout.checkout_url.is_none() && checkout.transaction_id.is_none() {
+        return Err(AuthError::BadResponse("no checkout in response".into()));
+    }
+    Ok(checkout)
 }
 
 /// Catégorie d'un retour envoyé depuis l'app.
@@ -588,6 +678,89 @@ mod tests {
         );
         assert_eq!(usage.edit_seconds.limit, 28_800);
         assert_eq!(usage.packs[0].requests_left, 50);
+    }
+
+    #[test]
+    fn the_usage_reads_monthly_credits_and_credits_left_in_each_pack() {
+        let usage = parse_usage(&json!({
+            "plan": "pro", "seats": 1,
+            "period_start": "2026-11-14T00:00:00Z", "period_end": "2026-12-14T00:00:00Z",
+            "requests": { "used": 52, "limit": 300 },
+            "edit_seconds": { "used": 0, "limit": 0 },
+            "credits": { "used": 260, "limit": 1_500, "left": 1_240, "factor_milli": 1_000 },
+            "packs": [{ "id": "p1", "requests_left": 36, "edit_seconds_left": 0,
+                        "credits_left": 180, "expires_at": null }]
+        }))
+        .unwrap();
+        assert_eq!(
+            usage.credits,
+            Some(CreditUsage {
+                used: 260,
+                limit: 1_500,
+                left: 1_240,
+                factor_milli: 1_000
+            })
+        );
+        assert_eq!(usage.packs[0].credits_left, Some(180));
+        assert_eq!(usage.packs[0].expires_at, None);
+    }
+
+    #[test]
+    fn a_usage_from_a_server_before_credits_still_parses_without_credits() {
+        let usage = parse_usage(&json!({
+            "plan": "starter", "seats": 1,
+            "requests": { "used": 3, "limit": 60 },
+            "edit_seconds": { "used": 0, "limit": 7_200 },
+            "packs": [{ "id": "p1", "requests_left": 50, "edit_seconds_left": 0,
+                        "expires_at": "2027-11-01T00:00:00Z" }]
+        }))
+        .unwrap();
+        assert_eq!(usage.credits, None);
+        assert_eq!(usage.packs[0].credits_left, None);
+    }
+
+    #[test]
+    fn the_referral_code_is_asked_with_the_session_and_read_with_its_counts() {
+        let request = referral(&config(), "acc");
+        assert_eq!(request.method, Method::Get);
+        assert_eq!(request.url, "https://api.example.test/v1/me/referral");
+        let referral = parse_referral(&json!({
+            "code": "AB12CD34", "url": "https://genez.app/bobine/?ref=AB12CD34",
+            "invited": 2, "rewarded": 1
+        }))
+        .unwrap();
+        assert_eq!(referral.code, "AB12CD34");
+        assert_eq!(referral.rewarded, 1);
+        assert!(parse_referral(&json!({ "url": "x" })).is_err());
+    }
+
+    #[test]
+    fn buying_credits_sends_only_the_amount_in_euros() {
+        let request = buy_credits(&config(), "acc", 50);
+        assert_eq!(request.method, Method::Post);
+        assert_eq!(request.url, "https://api.example.test/v1/billing/credits");
+        assert_eq!(request.body, Some(json!({ "amount_eur": 50 })));
+        assert!(
+            request
+                .headers
+                .contains(&("authorization".into(), "Bearer acc".into()))
+        );
+    }
+
+    #[test]
+    fn a_pack_checkout_gives_the_payment_address_or_the_transaction() {
+        let both = parse_pack_checkout(&json!({
+            "transaction_id": "txn_1", "checkout_url": "https://pay.example/?_ptxn=txn_1"
+        }))
+        .unwrap();
+        assert_eq!(
+            both.checkout_url.as_deref(),
+            Some("https://pay.example/?_ptxn=txn_1")
+        );
+        let only_id = parse_pack_checkout(&json!({ "transaction_id": "txn_2" })).unwrap();
+        assert_eq!(only_id.checkout_url, None);
+        assert_eq!(only_id.transaction_id.as_deref(), Some("txn_2"));
+        assert!(parse_pack_checkout(&json!({ "transaction_id": "" })).is_err());
     }
 
     #[test]

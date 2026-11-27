@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
-import { conversionNotices, quotaStage, type Seen, trialDaysLeft } from "./conversion";
+import { conversionNotices, type Seen, trialDaysLeft } from "./conversion";
 
 const NOW = Date.parse("2026-11-20T12:00:00Z");
+
+/** Crédits du mois d'un Pro (1 500), `used` consommés. */
+function credits(used: number) {
+  return { used, limit: 1_500, left: Math.max(0, 1_500 - used), factor_milli: 1_000 };
+}
 
 function usage(patch: Partial<Usage> = {}): Usage {
   return {
@@ -13,6 +18,7 @@ function usage(patch: Partial<Usage> = {}): Usage {
     requests: { used: 10, limit: 200 },
     edit_seconds: { used: 0, limit: 28_800 },
     packs: [],
+    credits: null,
     subscription_status: "active",
     trial: null,
     offers: { winback: false, annual_switch: false, pause: false },
@@ -21,44 +27,30 @@ function usage(patch: Partial<Usage> = {}): Usage {
   };
 }
 
-describe("avertissements de quota", () => {
-  it("stays quiet under 80 % of the month", () => {
-    expect(quotaStage(usage({ requests: { used: 159, limit: 200 } }))).toBeNull();
-  });
-
-  it("warns from 80 % when no pack covers the rest", () => {
-    expect(quotaStage(usage({ requests: { used: 160, limit: 200 } }))).toBe("quota80");
-  });
-
-  it("does not warn at 80 % while a pack still has requests", () => {
-    const packs = [{ id: "p", requests_left: 50, edit_seconds_left: 0, expires_at: null }];
-    expect(quotaStage(usage({ requests: { used: 190, limit: 200 }, packs }))).toBeNull();
-  });
-
-  it("flags an empty quota only when month and packs are both empty", () => {
-    const empty = { used: 200, limit: 200 };
-    expect(quotaStage(usage({ requests: empty }))).toBe("quota0");
-    const packs = [{ id: "p", requests_left: 3, edit_seconds_left: 0, expires_at: null }];
-    expect(quotaStage(usage({ requests: empty, packs }))).toBeNull();
-  });
-
-  it("shows the 80 % notice once per period with the number of requests left", () => {
-    const u = usage({ requests: { used: 170, limit: 200 } });
+describe("alertes de solde", () => {
+  it("shows the low-balance notice once per period at 20 % of the month left", () => {
+    const u = usage({ credits: credits(1_200) });
     const first = conversionNotices(u, {}, NOW);
-    expect(first.notices).toEqual([{ kind: "quota80", left: 30 }]);
+    expect(first.notices).toEqual([{ kind: "creditsLow", left: 300 }]);
     expect(conversionNotices(u, first.seen, NOW).notices).toEqual([]);
-    const nextMonth = usage({ requests: { used: 170, limit: 200 }, period_start: "2026-12-01" });
+    const nextMonth = usage({ credits: credits(1_200), period_start: "2026-12-01" });
     expect(conversionNotices(nextMonth, first.seen, NOW).notices).toEqual([
-      { kind: "quota80", left: 30 },
+      { kind: "creditsLow", left: 300 },
     ]);
   });
 
-  it("shows the empty notice once per period, even after the 80 % one", () => {
-    const seen: Seen = { quota80: "2026-11-01T00:00:00Z" };
-    const u = usage({ requests: { used: 200, limit: 200 } });
+  it("shows the zero notice once per period, even after the low-balance one", () => {
+    const seen: Seen = { creditsLow: "2026-11-01T00:00:00Z" };
+    const u = usage({ credits: credits(1_500) });
     const first = conversionNotices(u, seen, NOW);
-    expect(first.notices).toEqual([{ kind: "quota0" }]);
+    expect(first.notices).toEqual([{ kind: "creditsZero" }]);
     expect(conversionNotices(u, first.seen, NOW).notices).toEqual([]);
+  });
+
+  it("says nothing with a server that does not count in credits yet", () => {
+    expect(
+      conversionNotices(usage({ requests: { used: 200, limit: 200 } }), {}, NOW).notices,
+    ).toEqual([]);
   });
 });
 

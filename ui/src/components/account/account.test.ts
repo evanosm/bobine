@@ -8,7 +8,6 @@ import {
   firstNameOf,
   greetingOf,
   guessFirstName,
-  hoursOf,
   initialOf,
   isCompleteCode,
   rememberForSplash,
@@ -17,12 +16,6 @@ import {
 } from "./account";
 
 describe("compteurs du compte", () => {
-  it("shows rush hours with one decimal, never seconds", () => {
-    expect(hoursOf(7200)).toBe(2);
-    expect(hoursOf(5400)).toBe(1.5);
-    expect(hoursOf(0)).toBe(0);
-  });
-
   it("caps the used share at 100 % and counts a zero limit as fully used", () => {
     expect(usedShare({ used: 50, limit: 200 })).toBe(0.25);
     expect(usedShare({ used: 300, limit: 200 })).toBe(1);
@@ -55,16 +48,16 @@ describe("connexion par code e-mail", () => {
   });
 });
 
-describe("quota vide de l'agent", () => {
-  it("flags a quota failure so the message offers a pack, without a retry", () => {
-    const failure = describeFailure({ code: "quota_exceeded", detail: "402" });
-    expect(failure.quota).toBe(true);
+describe("plus de crédits pour Bob", () => {
+  it("flags a 402 so the message offers to buy credits, without a retry", () => {
+    const failure = describeFailure({ code: "credits_exhausted", detail: "402" });
+    expect(failure.exhausted).toBe(true);
     expect(failure.retryable).toBe(false);
-    expect(failure.text).toContain("pack");
+    expect(failure.text).toBe(tk("agent.errors.credits_exhausted"));
   });
 
-  it("does not flag other failures as quota", () => {
-    expect(describeFailure({ code: "network", detail: "x" }).quota).toBe(false);
+  it("does not flag other failures as exhausted credits", () => {
+    expect(describeFailure({ code: "network", detail: "x" }).exhausted).toBe(false);
   });
 });
 

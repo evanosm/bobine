@@ -17,16 +17,10 @@ import {
 import { projectStore } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { flicksToSeconds } from "../../time";
-import { accountStore, openAccount, openPricing, usageStore } from "../account/account";
-import { quotaStage } from "../account/conversion";
+import { accountStore, openAccount, openBuyCredits, usageStore } from "../account/account";
+import { creditsStage, exceedsBalance, shownEstimate } from "../account/credits";
 import { agentStore, aiSettingsOpen, aiSettingsStore, cancelAgent, mcpStatusStore } from "./agent";
-import {
-  type AgentAccess,
-  agentAccess,
-  canBuyPack,
-  creditsLeft,
-  winbackOffered,
-} from "./agentAccess";
+import { type AgentAccess, agentAccess, creditsLeft } from "./agentAccess";
 import { commandTarget } from "./commandTargets";
 import {
   addChip,
@@ -47,6 +41,7 @@ import {
   sendToAgent,
 } from "./conversation";
 import { cursorStore, pointAt, skipReplay } from "./cursor";
+import { estimateStore } from "./estimate";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
 import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
@@ -83,20 +78,20 @@ export type AgentView = {
   picking: boolean;
   /** Comment l'agent peut répondre (`agentAccess.ts`) ; `null` : pas encore connu. */
   access: AgentAccess | null;
-  /** Demandes restantes (quota du mois et packs), quand l'agent passe par les crédits. */
+  /** Solde de crédits (mois et packs), quand l'agent passe par les crédits et que le serveur le dit. */
   credits: number | null;
-  /** Même seuil que la notice du compte (`quotaStage`) : 80 % du mois, ou plus rien. */
-  quota: "quota80" | "quota0" | null;
-  /** Date de remise à zéro du quota (ISO), quand elle est connue. */
+  /** Même seuil que la notice du compte (`creditsStage`) : 20 % du mois sans pack, ou plus rien. */
+  stage: "creditsLow" | "creditsZero" | null;
+  /** Date où les crédits du mois reviennent (ISO), quand elle est connue. */
   resetsAt: string | null;
+  /** Crédits estimés de la demande en cours de saisie, seulement au-delà de 10. */
+  estimate: number | null;
+  /** L'estimation dépasse le solde plus le découvert : l'envoi est retenu. */
+  blocked: boolean;
   /** La barre Appliquer de la timeline est affichée : le panneau ne la répète pas (sauf détaché). */
   barShown: boolean;
   /** Le dernier changement du projet peut s'annuler (ligne « Annuler » sous la proposition appliquée). */
   canUndo: boolean;
-  /** Un pack peut s.acheter (offre payante) ; sinon, l.agent propose les offres. */
-  canBuyPack: boolean;
-  /** Le site offre la remise de retour (-30 %) à ce compte. */
-  winback: boolean;
   mcpClient: string | null;
   detached: boolean;
   /** Skills qu'on peut cocher (installés, activés, compatibles) et ceux qui sont cochés (ids). */
@@ -138,15 +133,13 @@ export const pendingAsk = createStore<string | null>(null);
 /** La sidebar est dans sa propre fenêtre. */
 export const agentDetachedStore = createStore(false);
 
-function usageOf(): { stage: "quota80" | "quota0" | null; resetsAt: string | null } | null {
-  const usage = usageStore.get();
-  if (usage.state !== "ready") return null;
-  return { stage: quotaStage(usage.usage), resetsAt: usage.usage.period_end ?? null };
-}
-
 /** Construit la vue à partir des stores de la fenêtre principale. */
 export function buildView(): AgentView {
   const state = conversationsStore.get();
+  const usage = usageStore.get();
+  const credits = creditsLeft();
+  // Une demande vide n'a pas d'estimation (le champ a pu être vidé avant la fin du délai).
+  const estimate = inputStore.get().trim() ? estimateStore.get().value : null;
   const project = projectStore.get().project;
   const selection = selectionChip(selectionStore.get(), project);
   const proposal = proposalStore.get();
@@ -178,13 +171,13 @@ export function buildView(): AgentView {
     replaying: cursor.status === "replaying",
     picking: pickerStore.get().active,
     access: agentAccess(),
-    credits: creditsLeft(),
-    quota: usageOf()?.stage ?? null,
-    resetsAt: usageOf()?.resetsAt ?? null,
+    credits,
+    stage: usage.state === "ready" ? creditsStage(usage.usage) : null,
+    resetsAt: usage.state === "ready" ? (usage.usage.period_end ?? null) : null,
+    estimate: shownEstimate(estimate),
+    blocked: exceedsBalance(estimate, credits),
     barShown: proposalBarStore.get() > 0,
     canUndo: projectStore.get().status?.can_undo === true,
-    canBuyPack: canBuyPack(),
-    winback: winbackOffered(),
     mcpClient: mcpStatusStore.get().client ?? null,
     detached: agentDetachedStore.get(),
     skills: {
@@ -322,7 +315,7 @@ export function runAgentAction(action: AgentAction): void {
       void undo();
       return;
     case "buyCredits":
-      void openPricing("agent", canBuyPack() ? "packs" : "plans");
+      openBuyCredits("agent");
       return;
     case "toggleSkill":
       void toggleChosenSkill(action.id);
@@ -387,6 +380,7 @@ export function startAgentViewSync(): void {
     aiSettingsStore,
     accountStore,
     usageStore,
+    estimateStore,
     mcpStatusStore,
     agentDetachedStore,
     proposalBarStore,

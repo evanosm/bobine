@@ -108,6 +108,7 @@ fn anthropic() -> LlmConfig {
         model: "claude-opus-5-5".into(),
         base_url: String::new(),
         api_key: Some("sk-test".into()),
+        demand_id: None,
     }
 }
 
@@ -117,6 +118,7 @@ fn openai_local() -> LlmConfig {
         model: "llama".into(),
         base_url: "http://localhost:11434/v1".into(),
         api_key: None,
+        demand_id: None,
     }
 }
 
@@ -175,6 +177,104 @@ fn run(
     (outcome, journal)
 }
 
+/// Le proxy de crédits : `bobine-agent`, jeton de session, un identifiant par demande.
+fn credits_proxy() -> LlmConfig {
+    LlmConfig {
+        provider: ProviderKind::Anthropic,
+        model: "bobine-agent".into(),
+        base_url: "https://api.example.test/v1/llm".into(),
+        api_key: Some("session".into()),
+        demand_id: Some("0f5b8c1a-1d2e-4f3a-9b8c-7d6e5f4a3b2c".into()),
+    }
+}
+
+/// Réponse du proxy : celle d'Anthropic, plus le décompte de la demande.
+fn charged(mut reply: Value, demand_credits: u32, credits_remaining: u32) -> Value {
+    reply["bobine"] =
+        json!({"demand_credits": demand_credits, "credits_remaining": credits_remaining});
+    reply
+}
+
+#[test]
+fn every_call_of_a_demand_carries_the_same_demand_id_and_the_outcome_gives_its_credits() {
+    let transport = Recorded::new(vec![
+        charged(
+            anthropic_tool("t1", "find_clips", json!({"name": "musique"})),
+            2,
+            1_238,
+        ),
+        charged(
+            anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+            5,
+            1_235,
+        ),
+    ]);
+    let (outcome, _) = run(&credits_proxy(), &transport);
+    let outcome = outcome.unwrap();
+    // Le dernier décompte porte le total de la demande, arrondi une fois par le serveur.
+    assert_eq!(outcome.credits, Some(5));
+    assert_eq!(outcome.credits_remaining, Some(1_235));
+    let requests = transport.requests.borrow();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(request.headers.contains(&(
+            "x-bobine-demand-id".to_string(),
+            "0f5b8c1a-1d2e-4f3a-9b8c-7d6e5f4a3b2c".to_string()
+        )));
+    }
+}
+
+#[test]
+fn an_exhausted_balance_comes_back_as_a_402_from_the_proxy() {
+    struct Exhausted;
+    impl Transport for Exhausted {
+        fn send(&self, _request: &HttpRequest) -> Result<Value, LlmError> {
+            Err(LlmError::Http {
+                status: 402,
+                message: "credits exhausted".into(),
+            })
+        }
+    }
+    let host = Host { project: project() };
+    let outcome = agent::run(
+        &credits_proxy(),
+        &request("Mets la musique à −18 dB"),
+        &host,
+        &Exhausted,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    );
+    assert!(matches!(
+        outcome,
+        Err(AgentError::Llm(LlmError::Http { status: 402, .. }))
+    ));
+}
+
+#[test]
+fn a_demand_is_estimated_in_credits_without_any_network_call() {
+    let host = Host { project: project() };
+    let config = credits_proxy();
+    let ask = request("Mets la musique à −18 dB");
+    let cold = agent::estimate_demand_credits(&config, &ask, &host, false, 1_000).unwrap();
+    let warm = agent::estimate_demand_credits(&config, &ask, &host, true, 1_000).unwrap();
+    // Une demande ordinaire sur Sonnet : quelques crédits, moins quand le préfixe est en cache.
+    assert!((2..=12).contains(&cold), "{cold}");
+    assert!(warm < cold, "{warm} < {cold}");
+    // Le coefficient du serveur s'applique : k = 2,00 double à peu près l'estimation.
+    let doubled = agent::estimate_demand_credits(&config, &ask, &host, false, 2_000).unwrap();
+    assert!(doubled >= cold * 2 - 1, "{doubled}");
+    // Un modèle au prix inconnu n'a pas d'estimation plutôt qu'une fausse.
+    let unknown = LlmConfig {
+        model: "unknown".into(),
+        ..credits_proxy()
+    };
+    assert_eq!(
+        agent::estimate_demand_credits(&unknown, &ask, &host, false, 1_000),
+        None
+    );
+}
+
 #[test]
 fn anthropic_agent_queries_then_proposes_a_valid_transaction() {
     let transport = Recorded::new(vec![
@@ -188,7 +288,8 @@ fn anthropic_agent_queries_then_proposes_a_valid_transaction() {
     assert_eq!(proposal.diff.modified, vec![ClipId("m1".into())]);
     assert_eq!(outcome.usage.input_tokens, 2000);
     assert_eq!(outcome.usage.cache_read_tokens, 12000);
-    assert!(outcome.cost_eur.unwrap() > 0.0);
+    // API directe : pas de décompte de crédits.
+    assert_eq!(outcome.credits, None);
     assert_eq!(journal, ["request", "response", "request", "response"]);
 
     // Le 2e appel renvoie le message du modèle intact (bloc de réflexion compris) et le
@@ -308,8 +409,8 @@ fn openai_compatible_agent_proposes_a_valid_transaction() {
     let (outcome, _) = run(&openai_local(), &transport);
     let outcome = outcome.unwrap();
     assert!(outcome.proposal.is_some());
-    // Modèle local : gratuit.
-    assert_eq!(outcome.cost_eur, Some(0.0));
+
+    assert_eq!(outcome.credits, None);
     let requests = transport.requests.borrow();
     assert_eq!(
         requests[0].url,
@@ -736,7 +837,11 @@ fn finding_where_i_talk_about_the_price_proposes_favorites() {
     assert_eq!(proposal.diff.ranges_changed, 1);
     let requests = transport.requests.borrow();
     let result = &requests[1].body["messages"][2]["content"][0]["content"];
-    assert!(result.as_str().unwrap().contains("\"start_s\":7.0"));
+    // Passage en images du média, à la cadence de la séquence (7 s à 30 im./s).
+    assert!(
+        result.as_str().unwrap().contains("\"media_f\":[210,"),
+        "{result}"
+    );
 }
 
 // --- V2 : puces de contexte, questions, conversation suivie -----------------------------------
@@ -863,8 +968,8 @@ fn each_pointed_element_kind_becomes_a_typed_reference_in_the_agent_context() {
                 prop: PropPath::VolumeDb,
                 time: Flicks::from_seconds(1),
             },
-            "/description/time_s",
-            json!(1.0),
+            "/description/time_f",
+            json!(30), // 1 s à 30 im./s, la cadence de la séquence
         ),
         (
             ContextRef::Marker {
@@ -1153,21 +1258,18 @@ impl AgentHost for SpokenHost {
 }
 
 #[test]
-fn bob_finds_a_failed_take_and_gets_the_commands_that_remove_it() {
+fn bob_finds_a_failed_take_and_gets_the_cut_list_that_removes_it() {
     let host = SpokenHost { project: project() };
     let result = agent::run_query(&host, "get_retakes", &json!({"clips": ["m1"]})).unwrap();
     let retakes = result["retakes"].as_array().unwrap();
     assert_eq!(retakes.len(), 1);
     assert_eq!(retakes[0]["removed_text"], "On va");
     assert_eq!(retakes[0]["kept_text"], "On va commencer.");
-    let commands: Vec<Command> = serde_json::from_value(result["commands"].clone()).unwrap();
-    assert_eq!(commands.len(), 1);
-    // Les commandes proposées s'appliquent au projet tel quel.
-    let tx = Transaction {
-        label: "ratés".into(),
-        origin: Origin::Ai,
-        commands,
-    };
+    // Le `cut_list` rendu passe tel quel à l'outil `cut_list` : une coupe, sur le projet tel quel.
+    let input = json!({"label": "ratés", "clips": result["cut_list"]});
+    let (proposal, _) = agent::propose_cuts(&host.project, &input, "ai-1").unwrap();
+    assert_eq!(proposal.transaction.commands.len(), 1);
+    let tx = proposal.transaction;
     let after = apply_transaction(&host.project, &tx).unwrap().project;
     let length = |p: &Project| p.active().unwrap().duration().as_seconds_f64();
     assert!((length(&host.project) - length(&after) - 1.5).abs() < 0.05);
@@ -1214,4 +1316,269 @@ fn active_skills_are_given_to_bob_after_the_rules() {
 #[test]
 fn without_skills_the_prompt_is_unchanged() {
     assert_eq!(agent::skills_section(&[]), "");
+}
+
+// --- cut_list ---------------------------------------------------------------------------------
+
+/// Gameplay de 10 s à 25 im./s (vidéo `g` + son lié `g.a1`) et facecam sans son (`fc`, V2).
+fn cut_project() -> Project {
+    let p = Project::new(ProjectId("p".into()), SequenceId("s".into()));
+    let seconds = |s: i64| s * 705_600_000;
+    let media = |id: &str, audio: u32| {
+        [
+            json!({"type": "ImportMedia", "assets": [{"id": id, "path": format!("C:/{id}.mp4"), "fingerprint": id}]}),
+            json!({"type": "SetMediaInfo", "media": id, "info": {"kind": "video",
+                "duration": seconds(10), "width": 1920, "height": 1080,
+                "fps": {"num": 25, "den": 1}, "audio_streams": audio}}),
+        ]
+    };
+    let mut commands = vec![json!({"type": "AddTrack", "id": "s.v2", "kind": "video"})];
+    commands.extend(media("game", 1));
+    commands.extend(media("cam", 0));
+    commands.extend([
+        json!({"type": "AddClip", "id": "g", "media": "game", "track": "s.v1", "at": 0}),
+        json!({"type": "AddClip", "id": "fc", "media": "cam", "track": "s.v2", "at": 0}),
+    ]);
+    let tx = Transaction {
+        label: "setup".into(),
+        origin: Origin::User,
+        commands: commands
+            .into_iter()
+            .map(|c| serde_json::from_value(c).unwrap())
+            .collect(),
+    };
+    apply_transaction(&p, &tx).unwrap().project
+}
+
+fn frames(n: i64) -> i64 {
+    n * 28_224_000 // une image à 25 im./s, en flicks
+}
+
+#[test]
+fn a_cut_list_becomes_the_exact_ripple_cuts_shown_as_a_proposal() {
+    let cuts = json!({"label": "Temps forts", "clips": [
+        {"clip": "g", "keep": [[25, 50], [100, "00:00:06:00"]]},
+        {"clip": "fc", "keep": [[25, 50], [100, 150]]}
+    ]});
+    let transport = Recorded::new(vec![anthropic_tool("t1", "cut_list", cuts.clone())]);
+    let host = Host {
+        project: cut_project(),
+    };
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Garde les temps forts"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let proposal = outcome.proposal.unwrap();
+    assert_eq!(proposal.transaction.label, "Temps forts");
+    assert_eq!(proposal.transaction.origin, Origin::Ai);
+    // De la fin vers le début, vidéo, son lié et facecam coupés par la même commande.
+    let cut = |start: i64, end: i64, n: usize| {
+        json!({"type": "RippleDeleteRange", "tracks": ["s.v1", "s.a1", "s.v2"],
+            "start": frames(start), "end": frames(end), "id_prefix": format!("ai-1-cut.{n}")})
+    };
+    assert_eq!(
+        serde_json::to_value(&proposal.transaction.commands).unwrap(),
+        json!([cut(150, 250, 0), cut(50, 100, 1), cut(0, 25, 2)])
+    );
+    // Il reste 25 + 50 images.
+    let after = apply_transaction(&host.project, &proposal.transaction)
+        .unwrap()
+        .project;
+    assert_eq!(after.active().unwrap().duration().0, frames(75));
+    // Le résultat de l'outil est un résumé court, pas la transaction.
+    let (_, text) = agent::propose_cuts(&host.project, &cuts, "ai-1").unwrap();
+    assert_eq!(
+        text,
+        "Valid. Shown to the user as a preview: 3 cut(s), 175 frames removed."
+    );
+}
+
+#[test]
+fn a_cut_list_range_outside_its_clip_is_sent_back_with_the_clip_frames() {
+    let project = cut_project();
+    let error = agent::propose_cuts(
+        &project,
+        &json!({"label": "x", "clips": [{"clip": "g", "remove": [[300, 400]]}]}),
+        "ai-1",
+    )
+    .unwrap_err();
+    assert!(error.contains("covers frames [0, 250)"), "{error}");
+    let both = agent::propose_cuts(
+        &project,
+        &json!({"label": "x", "clips": [{"clip": "g", "keep": [[0, 1]], "remove": [[3, 4]]}]}),
+        "ai-1",
+    )
+    .unwrap_err();
+    assert!(both.contains("either `keep` or `remove`"));
+}
+
+#[test]
+fn a_cut_list_can_end_with_other_commands_on_the_shortened_timeline() {
+    let (valid, _) = agent::propose_cuts(
+        &cut_project(),
+        &json!({"label": "x", "clips": [{"clip": "fc", "remove": [[0, 125]]}],
+            "commands": [{"type": "SetClipProp", "clip": "g", "prop": "volume_db", "value": -6}]}),
+        "ai-1",
+    )
+    .unwrap();
+    assert_eq!(valid.transaction.commands.len(), 2);
+}
+
+#[test]
+fn mcp_cut_list_is_applied_directly() {
+    let host = Host {
+        project: cut_project(),
+    };
+    let sink = Sink::default();
+    let call = rpc(
+        "tools/call",
+        json!({"name": "cut_list", "arguments": {"label": "x",
+            "clips": [{"clip": "g", "remove": [[0, 25]]}]}}),
+    );
+    let reply = mcp::handle(&host, &sink, &call).unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    assert_eq!(sink.applied.borrow().len(), 1);
+}
+
+// --- Cache de prompt et historique ----------------------------------------------------------
+
+#[test]
+fn the_tools_and_the_system_prompt_are_identical_from_one_request_to_the_next() {
+    let host = Host { project: project() };
+    let first_request = |request: AgentRequest| {
+        let transport = Recorded::new(vec![anthropic_text("ok")]);
+        agent::run(
+            &anthropic(),
+            &request,
+            &host,
+            &transport,
+            &mut |_, _| {},
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
+        transport.requests.borrow()[0].body.clone()
+    };
+    let a = first_request(request("Mets la musique à −18 dB"));
+    let b = first_request(AgentRequest {
+        id_prefix: "ai-2".into(),
+        ..request("Coupe le début")
+    });
+    // Le préfixe en cache (outils, puis prompt système) ne dépend pas de la demande.
+    assert_eq!(a["tools"], b["tools"]);
+    assert_eq!(a["system"], b["system"]);
+    // Le préfixe des ids, propre à chaque demande, voyage dans l'état de l'éditeur.
+    assert!(
+        b["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("\"ids\":\"ai-2\"")
+    );
+}
+
+#[test]
+fn a_follow_up_carries_the_earlier_answers_as_text_never_their_tool_results() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    let host = Host { project: project() };
+    let request = AgentRequest {
+        history: vec![ChatTurn {
+            user: "Trouve les silences".into(),
+            assistant: "J'ai trouvé 12 silences.".into(),
+        }],
+        ..request("Et baisse la musique")
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let body = transport.requests.borrow()[0].body["messages"].to_string();
+    assert!(body.contains("J'ai trouvé 12 silences."));
+    assert!(!body.contains("tool_result") && !body.contains("tool_use"));
+}
+
+// --- Schéma des commandes à la demande ------------------------------------------------------
+
+#[test]
+fn the_proposal_tool_carries_a_catalog_of_every_command_not_the_full_schema() {
+    let tools = agent::tool_definitions();
+    let propose = tools.iter().find(|t| t.name == agent::PROPOSE).unwrap();
+    for name in editor_ai::commands::command_names() {
+        assert!(
+            propose.description.contains(&format!("\n{name} ")),
+            "{name} missing from the catalog"
+        );
+    }
+    assert!(propose.input_schema.to_string().len() < 1_000);
+    assert!(!propose.input_schema.to_string().contains("$defs"));
+}
+
+#[test]
+fn bob_gets_the_exact_schema_of_the_commands_it_names_only() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "describe_commands", json!({"names": ["SetClipProp"]})),
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    assert!(outcome.unwrap().proposal.is_some());
+    let requests = transport.requests.borrow();
+    let result = requests[1].body["messages"][2]["content"][0]["content"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(result.contains("\"SetClipProp\""));
+    assert!(result.contains("\"PropPath\""));
+    assert!(!result.contains("\"AddTextClip\""));
+}
+
+#[test]
+fn a_malformed_command_comes_back_with_its_own_schema_and_is_fixed_in_one_turn() {
+    let missing_value = json!({
+        "label": "x",
+        "commands": [{"type": "SetClipProp", "clip": "m1", "prop": "volume_db"}]
+    });
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", missing_value),
+        anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.failed_attempts, 1);
+    assert!(outcome.proposal.is_some());
+    let requests = transport.requests.borrow();
+    let result = &requests[1].body["messages"][2]["content"][0];
+    assert_eq!(result["is_error"], true);
+    let error = result["content"].as_str().unwrap();
+    assert!(
+        error.contains("command 0 (`SetClipProp`) is malformed"),
+        "{error}"
+    );
+    assert!(error.contains("Exact schema of `SetClipProp`"));
+    assert!(!error.contains("\"AddTextClip\""));
+}
+
+#[test]
+fn mcp_clients_can_still_read_the_full_command_schema() {
+    let host = Host { project: project() };
+    let call = rpc(
+        "tools/call",
+        json!({"name": "describe_commands", "arguments": {"all": true}}),
+    );
+    let reply = mcp::handle(&host, &Sink::default(), &call).unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    let schema: Value = serde_json::from_str(text).unwrap();
+    assert_eq!(&schema, agent::proposal_schema());
+    assert!(text.contains("RippleDeleteRange"));
 }
