@@ -15,11 +15,11 @@
 | `input.rs` | `AudioInput` (V2) : micro par défaut dans un thread dédié, échantillons gardés en mémoire (2 min au plus), dernier bloc pour le vumètre ; fermé au `drop` / `finish`. Le callback d'entrée convertit en f32 dans un petit `Vec` par bloc (hors lecture : acceptable) |
 | `clock.rs` | `AudioClock` : frames jouées → position du média entendue (latence déduite) |
 | `mix.rs` | Calculs purs du mixage : partie d'un bloc couverte par un clip, somme avec rampe de gain, enveloppe de gain par pas de 32 frames (`add_with_envelope`, V4 : fondus et micro-fondus de 3 ms), fondu de raccord après un remix (`crossfade_into`), écrêtage |
-| `fx.rs` | V6 : réduction de bruit RNNoise (nettoyage de la voix) (`nnnoiseless`, retard d'une trame de 480 échantillons compensé par le mixeur), balance stéréo, ducking (`VoiceDetector` : niveau du bus des voix avec maintien ; `Ducker` : gain d'une piste baissée, rampes en dB). Utilisé par le mixeur de `editor-app` (lecture et export) |
+| `fx.rs` | V6 : réduction de bruit RNNoise (nettoyage de la voix) (`nnnoiseless`, retard d'une trame de 480 échantillons compensé par le mixeur), balance stéréo, ducking (`VoiceDetector` : niveau du bus des voix avec maintien ; `Ducker` : gain d'une piste baissée, rampes en dB). Utilisé par le mixeur de `bobine` (lecture et export) |
 
 ## État (fin de M2)
 
-Fait : sortie, horloge, latence, mixage. Le mixeur lui-même (qui lit les fichiers) est dans `editor-app` (`mixer.rs`) ; waveforms et loudness sont calculés par `editor-media` (`analysis.rs`).
+Fait : sortie, horloge, latence, mixage. Le mixeur lui-même (qui lit les fichiers) est dans `bobine` (`mixer.rs`) ; waveforms et loudness sont calculés par `editor-media` (`analysis.rs`).
 
 ## Tester
 

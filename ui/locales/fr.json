@@ -2249,7 +2249,8 @@
     "body": "Si tu acceptes, Bobine envoie un identifiant d'installation aléatoire (relié à ton compte si tu es connecté), la version, le système, ton offre et les étapes d'usage (import, export, erreurs). Jamais de chemin, de nom de fichier, de texte ni de média. Données hébergées chez PostHog, dans l'Union européenne. Rien ne part sans ton accord.",
     "details": "En savoir plus",
     "accept": "Partager",
-    "decline": "Ne pas partager"
+    "decline": "Ne pas partager",
+    "privacy": "Confidentialité"
   },
   "account": {
     "title": "Compte",
@@ -2269,7 +2270,7 @@
       "starter": "Starter",
       "pro": "Pro",
       "team": "Entreprise",
-      "founder": "Fondateur"
+      "founder": "Pack Préventes"
     },
     "telemetry": {
       "title": "Mesure d'usage",
@@ -2296,12 +2297,6 @@
       "rewarded_one": "{{count}} ami a déjà payé",
       "rewarded_other": "{{count}} amis ont déjà payé"
     },
-    "trial": {
-      "title_one": "Essai Pro : {{count}} jour restant",
-      "title_other": "Essai Pro : {{count}} jours restants",
-      "included_one": "Essai : {{n}} crédit.",
-      "included_other": "Essai : {{n}} crédits."
-    },
     "pastDue": {
       "title": "Paiement refusé",
       "text": "Paiement refusé : mets ta carte à jour.",
@@ -2309,8 +2304,6 @@
       "dismiss": "Fermer"
     },
     "notices": {
-      "trialStart": "Essai Pro de 7 jours lancé : 200 crédits.",
-      "trialEnd": "Essai terminé. Choisis une offre pour garder Bob.",
       "creditsLow_one": "Il te reste {{n}} crédit ce mois-ci.",
       "creditsLow_other": "Il te reste {{n}} crédits ce mois-ci.",
       "creditsZero": "Plus de crédits pour Bob ce mois-ci."
@@ -2339,8 +2332,6 @@
     "menu": {
       "signIn": "Se connecter",
       "trigger": "Compte {{email}}, {{plan}}",
-      "trialBadge_one": "Essai : {{count}} jour",
-      "trialBadge_other": "Essai : {{count}} jours",
       "changePlan": "Changer d'offre",
       "billing": "Abonnement et factures",
       "referral": "Inviter un ami",

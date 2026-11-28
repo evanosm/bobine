@@ -164,6 +164,11 @@ pub fn parse_svg(data: &[u8]) -> Result<Svg, SvgRefusal> {
             resolve_string: Box::new(|_, _| None),
         },
         max_depth: MAX_ELEMENT_DEPTH,
+        font_family: if counts.has_text {
+            default_family()
+        } else {
+            usvg::Options::default().font_family
+        },
         ..usvg::Options::default()
     };
     let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|_| SvgRefusal::Unreadable)?;
@@ -192,7 +197,10 @@ fn gunzip_limited(data: &[u8]) -> Result<Vec<u8>, SvgRefusal> {
     Ok(out)
 }
 
-/// Polices du système, lues une fois (quelques dizaines de ms) puis partagées.
+/// Polices du système, lues une fois (quelques dizaines de ms) puis partagées. Les familles
+/// génériques (`serif`, `sans-serif`, `monospace`) et la police par défaut d'un texte sans
+/// `font-family` pointent vers une police PRÉSENTE : la police par défaut d'usvg est « Times New
+/// Roman », absente de la plupart des Linux, et le texte disparaissait (CI 0.6.0 et 0.6.1).
 fn system_fonts() -> Arc<usvg::fontdb::Database> {
     // `OnceLock` : initialisé au premier appel, sûr entre threads.
     static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
@@ -200,9 +208,65 @@ fn system_fonts() -> Arc<usvg::fontdb::Database> {
         .get_or_init(|| {
             let mut db = usvg::fontdb::Database::new();
             db.load_system_fonts();
+            if let Some(f) = first_present(&db, SERIF) {
+                db.set_serif_family(f);
+            }
+            if let Some(f) = first_present(&db, SANS) {
+                db.set_sans_serif_family(f);
+            }
+            if let Some(f) = first_present(&db, MONO) {
+                db.set_monospace_family(f);
+            }
             Arc::new(db)
         })
         .clone()
+}
+
+const SERIF: &[&str] = &[
+    "Times New Roman",
+    "Times",
+    "DejaVu Serif",
+    "Liberation Serif",
+    "Noto Serif",
+];
+const SANS: &[&str] = &[
+    "Helvetica",
+    "Arial",
+    "DejaVu Sans",
+    "Liberation Sans",
+    "Noto Sans",
+];
+const MONO: &[&str] = &[
+    "Menlo",
+    "Consolas",
+    "DejaVu Sans Mono",
+    "Liberation Mono",
+    "Noto Sans Mono",
+];
+
+/// Première famille de `wanted` présente dans `db`.
+fn first_present(db: &usvg::fontdb::Database, wanted: &[&str]) -> Option<String> {
+    wanted
+        .iter()
+        .find(|name| {
+            db.faces()
+                .any(|face| face.families.iter().any(|(family, _)| family == *name))
+        })
+        .map(|name| (*name).to_string())
+}
+
+/// Police d'un texte sans `font-family` : la police serif retenue, sinon la première police
+/// sans empattement présente, sinon la première police du système (jamais une famille absente).
+fn default_family() -> String {
+    let db = system_fonts();
+    first_present(&db, SERIF)
+        .or_else(|| first_present(&db, SANS))
+        .or_else(|| {
+            // Aucune police connue : la première du système plutôt qu'un texte invisible.
+            db.faces()
+                .find_map(|face| face.families.first().map(|(name, _)| name.clone()))
+        })
+        .unwrap_or_else(|| "serif".into())
 }
 
 /// Image `data:` incrustée : PNG ou JPEG dont l'en-tête annonce au plus 8 192 px de côté. Le

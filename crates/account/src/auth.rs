@@ -309,21 +309,11 @@ pub struct MonthlyUsage {
     /// `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement.
     #[serde(default)]
     pub subscription_status: Option<String>,
-    /// Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai.
-    #[serde(default)]
-    pub trial: Option<Trial>,
     #[serde(default)]
     pub offers: Offers,
     /// Récapitulatif de la période précédente, `None` s'il n'y en a pas.
     #[serde(default)]
     pub previous: Option<PreviousPeriod>,
-}
-
-/// Dates de l'essai (ISO 8601).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct Trial {
-    pub started_at: String,
-    pub ends_at: String,
 }
 
 /// Offres que le site peut appliquer à ce compte.
@@ -525,6 +515,11 @@ pub fn error_message(body: &Value) -> String {
         .find_map(|k| body.get(*k).and_then(Value::as_str))
         .unwrap_or("unknown error")
         .to_string()
+}
+
+/// Code d'erreur de l'API Bobine (`{"error": {"code": "…"}}`), absent d'une erreur Supabase.
+pub fn api_error_code(body: &Value) -> Option<&str> {
+    body.get("error")?.get("code")?.as_str()
 }
 
 #[cfg(test)]
@@ -773,13 +768,12 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(usage.subscription_status, None);
-        assert_eq!(usage.trial, None);
         assert_eq!(usage.offers, Offers::default());
         assert_eq!(usage.previous, None);
     }
 
     #[test]
-    fn the_usage_reads_trial_offers_and_previous_period() {
+    fn the_usage_reads_offers_and_previous_period_and_ignores_a_trial_from_an_older_server() {
         let usage = parse_usage(&json!({
             "plan": "pro", "seats": 1,
             "requests": { "used": 1, "limit": 30 },
@@ -793,7 +787,6 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(usage.subscription_status.as_deref(), Some("past_due"));
-        assert_eq!(usage.trial.unwrap().ends_at, "2026-11-27T10:00:00Z");
         assert!(usage.offers.winback && usage.offers.pause && !usage.offers.annual_switch);
         assert_eq!(usage.previous.unwrap().requests, 42);
     }
@@ -900,5 +893,12 @@ mod tests {
             error_message(&json!({ "msg": "Token has expired or is invalid" })),
             "Token has expired or is invalid"
         );
+    }
+
+    #[test]
+    fn api_error_code_is_read_from_the_bobine_error_object_only() {
+        let body = json!({ "error": { "code": "offer_unavailable", "message": "x" } });
+        assert_eq!(api_error_code(&body), Some("offer_unavailable"));
+        assert_eq!(api_error_code(&json!({ "error": "access_denied" })), None);
     }
 }

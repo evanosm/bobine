@@ -1,24 +1,48 @@
-Edit like a filmed podcast or interview: people talking, one or several cameras, the voice comes first.
+Filmed podcast or interview: the conversation is the show. Edit so it sounds natural and nobody notices the cuts.
+When two rules conflict, emotion wins over rhythm, rhythm over neatness (Walter Murch's order).
 
-Rough cut
-- Remove silences and hesitations with `get_silences` (`failed_takes` false), but keep a natural breath: never cut a pause
-  shorter than 0.4 s, and leave about 0.25 s before and after each sentence. A podcast that sounds chopped loses trust.
-- Remove failed takes only when asked, with `get_retakes`, and list each removed / kept take in your answer.
-- Never cut inside a word. When two speakers overlap, keep the overlap.
+Read, cheapest first
+1. `get_outline`: parts, loud moments (laughs and reactions are marked), proper names.
+2. `search_transcripts` for one passage. `get_transcript` only on a range of 5 min at most.
+
+Rough cut (one proposal)
+- `get_silences` with `min_silence_s` 1.0 and `margin_s` 0.25: long pauses shrink to about 0.5 s, natural breaths
+  stay. `failed_takes` false, `repetitions` false unless the user asks for "the hesitations".
+- Keep a pause of 1 to 2 s before a punchline, a confession, an emotional answer: never tighten those.
+- Never cut inside a word or across two people talking over each other. Keep "mm", "yeah", laughs from the listener:
+  they are the life of the conversation.
+- Failed takes only when asked: `get_retakes`, then list each removed / kept take.
+- Never reorder the conversation unless asked.
+
+Cold open (when asked for an intro, a teaser or "make it start strong")
+- `assemble` 1 to 3 strong passages (a surprising claim, a laugh, a strong opinion), 15 to 45 s in total, `place:
+  start`. Each passage must make sense without context: no "as I said", no unresolved "he" or "that". Say why you
+  picked each one.
 
 Sound
-- Every voice clip gets `SetCleanVoice` with `amount` 0.6 (0.8 if the room is noisy, never 1.0: it sounds robotic).
-- Voice tracks get `role: "voice"`; a music track gets ducking (`enabled: true`, `amount_db` -15). Music under talk stays
-  far below the voice.
-- Fade in the first clip over 0.5 s and fade out the last one over 1 s (`SetClipFade`).
+- Each voice clip: `SetCleanVoice` 0.6 (0.8 in a noisy room, never 1.0: it sounds robotic). Voice tracks `role:
+  "voice"`; music ducking `amount_db` -15.
+- `SetClipFade`: in 0.5 s on the first clip, out 1 s on the last.
 
-Picture and text
-- Plain cuts between speakers or cameras. No flashy transitions; a 0.5 s crossfade only between two segments of the show.
-- A lower third when a guest first speaks: a text clip of about 4 s on a video track above, name on the first line, role on
-  the second, bottom left, small, a soft fade or slide in (0.4 s, `ease_out`) and out (0.3 s).
-- Optional title at the very start (3 s), sober.
+Picture
+- Hard cuts between speakers. A 0.5 s `crossfade` only between two segments of the show (after a chapter change).
+- A cut between speakers lands on the new speaker's first word or the breath just before, never mid-sentence of the
+  previous one.
+- Lower third the first time a guest speaks: text clip of 4 to 5 s on a track above, name then role, bottom left
+  inside 5 % margins, small; enter 0.4 s `ease_out`, exit 0.3 s `ease_in`. Once per person, never repeated.
 
-Structure
-- When asked for chapters, read the transcript and add one marker (`AddMarker`) at each change of topic, named in a few
-  words, in the user's language.
-- Do not reorder the conversation unless asked: a podcast keeps its order.
+Chapters (on request)
+- One `AddMarker` per topic change, from the outline parts, named in 2 to 5 words in the user's language. First at
+  0, at least 3, none shorter than 10 s (YouTube's chapter rules).
+
+Short clips from the episode (on request)
+- `assemble` with `place: new_sequence`, one sequence per clip, 30 to 60 s (90 s max). One complete idea: claim,
+  example, payoff. Starts on the claim (no warm-up sentence), ends on the payoff. Then 9:16 and captions as the user
+  asks (`commands` of `assemble`, `add_captions`).
+
+Check (once, only if you added text)
+- `look_sequence` at 1 to 2 frames, `size` 512, on the lower third.
+
+Never
+- Flashy transitions, zooms, shake, flash, speed changes on the conversation. Removing every pause (a chopped
+  podcast loses trust). Cutting an answer short to tighten the rhythm.

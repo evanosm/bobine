@@ -500,7 +500,9 @@ export type AccountErrorCode =
 /**  Le navigateur n'est pas revenu à temps. */
 "timeout" | 
 /**  L'utilisateur a arrêté l'attente (`cancel_sign_in`). */
-"cancelled" | "server";
+"cancelled" | 
+/**  Achat fermé côté serveur (`409 offer_unavailable`, ventes pas ouvertes). */
+"unavailable" | "server";
 
 export type AccountFailure = {
 	code: AccountErrorCode,
@@ -4415,8 +4417,6 @@ export type MonthlyUsage_Deserialize = {
 	credits?: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status?: string | null,
-	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
-	trial?: Trial | null,
 	offers?: Offers_Deserialize,
 	/**  Récapitulatif de la période précédente, `None` s'il n'y en a pas. */
 	previous?: PreviousPeriod | null,
@@ -4439,8 +4439,6 @@ export type MonthlyUsage_Serialize = {
 	credits: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status: string | null,
-	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
-	trial: Trial | null,
 	offers: Offers_Serialize,
 	/**  Récapitulatif de la période précédente, `None` s'il n'y en a pas. */
 	previous: PreviousPeriod | null,
@@ -5056,7 +5054,11 @@ export type PricingTarget = "plans" |
 /**  Page du compte (`/compte`) : carte bancaire, abonnement. */
 "account" | 
 /**  Parrainage (`/compte#parrainage`). */
-"referral";
+"referral" | 
+/**  Conditions générales de vente (`genez.app/cgv`, à la racine du domaine). */
+"terms" | 
+/**  Politique de confidentialité (`genez.app/confidentialite`, à la racine du domaine). */
+"privacy";
 
 /**
  *  Résultat brut du probe d'un fichier. Converti en `editor_core::model::MediaInfo`
@@ -7692,12 +7694,6 @@ export type TransitionKind =
 "wipe" | 
 /**  The previous clip blurs out while the next one blurs in (V6, Gaussian blur). */
 "blur";
-
-/**  Dates de l'essai (ISO 8601). */
-export type Trial = {
-	started_at: string,
-	ends_at: string,
-};
 
 /**
  *  Move the start or end edge of a clip (and of its linked clips) by `delta`.

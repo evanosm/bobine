@@ -4,7 +4,7 @@
   "name": { "fr": "YouTube gaming", "en": "YouTube gaming" },
   "description": { "fr": "Retire les temps morts du commentaire, accélère les passages calmes, zoome sur les réactions, ajoute les chapitres.", "en": "Removes dead air from the commentary, speeds up quiet parts, punches in on reactions, adds chapters." },
   "author": "Genez",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": "1",
   "engines": { "bobine": ">=0.4.0" },
   "skill": "skill.md"

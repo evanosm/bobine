@@ -9,7 +9,7 @@
 //!   fenêtre GTK et la dernière à présenter gagne (trou transparent, ou UI effacée en lecture).
 //!   L'image est alors composée hors écran, à la taille de la partie VISIBLE du cadre, relue sur
 //!   le CPU et dessinée par la webview (`take_webview_image`). Forcé ailleurs par
-//!   `BOBINE_VIEWER_WEBVIEW=1` (choix dans `editor-app`).
+//!   `BOBINE_VIEWER_WEBVIEW=1` (choix dans `bobine`).
 
 use crate::compositor::{Compositor, Frame, LayerDraw, YuvColor, YuvFrame};
 use crate::gpu::{RenderError, request_gpu};

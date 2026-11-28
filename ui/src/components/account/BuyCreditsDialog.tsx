@@ -5,7 +5,7 @@ import { Button, IconButton } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { CheckIcon, InfoIcon } from "../ui/icons";
 import { radioKeyDown, radioTabIndex } from "../ui/radioGroup";
-import { buyCredits, buyCreditsOpen } from "./account";
+import { buyCredits, buyCreditsOpen, openSitePage } from "./account";
 import {
   creditPriceCents,
   formatCredits,
@@ -253,7 +253,7 @@ export function BuyCreditsDialog() {
               <UsageFigure value={t("account.buy.costBig")} label={t("account.buy.usageBig")} />
             </dl>
             <ul className="flex gap-5 text-2xs text-fg-muted">
-              {[t("account.buy.neverExpire"), t("account.buy.allModels")].map((fact) => (
+              {[t("account.buy.validity"), t("account.buy.allModels")].map((fact) => (
                 <li key={fact} className="flex items-center gap-1.5">
                   <CheckIcon size={12} aria-hidden className="text-ok" />
                   {fact}
@@ -268,6 +268,26 @@ export function BuyCreditsDialog() {
             {error}
           </p>
         )}
+
+        <p className="text-2xs text-fg-muted">
+          {t("account.buy.legalLead")}{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-fg"
+            onClick={() => void openSitePage("terms")}
+          >
+            {t("account.buy.terms")}
+          </button>{" "}
+          {t("account.buy.legalAnd")}{" "}
+          <button
+            type="button"
+            className="underline underline-offset-2 hover:text-fg"
+            onClick={() => void openSitePage("privacy")}
+          >
+            {t("account.buy.privacy")}
+          </button>
+          .
+        </p>
       </form>
     </Dialog>
   );

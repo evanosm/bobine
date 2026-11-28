@@ -57,7 +57,7 @@ where
     S: tracing::Subscriber + for<'a> tracing_subscriber::registry::LookupSpan<'a>,
 {
     let filter = EnvFilter::new(
-        "warn,editor_app=trace,editor_media=trace,editor_render=trace,editor_audio=trace,\
+        "warn,bobine=trace,editor_media=trace,editor_render=trace,editor_audio=trace,\
         editor_graphics=trace",
     );
     Some(tracing_tracy::TracyLayer::default().with_filter(filter))

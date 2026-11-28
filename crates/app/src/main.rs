@@ -3,8 +3,8 @@
 
 fn main() {
     // L'app relancée pour tester un encodeur (`--probe-encoder <nom>`) s'arrête là.
-    if let Some(code) = editor_app::encoder_probe::run_from_args() {
+    if let Some(code) = bobine::encoder_probe::run_from_args() {
         std::process::exit(code);
     }
-    editor_app::run();
+    bobine::run();
 }

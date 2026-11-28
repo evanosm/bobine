@@ -1179,7 +1179,7 @@ mod end_to_end {
     }
 
     /// Critère de knowledge/05 : 1 min en 1080p plus vite que le temps réel avec un encodeur
-    /// matériel. Long (une minute de vidéo) : lancé à la main, `cargo test -p editor-app
+    /// matériel. Long (une minute de vidéo) : lancé à la main, `cargo test -p bobine
     /// --release export_speed -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -1282,7 +1282,7 @@ mod end_to_end {
 
     /// Étapes d'un export 4K sans l'encodage : décodage + envoi au GPU (`draws`), puis compositing
     /// et relecture (`render`), par image, zéro-copie ou non (`BOBINE_ZERO_COPY=0`) :
-    /// `cargo test -p editor-app --release export_stages_4k -- --ignored --nocapture`.
+    /// `cargo test -p bobine --release export_stages_4k -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn export_stages_4k() {
@@ -1326,7 +1326,7 @@ mod end_to_end {
     }
 
     /// Vitesse d'un export 4K de source 4K, zéro-copie ou non (`BOBINE_ZERO_COPY=0`) :
-    /// `cargo test -p editor-app --release export_speed_4k -- --ignored --nocapture`.
+    /// `cargo test -p bobine --release export_speed_4k -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn export_speed_4k() {

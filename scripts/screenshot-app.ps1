@@ -9,11 +9,11 @@ $ErrorActionPreference = "Stop"
 
 $deadline = (Get-Date).AddMinutes($TimeoutMinutes)
 while ((Get-Date) -lt $deadline) {
-    $p = Get-Process editor-app -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    $p = Get-Process bobine -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
     if ($p) { break }
     Start-Sleep -Seconds 2
 }
-if (-not $p) { throw "editor-app n'a pas demarre" }
+if (-not $p) { throw "bobine n'a pas demarre" }
 Start-Sleep -Seconds $WaitSeconds
 
 Add-Type -AssemblyName System.Drawing

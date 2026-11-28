@@ -24,8 +24,19 @@ Tauri 2 · Rust · wgpu · FFmpeg LGPL · React
 Un éditeur vidéo pour monter vite : importer ses rushes, couper, sous-titrer, exporter, presque en tâche de fond.
 Tout ce qui touche l'image et le son tourne en local : décodage, compositing GPU, mixage, transcription, export.
 
+Gratuit pour monter, sans compte, sans filigrane sur les exports. Installeur de 47 Mo sous macOS, 83 Mo sous Windows.
+Couper les silences se fait en local, sans crédit. Seul Bob, l'agent IA hébergé, se paie en crédits.
+
 Une seule **Command API** en Rust, avec annulation, pilotée de la même façon par l'interface, par Bob (l'agent
 intégré) et par n'importe quel client MCP.
+
+## In English
+
+Bobine is a lightweight video editor for macOS and Windows (Linux in testing), free and open source (AGPL-3.0). Editing,
+export, transcription and silence removal run on your computer: no account, no watermark, your footage stays local.
+Bob, the built-in AI agent, proposes edits you apply or undo; the hosted agent is paid in credits, and any MCP client
+(Claude Desktop, Claude Code) can drive Bobine for free. The interface is available in English and French.
+[Download](https://genez.app/bobine) · [Releases](https://github.com/evanosm/bobine/releases) · build from source below.
 
 ```
             ┌──────────── UI React ────────────┐   ┌── agent IA ──┐   ┌── client MCP ──┐
@@ -44,8 +55,9 @@ intégré) et par n'importe quel client MCP.
 
 ## Télécharger
 
-Les installeurs signés pour macOS, Windows et Linux, avec les mises à jour automatiques, sont sur
-[genez.app/bobine](https://genez.app/bobine). Toutes les versions publiées :
+Les installeurs pour macOS, Windows et Linux (en test), avec les mises à jour automatiques, sont sur
+[genez.app/bobine](https://genez.app/bobine). En accès anticipé, ils ne sont pas encore signés : macOS et Windows
+demandent une confirmation à la première ouverture. Toutes les versions publiées :
 [releases de ce dépôt](https://github.com/evanosm/bobine/releases).
 
 ## Compiler depuis les sources

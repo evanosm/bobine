@@ -1,4 +1,4 @@
-import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
+import type { Plan, MonthlyUsage_Serialize as Usage } from "../../bindings";
 import i18n from "../../i18n";
 
 /**
@@ -46,6 +46,12 @@ export const REFERRAL_CREDITS = 250;
 
 /** Découvert accordé pour finir une demande commencée (le serveur refuse au-delà). */
 export const OVERDRAFT_CREDITS = 25;
+/** Découvert de l'offre Gratuite (2026-11-28 : 50 crédits par mois, découvert réduit). */
+export const FREE_OVERDRAFT_CREDITS = 10;
+
+export function overdraftOf(plan: Plan | null): number {
+  return plan === "free" ? FREE_OVERDRAFT_CREDITS : OVERDRAFT_CREDITS;
+}
 /** L'estimation s'affiche sous le champ de Bob au-dessus de ce coût. */
 export const ESTIMATE_SHOWN_ABOVE = 10;
 
@@ -55,9 +61,13 @@ export function shownEstimate(estimate: number | null): number | null {
 }
 
 /** L'envoi est retenu quand l'estimation dépasse le solde plus le découvert de fin de demande. */
-export function exceedsBalance(estimate: number | null, left: number | null): boolean {
+export function exceedsBalance(
+  estimate: number | null,
+  left: number | null,
+  plan: Plan | null,
+): boolean {
   if (estimate === null || left === null) return false;
-  return estimate > left + OVERDRAFT_CREDITS;
+  return estimate > left + overdraftOf(plan);
 }
 
 // --- Recalage de l'estimation -------------------------------------------------------------------

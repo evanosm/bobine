@@ -1,12 +1,12 @@
 [package]
-name = "editor-app"
+name = "bobine"
 description = "Binaire Tauri : fenêtre, commandes IPC, orchestration des tâches de fond."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-default-run = "editor-app"
+default-run = "bobine"
 
 [build-dependencies]
 tauri-build.workspace = true
