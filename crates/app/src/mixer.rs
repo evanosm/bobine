@@ -1809,7 +1809,7 @@ mod v4_tests {
         assert!(mix.clean_voice_bypassed());
     }
 
-    /// Mesure sur la carte son de la machine (ignoré par défaut : `cargo test -p bobine --release
+    /// Mesure sur la carte son de la machine (ignoré par défaut : `cargo test -p editor-app --release
     /// -- --ignored --nocapture edit_latency`) : délai entre une modification de la timeline pendant
     /// la lecture et le moment où le son modifié s'entend, et sous-alimentations de la carte.
     #[test]

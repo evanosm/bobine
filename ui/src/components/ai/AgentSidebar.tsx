@@ -6,7 +6,6 @@ import { useSlideMotion } from "../../layout/panelMotion";
 import { setAgentCollapsed, useLayout } from "../../layout/store";
 import { useStore } from "../../lib/store";
 import { projectStore } from "../../project/useProject";
-import { openSitePage } from "../account/account";
 import { formatCredits } from "../account/credits";
 import { renewDate } from "../account/Usage";
 import { Button, IconButton } from "../ui/Button";
@@ -29,7 +28,6 @@ import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage } from "./conversation";
-import { hostedNoticeSeen, markHostedNoticeSeen } from "./hostedNotice";
 import { ProposalCommands } from "./ProposalCommands";
 import { SkillPicker } from "./SkillPicker";
 import { tapAgent } from "./useAgentActions";
@@ -346,7 +344,6 @@ export function AgentPanel({
   const canAsk = view.access !== "none" && !outOfCredits;
   const canSend = canAsk && !view.blocked;
   const signedOut = view.access === "signIn";
-  const noticeSeen = useStore(hostedNoticeSeen);
   const buy = useCallback(() => act({ type: "buyCredits" }), [act]);
   const showButtons = detached || !view.barShown;
   const [text, setText] = useState(view.input);
@@ -412,7 +409,6 @@ export function AgentPanel({
     // Agent absent de ce build : rien ne part, la note du bas explique.
     if (!value.trim() || view.running || !canSend) return;
     act({ type: "send", text: value });
-    markHostedNoticeSeen();
     if (!signedOut) setText("");
     setSuggestions([]);
   };
@@ -787,21 +783,6 @@ export function AgentPanel({
                 {chip.label}
               </div>
             ))}
-          </div>
-        )}
-        {canAsk && !signedOut && !noticeSeen && (
-          <div className="flex flex-col gap-1.5 rounded-md bg-hover p-2.5 text-2xs text-fg-muted">
-            <p>{t("agentSidebar.privacyNotice")}</p>
-            <div className="flex items-center justify-between gap-2">
-              <button
-                type="button"
-                className="underline-offset-2 hover:text-fg hover:underline"
-                onClick={() => void openSitePage("privacy")}
-              >
-                {t("agentSidebar.privacyLink")}
-              </button>
-              <Button onClick={markHostedNoticeSeen}>{t("agentSidebar.privacyOk")}</Button>
-            </div>
           </div>
         )}
         <div className="field flex flex-col gap-1 p-1">

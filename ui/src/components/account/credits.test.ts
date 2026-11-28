@@ -45,6 +45,7 @@ function usage(month: { used: number; limit: number } | null, packs: number[] = 
         }
       : null,
     subscription_status: "active",
+    trial: null,
     offers: { winback: false, annual_switch: false, pause: false },
     previous: null,
   };
@@ -92,15 +93,10 @@ describe("estimation avant envoi", () => {
   });
 
   it("holds the request only when it would exceed the balance plus the 25-credit overdraft", () => {
-    expect(exceedsBalance(60, 40, "pro")).toBe(false);
-    expect(exceedsBalance(66, 40, "pro")).toBe(true);
-    expect(exceedsBalance(66, null, "pro")).toBe(false);
-    expect(exceedsBalance(null, 0, "pro")).toBe(false);
-  });
-
-  it("gives the free plan a 10-credit overdraft only", () => {
-    expect(exceedsBalance(50, 40, "free")).toBe(false);
-    expect(exceedsBalance(51, 40, "free")).toBe(true);
+    expect(exceedsBalance(60, 40)).toBe(false);
+    expect(exceedsBalance(66, 40)).toBe(true);
+    expect(exceedsBalance(66, null)).toBe(false);
+    expect(exceedsBalance(null, 0)).toBe(false);
   });
 
   it("recalibrates on the median of past demands, between half and double", () => {

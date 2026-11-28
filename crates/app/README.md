@@ -1,4 +1,4 @@
-# bobine
+# editor-app
 
 **Rôle** : le binaire Tauri. Crée la fenêtre, la surface wgpu sous la webview, expose les commandes IPC (types TS générés par `tauri-specta`), orchestre les threads de fond (lecture, mixage, tâches par média), écrit les logs et pilote le mode bench. Brief : [knowledge/01-architecture.md](../../knowledge/01-architecture.md).
 
@@ -68,14 +68,14 @@ browser-volumes ──► disques (2 s)  browser-preview ──► sortie son de
 ## Tester
 
 ```sh
-cargo test -p bobine   # horloges, mixage, import, cache + régénère ui/src/bindings.ts
+cargo test -p editor-app   # horloges, mixage, import, cache + régénère ui/src/bindings.ts
 just dev
 just bench multitrack       # ou single, scrub, sync (voir bench.rs)
 ```
 
 Images de référence du rendu (T4, `player/reference_render.rs`) : 10 montages types rendus par l'export, comparés au
 zéro-copie, au lecteur, à son cache, au proxy et aux PNG de `tests/reference/` (tolérances en tête du fichier). Après un
-changement VOULU du rendu : `BOBINE_UPDATE_REFERENCES=1 cargo test -p bobine reference_render`, puis regarder les PNG.
+changement VOULU du rendu : `BOBINE_UPDATE_REFERENCES=1 cargo test -p editor-app reference_render`, puis regarder les PNG.
 
 ## Profiler
 

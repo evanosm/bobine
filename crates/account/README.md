@@ -1,6 +1,6 @@
 # editor-account
 
-**Rôle** : offres (Gratuit, Starter, Pro, Entreprise, Fondateur), crédits du mois par défaut (15, 400, 1 500, 2 500 par siège, Fondateur 600) et vérification hors ligne du jeton de droits signé par l'API Bobine (JWT EdDSA, Ed25519), avec 7 jours de grâce sans réseau. Requêtes du compte (connexion, consommation du mois en crédits, parrainage, achat d'un pack modulable de 5 à 1 000 €) construites ici, envoyées par l'app. Briefs : [knowledge/13-business.md](../../knowledge/13-business.md) (§2 et §8), [docs/compte/credits.md](../../docs/compte/credits.md).
+**Rôle** : offres (Gratuit, Starter, Pro, Entreprise, Fondateur), crédits du mois par défaut (15, 400, 1 500, 2 500 par siège, Fondateur 1 000) et vérification hors ligne du jeton de droits signé par l'API Bobine (JWT EdDSA, Ed25519), avec 7 jours de grâce sans réseau. Requêtes du compte (connexion, consommation du mois en crédits, parrainage, achat d'un pack modulable de 5 à 1 000 €) construites ici, envoyées par l'app. Briefs : [knowledge/13-business.md](../../knowledge/13-business.md) (§2 et §8), [docs/compte/credits.md](../../docs/compte/credits.md).
 
 **Entrées** : le jeton (lu dans un fichier du dossier de données par l'app), la clé publique embarquée, l'heure, les réponses JSON de l'API.
 **Sorties** : `Access` (offre effective, crédits du jeton, raison d'un retour au Gratuit), `MonthlyUsage` (crédits du mois et des packs), types exportés vers TS.

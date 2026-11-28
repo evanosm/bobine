@@ -68,7 +68,7 @@ fmt:
 
 # Régénère les types TS partagés (ui/src/bindings.ts) et le schéma des commandes (schema/commands.json)
 schema: target-cap
-    cargo test -p bobine export_typescript_bindings
+    cargo test -p editor-app export_typescript_bindings
     cargo test -p editor-core --test schema export_command_schema
 
 # Génère les médias de test synthétiques dans bench/media (hors git)
@@ -122,8 +122,8 @@ bench-dispatch:
 bench scenario="single" file=bench_file seconds="60": target-cap
     cargo run -q -p editor-media --release --example decode_bench -- {{file}}
     pnpm --dir ui build
-    cargo build -p bobine --release --features tauri/custom-protocol
-    $env:EDITOR_BENCH_SCENARIO = '{{scenario}}'; $env:EDITOR_BENCH_FILE = (Resolve-Path '{{file}}').Path; $env:EDITOR_BENCH_MUSIC = (Resolve-Path 'bench/media/test-music.mp3').Path; $env:EDITOR_BENCH_SECONDS = '{{seconds}}'; $env:EDITOR_BENCH_OUT = Join-Path (Get-Location) 'bench/out/{{scenario}}-windows.json'; Start-Process -Wait -FilePath target/release/bobine.exe
+    cargo build -p editor-app --release --features tauri/custom-protocol
+    $env:EDITOR_BENCH_SCENARIO = '{{scenario}}'; $env:EDITOR_BENCH_FILE = (Resolve-Path '{{file}}').Path; $env:EDITOR_BENCH_MUSIC = (Resolve-Path 'bench/media/test-music.mp3').Path; $env:EDITOR_BENCH_SECONDS = '{{seconds}}'; $env:EDITOR_BENCH_OUT = Join-Path (Get-Location) 'bench/out/{{scenario}}-windows.json'; Start-Process -Wait -FilePath target/release/editor-app.exe
     Get-Content bench/out/{{scenario}}-windows.json
 
 # Mesure les budgets (build release) : `just bench` (1 piste) ou `just bench multitrack`
@@ -131,8 +131,8 @@ bench scenario="single" file=bench_file seconds="60": target-cap
 bench scenario="single" file=bench_file seconds="60": target-cap
     cargo run -q -p editor-media --release --example decode_bench -- {{file}}
     pnpm --dir ui build
-    cargo build -p bobine --release --features tauri/custom-protocol
-    EDITOR_BENCH_SCENARIO={{scenario}} EDITOR_BENCH_FILE="$(realpath {{file}})" EDITOR_BENCH_MUSIC="$(realpath bench/media/test-music.mp3)" EDITOR_BENCH_SECONDS={{seconds}} EDITOR_BENCH_OUT="$PWD/bench/out/{{scenario}}-$(uname -s | tr A-Z a-z).json" ./target/release/bobine
+    cargo build -p editor-app --release --features tauri/custom-protocol
+    EDITOR_BENCH_SCENARIO={{scenario}} EDITOR_BENCH_FILE="$(realpath {{file}})" EDITOR_BENCH_MUSIC="$(realpath bench/media/test-music.mp3)" EDITOR_BENCH_SECONDS={{seconds}} EDITOR_BENCH_OUT="$PWD/bench/out/{{scenario}}-$(uname -s | tr A-Z a-z).json" ./target/release/editor-app
     cat bench/out/{{scenario}}-*.json
 
 # Profil Tracy d'une lecture (0.3, feature `profiling`) : capture dans bench/out/profile-<scénario>.tracy
@@ -143,12 +143,12 @@ profile scenario="single" file=bench_file seconds="20": target-cap
     #!/usr/bin/env bash
     set -euo pipefail
     pnpm --dir ui build
-    cargo build -p bobine --release --features profiling,tauri/custom-protocol
+    cargo build -p editor-app --release --features profiling,tauri/custom-protocol
     mkdir -p bench/out
     out="bench/out/profile-{{scenario}}.tracy"
     tracy-capture -f -o "$out" &
     capture=$!
-    EDITOR_CONFIG_DIR="$PWD/bench/out/profile-config" EDITOR_BENCH_SCENARIO={{scenario}} EDITOR_BENCH_FILE="$(realpath {{file}})" EDITOR_BENCH_MUSIC="$(realpath bench/media/test-music.mp3)" EDITOR_BENCH_SECONDS={{seconds}} EDITOR_BENCH_OUT="$PWD/bench/out/profile-{{scenario}}.json" "${CARGO_TARGET_DIR:-target}/release/bobine"
+    EDITOR_CONFIG_DIR="$PWD/bench/out/profile-config" EDITOR_BENCH_SCENARIO={{scenario}} EDITOR_BENCH_FILE="$(realpath {{file}})" EDITOR_BENCH_MUSIC="$(realpath bench/media/test-music.mp3)" EDITOR_BENCH_SECONDS={{seconds}} EDITOR_BENCH_OUT="$PWD/bench/out/profile-{{scenario}}.json" "${CARGO_TARGET_DIR:-target}/release/editor-app"
     wait "$capture"
     # Zones triées par temps total : nom, nombre d'appels, moyenne et total (ns).
     tracy-csvexport "$out" | sort -t, -k6 -g -r | head -25

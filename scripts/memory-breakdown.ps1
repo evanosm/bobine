@@ -6,7 +6,7 @@ $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 $env:EDITOR_BENCH_FILE = $null
 if ($Backend) { $env:WGPU_BACKEND = $Backend } else { $env:WGPU_BACKEND = $null }
 
-$app = Start-Process -FilePath (Join-Path $root "target\release\bobine.exe") -PassThru
+$app = Start-Process -FilePath (Join-Path $root "target\release\editor-app.exe") -PassThru
 Start-Sleep -Seconds $WaitSeconds
 
 $all = Get-CimInstance Win32_Process

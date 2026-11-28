@@ -2248,8 +2248,7 @@
     "body": "If you accept, Bobine sends a random installation ID (linked to your account if you are signed in), the version, the system, your plan and usage steps (import, export, errors). Never a path, a file name, a text or any media. Data is hosted by PostHog in the European Union. Nothing is sent without your consent.",
     "details": "Learn more",
     "accept": "Share",
-    "decline": "Don't share",
-    "privacy": "Privacy policy"
+    "decline": "Don't share"
   },
   "account": {
     "title": "Account",
@@ -2269,7 +2268,7 @@
       "starter": "Starter",
       "pro": "Pro",
       "team": "Enterprise",
-      "founder": "Pre-sale Pack"
+      "founder": "Founder"
     },
     "telemetry": {
       "title": "Usage data",
@@ -2296,6 +2295,12 @@
       "rewarded_one": "{{count}} friend has paid",
       "rewarded_other": "{{count}} friends have paid"
     },
+    "trial": {
+      "title_one": "Pro trial: {{count}} day left",
+      "title_other": "Pro trial: {{count}} days left",
+      "included_one": "Trial: {{n}} credit.",
+      "included_other": "Trial: {{n}} credits."
+    },
     "pastDue": {
       "title": "Payment declined",
       "text": "Payment declined: update your card.",
@@ -2303,6 +2308,8 @@
       "dismiss": "Close"
     },
     "notices": {
+      "trialStart": "7-day Pro trial started: 200 credits.",
+      "trialEnd": "Trial over. Pick a plan to keep Bob.",
       "creditsLow_one": "You have {{n}} credit left this month.",
       "creditsLow_other": "You have {{n}} credits left this month.",
       "creditsZero": "No credits left for Bob this month."
@@ -2331,6 +2338,8 @@
     "menu": {
       "signIn": "Sign in",
       "trigger": "Account {{email}}, {{plan}}",
+      "trialBadge_one": "Trial: {{count}} day",
+      "trialBadge_other": "Trial: {{count}} days",
       "changePlan": "Change plan",
       "billing": "Subscription and invoices",
       "referral": "Invite a friend",

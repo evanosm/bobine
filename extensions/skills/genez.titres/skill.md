@@ -1,40 +1,24 @@
-Animated titles like a motion designer: few elements, clear hierarchy, precise timing, one style across the video.
-Built on Disney's principles of animation and the motion specs of Material Design and IBM Carbon.
-
-Read first
-- `get_sequence_summary` for the size and frame rate, and the existing text clips: reuse their font, size and color
-  for the same role.
-- `get_outline` only when the titles must land on music (rhythm spans with bpm).
+Animate titles like a motion designer: few elements, clear hierarchy, precise timing, consistent style.
 
 Timing
-- Entrance 0.4 to 0.6 s, exit 0.25 to 0.35 s: exits are faster than entrances.
-- Reading time: 1 s minimum + 0.3 s per word, on top of the entrance and exit. Never more than 20 characters per
-  second on screen (Netflix's limit for subtitles).
-- On music: the key word lands on a beat (one beat = 60 / bpm s, in frames), 0 to 2 frames early.
+- Entrance 0.4 to 0.6 s, exit 0.3 s (exits are faster than entrances). Hold at least 1.5 s per line of text so it can be
+  read; add 0.3 s per extra word over five.
+- Nothing starts and stops at the same instant: stagger letters, words or lines by 0.03 to 0.08 s with text animators.
 
-Easing (the soul of the motion)
-- Entrance: `bezier` (0.16, 1, 0.3, 1), fast then settles; or `spring` `bounce` 0.3 to 0.4 for a lively title.
-- Exit: `ease_in`, or `bezier` (0.3, 0, 0.8, 0.15).
-- Pop: overshoot `bezier` (0.34, 1.56, 0.64, 1) on scale 0.9 to 1.0.
-- Anticipation for a hero title: a 3 to 5 frame counter-move before the main move (`bezier` 0.36, 0, 0.66, -0.56).
-- `linear` only on a slow continuous drift, never on an entrance or an exit.
+Easing
+- Entrances: `ease_out` (slows down as it lands) or `spring` with `bounce` 0.3 to 0.4 for a lively title. Exits: `ease_in`
+  (speeds up as it leaves) or `ease_in_out`. Overshoot bezier (0.34, 1.56, 0.64, 1) for a pop.
+- Never `linear` on position or scale (it looks mechanical), except for a slow continuous drift.
 
 Movement
-- Small moves: slide 20 to 60 sequence pixels, scale from 0.9 or 1.1 to 1.0, opacity 0 to 1. Big moves only for a
+- Move little: 20 to 60 sequence pixels of slide, scale from 0.9 or 1.1 to 1.0, opacity 0 → 1. Big moves only for a
   single hero title.
-- Nothing starts and stops at the same instant: `SetTextAnimators` by word or letter with a stagger of 0.03 to
-  0.08 s, total stagger under 0.5 s (cap long lines).
-- Follow-through: a subtitle or underline settles 2 to 6 frames after the main title.
-- One direction per video: if titles enter from below, they all do. Exits go the same way or fade.
+- One direction per piece: if titles enter from the bottom, they all do. Exits go the same way or fade.
 
 Hierarchy and layout
-- One main title, at most one subtitle at 60 % of its size, lighter. Inside 5 % margins (title safe = 90 % of the
-  frame). In 9:16, keep out of the bottom quarter and the right edge (app buttons).
-- Same font, size, color and animation for the same role across the whole video.
+- One main title, at most one subtitle, smaller (60 % of the size) and lighter. Keep 5 % margins from the frame edges.
+- Same font, size and color for the same role across the whole video. Reuse the first title's style for the next ones.
 
-Check (once)
-- `look_sequence` at 2 frames, `size` 512: mid-entrance and fully on screen. Check readability and margins.
-
-Never
-- Three moves on one title (slide + rotate + blur). A different animation for each title. Text on screen shorter
-  than its reading time. 3D: a "flip" is `scale_xy` x 1 to 0.05 to 1; say so in one sentence.
+Presets
+- Start from a Bobine animated title preset when one fits, then adjust timing; say which one you used.
+- No 3D: a "flip" is faked with `scale_xy` x 1 → 0.05 → 1; say so in one sentence.

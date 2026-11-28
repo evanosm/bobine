@@ -24,7 +24,7 @@
 //!
 //! Une image entièrement noire (ou nulle, piège de `render.md`) échoue toujours.
 //! Régénérer les références après un changement VOULU du rendu :
-//! `BOBINE_UPDATE_REFERENCES=1 cargo test -p bobine reference_render`, puis regarder les PNG.
+//! `BOBINE_UPDATE_REFERENCES=1 cargo test -p editor-app reference_render`, puis regarder les PNG.
 //! Sans GPU, les tests le disent et s'arrêtent sans échouer.
 #![allow(clippy::unwrap_used)] // code de test
 
@@ -1228,7 +1228,7 @@ fn proxy_frame(case: &Case, codec: editor_media::ProxyCodec) -> Vec<u8> {
     let media = MediaId::new("m");
     let original = &case.timeline.source(&media).unwrap().path;
     let path = std::env::temp_dir().join(format!(
-        "bobine-reference-{}.{}",
+        "editor-app-reference-{}.{}",
         case.name,
         codec.file_suffix()
     ));
@@ -1354,7 +1354,7 @@ fn check_reference(case: &str, exported: &[u8]) -> String {
     if !path.exists() {
         return format!(
             "{case} : référence absente ({}). La créer avec \
-             `BOBINE_UPDATE_REFERENCES=1 cargo test -p bobine reference_render`, \
+             `BOBINE_UPDATE_REFERENCES=1 cargo test -p editor-app reference_render`, \
              puis vérifier l'image à l'œil avant de la commiter.\n",
             path.display()
         );

@@ -132,10 +132,8 @@ export function usedShare(counter: { used: number; limit: number }): number {
   return Math.min(1, counter.used / counter.limit);
 }
 
-/** Ouvre une page du site : compte (carte bancaire, abonnement), parrainage, CGV ou confidentialité. */
-export async function openSitePage(
-  target: "account" | "referral" | "terms" | "privacy",
-): Promise<void> {
+/** Ouvre la page du compte (carte bancaire, abonnement) ou le parrainage sur le site. */
+export async function openSitePage(target: "account" | "referral"): Promise<void> {
   try {
     await commands.openPricing(target);
   } catch (error) {
