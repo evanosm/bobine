@@ -70,22 +70,21 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(value, max));
 }
 
-/** Partie visible de l'image dans le viewer (l'image zoomée peut déborder du panneau). */
-export function visibleImage(image: Rect, viewer: { width: number; height: number }): Rect {
-  const x = Math.max(0, image.x);
-  const y = Math.max(0, image.y);
-  return {
-    x,
-    y,
-    width: Math.max(0, Math.min(viewer.width, image.x + image.width) - x),
-    height: Math.max(0, Math.min(viewer.height, image.y + image.height) - y),
-  };
+/** Hauteur gardée en bas de la toile pour la barre de lecture (px CSS). */
+const TRANSPORT_BAR = 56;
+
+/**
+ * Zone où la mini-barre peut se poser (plan de travail, 0.6.2) : toute la toile, hors barre de
+ * lecture. Pas le cadre de l'image : un calque qui dépasse du cadre garde sa mini-barre.
+ */
+export function workSurface(viewer: { width: number; height: number }): Rect {
+  return { x: 0, y: 0, width: viewer.width, height: Math.max(0, viewer.height - TRANSPORT_BAR) };
 }
 
 /**
  * Place de la barre (coin haut-gauche, relatif au viewer) : centrée au-dessus du calque à
- * `MINI_BAR_GAP` ; sous lui s'il n'y a pas la place en haut ; sinon en haut de l'image. Elle
- * reste toujours dans l'image visible.
+ * `MINI_BAR_GAP` ; sous lui s'il n'y a pas la place en haut ; sinon en haut de la toile. Elle
+ * reste toujours dans `workSurface`.
  */
 export function miniBarPlace(
   layer: Rect,

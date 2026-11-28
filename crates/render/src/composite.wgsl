@@ -271,9 +271,25 @@ fn vs_fullscreen(@builtin(vertex_index) index: u32) -> VsOut {
     return out;
 }
 
+// Cadre de la séquence dans la texture (u0, v0, u1, v1) et plan de travail du viewer : couleur
+// du fond (lumière linéaire) et part de l'image gardée hors cadre (w < 0 : coupé au cadre).
+struct Present {
+    frame: vec4<f32>,
+    veil: vec4<f32>,
+}
+@group(0) @binding(2) var<uniform> present: Present;
+
 @fragment
 fn fs_present(in: VsOut) -> @location(0) vec4<f32> {
     let c = textureSample(composed, composed_sampler, in.uv);
-    // Le fond du cadre est noir et opaque : la couleur prémultipliée est la couleur finale.
-    return vec4<f32>(linear_to_srgb(c.rgb), 1.0);
+    let keep = present.veil.w;
+    let inside = in.uv.x >= present.frame.x && in.uv.y >= present.frame.y
+        && in.uv.x < present.frame.z && in.uv.y < present.frame.w;
+    if keep < 0.0 || inside {
+        // Le fond du cadre est noir et opaque : la couleur prémultipliée est la couleur finale.
+        return vec4<f32>(linear_to_srgb(c.rgb), 1.0);
+    }
+    // Hors cadre : l'image, atténuée, sur le fond du plan de travail (le fond est transparent).
+    let rgb = c.rgb * keep + present.veil.rgb * (1.0 - c.a * keep);
+    return vec4<f32>(linear_to_srgb(rgb), 1.0);
 }

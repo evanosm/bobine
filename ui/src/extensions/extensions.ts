@@ -13,7 +13,7 @@ import { activeChrome, showLibraryTab } from "../layout/store";
 import { reportIpcError } from "../lib/ipc";
 import { notify } from "../lib/notifications";
 import { createStore } from "../lib/store";
-import { resolvedThemeStore } from "../styles/theme";
+import { notifyThemeChanged, resolvedThemeStore } from "../styles/theme";
 import { contrastRatio } from "./contrast";
 
 /**
@@ -196,7 +196,10 @@ function applyTheme(next: ExtensionTheme | null): void {
   const root = document.documentElement;
   for (const token of applied) root.style.removeProperty(token);
   applied = [];
-  if (!next) return;
+  if (!next) {
+    notifyThemeChanged();
+    return;
+  }
   const tokens = resolvedThemeStore.get() === "light" ? next.light : next.dark;
   for (const [token, value] of Object.entries(tokens ?? {})) {
     if (value === undefined) continue;
@@ -209,6 +212,7 @@ function applyTheme(next: ExtensionTheme | null): void {
     applied = [];
     notify("error", i18n.t("extensions.themeUnreadable"));
   }
+  notifyThemeChanged();
 }
 
 /** « Installer depuis un fichier… » ou « Charger un dossier (développeur)… » : examine d'abord. */

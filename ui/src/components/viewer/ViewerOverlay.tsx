@@ -50,13 +50,7 @@ import {
 } from "../ai/pick/viewerPick";
 import { addPathShape } from "../text/textActions";
 import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
-import {
-  isStill,
-  miniBarClip,
-  miniBarPlace,
-  rotateHandleBelow,
-  visibleImage,
-} from "./barPlacement";
+import { isStill, miniBarClip, miniBarPlace, rotateHandleBelow, workSurface } from "./barPlacement";
 import { CameraFrame } from "./CameraFrame";
 import { GroupZones } from "./GroupZones";
 import { insertionIndex, insertionLine } from "./layoutZones";
@@ -745,7 +739,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       : null;
   const barPlace =
     barClip && selected && !editing && !cropMode && !pen && !maskEdit
-      ? miniBarPlace(selected.rect, visibleImage(cadre, area), barSize)
+      ? miniBarPlace(selected.rect, workSurface(area), barSize)
       : null;
   const gesturing =
     live !== null || anchorLive !== null || cropLive !== null || insertLine !== null;

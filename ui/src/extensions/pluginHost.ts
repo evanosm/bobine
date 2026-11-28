@@ -9,7 +9,7 @@ import { createNullCommands } from "../project/parenting";
 import { playheadStore } from "../project/playhead";
 import { projectStore } from "../project/useProject";
 import { selectionStore } from "../state/selection";
-import { resolvedThemeStore } from "../styles/theme";
+import { resolvedThemeStore, themeVersionStore } from "../styles/theme";
 import { FLICKS_PER_SECOND } from "../time";
 import { extensionsStore, localizedName } from "./extensions";
 import { beginPluginTask, setPluginTaskProgress } from "./pluginTasks";
@@ -74,7 +74,7 @@ export function startPluginHost(): void {
   selectionStore.subscribe(onSelectionChanged);
   playheadStore.subscribe(onSelectionChanged);
   settingsVersion.subscribe(onSettingsChanged);
-  resolvedThemeStore.subscribe(() => broadcast(() => event("theme", themeTokens())));
+  themeVersionStore.subscribe(() => broadcast(() => event("theme", themeTokens())));
   // Progression du programme natif : la barre des tâches de fond ET le plugin (son panneau la montre).
   void events.extensionNativeProgress.listen((e) => {
     setPluginTaskProgress(e.payload.extension, e.payload.value);

@@ -48,6 +48,7 @@ import {
 } from "./geometry";
 import { BLOCK_EDGE_GAP } from "./keyScale";
 import type { ProposalPreview } from "./proposalPreview";
+import { roundRectPath } from "./roundRectPath";
 import { glidedStart, type Settle } from "./settle";
 
 /**
@@ -879,7 +880,7 @@ function roundRect(
   r: number,
 ) {
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
+  roundRectPath(ctx, x, y, w, h, r);
 }
 
 /** Hachures obliques limitées à un rectangle (trait et opacité posés par l'appelant). */

@@ -226,7 +226,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             height: height as f32,
         },
         frame_scale: [1.0, 1.0],
-        clip: None,
+        frame_offset: [0.0, 0.0],
+        outside: None,
         background: [0.0; 3],
     };
 

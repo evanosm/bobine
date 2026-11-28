@@ -29,10 +29,35 @@ const KEEP_VISIBLE = 48;
 
 export const viewerViewStore = createStore<ViewerView>(FIT_VIEW);
 
+/**
+ * Plan de travail (0.6.2) : la toile couvre tout le panneau, barre de lecture comprise. « Ajuster »
+ * laisse une marge autour du cadre (haut et côtés ; en bas, la barre posée sur la toile), pour
+ * qu'on voie ce qui dépasse du cadre sans avoir à dézoomer. Pixels CSS.
+ */
+export const FIT_INSET = { side: 24, top: 24, bottom: 72 };
+
+/** Marges de « Ajuster », réduites dans un panneau trop petit pour les porter. */
+function fitInset(area: Size) {
+  const k = Math.min(1, area.width / 400, area.height / 400);
+  return { side: FIT_INSET.side * k, top: FIT_INSET.top * k, bottom: FIT_INSET.bottom * k };
+}
+
+/** Centre du cadre en mode « Ajuster » : celui de la zone laissée libre par les marges. */
+function fitCenter(area: Rect): { x: number; y: number } {
+  const inset = fitInset(area);
+  return {
+    x: area.x + area.width / 2,
+    y: area.y + inset.top + (area.height - inset.top - inset.bottom) / 2,
+  };
+}
+
 /** Zoom qui ajuste la séquence au panneau, en pixels physiques par pixel de séquence. */
 export function fitZoom(area: Size, canvas: Size, dpr: number): number {
   if (canvas.width <= 0 || canvas.height <= 0) return 1;
-  return Math.min(area.width / canvas.width, area.height / canvas.height) * dpr;
+  const inset = fitInset(area);
+  const width = Math.max(1, area.width - 2 * inset.side);
+  const height = Math.max(1, area.height - inset.top - inset.bottom);
+  return Math.min(width / canvas.width, height / canvas.height) * dpr;
 }
 
 /** Zoom effectif (le mode « Ajuster » donne son pourcentage du moment). */
@@ -50,9 +75,10 @@ export function frameRect(area: Rect, canvas: Size, view: ViewerView, dpr: numbe
   const zoom = zoomOf(view, area, canvas, dpr);
   const width = (canvas.width * zoom) / dpr;
   const height = (canvas.height * zoom) / dpr;
+  const center = fitCenter(area);
   return {
-    x: area.x + (area.width - width) / 2 + view.pan.x,
-    y: area.y + (area.height - height) / 2 + view.pan.y,
+    x: center.x - width / 2 + view.pan.x,
+    y: center.y - height / 2 + view.pan.y,
     width,
     height,
   };
@@ -84,8 +110,9 @@ export function zoomTo(
   const to = clampZoom(zoom, canvas);
   const ratio = to / from;
   // Position du point par rapport au centre du panneau, puis par rapport au centre de l'image.
-  const px = (at?.x ?? area.x + area.width / 2) - (area.x + area.width / 2);
-  const py = (at?.y ?? area.y + area.height / 2) - (area.y + area.height / 2);
+  const center = fitCenter(area);
+  const px = (at?.x ?? center.x) - center.x;
+  const py = (at?.y ?? center.y) - center.y;
   const pan = {
     x: px - (px - view.pan.x) * ratio,
     y: py - (py - view.pan.y) * ratio,

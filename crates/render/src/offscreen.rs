@@ -118,7 +118,8 @@ impl OffscreenRenderer {
                 height: self.height as f32,
             },
             frame_scale,
-            clip: None,
+            frame_offset: [0.0, 0.0],
+            outside: None,
             background: [0.0; 3],
         };
         let view = self

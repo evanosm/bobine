@@ -173,6 +173,11 @@ export async function captureOpen(open: string): Promise<void> {
   if (open === "scene:text" || open === "scene:frame")
     await captureSceneText(open === "scene:frame");
   if (open === "scene:video") await captureSceneVideo();
+  // Plan de travail (0.6.2) : `canvas:title` pose un titre qui entre par le côté droit (à moitié hors
+  // cadre, sélectionné : mini-barre sur la toile), `canvas:image` agrandit la vidéo à 160 %,
+  // `canvas:zoom` fait les deux puis zoome le viewer à 100 %.
+  if (open === "canvas:title" || open === "canvas:image" || open === "canvas:zoom")
+    await captureCanvas(open.slice(7));
   // Inspector par nature (Scène, 0.6.1) : `scene:audio` choisit le premier son, `scene:multi` une vidéo
   // et un texte posé pour l'occasion (valeurs mêlées), `scene:fx` pose un effet sur la vidéo choisie et
   // le déplie (préréglages rendus) ; `inspector:<onglet>` ouvre ensuite cet onglet (`effects`, `animation`…).
@@ -800,6 +805,60 @@ async function captureSceneText(frameTab: boolean): Promise<void> {
   [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
     .find((b) => b.textContent === label)
     ?.click();
+}
+
+/** `canvas:*` : titre à moitié hors du cadre, image agrandie, viewer zoomé (plan de travail, 0.6.2). */
+async function captureCanvas(kind: string): Promise<void> {
+  const { addText } = await import("../components/text/textActions");
+  const { run } = await import("../project/dispatch");
+  const { seekTo } = await import("../project/playhead");
+  const { lookStyle } = await import("../project/textPresets");
+  const { graphicSizesStore } = await import("../project/graphicSizes");
+  await nextFrames(30);
+  selectClips([]);
+  seekTo(0.5);
+  const sequence = activeSequence(projectStore.get().project);
+  const video = sequence?.tracks
+    .find((t) => t.kind === "video")
+    ?.clips.find((c) => c.source.type === "media");
+  if (!sequence || !video) return;
+  if (kind !== "title") {
+    await run("history.setProp", [
+      { type: "SetClipProp", clip: video.id, prop: "scale", value: 1.6 },
+    ]);
+  }
+  if (kind === "image") {
+    selectClips([video.id]);
+    return;
+  }
+  addText();
+  await nextFrames(30);
+  const text = activeSequence(projectStore.get().project)
+    ?.tracks.flatMap((t) => t.clips)
+    .find((c) => c.source.type === "text");
+  if (!text) return;
+  await run("history.applyLook", [
+    { type: "SetTextStyle", clips: [text.id], style: lookStyle("blackBand", 96) },
+  ]);
+  await nextFrames(30);
+  for (let i = 0; i < 60 && !(graphicSizesStore.get().get(text.id)?.width ?? 0); i++)
+    await nextFrames(5);
+  const size = graphicSizesStore.get().get(text.id) ?? { width: 0, height: 0 };
+  // Centre sur le bord droit du cadre : la moitié du titre dépasse.
+  await run("history.setProp", [
+    {
+      type: "SetClipProp",
+      clip: text.id,
+      prop: "position",
+      value: { x: Math.round(sequence.width / 2 - size.width * 0.15), y: 120 },
+    },
+  ]);
+  selectClips([text.id]);
+  if (kind === "zoom") {
+    const { setViewerZoom } = await import("../components/viewer/viewerView");
+    await nextFrames(20);
+    setViewerZoom(1);
+  }
 }
 
 /** `scene:video` : le premier clip vidéo sélectionné, tête de lecture à 1 s (Scène, 0.6.1). */

@@ -9,7 +9,7 @@
 
 use editor_render::{
     Compositor, Frame, LayerDraw, LayerLook, Matrix, Placement, TransferFn, ViewportRect, YuvColor,
-    YuvFrame, compose_size,
+    YuvFrame, compose_size_in,
 };
 use std::time::{Duration, Instant};
 
@@ -175,8 +175,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     println!("cadre affiché {width}×{height}, {layers} calque(s) 4K, {FRAMES} images par mesure");
-    for scale in [1.0f32, 0.5, 0.25] {
-        let compose = compose_size(viewport, (w, h), scale);
+    // Cadre seul (avant), puis plan de travail (0.6.2) : le même cadre dans une zone visible plus
+    // grande de 48 px de chaque côté, 96 px en haut et en bas (marge de « Ajuster »).
+    let area = ViewportRect {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32 + 96.0,
+        height: height as f32 + 144.0,
+    };
+    for (work, scale) in [(false, 1.0f32), (true, 1.0), (false, 0.5), (true, 0.5)] {
+        let (region, outside, frame_scale) = if work {
+            (
+                area,
+                Some(0.5),
+                [viewport.width / area.width, viewport.height / area.height],
+            )
+        } else {
+            (viewport, None, [1.0, 1.0])
+        };
+        let compose = compose_size_in(region, viewport, (w, h), scale);
         let mut total = Duration::ZERO;
         let mut upload = Duration::ZERO;
         let mut gpu_ms: Vec<f64> = Vec::new();
@@ -190,10 +207,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let frame_info = Frame {
                 canvas: (w, h),
                 compose,
-                viewport,
-                frame_scale: [1.0, 1.0],
-                clip: None,
-                background: [0.0; 3],
+                viewport: region,
+                frame_scale,
+                frame_offset: [0.0, 0.0],
+                outside,
+                background: [0.1; 3],
             };
             if let Some(t) = &timer {
                 t.mark(&mut encoder, &view, 0);
@@ -220,8 +238,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .get(gpu_ms.len() / 2)
             .map_or(String::new(), |m| format!(", GPU médian {m:.2} ms"));
         println!(
-            "  {:>4} : composition {}×{} → {:.2} ms/image (dont envoi des frames {:.2} ms){gpu}",
+            "  {:>4} {} : composition {}×{} → {:.2} ms/image (dont envoi des frames {:.2} ms){gpu}",
             format!("{scale}"),
+            if work {
+                "plan de travail"
+            } else {
+                "cadre seul    "
+            },
             compose.0,
             compose.1,
             ms(total),

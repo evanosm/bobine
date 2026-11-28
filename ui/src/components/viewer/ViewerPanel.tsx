@@ -188,19 +188,20 @@ export function ViewerPanel() {
           </span>
         </div>
       )}
-      <div className="group/viewer relative flex min-h-0 flex-1 flex-col">
-        {/* Scène (ambiance aérée) : une marge autour de l'image, peinte par wgpu dans la couleur
-          `viewer-surround` (aucun fond CSS ici). Le liseré du cadre est posé par-dessus, dans
-          cette marge. `overflow-hidden` : rien ne déborde sur les panneaux voisins. Image dessinée
-          par la webview (0.5-G, Linux) : pas de surface dessous, la scène a son propre fond. */}
-        <div
-          className={`relative min-h-0 flex-1 overflow-hidden p-(--spacing-viewer-inset) ${onWebview ? "bg-viewer-surround" : ""}`}
-        >
-          {hasContent && canvas && !detached && <FrameDecor hole={holeRef} canvas={canvas} />}
-          {/* `overflow-hidden` : image zoomée, poignées et repères sont découpés au bord du trou,
-            comme l'image wgpu. */}
+      <div className="group/viewer relative min-h-0 flex-1">
+        {/* Plan de travail (0.6.2, comme Figma) : le viewer est une toile qui couvre tout le
+          panneau, barre de lecture comprise. Le moteur la peint (fond `viewer-surround`, ce qui
+          dépasse du cadre atténué) ; aucune bande, aucun masque. Le cadre de la composition
+          n'est qu'un liseré. Chaque élément posé dessus (barre, pilule de Bob, chips, mini-barre)
+          a son propre fond. `overflow-hidden` : rien ne déborde sur les panneaux voisins. Image
+          dessinée par la webview (0.5-G, Linux) : pas de surface dessous, la toile a son fond. */}
+        <div className={`absolute inset-0 ${onWebview ? "bg-viewer-surround" : ""}`}>
+          {/* `overflow-hidden` : image zoomée, poignées et repères sont découpés au bord de la
+            toile, comme l'image wgpu. Les poignées vivent sur toute la toile : on attrape un
+            calque qui dépasse du cadre. */}
           <div ref={holeRef} data-viewer-drop className="relative h-full overflow-hidden">
             {onWebview && !detached && <WebviewCanvas container={holeRef} />}
+            {hasContent && canvas && !detached && <FrameDecor hole={holeRef} canvas={canvas} />}
             {hasContent && !detached && <ReducedQualityBadge />}
             {/* Poignées, édition directe et zones sûres (V3) : jamais sur un rush. */}
             {hasContent && !sourceAsset && !detached && !exporting && (
@@ -250,13 +251,13 @@ export function ViewerPanel() {
             </div>
           )}
         </div>
-        {/* Transport SOUS l'image (ambiance aérée) : il ne couvre plus rien, il reste donc visible
-          pendant la lecture. Fond `viewer-surround` (le même que la scène) : ce bandeau est sous
-          la scène, jamais sous l'image. Le reste (zoom, magnétisme, zones sûres, qualité) est
-          dans « … ». `@container` : un viewer étroit garde lecture, timecode et menu. Scène
-          (2026-11-27) : la pilule de Bob à droite, sur la même ligne que la lecture. */}
-        <div className="@container flex shrink-0 items-center gap-4 bg-viewer-surround px-(--spacing-viewer-inset) pb-4">
-          <div className="flex min-w-0 items-center gap-1 text-sm">
+        {/* Transport sous l'image, posé sur la toile (« Ajuster » lui laisse sa place, voir
+          `FIT_INSET`). Le bandeau ne capte rien ; la barre de lecture et la pilule de Bob ont
+          chacune leur fond (`overlay`, ombre flottante). Le reste (zoom, magnétisme, zones
+          sûres, qualité) est dans « … ». `@container` : un viewer étroit garde lecture,
+          timecode et menu. */}
+        <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-4 px-(--spacing-viewer-inset) pb-4">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl bg-overlay p-1 text-sm shadow-[var(--shadow-float)]">
             {sourceAsset && (
               <span className="flex @max-[24rem]:hidden">
                 <IconButton
@@ -327,7 +328,7 @@ export function ViewerPanel() {
               source={sourceAsset != null}
             />
           </div>
-          <div className="flex min-w-0 flex-1 justify-end @max-[30rem]:hidden">
+          <div className="pointer-events-none flex min-w-0 flex-1 justify-end @max-[30rem]:hidden">
             <BobPill />
           </div>
         </div>
@@ -546,28 +547,20 @@ function useAreaSize(hole: RefObject<HTMLDivElement | null>) {
 }
 
 /**
- * Cadre de l'image (`.viewer-frame`) : liseré et ombre chaude, angles droits, dessinés HORS de
- * l'image au rectangle de `frameRect` (même source que wgpu). Posé dans la marge de la scène,
- * au repère du trou. Image plus grande que le trou (zoom) : un simple liseré au bord découpé
- * n'aurait pas de sens, on ne dessine rien. Ne capte aucun clic.
+ * Cadre de la composition (`.viewer-frame`) : un liseré fin au rectangle de `frameRect` (même
+ * source que wgpu), au repère de la toile. Le dedans est net, le dehors est atténué par le
+ * moteur. Posé dessous les poignées, ne capte aucun clic.
  */
 function FrameDecor({ hole, canvas }: { hole: RefObject<HTMLDivElement | null>; canvas: Canvas }) {
   const size = useAreaSize(hole);
   const view = useStore(viewerViewStore);
   if (size.width === 0) return null;
   const rect = frameRect({ x: 0, y: 0, ...size }, canvas, view, window.devicePixelRatio);
-  const inside =
-    rect.x >= -1 &&
-    rect.y >= -1 &&
-    rect.x + rect.width <= size.width + 1 &&
-    rect.y + rect.height <= size.height + 1;
-  if (!inside) return null;
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-(--spacing-viewer-inset)">
-      <div
-        className="viewer-frame absolute"
-        style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
-      />
-    </div>
+    <div
+      aria-hidden
+      className="viewer-frame pointer-events-none absolute"
+      style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
+    />
   );
 }

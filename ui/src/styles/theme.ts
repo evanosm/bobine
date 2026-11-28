@@ -39,12 +39,24 @@ export const resolvedThemeStore = createStore<ResolvedTheme>(
   resolveTheme(themeStore.get(), systemPrefersLight()),
 );
 
+/**
+ * Compteur des changements de couleurs : +1 quand le thème résolu change ET quand un thème de
+ * plugin pose ou retire ses tokens sur `<html>` (le thème résolu, lui, ne bouge pas alors). Tout
+ * dessin qui lit les variables CSS (canvas, fond wgpu) les relit à ce compteur, jamais à chaque image.
+ */
+export const themeVersionStore = createStore(0);
+
+export function notifyThemeChanged(): void {
+  themeVersionStore.set((n) => n + 1);
+}
+
 function apply(): void {
   const resolved = resolveTheme(themeStore.get(), systemPrefersLight());
   document.documentElement.dataset.theme = resolved;
   // Contrôles natifs (barres de défilement, champs) dans le bon ton.
   document.documentElement.style.colorScheme = resolved;
   if (resolvedThemeStore.get() !== resolved) resolvedThemeStore.set(resolved);
+  notifyThemeChanged();
 }
 
 export function setTheme(theme: Theme): void {

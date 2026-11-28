@@ -19,7 +19,7 @@ import { closeSource, sourceStore } from "../../project/source";
 import { activeSequence, projectStore, useProject } from "../../project/useProject";
 import { mediaDragStore } from "../../state/mediaDrag";
 import { selectClips, useSelection } from "../../state/selection";
-import { resolvedThemeStore } from "../../styles/theme";
+import { themeVersionStore } from "../../styles/theme";
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../../time";
 import { SequenceTabs } from "../composition/SequenceTabs";
 import { RenderProgress } from "../export/RenderProgress";
@@ -58,7 +58,7 @@ export function BandView() {
   const sequence = activeSequence(project);
   const selection = useSelection();
   const assets = useStore(assetsVersion);
-  const theme = useStore(resolvedThemeStore);
+  const theme = useStore(themeVersionStore);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `theme` change les variables lues
   const palette = useMemo(() => readPalette(), [theme]);
   const fps = sequence?.fps ?? { num: 30, den: 1 };

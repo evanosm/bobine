@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { FIT_VIEW, frameRect, panBy, steppedZoom, zoomTo } from "./viewerView";
+import { FIT_INSET, FIT_VIEW, frameRect, panBy, steppedZoom, zoomTo } from "./viewerView";
 
 const area = { x: 100, y: 50, width: 800, height: 600 };
 const hd = { width: 1920, height: 1080 };
 
 describe("viewer zoom and pan", () => {
-  it("fits a wide sequence in the panel with bars above and below", () => {
+  it("fits a wide sequence in the panel and keeps a margin on every side of the frame", () => {
     const r = frameRect(area, hd, FIT_VIEW, 1);
-    expect(r.width).toBeCloseTo(800);
-    expect(r.height).toBeCloseTo(450);
-    expect(r.y).toBeCloseTo(50 + 75);
+    expect(r.width).toBeCloseTo(800 - 2 * FIT_INSET.side);
+    expect(r.height).toBeCloseTo((800 - 2 * FIT_INSET.side) * (1080 / 1920));
+    expect(r.x).toBeCloseTo(area.x + FIT_INSET.side);
+    expect(r.y).toBeGreaterThanOrEqual(area.y + FIT_INSET.top);
+    expect(r.y + r.height).toBeLessThanOrEqual(area.y + area.height - FIT_INSET.bottom + 1);
+  });
+
+  it("keeps the frame off the transport bar laid over the canvas in a tall panel", () => {
+    const tall = { x: 0, y: 0, width: 800, height: 900 };
+    const r = frameRect(tall, hd, FIT_VIEW, 1);
+    expect(r.y + r.height).toBeLessThanOrEqual(tall.height - FIT_INSET.bottom + 1);
   });
 
   it("shows one sequence pixel per physical pixel at 100 %", () => {

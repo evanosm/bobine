@@ -54,14 +54,27 @@ pub fn fit_inside(area: ViewportRect, content_width: u32, content_height: u32) -
 /// (on ne compose jamais plus de pixels que l'écran n'en montre, ni plus que la séquence n'en
 /// a), puis multiplié par `scale` (qualité de lecture 1/2 ou 1/4, 0.3). Jamais moins d'un pixel.
 pub fn compose_size(frame: ViewportRect, canvas: (u32, u32), scale: f32) -> (u32, u32) {
+    compose_size_in(frame, frame, canvas, scale)
+}
+
+/// Comme `compose_size` pour le plan de travail du viewer (0.6.2) : la texture couvre `area`
+/// (la zone visible, cadre et marge) à la même densité que le cadre `frame` aurait seul. La
+/// marge ne coûte donc que ses pixels en plus ; un cadre zoomé qui déborde ne compose que la
+/// partie visible.
+pub fn compose_size_in(
+    area: ViewportRect,
+    frame: ViewportRect,
+    canvas: (u32, u32),
+    scale: f32,
+) -> (u32, u32) {
     // Même facteur sur les deux axes pour garder le ratio du cadre.
     let fit = (canvas.0 as f32 / frame.width)
         .min(canvas.1 as f32 / frame.height)
         .min(1.0);
     let shrink = fit * scale.clamp(0.05, 1.0);
     (
-        (frame.width * shrink).round().max(1.0) as u32,
-        (frame.height * shrink).round().max(1.0) as u32,
+        (area.width * shrink).round().max(1.0) as u32,
+        (area.height * shrink).round().max(1.0) as u32,
     )
 }
 

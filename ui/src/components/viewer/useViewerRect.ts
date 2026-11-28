@@ -2,7 +2,7 @@ import { type RefObject, useEffect } from "react";
 import { commands } from "../../bindings";
 import { layoutStore } from "../../layout/store";
 import { reportIpcError } from "../../lib/ipc";
-import { resolvedThemeStore } from "../../styles/theme";
+import { themeVersionStore } from "../../styles/theme";
 import { cancelViewAnimation, FIT_VIEW, frameRect, viewerViewStore } from "./viewerView";
 
 /**
@@ -79,7 +79,7 @@ function cssColorToRgb(color: string): [number, number, number] {
 /**
  * Envoie au moteur le cadre de l'image (zoom et déplacement, `viewerView.ts`) en pixels
  * physiques, et la couleur du fond autour (`--color-viewer-surround`), pour que l'image se
- * distingue du panneau. En mode « Ajuster », le moteur centre lui-même l'image.
+ * distingue du panneau. Le moteur dessine la toile sur tout le rectangle du viewer et le cadre au rectangle donné.
  */
 export function useViewerView(
   ref: RefObject<HTMLElement | null>,
@@ -110,8 +110,10 @@ export function useViewerView(
         const dpr = window.devicePixelRatio;
         const box = element.getBoundingClientRect();
         const area = { x: box.left, y: box.top, width: box.width, height: box.height };
-        const rect = view.zoom === null ? null : frameRect(area, { width, height }, view, dpr);
-        const physical = rect && {
+        // Toujours le cadre de l'UI, « Ajuster » compris : ses marges (plan de travail, 0.6.2)
+        // ne sont connues que d'ici.
+        const rect = frameRect(area, { width, height }, view, dpr);
+        const physical = {
           x: rect.x * dpr,
           y: rect.y * dpr,
           width: rect.width * dpr,
@@ -130,7 +132,7 @@ export function useViewerView(
     const stopLayout = layoutStore.subscribe(send);
     const stopView = viewerViewStore.subscribe(send);
     // Le fond autour de l'image change avec le thème.
-    const stopTheme = resolvedThemeStore.subscribe(() => {
+    const stopTheme = themeVersionStore.subscribe(() => {
       background = readBackground();
       send();
     });

@@ -16,8 +16,8 @@ pub use compositor::{
 pub use effects::{ColorValues, EffectDraw};
 pub use gpu::RenderError;
 pub use layout::{
-    ParentPlacement, Placement, ScaleMode, ViewportRect, compose_size, fit_inside, layer_matrix,
-    layer_matrix_pixels, output_frame_scale, scale_frame,
+    ParentPlacement, Placement, ScaleMode, ViewportRect, compose_size, compose_size_in, fit_inside,
+    layer_matrix, layer_matrix_pixels, output_frame_scale, scale_frame,
 };
 pub use offscreen::OffscreenRenderer;
 pub use viewer::{

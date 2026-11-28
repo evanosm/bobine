@@ -3,6 +3,7 @@ import type { DirEntry, FileInfo } from "../../bindings";
 import { fileAssetsVersion, fileThumbnail, waveformOf } from "../../browser/fileAssets";
 import { isPreviewing, playPreview, previewStore, stopPreview } from "../../browser/preview";
 import { useStore } from "../../lib/store";
+import { themeVersionStore } from "../../styles/theme";
 import { DocumentIcon, FilmIcon, FolderIcon, ImageIcon, MusicIcon } from "../ui/icons";
 
 /** Icône d'un fichier ou d'un dossier, teintée par genre (couleurs des clips). */
@@ -44,6 +45,7 @@ export function Waveform({
   hoverToPlay?: boolean;
 }) {
   useStore(fileAssetsVersion);
+  const colors = useStore(themeVersionStore);
   const preview = useStore(previewStore);
   const levels = waveformOf(path);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -53,6 +55,7 @@ export function Waveform({
   const progress =
     playing && preview.durationMs > 0 ? Math.min(1, preview.positionMs / preview.durationMs) : -1;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `colors` change les variables lues
   useEffect(() => {
     const el = canvas.current;
     const ctx = el?.getContext("2d");
@@ -76,7 +79,7 @@ export function Waveform({
       ctx.fillStyle = progress >= 0 && i / bars <= progress ? played : base;
       ctx.fillRect(x, (height - h) / 2, barWidth, h);
     }
-  }, [levels, progress]);
+  }, [levels, progress, colors]);
 
   const at = (e: PointerEvent<HTMLElement>) => {
     const box = e.currentTarget.getBoundingClientRect();

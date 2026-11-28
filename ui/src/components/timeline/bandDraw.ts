@@ -11,6 +11,7 @@ import {
   type VoicePart,
 } from "./band";
 import type { Palette } from "./draw";
+import { roundRectPath } from "./roundRectPath";
 
 export type BandScene = {
   width: number;
@@ -77,7 +78,7 @@ function drawStrip(ctx: CanvasRenderingContext2D, scene: BandScene): void {
   const inner = width - 2 * BAND_PAD;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(left, y, inner, h, STRIP_RADIUS);
+  roundRectPath(ctx, left, y, inner, h, STRIP_RADIUS);
   ctx.clip();
   ctx.fillStyle = p.lane;
   ctx.fillRect(left, y, inner, h);
@@ -89,7 +90,7 @@ function drawStrip(ctx: CanvasRenderingContext2D, scene: BandScene): void {
     if (w < 1) continue;
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(x0, y, w, h, Math.min(PLAN_RADIUS, w / 2));
+    roundRectPath(ctx, x0, y, w, h, Math.min(PLAN_RADIUS, w / 2));
     ctx.clip();
     ctx.fillStyle = p.clipVideo;
     ctx.fillRect(x0, y, w, h);
@@ -99,7 +100,7 @@ function drawStrip(ctx: CanvasRenderingContext2D, scene: BandScene): void {
       ctx.strokeStyle = p.accent;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(x0 + 1, y + 1, w - 2, h - 2, Math.min(PLAN_RADIUS, w / 2));
+      roundRectPath(ctx, x0 + 1, y + 1, w - 2, h - 2, Math.min(PLAN_RADIUS, w / 2));
       ctx.stroke();
       ctx.lineWidth = 1;
     }
@@ -149,7 +150,7 @@ function drawVoice(ctx: CanvasRenderingContext2D, scene: BandScene): void {
   const inner = width - 2 * BAND_PAD;
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(left, y, inner, h, WAVE_RADIUS);
+  roundRectPath(ctx, left, y, inner, h, WAVE_RADIUS);
   ctx.clip();
   ctx.fillStyle = p.clipAudio;
   ctx.globalAlpha = 0.22;
@@ -193,7 +194,7 @@ function drawPills(ctx: CanvasRenderingContext2D, scene: BandScene): void {
   for (const pill of scene.pills) {
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(pill.x, y, pill.w, h, h / 2);
+    roundRectPath(ctx, pill.x, y, pill.w, h, h / 2);
     ctx.fillStyle = p.clipGraphic;
     ctx.fill();
     if (scene.selected.has(pill.clip)) {
@@ -233,7 +234,7 @@ export function proposalZone(
   const r = Math.min(radius, w / 2, h / 2);
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
+  roundRectPath(ctx, x, y, w, h, r);
   ctx.clip();
   // Voile léger : la zone se lit aussi sur une image claire.
   ctx.fillStyle = p.accent;
@@ -254,7 +255,7 @@ export function proposalZone(
   ctx.lineWidth = 1.5;
   ctx.setLineDash([4, 3]);
   ctx.beginPath();
-  ctx.roundRect(x + 0.75, y + 0.75, w - 1.5, h - 1.5, r);
+  roundRectPath(ctx, x + 0.75, y + 0.75, w - 1.5, h - 1.5, r);
   ctx.stroke();
   ctx.restore();
 }

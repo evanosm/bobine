@@ -178,16 +178,50 @@ pub struct Frame {
     pub canvas: (u32, u32),
     /// Taille de la texture intermédiaire.
     pub compose: (u32, u32),
-    /// Rectangle de la cible où le cadre est dessiné (letterbox du viewer, ou toute l'image).
+    /// Rectangle de la cible où la texture composée est dessinée : toute l'image à l'export, la
+    /// zone visible du plan de travail dans le viewer.
     pub viewport: ViewportRect,
     /// Échelle du cadre de la séquence dans ce rectangle : (1, 1) = il le remplit exactement.
-    /// Export « Ajuster » : < 1 sur un axe (bandes) ; « Remplir » : > 1 (recadrage).
+    /// Export « Ajuster » : < 1 sur un axe (bandes) ; « Remplir » : > 1 (recadrage) ; viewer :
+    /// taille du cadre / taille de la zone visible (le cadre peut la dépasser).
     pub frame_scale: [f32; 2],
-    /// Zone de la cible où dessiner (viewer zoomé : le cadre déborde du panneau). `None` =
-    /// toute la cible.
-    pub clip: Option<ViewportRect>,
-    /// Couleur de la cible autour du cadre (sRGB, 0 à 1). Le cadre lui-même reste noir.
+    /// Position du centre du cadre dans ce rectangle, en coordonnées GPU (x vers la droite,
+    /// y vers le haut, de -1 à 1). (0, 0) = centré, toujours le cas à l'export.
+    pub frame_offset: [f32; 2],
+    /// Plan de travail du viewer (0.6.2) : `Some(part)` laisse voir ce qui sort du cadre, à la
+    /// part `part` (0 à 1) sur la couleur `background`, au lieu de le couper. `None` : image
+    /// coupée au cadre sur fond noir (export, rendu de référence).
+    pub outside: Option<f32>,
+    /// Couleur de la cible autour du cadre (sRGB, 0 à 1) ; avec `outside`, celle du plan de
+    /// travail sous ce qui dépasse. Le cadre lui-même reste noir.
     pub background: [f64; 3],
+}
+
+/// Octets du bloc `Present` de la passe finale : deux vec4 (rectangle du cadre, voile).
+const PRESENT_UNIFORM_SIZE: u64 = 32;
+
+impl Frame {
+    /// Rectangle du cadre dans la texture composée (u0, v0, u1, v1, de 0 à 1, y vers le bas).
+    pub(crate) fn frame_uv(&self) -> [f32; 4] {
+        let [sx, sy] = self.frame_scale;
+        let [ox, oy] = self.frame_offset;
+        [
+            (1.0 + ox - sx) / 2.0,
+            (1.0 - oy - sy) / 2.0,
+            (1.0 + ox + sx) / 2.0,
+            (1.0 - oy + sy) / 2.0,
+        ]
+    }
+
+    /// Octets du bloc `Present` : le cadre, puis la couleur du plan de travail (lumière
+    /// linéaire) et la part gardée hors cadre (négative = coupé au cadre).
+    fn present_bytes(&self) -> Vec<u8> {
+        let [r, g, b] = self.background.map(|c| srgb_to_linear(c as f32));
+        let keep = self.outside.map_or(-1.0, |k| k.clamp(0.0, 1.0));
+        let mut floats = self.frame_uv().to_vec();
+        floats.extend([r, g, b, keep]);
+        floats.iter().flat_map(|f| f.to_ne_bytes()).collect()
+    }
 }
 
 /// Taille du bloc de paramètres du shader (`struct Layer` de composite.wgsl) :
@@ -239,6 +273,8 @@ struct Composed {
     view: wgpu::TextureView,
     /// Lecture de cette texture par la passe finale.
     bind_group: wgpu::BindGroup,
+    /// Bloc `Present` de la passe finale (cadre et voile), réécrit à chaque image.
+    present: wgpu::Buffer,
 }
 
 enum Planes {
@@ -422,6 +458,16 @@ impl Compositor {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
             ],
@@ -735,7 +781,10 @@ impl Compositor {
                 Some(size) => layer_matrix_pixels(frame.canvas, size, &draw.placement),
                 None => layer_matrix(frame.canvas, draw.source_size, &draw.placement),
             };
-            let m = scale_frame(placed, frame.frame_scale);
+            let mut m = scale_frame(placed, frame.frame_scale);
+            // Plan de travail : le cadre n'est pas centré dans la texture composée.
+            m[3][0] += frame.frame_offset[0];
+            m[3][1] += frame.frame_offset[1];
             let matrix = match layer.color.matrix {
                 Matrix::Bt709 => 0.0,
                 Matrix::Bt601 => 1.0,
@@ -1042,16 +1091,24 @@ impl Compositor {
         layers: &[LayerDraw],
         places: &[Option<wgpu::BindGroup>],
         adjustments: &[Option<AdjustPlan>],
+        clear: wgpu::Color,
     ) {
         let mut start = 0;
         for (i, adjustment) in adjustments.iter().enumerate() {
             if let Some(plan) = adjustment {
-                self.compose_pass(encoder, composed.1, layers, places, start..i);
+                self.compose_pass(encoder, composed.1, layers, places, start..i, clear);
                 self.apply_adjustment(encoder, composed, &layers[i], plan);
                 start = i + 1;
             }
         }
-        self.compose_pass(encoder, composed.1, layers, places, start..layers.len());
+        self.compose_pass(
+            encoder,
+            composed.1,
+            layers,
+            places,
+            start..layers.len(),
+            clear,
+        );
     }
 
     /// Dessine les calques `range` dans `view` : la première tranche (qui part de 0) efface en
@@ -1064,9 +1121,10 @@ impl Compositor {
         layers: &[LayerDraw],
         places: &[Option<wgpu::BindGroup>],
         range: std::ops::Range<usize>,
+        clear: wgpu::Color,
     ) {
         let load = if range.start == 0 {
-            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+            wgpu::LoadOp::Clear(clear)
         } else {
             wgpu::LoadOp::Load
         };
@@ -1159,7 +1217,20 @@ impl Compositor {
             .map(|c| (c.texture.clone(), c.view.clone()));
         if let Some((texture, view)) = target_textures {
             let _span = tracing::trace_span!("compositor.compose").entered();
-            self.compose_layers(encoder, (&texture, &view), layers, &places, &adjustments);
+            // Plan de travail : le fond est transparent, la passe finale noircit le cadre seul.
+            let clear = if frame.outside.is_some() {
+                wgpu::Color::TRANSPARENT
+            } else {
+                wgpu::Color::BLACK
+            };
+            self.compose_layers(
+                encoder,
+                (&texture, &view),
+                layers,
+                &places,
+                &adjustments,
+                clear,
+            );
         }
 
         // 2. Cible : fond partout, puis le cadre composé (encodé en sRGB) dans son rectangle.
@@ -1182,13 +1253,8 @@ impl Compositor {
         };
         let v = frame.viewport;
         pass.set_viewport(v.x, v.y, v.width, v.height, 0.0, 1.0);
-        // Viewer zoomé : seule la partie du cadre dans le panneau est dessinée.
-        if let Some(c) = frame.clip {
-            if c.is_empty() {
-                return;
-            }
-            pass.set_scissor_rect(c.x as u32, c.y as u32, c.width as u32, c.height as u32);
-        }
+        self.queue
+            .write_buffer(&composed.present, 0, &frame.present_bytes());
         pass.set_pipeline(&self.present_pipeline);
         pass.set_bind_group(0, &composed.bind_group, &[]);
         pass.draw(0..3, 0..1);
@@ -1235,6 +1301,12 @@ impl Compositor {
             view_formats: &[],
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let present = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("present"),
+            size: PRESENT_UNIFORM_SIZE,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("present"),
             layout: &self.present_layout,
@@ -1247,6 +1319,10 @@ impl Compositor {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: present.as_entire_binding(),
+                },
             ],
         });
         Composed {
@@ -1255,6 +1331,7 @@ impl Compositor {
             texture,
             view,
             bind_group,
+            present,
         }
     }
 

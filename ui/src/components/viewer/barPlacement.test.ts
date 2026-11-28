@@ -7,7 +7,7 @@ import {
   miniBarItems,
   miniBarPlace,
   rotateHandleBelow,
-  visibleImage,
+  workSurface,
 } from "./barPlacement";
 
 function sequenceWith(video: Clip[], audio: Clip[] = []): Sequence {
@@ -83,10 +83,21 @@ describe("place de la mini-barre", () => {
     expect(place.y).toBe(8);
   });
 
-  it("image zoomée : la partie visible borne la barre", () => {
-    expect(
-      visibleImage({ x: -100, y: -50, width: 2000, height: 1000 }, { width: 800, height: 450 }),
-    ).toEqual({ x: 0, y: 0, width: 800, height: 450 });
+  it("la toile entière borne la barre, hors barre de lecture", () => {
+    expect(workSurface({ width: 800, height: 450 })).toEqual({
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 394,
+    });
+  });
+
+  it("calque hors du cadre : la barre le suit sur la toile", () => {
+    const frame = { x: 100, y: 60, width: 600, height: 300 };
+    const outside = { x: 20, y: 120, width: 120, height: 40 };
+    const place = miniBarPlace(outside, workSurface({ width: 800, height: 450 }), bar);
+    expect(place.x).toBeLessThan(frame.x);
+    expect(place.y).toBeCloseTo(outside.y - 12 - bar.height);
   });
 });
 

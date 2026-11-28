@@ -15,7 +15,7 @@ import { sourceStore } from "../../project/source";
 import { activeSequence, useProject } from "../../project/useProject";
 import { prefsStore } from "../../settings/prefs";
 import { selectClips, useSelection } from "../../state/selection";
-import { resolvedThemeStore } from "../../styles/theme";
+import { themeVersionStore } from "../../styles/theme";
 import { flicksToSeconds } from "../../time";
 import { agentStore } from "../ai/agent";
 import { registerPickSurface } from "../ai/pick/picker";
@@ -163,7 +163,7 @@ function TracksView() {
   const overlay = useRef<Overlay>(EMPTY_OVERLAY);
   const drag = useRef<Drag | null>(null);
   // Relue au changement de thème : le canvas ne suit pas les variables CSS tout seul.
-  const theme = useStore(resolvedThemeStore);
+  const theme = useStore(themeVersionStore);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `theme` change les variables lues
   const palette = useMemo(() => readPalette(), [theme]);
   const [renaming, setRenaming] = useState<{ id: string; x: number; label: string } | null>(null);

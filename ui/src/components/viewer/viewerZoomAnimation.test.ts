@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cancelViewAnimation,
+  FIT_INSET,
   FIT_VIEW,
   registerViewerSurface,
   setViewerZoom,
@@ -88,7 +89,8 @@ describe("zoom lissé du viewer", () => {
     const point = (view: { zoom: number | null; pan: { x: number; y: number } }) => {
       const zoom = (view.zoom ?? 1) / window.devicePixelRatio;
       const cx = area.width / 2 + view.pan.x;
-      const cy = area.height / 2 + view.pan.y;
+      const centerY = FIT_INSET.top + (area.height - FIT_INSET.top - FIT_INSET.bottom) / 2;
+      const cy = centerY + view.pan.y;
       return { x: (at.x - cx) / zoom, y: (at.y - cy) / zoom };
     };
     const before = point(viewerViewStore.get());

@@ -51,6 +51,9 @@ function timeline() {
 
 const y = (rowTop: number) => RULER_HEIGHT + rowTop;
 
+// Le cadre remplit exactement la zone (zoom 50 %, décalé de la marge haute de « Ajuster »).
+const FILLS_AREA = { zoom: 0.5, pan: { x: 0, y: 24 } };
+
 describe("pointer sur la timeline", () => {
   it("un clip", () => {
     const hit = pickTimeline(timeline(), 120, y(20));
@@ -108,7 +111,15 @@ describe("pointer un calque dans le viewer", () => {
     ]);
     const sequence = p.sequences[0];
     if (!sequence) throw new Error("séquence");
-    const layers = viewerLayers(sequence, p.media, 1, area, FLICKS_PER_SECOND);
+    const layers = viewerLayers(
+      sequence,
+      p.media,
+      1,
+      area,
+      FLICKS_PER_SECOND,
+      new Map(),
+      FILLS_AREA,
+    );
     // V2 (première piste) est au-dessus ; le PiP fait 480×270 px de séquence, centré à
     // (960 + 480, 540 + 270) → à l'écran (720, 405), 240×135.
     expect(layers.map((l) => l.clip.id)).toEqual(["pip", "full"]);
@@ -177,7 +188,15 @@ describe("forme et comportements dans le viewer (0.6)", () => {
     const sequence = p.sequences[0];
     if (!sequence) throw new Error("séquence");
     // Rotation continue à 90 °/s par défaut : un quart de tour à 1 s.
-    const [layer] = viewerLayers(sequence, p.media, 1, area, FLICKS_PER_SECOND);
+    const [layer] = viewerLayers(
+      sequence,
+      p.media,
+      1,
+      area,
+      FLICKS_PER_SECOND,
+      new Map(),
+      FILLS_AREA,
+    );
     expect(layer?.box.rotation).toBeCloseTo(90);
     expect(layer?.base).toEqual({ width: 400, height: 200 });
     // Écran de 960 × 540 pour 1920 × 1080 : boîte 200 × 100 tournée, englobante 100 × 200.

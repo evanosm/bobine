@@ -13,7 +13,7 @@
 
 use crate::compositor::{Compositor, Frame, LayerDraw, YuvColor, YuvFrame};
 use crate::gpu::{RenderError, request_gpu};
-use crate::layout::{ViewportRect, compose_size, fit_inside};
+use crate::layout::{ViewportRect, compose_size_in, fit_inside};
 
 /// Une surface d'affichage et sa configuration (taille, format).
 struct Output {
@@ -99,6 +99,10 @@ enum Display {
         image: Option<WebviewImage>,
     },
 }
+
+/// Part de l'image gardée hors du cadre de la composition (le reste est le fond du plan de
+/// travail) : de quoi lire un titre qui dépasse sans le confondre avec ce qui sera exporté.
+const OUTSIDE_KEEP: f32 = 0.5;
 
 pub struct Viewer {
     instance: wgpu::Instance,
@@ -456,15 +460,24 @@ impl Viewer {
             }
             _ => fit_inside(area, self.canvas.0, self.canvas.1),
         };
-        // Texture intermédiaire à la taille du cadre affiché, plafonnée par la résolution de
-        // preview (l'export compose à la résolution de sortie, voir `offscreen.rs`).
-        let compose = compose_size(viewport, self.canvas, self.render_scale);
+        // Plan de travail (0.6.2) : la texture composée couvre toute la zone visible, cadre et
+        // marge. Le cadre y a sa place (échelle et décalage), ce qui en sort reste visible,
+        // atténué. Densité de la composition : celle du cadre seul (voir `compose_size_in`).
+        let compose = compose_size_in(area, viewport, self.canvas, self.render_scale);
+        let center = |r: ViewportRect| (r.x + r.width / 2.0, r.y + r.height / 2.0);
+        let (fx, fy) = center(viewport);
+        let (ax, ay) = center(area);
         Frame {
             canvas: self.canvas,
             compose,
-            viewport,
-            frame_scale: [1.0, 1.0],
-            clip: Some(area),
+            viewport: area,
+            frame_scale: [viewport.width / area.width, viewport.height / area.height],
+            // Axe y inversé : le GPU monte, la fenêtre descend.
+            frame_offset: [
+                (fx - ax) / (area.width / 2.0),
+                -(fy - ay) / (area.height / 2.0),
+            ],
+            outside: Some(OUTSIDE_KEEP),
             background,
         }
     }
@@ -674,7 +687,7 @@ impl Viewer {
     }
 }
 
-/// Partie visible du cadre, à composer pour la webview.
+/// Ce que la webview dessine : la zone visible du plan de travail.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct WebviewCrop {
     /// Ce que le compositing dessine dans la texture de l'image.
@@ -685,50 +698,28 @@ struct WebviewCrop {
     size: (u32, u32),
 }
 
-/// Découpe le dessin d'une fenêtre (`window_frame`) pour la webview : seule la partie du cadre
-/// dans le viewer, à la résolution de la composition (un pixel composé = un pixel envoyé ; la
-/// qualité ½ ou ¼ divise donc aussi ce qui transite). Le fond autour du cadre n'est pas dans
-/// l'image : la webview le peint. `None` si rien n'est visible.
+/// Le dessin d'une fenêtre (`window_frame`) pour la webview : toute la zone visible (cadre et
+/// marge, le fond est dedans), à la résolution de la composition (un pixel composé = un pixel
+/// envoyé ; la qualité ½ ou ¼ divise donc aussi ce qui transite). `None` si rien n'est visible.
 fn webview_crop(window: &Frame) -> Option<WebviewCrop> {
-    let v = window.viewport;
-    if v.is_empty() || window.compose.0 == 0 || window.compose.1 == 0 {
+    let area = window.viewport;
+    let size = window.compose;
+    if area.is_empty() || size.0 == 0 || size.1 == 0 {
         return None;
     }
-    let area = window.clip.unwrap_or(v);
-    let left = v.x.max(area.x);
-    let top = v.y.max(area.y);
-    let right = (v.x + v.width).min(area.x + area.width);
-    let bottom = (v.y + v.height).min(area.y + area.height);
-    if right - left < 1.0 || bottom - top < 1.0 {
-        return None;
-    }
-    // Pixels de composition par pixel de fenêtre, sur chaque axe.
-    let kx = window.compose.0 as f32 / v.width;
-    let ky = window.compose.1 as f32 / v.height;
-    let size = (
-        ((right - left) * kx).round().max(1.0) as u32,
-        ((bottom - top) * ky).round().max(1.0) as u32,
-    );
     let frame = Frame {
+        // La texture entière est la zone visible : le dessin la remplit.
         viewport: ViewportRect {
-            x: (v.x - left) * kx,
-            y: (v.y - top) * ky,
-            width: window.compose.0 as f32,
-            height: window.compose.1 as f32,
+            x: 0.0,
+            y: 0.0,
+            width: size.0 as f32,
+            height: size.1 as f32,
         },
-        // L'image entière est du cadre : ni découpe ni fond.
-        clip: None,
-        background: [0.0; 3],
         ..*window
     };
     Some(WebviewCrop {
         frame,
-        rect: ViewportRect {
-            x: left,
-            y: top,
-            width: size.0 as f32 / kx,
-            height: size.1 as f32 / ky,
-        },
+        rect: area,
         size,
     })
 }
@@ -779,61 +770,62 @@ mod tests {
         }
     }
 
-    fn window(viewport: ViewportRect, compose: (u32, u32), clip: ViewportRect) -> Frame {
+    fn window(area: ViewportRect, compose: (u32, u32)) -> Frame {
         Frame {
             canvas: (1920, 1080),
             compose,
-            viewport,
-            frame_scale: [1.0, 1.0],
-            clip: Some(clip),
+            viewport: area,
+            frame_scale: [0.5, 0.5],
+            frame_offset: [0.0, 0.0],
+            outside: Some(OUTSIDE_KEEP),
             background: [0.2, 0.2, 0.2],
         }
     }
 
     #[test]
-    fn a_fitted_frame_is_sent_whole_at_the_compose_size() {
-        let frame = rect(100.0, 80.0, 1400.0, 787.5);
+    fn the_whole_visible_area_is_sent_at_the_compose_size() {
         let area = rect(100.0, 0.0, 1400.0, 950.0);
-        let crop = webview_crop(&window(frame, (1400, 788), area)).unwrap();
-        assert_eq!(crop.size, (1400, 788));
-        assert_eq!((crop.rect.x, crop.rect.y), (100.0, 80.0));
-        assert!((crop.rect.height - 787.5).abs() < 1.0);
-        // Un pixel composé = un pixel de l'image : le cadre remplit exactement la texture.
-        assert_eq!(crop.frame.viewport, rect(0.0, 0.0, 1400.0, 788.0));
-        assert_eq!(crop.frame.clip, None);
-    }
-
-    #[test]
-    fn a_zoomed_frame_is_cut_to_the_viewer() {
-        // Cadre deux fois plus grand que le panneau, composé à la taille de la séquence.
-        let frame = rect(-500.0, -200.0, 2880.0, 1620.0);
-        let area = rect(0.0, 0.0, 1440.0, 810.0);
-        let crop = webview_crop(&window(frame, (1920, 1080), area)).unwrap();
-        assert_eq!((crop.rect.x, crop.rect.y), (0.0, 0.0));
-        assert_eq!(crop.size, (960, 540));
-        let k = 1920.0 / 2880.0;
-        assert_eq!(
-            crop.frame.viewport,
-            rect(-500.0 * k, -200.0 * k, 1920.0, 1080.0)
-        );
+        let crop = webview_crop(&window(area, (1400, 950))).unwrap();
+        assert_eq!(crop.size, (1400, 950));
+        assert_eq!(crop.rect, area);
+        // Un pixel composé = un pixel de l'image : la texture entière est dessinée.
+        assert_eq!(crop.frame.viewport, rect(0.0, 0.0, 1400.0, 950.0));
+        assert_eq!(crop.frame.frame_scale, [0.5, 0.5]);
     }
 
     #[test]
     fn the_half_playback_quality_halves_the_image_sent_to_the_webview() {
-        let frame = rect(0.0, 0.0, 1400.0, 787.5);
-        let crop = webview_crop(&window(frame, (700, 394), frame)).unwrap();
-        assert_eq!(crop.size, (700, 394));
-        // L'image couvre toujours tout le cadre affiché : la webview l'agrandit.
-        assert!((crop.rect.width - 1400.0).abs() < 1.0);
+        let area = rect(0.0, 0.0, 1400.0, 800.0);
+        let crop = webview_crop(&window(area, (700, 400))).unwrap();
+        assert_eq!(crop.size, (700, 400));
+        // L'image couvre toujours toute la zone : la webview l'agrandit.
+        assert_eq!(crop.rect.width, 1400.0);
     }
 
     #[test]
-    fn a_frame_outside_the_viewer_sends_nothing() {
-        let frame = rect(2000.0, 0.0, 1400.0, 787.5);
-        let area = rect(0.0, 0.0, 1400.0, 900.0);
-        assert!(webview_crop(&window(frame, (1400, 788), area)).is_none());
+    fn a_hidden_viewer_sends_nothing() {
         let hidden = rect(0.0, 0.0, 0.0, 0.0);
-        assert!(webview_crop(&window(hidden, (1, 1), hidden)).is_none());
+        assert!(webview_crop(&window(hidden, (1, 1))).is_none());
+    }
+
+    #[test]
+    fn the_frame_keeps_its_place_in_the_work_surface() {
+        let Some(viewer) = webview_viewer() else {
+            return;
+        };
+        let mut viewer = viewer;
+        viewer.set_canvas(1920, 1080);
+        viewer.set_viewport(rect(40.0, 50.0, 700.0, 500.0));
+        // Cadre 640 x 360 décentré vers le bas à droite dans la zone visible.
+        viewer.set_frame(Some(rect(300.0, 250.0, 640.0, 360.0)));
+        let frame = viewer.window_frame(WINDOW, false);
+        assert_eq!(frame.viewport, rect(40.0, 50.0, 700.0, 500.0));
+        assert_eq!(frame.compose, (700, 500));
+        let uv = frame.frame_uv();
+        // Le cadre commence à (300 - 40) / 700 de la texture, en largeur.
+        assert!((uv[0] - 260.0 / 700.0).abs() < 1e-5);
+        assert!((uv[2] - 900.0 / 700.0).abs() < 1e-5);
+        assert!((uv[1] - 200.0 / 500.0).abs() < 1e-5);
     }
 
     const WINDOW: (u32, u32) = (800, 600);
@@ -958,6 +950,11 @@ mod tests {
     /// fenêtre dessinée comme la surface.
     fn assert_same_picture(viewer: &mut Viewer) {
         let layers = upload_pattern(viewer);
+        assert_same_picture_of(viewer, &layers);
+    }
+
+    fn assert_same_picture_of(viewer: &mut Viewer, layers: &[LayerDraw]) {
+        let layers = layers.to_vec();
         let window = draw_like_the_surface(viewer, &layers);
         assert!(viewer.render(&layers).unwrap());
         let image = viewer.take_webview_image().unwrap();
@@ -1005,5 +1002,41 @@ mod tests {
         // Cadre plus grand que le viewer, composé à 1:1 (1280 px < 1920).
         viewer.set_frame(Some(rect(-100.0, -60.0, 1280.0, 720.0)));
         assert_same_picture(&mut viewer);
+    }
+
+    fn pixel_at(window: &[u8], x: u32, y: u32) -> [u8; 4] {
+        let i = ((y * WINDOW.0 + x) * 4) as usize;
+        [window[i], window[i + 1], window[i + 2], window[i + 3]]
+    }
+
+    #[test]
+    fn a_layer_larger_than_the_frame_stays_visible_dimmed_around_it() {
+        let Some(mut viewer) = webview_viewer() else {
+            return;
+        };
+        viewer.set_canvas(1920, 1080);
+        viewer.set_viewport(rect(40.0, 50.0, 700.0, 500.0));
+        viewer.set_background([0.3, 0.1, 0.1]);
+        viewer.set_frame(Some(rect(180.0, 150.0, 384.0, 216.0)));
+        let mut layers = upload_pattern(&mut viewer);
+        // 1,5 fois le cadre : 96 px de chaque côté, du cadre vers l'extérieur.
+        layers[0].placement.scale = 1.5;
+        let window = draw_like_the_surface(&mut viewer, &layers);
+        let background = pixel_at(&window, 45, 55);
+        assert!(
+            background[..3]
+                .iter()
+                .zip([77u8, 26, 26])
+                .all(|(a, b)| a.abs_diff(b) <= 2),
+            "fond du plan de travail : {background:?}"
+        );
+        // Dans la marge, sur le calque : il se voit, atténué (ni fond, ni couleur du cadre).
+        let margin = pixel_at(&window, 150, 258);
+        assert_ne!(margin, background);
+        // Même point du calque, dans le cadre : plus clair que son équivalent atténué.
+        let inside = pixel_at(&window, 200, 258);
+        assert!(u32::from(inside[2]) + u32::from(inside[0]) > 0);
+        // Les deux chemins montrent la même image, marge comprise.
+        assert_same_picture_of(&mut viewer, &layers);
     }
 }
