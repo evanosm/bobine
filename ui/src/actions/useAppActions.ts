@@ -5,6 +5,7 @@ import { agentDraft, aiSettingsOpen } from "../components/ai/agent";
 import { transcribe } from "../components/ai/models";
 import { openSilenceRemoval, silenceBusy } from "../components/ai/silences";
 import { compositionDialogStore } from "../components/composition/CompositionDialog";
+import { toggleExport } from "../components/export/exportSession";
 import { celebrationEnabled, setCelebrationEnabled } from "../components/export/exportStore";
 import { helpDialogStore } from "../components/help/helpStore";
 import { addTransformKeys, canAddTransformKeys } from "../components/keyframes/transformKeys";
@@ -13,6 +14,7 @@ import { duckUnderVoice } from "../components/sound/ducking";
 import { addShape, addText, importFonts } from "../components/text/textActions";
 import { openSpeedMenu } from "../components/timeline/ContextBar";
 import { fitView } from "../components/timeline/geometry";
+import { timelineMode, toggleTimelineMode } from "../components/timeline/timelineMode";
 import {
   animateView,
   setTool,
@@ -36,6 +38,7 @@ import { setViewerZoom, stepViewerZoom } from "../components/viewer/viewerView";
 import { viewerWindowActions } from "../components/viewer/viewerWindow";
 import { browseMarketplace, chooseAndInspect, openExtensions } from "../extensions/extensions";
 import i18n, { LANGUAGES, type Language, setLanguage } from "../i18n";
+import { openInspectorAt } from "../layout/inspectorFocus";
 import {
   activeChrome,
   customizeStore,
@@ -389,8 +392,8 @@ export function useAppActions(): void {
       id: "file.export",
       labelKey: "actions.file.export",
       group: "file",
-      // L'écran d'export est un layout (V0) : Ctrl/Cmd+M y bascule.
-      run: () => switchWorkspace("export"),
+      // Export sur la scène (0.6.1) : Ctrl/Cmd+M ouvre ou referme la colonne Export.
+      run: toggleExport,
     },
 
     // Édition
@@ -603,6 +606,15 @@ export function useAppActions(): void {
       checked: () => timelineStore.get().tool === "slide",
     },
     {
+      // Scène (0.6.1) : bande (toute la séquence) ou pistes (montage précis).
+      id: "timeline.toggleMode",
+      labelKey: "actions.timeline.toggleMode",
+      group: "timeline",
+      run: toggleTimelineMode,
+      checked: () => timelineMode() === "tracks",
+      toggle: true,
+    },
+    {
       id: "timeline.snapping",
       labelKey: "actions.timeline.snapping",
       group: "timeline",
@@ -652,6 +664,42 @@ export function useAppActions(): void {
       labelKey: "actions.timeline.speed",
       group: "timeline",
       run: openSpeedMenu,
+      enabled: hasClips,
+    },
+    // Scène (0.6.1) : réglages de la sélection ouverts depuis la mini-barre du viewer.
+    {
+      id: "inspector.style",
+      labelKey: "actions.inspector.style",
+      group: "edit",
+      run: () => openInspectorAt("style"),
+      enabled: hasClips,
+    },
+    {
+      id: "inspector.animate",
+      labelKey: "actions.inspector.animate",
+      group: "edit",
+      run: () => openInspectorAt("animation"),
+      enabled: hasClips,
+    },
+    {
+      id: "inspector.fade",
+      labelKey: "actions.inspector.fade",
+      group: "edit",
+      run: () => openInspectorAt("fade"),
+      enabled: hasClips,
+    },
+    {
+      id: "inspector.frame",
+      labelKey: "actions.inspector.frame",
+      group: "edit",
+      run: () => openInspectorAt("frame"),
+      enabled: hasClips,
+    },
+    {
+      id: "inspector.effects",
+      labelKey: "actions.inspector.effects",
+      group: "edit",
+      run: () => openInspectorAt("effects"),
       enabled: hasClips,
     },
     // Maj+Espace : revue rapide, lecture à 2x sans le son (audit P2-4).
@@ -1298,7 +1346,7 @@ export function useAppActions(): void {
       }),
     ),
     ...panelActions(PANELS.filter((p) => !p.hidden)),
-    // Montage et écran d'export : Alt+1 et Alt+2, palette, menu Fenêtre.
+    // Montage (Alt+1) : retour au layout livré depuis un layout enregistré ; palette, menu Fenêtre.
     ...WORKSPACES.map(
       (workspace): Action => ({
         id: `workspace.${workspace.id}`,

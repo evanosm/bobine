@@ -153,6 +153,10 @@
   /* Ligne de réglage (`h-row`) et champ dedans (`h-field`) : Inspector, réglages, boutons. */
   --spacing-row: 36px;
   --spacing-field: 32px;
+  /* Ligne `.prop` de l'Inspector (Scène) : libellé, valeur en mono, chevron ou losange. */
+  --spacing-prop: 34px;
+  /* Vignette de réglage (styles d'un texte, fondus, vitesses, préréglages d'effets). */
+  --spacing-tile: 54px;
   /* Cibles : 28 px (contrôle standard), 32 px (actions fréquentes), 40 px (action principale). */
   --spacing-target-sm: 28px;
   --spacing-target: 32px;
@@ -164,6 +168,8 @@
   --spacing-inspector: 320px;
   --spacing-sidebar: 360px;
   --spacing-drawer: 320px;
+  /* Tiroir d'ajout de la Scène (0.6.1), contre les boutons d'ajout ; il recouvre l'image. */
+  --spacing-add-drawer: 360px;
   /* Scène (2026-11-27) : plus de cartes ni de gouttière ; les zones sont ancrées bord à bord et
    * séparées par un filet. Gardé à 0 pour les calculs qui le lisent encore. */
   --spacing-gutter: 0px;
@@ -182,6 +188,8 @@
   --radius-md: 8px;
   --radius-panel: 0px;
   --radius-lg: 12px;
+  /* 10 px : lignes de choix dans une colonne (formats d'export ; en-têtes de pistes à venir). */
+  --radius-row: 10px;
   /* 16 px : palette et dialogs (grands éléments flottants). */
   --radius-xl: 16px;
   /* Coins de la fenêtre native (8 px Windows 11, 16 px macOS) : ce qui longe le bord de la
@@ -194,6 +202,10 @@
   --shadow-float:
     0 0 0 1px rgb(255 255 255 / 0.09), inset 0 1px 0 rgb(255 255 255 / 0.06),
     0 4px 12px -2px oklch(10% 0.03 20 / 0.5), 0 24px 48px -12px oklch(10% 0.04 20 / 0.7);
+  /* Tiroir d'ajout (0.6.1) : ombre portée vers la droite seulement, sur l'image qu'il recouvre. */
+  --shadow-drawer: 24px 0 50px -30px oklch(10% 0.04 20 / 0.85);
+  /* Vignette soulevée pendant un glisser (tiroir d'ajout). */
+  --shadow-lift: 0 18px 30px -12px oklch(10% 0.04 20 / 0.85);
   /* Liseré intérieur de 1 px : bord des surfaces surélevées et des cartes de panneau. */
   --shadow-inset: inset 0 0 0 1px rgb(255 255 255 / 0.06);
   /* Contrôle surélevé (bouton secondaire, pastille de segmenté) : liseré + reflet du haut. */
@@ -229,6 +241,8 @@
   /* Ce qui glisse (bibliothèque, Inspector, tiroir, conversation) : ease-out, jamais de ressort ni
    * de rebond dans l'interface (décision du 2026-11-27, refonte Scène). */
   --dur-slide: 240ms;
+  /* Tiroir d'ajout (0.6.1, maquettes de la Scène) : un peu plus long, il recouvre l'image. */
+  --dur-drawer: 260ms;
 }
 
 :root {
@@ -367,6 +381,8 @@
     0 0 0 1px oklch(30% 0.02 50 / 0.09), inset 0 1px 0 oklch(100% 0 0 / 0.6),
     0 4px 12px -2px oklch(40% 0.06 30 / 0.12), 0 24px 48px -12px oklch(40% 0.07 25 / 0.2);
   --shadow-inset: inset 0 0 0 1px oklch(30% 0.02 50 / 0.07);
+  --shadow-drawer: 24px 0 50px -30px oklch(40% 0.07 25 / 0.35);
+  --shadow-lift: 0 18px 30px -12px oklch(40% 0.07 25 / 0.45);
   --shadow-control: inset 0 0 0 1px oklch(30% 0.02 50 / 0.1), 0 1px 1px oklch(40% 0.04 40 / 0.06);
   --shadow-primary:
     inset 0 1px 0 oklch(100% 0 0 / 0.22), inset 0 0 0 1px oklch(30% 0.1 22 / 0.2),
@@ -391,6 +407,7 @@
   --spacing-panel: 16px;
   --spacing-row: 30px;
   --spacing-field: 26px;
+  --spacing-prop: 30px;
   --spacing-library-rail: 80px;
   --spacing-inspector: 300px;
   --spacing-gutter: 0px;

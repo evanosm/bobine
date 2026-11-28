@@ -22,6 +22,7 @@ import {
 import { ease, type KeyShape, keyShape } from "../../project/easings";
 import { thumbnail, waveform } from "../../project/mediaAssets";
 import { flicksToSeconds, formatTimecode, frameSeconds, secondsToFlicks } from "../../time";
+import { proposalZone } from "./bandDraw";
 import {
   CHEVRON_MIN_WIDTH,
   CHEVRON_SIZE,
@@ -33,6 +34,7 @@ import {
   LANE_HEIGHT,
   markerAnchor,
   markerClip,
+  miniBarRect,
   parentGroup,
   type Row,
   RULER_HEIGHT,
@@ -398,28 +400,8 @@ export function drawTimeline(
       const x0 = timeToX(cut.start, view);
       const x1 = timeToX(cut.end, view);
       if (x1 < 0 || x0 > width) continue;
-      const w = Math.max(2, x1 - x0);
-      ctx.globalAlpha = 0.6;
-      ctx.fillStyle = p.accentTint;
-      ctx.fillRect(x0, RULER_HEIGHT, w, height - RULER_HEIGHT);
-      ctx.globalAlpha = 0.5;
-      ctx.strokeStyle = p.accent;
-      ctx.lineWidth = 1;
-      // Hachures limitées à la zone.
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x0, RULER_HEIGHT, w, height - RULER_HEIGHT);
-      ctx.clip();
-      ctx.beginPath();
-      for (let hx = x0 - height; hx < x0 + w; hx += 8) {
-        ctx.moveTo(hx, height);
-        ctx.lineTo(hx + height, RULER_HEIGHT);
-      }
-      ctx.stroke();
-      ctx.restore();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = p.accent;
-      ctx.strokeRect(x0 + 0.5, RULER_HEIGHT + 0.5, w - 1, height - RULER_HEIGHT - 1);
+      // Même zone que dans la bande (Scène, 0.6.1) : rayures à 135°, bord tireté de 1,5 px.
+      proposalZone(ctx, x0, RULER_HEIGHT + 2, Math.max(4, x1 - x0), height - RULER_HEIGHT - 4, p);
     }
     // Clips prévus (ajoutés ou déplacés) : hachures bleues à leur place, sur leur piste.
     for (const planned of scene.proposal.planned ?? []) {
@@ -1016,7 +998,9 @@ function drawClip(
     ctx.stroke();
     ctx.restore();
   }
-  if (clip.source.type === "group") {
+  if (clip.source.type === "group" && row.minis && !ghost) {
+    drawMiniBars(ctx, scene, row, clip);
+  } else if (clip.source.type === "group") {
     // Groupe (0.6-G) : deux traits comme une pile de calques, sur le bord gauche.
     ctx.save();
     ctx.globalAlpha *= 0.5;
@@ -1864,4 +1848,23 @@ function inSelectedGroup(scene: Scene, clip: Clip): boolean {
   return scene.rows.some((r) =>
     r.track.clips.some((c) => c.id === parent && c.source.type === "group"),
   );
+}
+
+/**
+ * Dossier replié (0.6.1) : les clips de ses pistes cachées en mini-barres dans le clip du groupe,
+ * à leur instant exact, de la couleur de leur type ; un enfant sélectionné est d'accent.
+ */
+function drawMiniBars(ctx: CanvasRenderingContext2D, scene: Scene, row: Row, group: Clip): void {
+  const { palette: p, view } = scene;
+  const dy = RULER_HEIGHT - view.scrollY;
+  for (const bar of row.minis?.bars ?? []) {
+    const rect = miniBarRect(row, group, bar, view);
+    if (!rect) continue;
+    const color = clipColor(p, "video", bar.clip);
+    const selected = scene.selected.has(bar.clip.id);
+    // Nul, groupe imbriqué, caméra : pas de couleur propre, le trait discret des pistes.
+    ctx.fillStyle = selected ? p.accent : color === p.surface ? p.fgSubtle : color;
+    roundRect(ctx, rect.x, rect.y + dy, Math.max(1, rect.w), rect.h, Math.min(2, rect.h / 2));
+    ctx.fill();
+  }
 }

@@ -40,10 +40,11 @@ fn a_clip_box_masks_a_turned_child_with_rounded_corners() {
         },
         opacity: 1.0,
         look: LayerLook {
-            clip_box: Some(ClipBox {
+            clip_boxes: vec![ClipBox {
                 half: [100.0, 50.0],
                 radius: 40.0,
-            }),
+                to_box: ParentPlacement::default(),
+            }],
             ..LayerLook::default()
         },
         blur: 0.0,
@@ -61,4 +62,56 @@ fn a_clip_box_masks_a_turned_child_with_rounded_corners() {
     // Dans le rectangle mais dans un coin arrondi : rien ; juste à l'intérieur du bord : dessiné.
     assert!(pixel(&out, cx - 97, cy - 47)[0] < 5);
     assert!(pixel(&out, cx - 95, cy)[0] > 250);
+}
+
+#[test]
+fn two_nested_clip_boxes_keep_only_their_intersection() {
+    let mut r = match OffscreenRenderer::new(W, H, false) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("pas de GPU disponible, test ignoré : {e}");
+            return;
+        }
+    };
+    let white: Vec<u8> = (0..W * H).flat_map(|_| [255, 255, 255, 255]).collect();
+    r.compositor().upload_rgba("child", W, H, &white);
+    // Groupe direct : 200 × 100 au centre. Groupe du dessus : 120 × 160, dont le repère est
+    // décalé de 30 px à droite de celui du groupe direct. Reste : x de -90 à 30, y de -50 à 50.
+    let child = LayerDraw {
+        key: "child".into(),
+        source_size: (W, H),
+        pixel_size: None,
+        placement: Placement::default(),
+        opacity: 1.0,
+        look: LayerLook {
+            clip_boxes: vec![
+                ClipBox {
+                    half: [100.0, 50.0],
+                    radius: 0.0,
+                    to_box: ParentPlacement::default(),
+                },
+                ClipBox {
+                    half: [60.0, 80.0],
+                    radius: 0.0,
+                    to_box: ParentPlacement {
+                        offset: [30.0, 0.0],
+                        ..ParentPlacement::default()
+                    },
+                },
+            ],
+            ..LayerLook::default()
+        },
+        blur: 0.0,
+        effects: vec![],
+        adjustment: false,
+        mask: false,
+    };
+    let out = r.render((W, H), [1.0, 1.0], &[child]).unwrap().to_vec();
+    let (cx, cy) = (W / 2, H / 2);
+    assert!(pixel(&out, cx - 80, cy)[0] > 250);
+    assert!(pixel(&out, cx, cy + 45)[0] > 250);
+    // Dans la boîte directe mais hors de celle du dessus, et l'inverse.
+    assert!(pixel(&out, cx + 50, cy)[0] < 5);
+    assert!(pixel(&out, cx - 95, cy)[0] < 5);
+    assert!(pixel(&out, cx, cy + 60)[0] < 5);
 }

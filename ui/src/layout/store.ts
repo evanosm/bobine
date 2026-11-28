@@ -73,7 +73,8 @@ export const LIBRARY_PANELS: readonly string[] = [
 /** Panneaux d'appoint qui s'ouvrent dans le tiroir flottant plutôt que dans l'arbre. */
 export const DRAWER_PANELS: readonly string[] = ["history", "stats"];
 
-const DEFAULT_LIBRARY: LibraryState = { open: true, tab: "media" };
+// Scène (0.6.1) : le tiroir d'ajout recouvre l'image, il ne s'ouvre qu'à la demande (jamais au lancement).
+const DEFAULT_LIBRARY: LibraryState = { open: false, tab: "media" };
 
 function initialState(): LayoutState {
   const editing = getWorkspace(DEFAULT_WORKSPACE);
@@ -223,11 +224,11 @@ export function parseLayoutFile(raw: unknown, panels: readonly string[]): Layout
     : { ...loaded, current: treeFor(loaded, DEFAULT_WORKSPACE) ?? state.current };
 }
 
-/** État de la bibliothèque relu du fichier ; absent ou invalide = dépliée sur Médias. */
+/** Onglet de la bibliothèque relu du fichier (absent ou inconnu = Médias) ; le tiroir repart fermé. */
 function parseLibrary(raw: unknown): LibraryState {
   if (!isObject(raw)) return DEFAULT_LIBRARY;
   return {
-    open: raw.open !== false,
+    open: false,
     tab:
       typeof raw.tab === "string" && LIBRARY_PANELS.includes(raw.tab)
         ? raw.tab
@@ -243,12 +244,6 @@ export function switchWorkspace(id: string): void {
   if (id === layoutStore.get().active) return;
   drawerStore.set(null);
   update((s) => withWorkspace(s, id));
-}
-
-/** Revient au layout précédent (bouton « Retour » de l'écran d'export). */
-export function switchBack(): void {
-  const { previous, active } = layoutStore.get();
-  switchWorkspace(previous !== active ? previous : DEFAULT_WORKSPACE);
 }
 
 /** La bibliothèque « Ajouter » montre-t-elle ce panneau en ce moment ? */

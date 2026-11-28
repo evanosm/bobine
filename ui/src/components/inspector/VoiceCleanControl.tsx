@@ -12,7 +12,9 @@ import {
   voiceIntensity,
 } from "../../project/audioClean";
 import { HeadphonesIcon } from "../ui/icons";
+import { usePropLook } from "../ui/propLook";
 import { isSliderKey } from "../ui/slider";
+import { Toggle } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
 
 /**
@@ -22,6 +24,7 @@ import { Tooltip } from "../ui/Tooltip";
  */
 export function VoiceCleanControl({ clips }: { clips: Clip[] }) {
   const { t } = useTranslation();
+  const propLook = usePropLook();
   const levels = clips.map(voiceIntensity);
   const on = clips.length > 0 && levels.every((l) => l != null);
   const intensity = on ? (levels[0] ?? defaultVoiceIntensity()) : defaultVoiceIntensity();
@@ -32,16 +35,21 @@ export function VoiceCleanControl({ clips }: { clips: Clip[] }) {
   const finish = () => {
     if (drag !== null) void cleanVoice(clips, drag).then(() => setDrag(null));
   };
+  const toggle = () => void (on ? removeCleanVoice(clips) : cleanVoice(clips, intensity));
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
-      <button
-        type="button"
-        aria-pressed={on}
-        onClick={() => void (on ? removeCleanVoice(clips) : cleanVoice(clips, intensity))}
-        className={`press h-7 shrink-0 rounded-sm px-2 text-2xs font-semibold transition-colors duration-(--dur-fast) ease-(--ease-out) ${on ? "bg-accent-solid text-accent-fg" : "bg-surface-raised text-fg-muted hover:text-fg"}`}
-      >
-        {t("mixer.cleanVoice")}
-      </button>
+      {propLook ? (
+        <Toggle label={t("mixer.cleanVoice")} checked={on} onChange={toggle} />
+      ) : (
+        <button
+          type="button"
+          aria-pressed={on}
+          onClick={toggle}
+          className={`press h-7 shrink-0 rounded-sm px-2 text-2xs font-semibold transition-colors duration-(--dur-fast) ease-(--ease-out) ${on ? "bg-accent-solid text-accent-fg" : "bg-surface-raised text-fg-muted hover:text-fg"}`}
+        >
+          {t("mixer.cleanVoice")}
+        </button>
+      )}
       {on && (
         <input
           type="range"
@@ -51,7 +59,7 @@ export function VoiceCleanControl({ clips }: { clips: Clip[] }) {
           value={drag ?? eased}
           aria-label={t("mixer.cleanVoiceAmount")}
           aria-valuetext={`${Math.round((drag ?? eased) * 100)} %`}
-          className="fade-in min-w-32 flex-1 accent-fg-muted"
+          className={`fade-in min-w-32 flex-1 ${propLook ? "slider-thin" : "accent-fg-muted"}`}
           onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
           onChange={(e) => setDrag(Number(e.target.value))}
           onPointerUp={finish}

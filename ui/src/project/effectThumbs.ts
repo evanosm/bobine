@@ -3,11 +3,13 @@ import {
   type Command_Deserialize,
   commands,
   type EffectThumbsRequest_Deserialize,
+  type Project,
   type Sequence,
 } from "../bindings";
 import { createStore } from "../lib/store";
 import { selectionStore } from "../state/selection";
 import { flicksToSeconds, frameToFlicks, secondsToFrame } from "../time";
+import { presetCommand, type StackOwner } from "./effectStack";
 import { type EffectTile, tileCommands, videoClipsOf } from "./effects";
 import { playheadStore } from "./playhead";
 import { activeSequence, projectStore } from "./useProject";
@@ -175,13 +177,28 @@ const sheet = latestOnly((request: EffectThumbsRequest_Deserialize) =>
   commands.renderEffectThumbs(request),
 );
 
+/** Une vignette à rendre sur le plan en cours : son id, ses commandes et instants, sa boucle. */
+export type PlannedThumb = {
+  id: string;
+  variant: ThumbVariant;
+  /** Durée d'une boucle ; absente = ses images à la cadence de la séquence. */
+  durationMs?: number | undefined;
+};
+
+/** Les vignettes d'un panneau pour l'état présent ; `key` identique = rien à refaire. */
+export type ThumbPlan = { key: string; thumbs: PlannedThumb[] } | null;
+
 /**
- * Tient les vignettes à jour tant que le panneau Effets est ouvert : sélection, tête de lecture
- * ou projet changent, une nouvelle planche est demandée (débit limité, jamais pendant la lecture
- * ni quand `paused` le dit). Les images affichées restent jusqu'à l'arrivée des suivantes.
- * Renvoie la fonction qui arrête.
+ * Tient des vignettes RENDUES PAR LE MOTEUR à jour tant qu'un panneau est ouvert (Effets, tiroirs
+ * Texte et Transitions) : sélection, tête de lecture ou projet changent, `plan` dit ce qu'il faut
+ * rendre et une nouvelle planche est demandée (débit limité, jamais pendant la lecture ni quand
+ * `paused` le dit). Les images affichées restent jusqu'à l'arrivée des suivantes. Renvoie la
+ * fonction qui arrête.
  */
-export function startEffectThumbs(tiles: EffectTile[], paused: () => boolean): () => void {
+export function startPlanThumbs(
+  plan: (project: Project, sequence: Sequence) => ThumbPlan,
+  paused: () => boolean = () => false,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
   let last: { project: unknown; key: string } | null = null;
@@ -190,30 +207,28 @@ export function startEffectThumbs(tiles: EffectTile[], paused: () => boolean): (
     if (stopped || paused() || playheadStore.get().playing) return;
     const project = projectStore.get().project;
     const sequence = activeSequence(project);
-    const source = sequence
-      ? thumbSource(sequence, selectionStore.get().clips, playheadStore.get().seconds)
-      : null;
-    const key = thumbKey(source);
+    const planned = project && sequence ? plan(project, sequence) : null;
+    const key = planned?.key ?? "";
     if (last && last.project === project && last.key === key) return;
     last = { project, key };
-    if (!sequence || !source) {
+    if (!sequence || !planned || planned.thumbs.length === 0) {
       sheet.cancel();
       effectThumbsStore.set({});
       return;
     }
-    const variants = thumbVariants(tiles, source, sequence);
+    const variants = planned.thumbs.map((thumb) => thumb.variant);
     const images = await sheet.run({ ...THUMB_SIZE, variants });
     if (!images || stopped) return;
     const frameMs = (1000 * sequence.fps.den) / sequence.fps.num;
     const next: Record<string, ThumbImage> = {};
-    tiles.forEach((tile, i) => {
+    planned.thumbs.forEach((thumb, i) => {
       const png = images[i];
-      const frames = variants[i]?.times.length ?? 1;
+      const frames = thumb.variant.times.length;
       if (png) {
-        next[tile.id] = {
+        next[thumb.id] = {
           src: `data:image/png;base64,${png}`,
           frames,
-          durationMs: frames * frameMs,
+          durationMs: thumb.durationMs ?? frames * frameMs,
         };
       }
     });
@@ -239,4 +254,47 @@ export function startEffectThumbs(tiles: EffectTile[], paused: () => boolean): (
     for (const stop of stops) stop();
     sheet.cancel();
   };
+}
+
+/** Vignettes du panneau Effets : chaque effet sur l'image du clip visé (`thumbSource`). */
+export function startEffectThumbs(tiles: EffectTile[], paused: () => boolean): () => void {
+  return startPlanThumbs((_, sequence) => {
+    const source = thumbSource(sequence, selectionStore.get().clips, playheadStore.get().seconds);
+    if (!source) return null;
+    const variants = thumbVariants(tiles, source, sequence);
+    return {
+      key: thumbKey(source),
+      thumbs: tiles.flatMap((tile, i) => {
+        const variant = variants[i];
+        return variant ? [{ id: tile.id, variant }] : [];
+      }),
+    };
+  }, paused);
+}
+
+/** Id d'une vignette de préréglage d'effet (Inspector) dans `effectThumbsStore`. */
+export const presetThumbId = (effect: string, preset: string) => `preset:${effect}:${preset}`;
+
+/**
+ * Préréglages des effets ouverts dans l'Inspector (Scène, règle 6) : chaque préréglage posé sur
+ * l'effet DÉJÀ dans la pile (copie du projet), l'image sous la tête de lecture. Rien à l'image :
+ * pas de planche (vignettes neutres).
+ */
+export function presetThumbPlan(
+  owner: StackOwner,
+  effects: { id: string; presets: string[] }[],
+  sequence: Sequence,
+  selected: string[],
+  playheadSeconds: number,
+): ThumbPlan {
+  const source = thumbSource(sequence, selected, playheadSeconds);
+  if (!source || effects.length === 0) return null;
+  const time = frameToFlicks(source.frame, sequence.fps);
+  const thumbs = effects.flatMap((effect) =>
+    effect.presets.map((preset) => ({
+      id: presetThumbId(effect.id, preset),
+      variant: { commands: [presetCommand(owner, effect.id, preset)], times: [time] },
+    })),
+  );
+  return { key: `${source.frame}:${thumbs.map((t) => t.id).join(",")}`, thumbs };
 }

@@ -40,13 +40,12 @@ import {
   setAgentCollapsed,
   setLibraryOpen,
   showLibraryTab,
-  switchBack,
   switchWorkspace,
   toggleLibrary,
   userLayoutId,
   withWorkspace,
 } from "./store";
-import { defaultLayout, exportLayout, panelsIn } from "./tree";
+import { defaultLayout, panelsIn } from "./tree";
 import { WORKSPACES } from "./workspaces";
 
 const PANELS = [
@@ -57,7 +56,6 @@ const PANELS = [
   "history",
   "stats",
   "transcript",
-  "export",
   "text",
   "transitions",
 ];
@@ -76,9 +74,33 @@ describe("layouts de travail (V0)", () => {
     expect(layoutStore.get().current).toEqual(defaultLayout());
   });
 
-  it("seuls Montage et l'écran d'export restent, avec Alt+1 et Alt+2", () => {
-    expect(WORKSPACES.map((w) => w.id)).toEqual(["editing", "export"]);
-    expect(WORKSPACES.map((w) => w.digit)).toEqual([1, 2]);
+  it("seul Montage reste (Alt+1) : l'export s'ouvre sur la scène, pas dans un layout", () => {
+    expect(WORKSPACES.map((w) => w.id)).toEqual(["editing"]);
+    expect(WORKSPACES.map((w) => w.digit)).toEqual([1]);
+    expect(actionsForCombo(defaults, "alt+code:digit2")).toEqual([]);
+  });
+
+  it("un fichier resté sur l'ancien écran d'export (0.6.0) se charge sur Montage sans planter", () => {
+    const file = {
+      version: 2,
+      active: "export",
+      custom: {
+        export: { type: "tabs", id: "right", panels: ["viewer", "export"], active: "export" },
+      },
+      named: {
+        Rendu: {
+          base: "export",
+          tree: { type: "tabs", id: "a", panels: ["viewer", "export"], active: "export" },
+        },
+      },
+    };
+    const state = parseLayoutFile(file, PANELS);
+    expect(state.active).toBe("editing");
+    expect(state.current).toEqual(defaultLayout());
+    expect(state.custom).toEqual({});
+    expect(state.named.Rendu?.base).toBe("editing");
+    expect(panelsIn(state.named.Rendu?.tree ?? defaultLayout())).not.toContain("export");
+    expect(withWorkspace(state, "export")).toBe(state);
   });
 
   it("un fichier de layouts qui cite un layout ou un panneau supprimés se charge sur le layout par défaut", () => {
@@ -112,9 +134,9 @@ describe("layouts de travail (V0)", () => {
     const selection = selectionStore.get();
     const playhead = playheadStore.get();
 
-    switchWorkspace("export");
-    expect(layoutStore.get().current).toEqual(exportLayout());
+    saveNamedLayout("Revue");
     switchWorkspace("editing");
+    switchWorkspace(userLayoutId("Revue"));
     vi.runAllTimers();
 
     expect(projectStore.get()).toBe(project);
@@ -127,15 +149,18 @@ describe("layouts de travail (V0)", () => {
 
   it("changer de layout garde la conversation de l'agent telle quelle", () => {
     setAgentCollapsed(false);
-    switchWorkspace("export");
+    saveNamedLayout("Revue");
+    switchWorkspace("editing");
     expect(layoutStore.get().agentCollapsed).toBe(false);
   });
 
   it("chaque layout garde sa personnalisation, « Réinitialiser » la retire", () => {
+    saveNamedLayout("Nu");
+    switchWorkspace("editing");
     openPanel("inspector"); // ancré dans l'arbre de Montage
     const customized = layoutStore.get().current;
     expect(panelsIn(customized)).toContain("inspector");
-    switchWorkspace("export");
+    switchWorkspace(userLayoutId("Nu"));
     expect(panelsIn(layoutStore.get().current)).not.toContain("inspector");
     switchWorkspace("editing");
     expect(layoutStore.get().current).toEqual(customized);
@@ -152,11 +177,6 @@ describe("layouts de travail (V0)", () => {
     openPanel("history");
     expect(drawerStore.get()).toBe("history");
     expect(panelsIn(layoutStore.get().current)).not.toContain("history");
-    // Dans Export (pas de bibliothèque), le même panneau est ancré dans l'arbre.
-    drawerStore.set(null);
-    switchWorkspace("export");
-    openPanel("history");
-    expect(panelsIn(layoutStore.get().current)).toContain("history");
   });
 
   it("la bibliothèque se replie (⌘1) et se rouvre sur le même onglet, sans toucher à l'arbre", () => {
@@ -178,19 +198,19 @@ describe("layouts de travail (V0)", () => {
 
   it("changer de layout garde la bibliothèque telle quelle", () => {
     showLibraryTab("text");
-    switchWorkspace("export");
+    saveNamedLayout("Revue");
     switchWorkspace("editing");
     expect(layoutStore.get().library).toEqual({ open: true, tab: "text" });
   });
 
-  it("l'état de la bibliothèque survit au fichier ; un onglet inconnu repart sur Médias", () => {
+  it("l'onglet de la bibliothèque survit au fichier, le tiroir repart fermé ; un onglet inconnu repart sur Médias", () => {
     const kept = parseLayoutFile(
-      { version: 2, library: { open: false, tab: "transitions" } },
+      { version: 2, library: { open: true, tab: "transitions" } },
       PANELS,
     );
     expect(kept.library).toEqual({ open: false, tab: "transitions" });
     const unknown = parseLayoutFile({ version: 2, library: { open: true, tab: "mixer" } }, PANELS);
-    expect(unknown.library).toEqual({ open: true, tab: "media" });
+    expect(unknown.library).toEqual({ open: false, tab: "media" });
   });
 
   it("l'agent démarre rangé dans la pastille, même si l'ancien fichier gardait la sidebar ouverte", () => {
@@ -217,12 +237,6 @@ describe("layouts de travail (V0)", () => {
     expect(restored.active).toBe(userLayoutId("Mon montage"));
     expect(restored.named["Mon montage"]?.base).toBe("editing");
     expect(panelsIn(restored.current)).toContain("inspector");
-  });
-
-  it("« Retour » depuis Export revient au layout précédent", () => {
-    switchWorkspace("export");
-    switchBack();
-    expect(layoutStore.get().active).toBe("editing");
   });
 
   it("un fichier du M3 (version 1) garde les layouts nommés et repart du nouveau Montage", () => {

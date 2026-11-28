@@ -37,7 +37,7 @@ export function framingRects(
 /** Ce qui arrive à l'image : rien, ou la clé de la phrase qui le dit (`export.framing.*`). */
 export type FramingEffect = "same" | "cropSides" | "cropTop" | "barsTop" | "barsSides" | "stretch";
 
-const SAME_RATIO = 0.005;
+export const SAME_RATIO = 0.005;
 
 export function framingEffect(
   sequenceRatio: number,

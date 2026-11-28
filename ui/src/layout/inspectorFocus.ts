@@ -1,4 +1,5 @@
 import { createStore, useStore } from "../lib/store";
+import { activeChrome, isPanelOpen, layoutStore, showPanel } from "./store";
 
 /**
  * Demande d'amener une section de l'Inspector à l'écran (refonte UI, lot 0). La barre
@@ -22,4 +23,14 @@ export function useInspectorFocus(): InspectorFocusRequest | null {
 /** Lecture hors React (tests, gestionnaires d'événements). */
 export function inspectorFocusRequest(): InspectorFocusRequest | null {
   return store.get();
+}
+
+/**
+ * Amène un réglage de la sélection à l'écran (barre d'actions, palette) : l'Inspector
+ * contextuel s'il y en a un, sinon le panneau Inspector s'ouvre.
+ */
+export function openInspectorAt(sectionId: string): void {
+  focusInspectorSection(sectionId);
+  if (!activeChrome(layoutStore.get()).contextualInspector && !isPanelOpen("inspector"))
+    showPanel("inspector");
 }

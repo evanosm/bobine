@@ -4,27 +4,30 @@ import type { Clip, Rational, Sequence, Track } from "../../bindings";
 import { tk } from "../../i18n";
 import { sourceSpan } from "../../project/clipTiming";
 import { run } from "../../project/dispatch";
-import { QUICK_POSITIONS, quickPosition } from "../../project/textPresets";
+import { useGraphicSizes } from "../../project/graphicSizes";
+import { cellOf, cellPosition, type GridCell } from "../../project/textPresets";
 import { flicksToSeconds, formatTimecode } from "../../time";
 import { duckUnderVoice } from "../sound/ducking";
 import { Button } from "../ui/Button";
 import { NumberField } from "../ui/NumberField";
+import { radioKeyDown, radioTabIndex } from "../ui/radioGroup";
 import { Section } from "../ui/Section";
 import { Toggle } from "../ui/Toggle";
+import { Tooltip } from "../ui/Tooltip";
 import { CameraFollowFields, CameraFrameBlock } from "./CameraBlock";
 import { CropFields } from "./CropFields";
 import { MicroFadesToggle } from "./FadeFields";
 import { type SelectionGroups, sectionId } from "./inspectorSections";
 import { ParentField } from "./ParentField";
 import { type PropContext, PropField, type Selected } from "./PropField";
-import { ChipButton } from "./styleFields";
+
 import { VoiceCleanControl } from "./VoiceCleanControl";
 
-/** Titre d'un bloc : la graisse et l'espace font la hiérarchie, pas une carte. */
+/** Titre `.h4` d'un bloc (Scène) : petit, gris, semi-gras ; l'espace fait la hiérarchie. */
 export function BlockTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="flex h-9 items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold text-fg">{children}</h3>
+    <div className="flex h-8 items-center justify-between gap-2">
+      <h4 className="truncate pl-1 text-2xs font-semibold text-fg-muted">{children}</h4>
       {actions}
     </div>
   );
@@ -53,6 +56,7 @@ export function FrameBlock({
   const grid = { ...common, compact: true };
   const graphics = videos.filter((s) => s.clip.source.type === "text").map((s) => s.clip);
   const onVideoTracks = videos.filter((s) => s.track.kind === "video").map((s) => s.clip);
+  const textsOnly = graphics.length > 0 && graphics.length === videos.length;
 
   // Caméra (0.6-C) : son cadre (point regardé, zoom, roulis) et ses mouvements.
   if (videos.length > 0 && videos.every((s) => s.clip.source.type === "camera")) {
@@ -64,7 +68,7 @@ export function FrameBlock({
   // Calques d'effets (0.6-F) : ni image ni cadre à eux, seule l'opacité dose leurs effets.
   if (videos.length > 0 && videos.every((s) => s.clip.source.type === "adjustment")) {
     return (
-      <section data-section={sectionId("frame")} className="flex flex-col pb-6">
+      <section data-section={sectionId("frame")} className="flex flex-col pb-4">
         <BlockTitle>{t("inspector.sections.frame")}</BlockTitle>
         <PropField
           {...grid}
@@ -81,27 +85,59 @@ export function FrameBlock({
   }
 
   return (
-    <section data-section={sectionId("frame")} className="flex flex-col pb-6">
-      <BlockTitle>{t("inspector.sections.frame")}</BlockTitle>
+    <section data-section={sectionId("frame")} className="flex flex-col pb-4">
       {videos.length > 0 && (
         <>
-          <div className="grid grid-cols-2 gap-x-2">
-            <PropField
-              {...grid}
-              prop="position"
-              axis="x"
-              label={t("inspector.short.x")}
-              unit="px"
-              defaultValue={0}
+          {/* Textes seuls (Scène, règle 6) : la position se choisit dans une grille 3 × 3, x et y
+              à côté se glissent sur leur libellé. */}
+          {textsOnly && (
+            <PositionGrid
+              clips={graphics}
+              sequence={sequence}
+              context={context}
+              fields={
+                <>
+                  <PropField
+                    {...grid}
+                    prop="position"
+                    axis="x"
+                    label={t("inspector.short.x")}
+                    unit="px"
+                    defaultValue={0}
+                  />
+                  <PropField
+                    {...grid}
+                    prop="position"
+                    axis="y"
+                    label={t("inspector.short.y")}
+                    unit="px"
+                    defaultValue={0}
+                  />
+                </>
+              }
             />
-            <PropField
-              {...grid}
-              prop="position"
-              axis="y"
-              label={t("inspector.short.y")}
-              unit="px"
-              defaultValue={0}
-            />
+          )}
+          <div className="flex flex-col">
+            {!textsOnly && (
+              <>
+                <PropField
+                  {...grid}
+                  prop="position"
+                  axis="x"
+                  label={t("inspector.short.x")}
+                  unit="px"
+                  defaultValue={0}
+                />
+                <PropField
+                  {...grid}
+                  prop="position"
+                  axis="y"
+                  label={t("inspector.short.y")}
+                  unit="px"
+                  defaultValue={0}
+                />
+              </>
+            )}
             <PropField
               {...grid}
               prop="scale"
@@ -131,7 +167,6 @@ export function FrameBlock({
             max={100}
             defaultValue={100}
           />
-          {graphics.length > 0 && <QuickPositions clips={graphics} sequence={sequence} />}
           {single && onVideoTracks.length === 1 && onVideoTracks[0] && (
             <ParentField clip={onVideoTracks[0]} sequence={sequence} />
           )}
@@ -199,6 +234,8 @@ export function SoundBlock({
   context,
   selected,
   withClipFields,
+  withVoice,
+  timing,
 }: {
   groups: SelectionGroups;
   sequence: Sequence;
@@ -206,13 +243,16 @@ export function SoundBlock({
   selected: Selected[];
   /** Pas de Cadre au-dessus : les informations du clip sont ici. */
   withClipFields: boolean;
+  /** Nettoyage de la voix ici (sinon dans l'onglet Effets d'un son seul). */
+  withVoice: boolean;
+  /** Fondu et vitesse du son, en lignes `.prop`. */
+  timing: ReactNode;
 }) {
   const { t } = useTranslation();
   const { audios, single } = groups;
   const tracks = [...new Map(audios.map((s) => [s.track.id, s.track])).values()];
   return (
-    <section data-section={sectionId("sound")} className="flex flex-col pb-6">
-      <BlockTitle>{t("inspector.sections.sound")}</BlockTitle>
+    <section data-section={sectionId("sound")} className="flex flex-col pb-4">
       <PropField
         {...context}
         prop="volume_db"
@@ -227,14 +267,11 @@ export function SoundBlock({
         keyframes={single}
       />
       <BalanceField tracks={tracks} />
-      <div className="pl-5.5">
-        <VoiceCleanControl clips={audios.map((s) => s.clip)} />
-      </div>
+      {timing}
+      {withVoice && <VoiceCleanControl clips={audios.map((s) => s.clip)} />}
       <Section id={sectionId("sound.more")} title={t("inspector.more")} level="advanced">
-        <div className="pl-5.5">
-          <MicroFadesToggle sequence={sequence} />
-        </div>
-        <div className="pl-5.5">
+        <MicroFadesToggle sequence={sequence} />
+        <div className="py-1 pl-1">
           <Button onClick={duckUnderVoice}>{t("actions.audio.ducking")}</Button>
         </div>
         {withClipFields && <ClipFields selected={selected} fps={sequence.fps} />}
@@ -291,7 +328,7 @@ function ClipFields({ selected, fps }: { selected: Selected[]; fps: Rational }) 
         {t("inspector.sections.clip")}
       </h4>
       {selected.length === 1 && (
-        <dl className="tabular grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 py-1 pl-5.5 text-2xs">
+        <dl className="tabular grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 py-1 pl-1 text-2xs">
           <dt className="text-fg-muted">{t("inspector.sourceInOut")}</dt>
           <dd className="text-fg">
             {formatTimecode(flicksToSeconds(clip.source_in), fps)} →{" "}
@@ -304,7 +341,7 @@ function ClipFields({ selected, fps }: { selected: Selected[]; fps: Rational }) 
           </dd>
         </dl>
       )}
-      <div className="pl-5.5">
+      <div className="pl-1">
         <Toggle
           label={t("inspector.enabled")}
           checked={enabled}
@@ -323,30 +360,87 @@ function ClipFields({ selected, fps }: { selected: Selected[]; fps: Rational }) 
   );
 }
 
-/** Positions rapides d'un titre ou d'une forme (en haut, au centre, tiers inférieur…). */
-function QuickPositions({ clips, sequence }: { clips: Clip[]; sequence: Sequence }) {
+/**
+ * Position d'un texte en grille 3 × 3 (Scène, remplace les positions rapides) : chaque case
+ * pose le calque centré ou collé à la marge de 5 % (`cellPosition`, à la taille mesurée du
+ * texte), la case du calque en accent ; `fields` (x et y, glissables) à côté, en chiffres mono.
+ * Une case = une transaction pour tous les textes choisis.
+ */
+function PositionGrid({
+  clips,
+  sequence,
+  context,
+  fields,
+}: {
+  clips: Clip[];
+  sequence: Sequence;
+  context: PropContext;
+  fields: ReactNode;
+}) {
   const { t } = useTranslation();
+  const sizes = useGraphicSizes();
+  const sizeOf = (clip: Clip) => {
+    const measured = sizes.get(clip.id) ?? { width: 0, height: 0 };
+    const v = context.values.get(clip.id);
+    const scale = v?.scale ?? 1;
+    return {
+      width: measured.width * scale * Math.abs(v?.scale_xy.x ?? 1),
+      height: measured.height * scale * Math.abs(v?.scale_xy.y ?? 1),
+    };
+  };
+  const cellAt = (clip: Clip) => {
+    const v = context.values.get(clip.id);
+    if (!v) return null;
+    return cellOf({ x: v.position.x ?? 0, y: v.position.y ?? 0 }, sequence, sizeOf(clip));
+  };
+  const first = clips[0];
+  const active = first ? cellAt(first) : null;
+  const same = clips.every((c) => {
+    const cell = cellAt(c);
+    return cell?.col === active?.col && cell?.row === active?.row;
+  });
+  const place = (cell: GridCell) =>
+    void run(
+      "history.setProp",
+      clips.map((c) => ({
+        type: "SetClipProp" as const,
+        clip: c.id,
+        prop: "position" as const,
+        value: cellPosition(cell, sequence, sizeOf(c)),
+      })),
+      { prop: t("inspector.position") },
+    );
+  const cells = [0, 1, 2].flatMap((row) => [0, 1, 2].map((col) => ({ col, row })));
   return (
-    <div className="flex flex-wrap gap-1 py-1">
-      {QUICK_POSITIONS.map((position) => (
-        <ChipButton
-          key={position}
-          onClick={() =>
-            void run(
-              "history.setProp",
-              clips.map((c) => ({
-                type: "SetClipProp" as const,
-                clip: c.id,
-                prop: "position" as const,
-                value: quickPosition(position, sequence),
-              })),
-              { prop: t("inspector.positionY") },
-            )
-          }
-        >
-          {tk(`text.positions.${position}`)}
-        </ChipButton>
-      ))}
+    <div className="flex items-center gap-3 pb-2">
+      <div
+        role="radiogroup"
+        aria-label={t("inspector.position")}
+        onKeyDown={radioKeyDown}
+        className="grid shrink-0 grid-cols-[repeat(3,24px)] grid-rows-[repeat(3,16px)] gap-1 rounded-lg bg-field p-2"
+      >
+        {cells.map((cell, index) => {
+          const on = same && active?.col === cell.col && active.row === cell.row;
+          const name = tk(`inspector.cells.${cell.row}${cell.col}`);
+          return (
+            <Tooltip key={`${cell.row}${cell.col}`} label={name}>
+              {/* biome-ignore lint/a11y/useSemanticElements: case de grille stylée, rôle radio explicite */}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={on}
+                aria-label={name}
+                tabIndex={radioTabIndex(on, same && active !== null, index === 4)}
+                onClick={() => place(cell)}
+                className={`rounded-[5px] transition-colors duration-(--dur-fast) ease-(--ease-out) ${
+                  on ? "bg-accent" : "bg-border-strong opacity-55 hover:opacity-100"
+                }`}
+              />
+            </Tooltip>
+          );
+        })}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col [&_input]:font-mono">{fields}</div>
     </div>
   );
 }

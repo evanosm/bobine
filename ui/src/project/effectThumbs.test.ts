@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Clip, Sequence } from "../bindings";
 import { FLICKS_PER_SECOND, frameToFlicks } from "../time";
 import { EFFECT_TILES, LOOK_TILES } from "./effects";
-import { LOOP_FRAMES, latestOnly, thumbSource, thumbVariants } from "./effectThumbs";
+import {
+  LOOP_FRAMES,
+  latestOnly,
+  presetThumbId,
+  presetThumbPlan,
+  thumbSource,
+  thumbVariants,
+} from "./effectThumbs";
 
 const second = FLICKS_PER_SECOND;
 const fps = { num: 25, den: 1 };
@@ -127,5 +134,33 @@ describe("rendu périmé", () => {
     expect(await running).toBeNull();
     const failing = latestOnly((_: number) => Promise.reject(new Error("no GPU")));
     expect(await failing.run(1)).toBeNull();
+  });
+});
+
+describe("vignettes des préréglages d'effets (Inspector)", () => {
+  const a = sequence.tracks[0]?.clips[0] as Clip;
+  const owner = { type: "clip" as const, clip: a };
+
+  it("chaque préréglage est posé sur l'effet déjà dans la pile, à l'image sous la tête", () => {
+    const plan = presetThumbPlan(
+      owner,
+      [{ id: "fx", presets: ["soft", "strong"] }],
+      sequence,
+      ["a"],
+      1,
+    );
+    expect(plan?.thumbs.map((t) => t.id)).toEqual([
+      presetThumbId("fx", "soft"),
+      presetThumbId("fx", "strong"),
+    ]);
+    expect(plan?.thumbs[1]?.variant).toEqual({
+      commands: [{ type: "ApplyEffectPreset", clips: ["a"], effect: "fx", preset: "strong" }],
+      times: [frameToFlicks(25, fps)],
+    });
+  });
+
+  it("rien d'ouvert ou rien à l'image : pas de planche", () => {
+    expect(presetThumbPlan(owner, [], sequence, ["a"], 1)).toBeNull();
+    expect(presetThumbPlan(owner, [{ id: "fx", presets: ["soft"] }], sequence, [], 20)).toBeNull();
   });
 });

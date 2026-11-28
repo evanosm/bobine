@@ -7,8 +7,12 @@ import { removeTransition, TRANSITION_KINDS } from "../../project/retouch";
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../../time";
 import { EasingThumbs } from "../keyframes/EasingThumbs";
 import { Button } from "../ui/Button";
+import { TrashIcon } from "../ui/icons";
 import { NumberField } from "../ui/NumberField";
+import { PropLook } from "../ui/propLook";
 import { Row } from "../ui/Row";
+import { Segmented } from "../ui/Segmented";
+import { BlockTitle } from "./FrameBlock";
 
 const SELECT = "h-field w-full field px-2 text-sm";
 const DIRECTIONS: TransitionDirection[] = ["left", "right", "up", "down"];
@@ -39,19 +43,18 @@ export function TransitionInspector({ id, sequence }: { id: string; sequence: Se
     ]);
   const directional = tr.kind === "push" || tr.kind === "slide" || tr.kind === "wipe";
   return (
-    <div className="flex flex-col gap-0.5">
-      <header className="mb-2">
-        <h2 className="text-md font-semibold text-fg">{tk(`transitions.kinds.${tr.kind}`)}</h2>
-        <p className="text-2xs text-fg-muted">{track.name}</p>
-      </header>
-      <div className="flex flex-col gap-1 pt-3 pb-1.5">
+    <PropLook.Provider value>
+      <div className="flex flex-col">
+        <header className="flex h-11 items-center gap-3 pb-3">
+          <h2 className="min-w-0 flex-1 truncate text-md font-semibold text-fg" title={track.name}>
+            {tk(`transitions.kinds.${tr.kind}`)}
+          </h2>
+          <span className="shrink-0 font-mono text-2xs text-fg-subtle">
+            {t("inspector.kinds.transition")}
+          </span>
+        </header>
         {track.kind !== "audio" && (
-          <Row
-            label={t("transitions.kind")}
-            labelWidth="md"
-            className="h-row pl-5.5"
-            contentClassName="flex items-center gap-1"
-          >
+          <Row label={t("transitions.kind")} labelWidth="md" className="h-prop pl-1">
             <select
               aria-label={t("transitions.kind")}
               className={SELECT}
@@ -77,31 +80,22 @@ export function TransitionInspector({ id, sequence }: { id: string; sequence: Se
           onCommit={(v) => set({ duration: secondsToFlicks(snapToFrame(v, sequence.fps)) })}
         />
         {directional && (
-          <Row
-            label={t("transitions.direction")}
-            labelWidth="md"
-            className="h-row pl-5.5"
-            contentClassName="flex items-center gap-1"
-          >
-            {DIRECTIONS.map((direction) => (
-              <button
-                key={direction}
-                type="button"
-                onClick={() => set({ direction })}
-                className={`press h-field flex-1 rounded-md text-2xs ${
-                  tr.direction === direction
-                    ? "bg-accent-solid text-accent-fg"
-                    : "bg-surface-raised text-fg-muted hover:text-fg"
-                }`}
-              >
-                {tk(`transitions.directions.${direction}`)}
-              </button>
-            ))}
+          <Row label={t("transitions.direction")} labelWidth="md" className="h-prop pl-1">
+            <Segmented
+              size="sm"
+              label={t("transitions.direction")}
+              value={tr.direction}
+              onChange={(direction) => set({ direction })}
+              options={DIRECTIONS.map((direction) => ({
+                value: direction,
+                label: tk(`transitions.directions.${direction}`),
+              }))}
+            />
           </Row>
         )}
         {track.kind !== "audio" && (
-          <div className="flex flex-col gap-1.5 pt-1.5 pl-5.5">
-            <p className="text-sm text-fg-muted">{t("transitions.easing")}</p>
+          <section className="flex flex-col pt-3">
+            <BlockTitle>{t("transitions.easing")}</BlockTitle>
             <EasingThumbs
               label={t("transitions.easing")}
               presets={TRANSITION_PRESETS}
@@ -109,12 +103,14 @@ export function TransitionInspector({ id, sequence }: { id: string; sequence: Se
               onPick={(easing) => set({ easing })}
               columns={2}
             />
-          </div>
+          </section>
         )}
-        <div className="pt-2 pl-5.5">
-          <Button onClick={() => removeTransition(id)}>{t("transitions.remove")}</Button>
+        <div className="pt-4">
+          <Button variant="ghost" icon={TrashIcon} onClick={() => removeTransition(id)}>
+            {t("transitions.remove")}
+          </Button>
         </div>
       </div>
-    </div>
+    </PropLook.Provider>
   );
 }

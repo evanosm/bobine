@@ -59,7 +59,7 @@ export function BehaviorsBlock({
         <button
           type="button"
           aria-label={t("behaviors.add")}
-          title={t("behaviors.add")}
+          title={behaviors.length === 0 ? t("behaviors.empty") : t("behaviors.add")}
           disabled={behaviors.length >= MAX_BEHAVIORS}
           className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg disabled:text-fg-subtle"
         >
@@ -77,14 +77,12 @@ export function BehaviorsBlock({
   );
 
   return (
-    <section data-section="inspector.behaviors" className="flex flex-col pb-6">
+    <section data-section="inspector.behaviors" className="flex flex-col pb-4">
       <BlockTitle actions={addMenu}>{t("behaviors.title")}</BlockTitle>
-      {behaviors.length === 0 ? (
-        <p className="text-sm text-fg-muted">{t("behaviors.empty")}</p>
-      ) : (
+      {behaviors.length > 0 && (
         <ol className="flex flex-col">
           {behaviors.map((behavior) => (
-            <li key={behavior.id} className="border-b border-border last:border-b-0">
+            <li key={behavior.id}>
               <BehaviorRow
                 target={target}
                 behavior={behavior}
@@ -211,9 +209,7 @@ function BehaviorRow({
         </Menu>
       </div>
       {open && (
-        <div className="grid grid-cols-2 gap-x-2 pb-2 pl-4.5">
-          {BEHAVIOR_PARAMS[behavior.kind].map(field)}
-        </div>
+        <div className="flex flex-col pb-2">{BEHAVIOR_PARAMS[behavior.kind].map(field)}</div>
       )}
     </div>
   );

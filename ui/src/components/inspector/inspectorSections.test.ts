@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Track } from "../../bindings";
 import type { AppliedRow } from "./appliedRows";
-import { blocksFor, type FocusContext, resolveFocus } from "./inspectorSections";
+import {
+  blocksFor,
+  type FocusContext,
+  groupSelection,
+  type InspectorKind,
+  type InspectorTab,
+  kindOf,
+  resolveFocus,
+  tabOf,
+  tabsFor,
+} from "./inspectorSections";
 import type { Selected } from "./PropField";
 
 type Source = "media" | "text" | "shape";
@@ -13,16 +23,16 @@ function pick(id: string, source: Source, kind: Track["kind"] = "video"): Select
 }
 
 describe("blocs fixes de l'Inspector", () => {
-  it("une vidéo seule n'a que le Cadre (le reste est dans la pile)", () => {
-    expect(blocksFor([pick("v", "media")])).toEqual(["frame"]);
+  it("une vidéo a son Cadre et son Animation (entrée, sortie, fondu)", () => {
+    expect(blocksFor([pick("v", "media")])).toEqual(["frame", "animation"]);
   });
 
   it("une forme seule commence par son Style (géométrie, couleurs), puis son Cadre", () => {
-    expect(blocksFor([pick("s", "shape")])).toEqual(["style", "frame"]);
+    expect(blocksFor([pick("s", "shape")])).toEqual(["style", "frame", "animation"]);
   });
 
   it("un texte commence par son Style, puis son Cadre", () => {
-    expect(blocksFor([pick("t", "text")])).toEqual(["style", "frame"]);
+    expect(blocksFor([pick("t", "text")])).toEqual(["style", "frame", "animation"]);
   });
 
   it("un son a le bloc Son, sans Cadre", () => {
@@ -33,6 +43,7 @@ describe("blocs fixes de l'Inspector", () => {
     expect(blocksFor([pick("v", "media"), pick("a", "media", "audio")])).toEqual([
       "frame",
       "sound",
+      "animation",
     ]);
   });
 
@@ -62,8 +73,8 @@ describe("resolveFocus", () => {
     expect(resolveFocus("speed", video)).toEqual({ type: "pin", kind: "speed" });
   });
 
-  it("l'animation mène au menu Ajouter quand rien n'est appliqué", () => {
-    expect(resolveFocus("keyframes", video)).toEqual({ type: "add" });
+  it("rien d'animé : Animer ne mène nulle part sans bloc Animation", () => {
+    expect(resolveFocus("keyframes", video)).toBeNull();
   });
 
   it("traduit les anciens noms d'onglets et les ids complets de sections", () => {
@@ -85,5 +96,107 @@ describe("resolveFocus", () => {
     expect(resolveFocus("volume", video)).toBeNull();
     expect(resolveFocus("speed", { ...video, pinnable: [] })).toBeNull();
     expect(resolveFocus("inconnu", video)).toBeNull();
+  });
+});
+
+describe("nature de la sélection", () => {
+  const kinds = (clip: Clip) => (clip.id.startsWith("img") ? "image" : "video");
+  const one = (id: string, source: string, track: Track["kind"] = "video") =>
+    pick(id, source as Source, track);
+
+  it("un média est une vidéo ou une image selon le projet ; une piste audio, un son", () => {
+    expect(kindOf([one("v", "media")], kinds)).toBe("video");
+    expect(kindOf([one("img", "media")], kinds)).toBe("image");
+    expect(kindOf([one("a", "media", "audio")], kinds)).toBe("audio");
+  });
+
+  it("une vidéo et son son liés gardent la nature de la vidéo", () => {
+    expect(kindOf([one("a", "media", "audio"), one("v", "media")], kinds)).toBe("video");
+  });
+
+  it("plusieurs clips de même nature la gardent, sinon la sélection est mêlée", () => {
+    expect(kindOf([one("t", "text"), one("u", "text")], kinds)).toBe("text");
+    expect(kindOf([one("t", "text"), one("s", "shape")], kinds)).toBe("mixed");
+  });
+
+  it("chaque nature a sa source à elle : forme, groupe, caméra, calque d'effets, nul", () => {
+    for (const source of ["shape", "group", "camera", "adjustment", "null"])
+      expect(kindOf([one("x", source)], kinds)).toBe(source);
+  });
+});
+
+describe("onglets par nature", () => {
+  const tabs = (kind: InspectorKind, ...selected: Selected[]) =>
+    tabsFor(kind, groupSelection(selected));
+
+  it("un texte garde Texte · Cadre · Animation", () => {
+    expect(tabs("text", pick("t", "text"))).toEqual(["text", "frame", "animation"]);
+  });
+
+  it("une vidéo : Cadre · Effets · Animation, et Son quand son son est choisi avec elle", () => {
+    expect(tabs("video", pick("v", "media"))).toEqual(["frame", "effects", "animation"]);
+    expect(tabs("video", pick("v", "media"), pick("a", "media", "audio"))).toEqual([
+      "frame",
+      "effects",
+      "animation",
+      "sound",
+    ]);
+  });
+
+  it("un son : Son · Effets", () => {
+    expect(tabs("audio", pick("a", "media", "audio"))).toEqual(["sound", "effects"]);
+  });
+
+  it("forme et groupe commencent par ce qui les fait, puis Cadre et Animation", () => {
+    expect(tabs("shape", pick("s", "shape"))).toEqual(["shape", "frame", "animation"]);
+    expect(tabs("group", pick("g", "group" as Source))).toEqual(["group", "frame", "animation"]);
+  });
+
+  it("une caméra et un nul : Cadre · Animation ; un calque d'effets : Effets · Animation", () => {
+    expect(tabs("camera", pick("c", "camera" as Source))).toEqual(["frame", "animation"]);
+    expect(tabs("null", pick("n", "null" as Source))).toEqual(["frame", "animation"]);
+    expect(tabs("adjustment", pick("e", "adjustment" as Source))).toEqual(["effects", "animation"]);
+  });
+
+  it("plusieurs images n'ont pas d'onglet Effets (un clip à la fois)", () => {
+    expect(tabs("video", pick("v", "media"), pick("w", "media"))).toEqual(["frame", "animation"]);
+    expect(tabs("mixed", pick("t", "text"), pick("v", "media"))).toEqual(["frame", "animation"]);
+  });
+});
+
+describe("ouverture d'une section depuis la mini-barre", () => {
+  const video: InspectorTab[] = ["frame", "effects", "animation"];
+  const text: InspectorTab[] = ["text", "frame", "animation"];
+
+  it("Style ouvre l'onglet qui fait le calque (Texte, Forme), Cadre et Effets le leur", () => {
+    expect(tabOf({ type: "section", id: "inspector.style" }, text)).toBe("text");
+    expect(tabOf({ type: "section", id: "inspector.style" }, ["shape", "frame"])).toBe("shape");
+    expect(tabOf({ type: "section", id: "inspector.text.font" }, text)).toBe("text");
+    expect(tabOf({ type: "section", id: "inspector.frame" }, video)).toBe("frame");
+    expect(tabOf({ type: "section", id: "inspector.effects" }, video)).toBe("effects");
+  });
+
+  it("les effets d'un texte sont dans Cadre ; la dose d'un calque d'effets dans Effets", () => {
+    expect(tabOf({ type: "section", id: "inspector.effects" }, text)).toBe("frame");
+    expect(tabOf({ type: "section", id: "inspector.frame" }, ["effects", "animation"])).toBe(
+      "effects",
+    );
+  });
+
+  it("une ligne (entrée, fondu, vitesse) est dans Animation, ou dans Son pour un son", () => {
+    expect(tabOf({ type: "row", id: "entry:t" }, text)).toBe("animation");
+    expect(tabOf({ type: "pin", kind: "fade" }, video)).toBe("animation");
+    expect(tabOf({ type: "pin", kind: "fade" }, ["sound", "effects"])).toBe("sound");
+    expect(tabOf({ type: "section", id: "inspector.voice" }, ["sound", "effects"])).toBe("effects");
+  });
+
+  it("Animer mène à « Entrée et sortie » quand rien n'est animé, Effets d'un son à sa voix", () => {
+    const context: FocusContext = { blocks: ["frame", "animation"], rows: [], pinnable: [] };
+    expect(resolveFocus("animation", context)).toEqual({
+      type: "section",
+      id: "inspector.animation",
+    });
+    const sound: FocusContext = { blocks: ["sound"], rows: [], pinnable: ["fade"] };
+    expect(resolveFocus("effects", sound)).toEqual({ type: "section", id: "inspector.voice" });
   });
 });

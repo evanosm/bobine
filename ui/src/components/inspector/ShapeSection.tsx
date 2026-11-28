@@ -58,7 +58,7 @@ export function ShapeSection({ target, context }: { target: Selected; context: P
 
   return (
     <div className="flex flex-col pb-2">
-      <div className="grid grid-cols-2 gap-x-2">
+      <div className="flex flex-col">
         {(g.kind === "rectangle" || g.kind === "ellipse") && (
           <>
             {field("shape_size", t("shape.width"), "px", 200, { axis: "x" })}
@@ -97,7 +97,7 @@ export function ShapeSection({ target, context }: { target: Selected; context: P
       </StrokeFields>
 
       <h4 className="pt-3 pb-1 text-2xs font-semibold text-fg-muted">{t("shape.trim")}</h4>
-      <div className="grid grid-cols-2 gap-x-2">
+      <div className="flex flex-col">
         {field("trim_start", t("shape.trimStart"), "%", 0, { scale: 100, max: 100 })}
         {field("trim_end", t("shape.trimEnd"), "%", 100, { scale: 100, max: 100 })}
         {field("trim_offset", t("shape.trimOffset"), "°", 0, {
@@ -154,7 +154,7 @@ function PaintFields({
   const remake = (kind: PaintKind, a: string, b: string, deg = angle) =>
     onChange(makePaint(kind, a, b, size, deg));
   return (
-    <div className="flex flex-col pl-4.5">
+    <div className="flex flex-col pl-1">
       <div className="py-1.5">
         <Segmented
           size="sm"
@@ -228,7 +228,7 @@ function StrokeFields({
         }
       />
       {stroke && (
-        <div className="flex flex-col pl-4.5">
+        <div className="flex flex-col pl-1">
           <PaintFields
             paint={stroke.paint}
             size={size}

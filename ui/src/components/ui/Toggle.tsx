@@ -1,3 +1,5 @@
+import { usePropLook } from "./propLook";
+
 /**
  * Interrupteur de la DA : le même dans les menus (`MenuItem toggle`) et dans les panneaux.
  * `Switch` ne fait que dessiner ; l'état est porté par l'élément qui le contient.
@@ -31,6 +33,7 @@ export function Toggle({
   onChange: (checked: boolean) => void;
   disabled?: boolean;
 }) {
+  const propLook = usePropLook();
   return (
     <button
       type="button"
@@ -38,7 +41,7 @@ export function Toggle({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="no-press flex h-row w-full items-center justify-between gap-2 text-left text-sm text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:text-fg disabled:text-fg-subtle"
+      className={`no-press flex ${propLook ? "h-prop pl-1" : "h-row"} w-full items-center justify-between gap-2 text-left text-sm text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:text-fg disabled:text-fg-subtle`}
     >
       <span className="min-w-0 truncate">{label}</span>
       <Switch on={checked} />

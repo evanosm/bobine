@@ -46,3 +46,27 @@ export function snapToFrame(seconds: number, fps: Rational): number {
 export function frameSeconds(fps: Rational): number {
   return fps.den / fps.num;
 }
+
+/** Durée d'une frame en millisecondes (41,708 ms à 23,976 i/s). */
+export function frameMs(fps: Rational): number {
+  return (1000 * fps.den) / fps.num;
+}
+
+/**
+ * Nombre d'images d'une boucle d'aperçu de `seconds` à la cadence `fps` : une image par image de
+ * séquence, jamais une cadence fixe. Plafonné à `max` (coût de rendu) : au-delà, la boucle est
+ * plus courte plutôt que plus espacée.
+ */
+export function loopFrameCount(fps: Rational, seconds: number, max: number): number {
+  return Math.max(1, Math.min(max, Math.round((seconds * fps.num) / fps.den)));
+}
+
+/** Instants (flicks) de `count` images consécutives depuis `startFrame`, espacés d'une frame. */
+export function loopTimes(fps: Rational, count: number, startFrame = 0): Flicks[] {
+  return Array.from({ length: count }, (_, i) => frameToFlicks(startFrame + i, fps));
+}
+
+/** Période d'une boucle de lecture de `seconds`, arrondie à un nombre entier d'images. */
+export function loopPeriodMs(fps: Rational, seconds: number): number {
+  return loopFrameCount(fps, seconds, Number.MAX_SAFE_INTEGER) * frameMs(fps);
+}

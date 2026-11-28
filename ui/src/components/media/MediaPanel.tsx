@@ -33,6 +33,7 @@ import { flicksToSeconds, formatTimecode } from "../../time";
 import { askAgentAbout } from "../ai/askAbout";
 import { aiStatusesStore, transcribe } from "../ai/models";
 import { agentRefAttr } from "../ai/pick/picker";
+import { TranscribeBadge } from "../ai/TranscribeStatus";
 import { baseName, matchMedia } from "../search/searchIndex";
 import { Badge, Button, IconButton } from "../ui/Button";
 import { ContextItem, ContextMenu, ContextSeparator } from "../ui/ContextMenu";
@@ -108,7 +109,8 @@ export function MediaPanel() {
   const usedKey = useProjectSelector(usedMediaKey);
   const selection = useSelection();
   const [query, setQuery] = useState("");
-  const [mode, setMode] = useState<"list" | "grid">("list");
+  // Tiroir Médias (Scène, 0.6.1) : les vignettes d'abord ; la liste reste au menu Affichage.
+  const [mode, setMode] = useState<"list" | "grid">("grid");
   const filters = useStore(filtersStore);
   const grouped = useStore(groupedStore);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -616,7 +618,7 @@ function MediaItem({
         </Badge>
       )}
       {transcript?.state === "running" || transcript?.state === "pending" ? (
-        <Badge tone="info">{`${t("media.badges.transcribing")}${transcript.state === "running" ? ` ${Math.round((transcript.progress ?? 0) * 100)} %` : ""}`}</Badge>
+        <TranscribeBadge media={asset.id} />
       ) : transcript?.state === "ready" ? (
         <Badge>{t("media.badges.transcribed")}</Badge>
       ) : null}
@@ -636,6 +638,8 @@ function MediaItem({
     "aria-selected": selected,
     title: asset.path,
     "data-flip": asset.id,
+    // Tiroir Médias (Scène) : c'est elle qui se soulève quand on la glisse (`DragLift`).
+    "data-drawer-tile": true,
     onPointerDown,
     onDoubleClick: () => {
       if (openOnDoubleClick && info) openSource(asset.id, 0);

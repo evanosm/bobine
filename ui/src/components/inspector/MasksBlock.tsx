@@ -66,7 +66,11 @@ export function MasksBlock({
         <button
           type="button"
           aria-label={t("masks.add")}
-          title={t("masks.add")}
+          title={
+            masks.length > 0
+              ? t("masks.add")
+              : t(clip.source.type === "adjustment" ? "masks.emptyAdjustment" : "masks.empty")
+          }
           disabled={full}
           className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg disabled:text-fg-subtle"
         >
@@ -88,16 +92,12 @@ export function MasksBlock({
   );
 
   return (
-    <section data-section="inspector.masks" className="flex flex-col pb-6">
+    <section data-section="inspector.masks" className="flex flex-col pb-4">
       <BlockTitle actions={addMenu}>{t("masks.title")}</BlockTitle>
-      {masks.length === 0 ? (
-        <p className="text-sm text-fg-muted">
-          {t(clip.source.type === "adjustment" ? "masks.emptyAdjustment" : "masks.empty")}
-        </p>
-      ) : (
+      {masks.length > 0 && (
         <ol className="flex flex-col">
           {masks.map((mask, index) => (
-            <li key={mask.id} className="border-b border-border last:border-b-0">
+            <li key={mask.id}>
               <MaskRow
                 target={target}
                 mask={mask}
@@ -245,7 +245,7 @@ function MaskRow({
             <Switch on={mask.inverted === true} />
           </button>
         </Row>
-        <div className="grid grid-cols-2 gap-x-2">
+        <div className="flex flex-col">
           {field("feather", { unit: "px", scale: 1, min: 0, max: 1000, fallback: 0 })}
           {field("opacity", { unit: "%", scale: 100, min: 0, max: 100, fallback: 100 })}
           {field("expansion", { unit: "px", scale: 1, min: -1000, max: 1000, fallback: 0 })}

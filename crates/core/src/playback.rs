@@ -82,19 +82,22 @@ pub struct VideoLayer {
     /// Masques évalués (0.6), dans l'ordre : repère du calque (pixels de séquence à l'échelle 1,
     /// origine au centre du calque ; le cadre pour un calque d'effets). Vide = aucun.
     pub masks: Vec<crate::masks::MaskFrame>,
-    /// Rogner au cadre d'un groupe (0.6-G) : le rendu masque tout ce qui sort de cette zone.
-    pub clip_box: Option<ClipBox>,
+    /// Rogner au cadre des groupes ancêtres (0.6-G), du plus proche au plus lointain : le rendu
+    /// masque tout ce qui sort de l'une de ces zones (intersection). Vide : aucune.
+    pub clip_boxes: Vec<ClipBox>,
 }
 
-/// Zone d'un groupe « rogner au cadre » (0.6-G), dans le repère du PARENT du calque (celui de
-/// sa `position`) : rectangle centré sur l'origine, coins arrondis comme le fond du groupe. Le
-/// rendu la masque au pixel (shader), quel que soit le placement du calque : rotation, ancre,
-/// étirement compris.
+/// Zone d'un groupe « rogner au cadre » (0.6-G) : rectangle centré sur l'origine du repère du
+/// groupe, coins arrondis comme son fond. Le rendu la masque au pixel (shader), quel que soit le
+/// placement du calque : rotation, ancre, étirement compris.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClipBox {
     pub half: Vec2,
     /// Rayon des coins, pixels du repère du groupe (au plus la moitié du petit côté).
     pub radius: f32,
+    /// Repère du PARENT du calque (celui de sa `position`) → repère du groupe : identité pour le
+    /// groupe direct, placement des groupes intermédiaires pour un groupe plus haut.
+    pub to_box: ParentFrame,
 }
 
 impl VideoLayer {
@@ -285,9 +288,9 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
         blur: 0.0,
         effects,
         masks: crate::masks::active_masks(&clip.props.masks, local),
-        clip_box: None,
+        clip_boxes: Vec::new(),
     };
-    clip_to_group(sequence, clip, layouts, time, &mut layer);
+    clip_to_groups(sequence, clip, layouts, time, &mut layer);
     Some(layer)
 }
 
@@ -310,32 +313,52 @@ fn groups_opacity(sequence: &Sequence, clip: &Clip, time: Flicks) -> f32 {
     product
 }
 
-/// « Rogner au cadre » d'un groupe (0.6-G) : la boîte du groupe, coins arrondis de son fond
-/// compris, devient la zone de masque de l'enfant (`clip_box`, appliquée au pixel par le rendu,
-/// enfant tourné, ancré ou étiré compris). Un enfant droit entièrement dehors n'est pas dessiné.
-/// Seuls les enfants DIRECTS sont rognés (pas ceux d'un groupe imbriqué).
-fn clip_to_group(
+/// « Rogner au cadre » des groupes (0.6-G) : la boîte de CHAQUE groupe ancêtre qui rogne, coins
+/// arrondis de son fond compris, devient une zone de masque du calque (`clip_boxes`, appliquées
+/// au pixel par le rendu, enfant tourné, ancré ou étiré compris) : un groupe rogné dans un groupe
+/// rogné donne l'intersection des deux. Un enfant droit entièrement hors de la boîte de son
+/// groupe direct n'est pas dessiné.
+fn clip_to_groups(
     sequence: &Sequence,
     clip: &Clip,
     layouts: &Layouts,
     time: Flicks,
     layer: &mut VideoLayer,
 ) {
-    let Some(parent) = clip.props.parent.as_ref() else {
-        return;
-    };
-    let Some(group) = crate::parenting::find_clip(sequence, parent) else {
-        return;
-    };
+    // `frame` envoie le repère du parent du calque dans celui du parent en cours de la chaîne.
+    let mut frame = ParentFrame::IDENTITY;
+    let mut next = clip.props.parent.clone();
+    for _ in 0..crate::parenting::MAX_DEPTH {
+        let Some(id) = next else { break };
+        let Some(parent) = crate::parenting::find_clip(sequence, &id) else {
+            break;
+        };
+        if let Some(clip_box) = group_clip_box(parent, layouts, time) {
+            layer.clip_boxes.push(ClipBox {
+                to_box: frame,
+                ..clip_box
+            });
+        }
+        let local = (time - parent.timeline_start).clamp(Flicks::ZERO, parent.duration);
+        let mut own = ParentFrame::of_clip(parent, local);
+        let slot = layouts.offset(&parent.id);
+        own.offset.x += slot.x;
+        own.offset.y += slot.y;
+        frame = frame.then(own);
+        next = parent.props.parent.clone();
+    }
+    hide_if_outside(clip, layouts, layer);
+}
+
+/// Zone de « rogner au cadre » d'un groupe dans son propre repère, `None` s'il ne rogne pas.
+fn group_clip_box(group: &Clip, layouts: &Layouts, time: Flicks) -> Option<ClipBox> {
     let ClipSource::Group(source) = &group.source else {
-        return;
-    };
-    let Some(box_size) = layouts.sizes.get(parent) else {
-        return;
+        return None;
     };
     if !source.layout.as_ref().is_some_and(|l| l.clip) {
-        return;
+        return None;
     }
+    let box_size = layouts.sizes.get(&group.id)?;
     let half = Vec2 {
         x: box_size.x.max(0.0) / 2.0,
         y: box_size.y.max(0.0) / 2.0,
@@ -345,20 +368,28 @@ fn clip_to_group(
             .value_at(time - group.timeline_start)
             .max(0.0)
     });
-    layer.clip_box = Some(ClipBox {
+    Some(ClipBox {
         half,
         radius: radius.min(half.x.min(half.y)),
-    });
-    // Entièrement dehors (enfant droit, sans ancre) : rien à dessiner.
+        to_box: ParentFrame::IDENTITY,
+    })
+}
+
+/// Enfant droit (sans rotation ni ancre) entièrement hors de la boîte de son groupe DIRECT :
+/// rien à dessiner.
+fn hide_if_outside(clip: &Clip, layouts: &Layouts, layer: &mut VideoLayer) {
+    let Some(first) = layer.clip_boxes.first() else {
+        return;
+    };
+    if !first.to_box.is_identity() || layer.rotation.abs() > 1e-3 || layer.anchor != Vec2::ZERO {
+        return;
+    }
     let Some(raw) = layouts.raw.get(&clip.id) else {
         return;
     };
-    if layer.rotation.abs() > 1e-3 || layer.anchor != Vec2::ZERO {
-        return;
-    }
     let w = raw.x * (layer.scale * layer.scale_xy.x).abs() / 2.0;
     let h = raw.y * (layer.scale * layer.scale_xy.y).abs() / 2.0;
-    let (p, q) = (layer.position, half);
+    let (p, q) = (layer.position, first.half);
     if p.x + w <= -q.x || p.x - w >= q.x || p.y + h <= -q.y || p.y - h >= q.y {
         layer.opacity = 0.0;
     }

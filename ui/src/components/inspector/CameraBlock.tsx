@@ -51,9 +51,9 @@ export function CameraFrameBlock({
   const grid = { ...context, targets, keyframes: single, compact: true };
   const camera = single ? targets[0]?.clip : undefined;
   return (
-    <section data-section={sectionId("frame")} className="flex flex-col pb-6">
+    <section data-section={sectionId("frame")} className="flex flex-col pb-4">
       <BlockTitle>{t("inspector.camera.frame")}</BlockTitle>
-      <div className="grid grid-cols-2 gap-x-2">
+      <div className="flex flex-col">
         <PropField
           {...grid}
           prop="position"
@@ -117,12 +117,12 @@ function CameraPresets({ camera, sequence }: { camera: Clip; sequence: Sequence 
     thumb: <PresetThumb motion={THUMBS[p.id] ?? p.id} />,
   }));
   return (
-    <div className="flex flex-col gap-2 pt-3">
-      <span className="text-2xs text-fg-muted">{t("inspector.camera.moves")}</span>
+    <div className="flex flex-col gap-1 pt-3">
+      <BlockTitle>{t("inspector.camera.moves")}</BlockTitle>
       <PresetGrid
         label={t("inspector.camera.moves")}
         items={items}
-        columns={5}
+        columns={3}
         active={last}
         onApply={(id) => {
           const list = commandsFor(id);

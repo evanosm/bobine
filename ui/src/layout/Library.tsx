@@ -1,9 +1,10 @@
-import { AnimatePresence, m } from "motion/react";
-import { Fragment, type KeyboardEvent, useId } from "react";
+import { AnimatePresence, m, useReducedMotion } from "motion/react";
+import { Fragment, type KeyboardEvent, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { PluginGlyph } from "../components/plugins/PluginGlyph";
 import { PluginPanelView } from "../components/plugins/PluginPanelView";
 import {
+  CloseIcon,
   FilmIcon,
   FolderIcon,
   type Icon,
@@ -20,8 +21,9 @@ import { pluginPanels } from "../extensions/panels";
 import { tk } from "../i18n";
 import { useStore } from "../lib/store";
 import { PanelContent } from "../panels/PanelContent";
-import { getPanel } from "../panels/registry";
-import { useSlideMotion } from "./panelMotion";
+import { getPanel, panelTitle } from "../panels/registry";
+import { DUR, EASE_OUT } from "../styles/motion";
+import { DragLift, rememberTile } from "./DragLift";
 import {
   activeChrome,
   focusedPanelStore,
@@ -59,12 +61,13 @@ export const LIBRARY_TABS: LibraryTab[] = LIBRARY_PANELS.flatMap((panel) => {
 });
 
 /**
- * Bibliothèque « Ajouter » (ambiance aérée du 2026-11-24) : une colonne d'icônes (noms en infobulle) à
- * gauche du viewer (Médias, Texte, Transcription, Effets, Fichiers) qui ouvre le
- * panneau choisi à côté, à la demande ; recliquer l'onglet ouvert le referme et le viewer reprend
- * la place. Posée par `DockLayout` à côté du groupe `center`, comme l'Inspector contextuel : la
- * timeline garde toute la largeur dessous. État d'affichage seulement (`layouts.json`) ;
- * `openPanel` et `showLibraryTab` l'ouvrent toujours (Bob, découverte, captures).
+ * Boutons d'ajout de la Scène et leur TIROIR (0.6.1, maquettes de la Scène) : une colonne de
+ * boutons nommés à gauche du viewer (Médias, Texte, Transcription, Transitions, Fichiers…) ; un
+ * bouton ouvre le tiroir de son panneau, pleine hauteur, contre la colonne. Le tiroir RECOUVRE
+ * la scène (seul élément qui ne pousse pas) : l'image ne bouge pas. Échap, un clic hors du tiroir,
+ * le même bouton ou un dépôt (`DragLift`) le referment. État d'affichage seulement
+ * (`layouts.json`, fermé au lancement) ; `openPanel` et `showLibraryTab` l'ouvrent toujours (Bob,
+ * palette, raccourcis, captures).
  */
 export function Library() {
   const { t } = useTranslation();
@@ -73,7 +76,7 @@ export function Library() {
   const listId = useId();
   const chrome = activeChrome(state).library;
   const def = getPanel(tab);
-  const motion = useSlideMotion({ x: -12 });
+  const motion = useDrawerMotion();
   // Panneaux des plugins activés : des onglets de plus, après ceux de Bobine.
   const panels = pluginPanels(useStore(extensionsStore));
   const plugin = panels.find((p) => p.tab === tab) ?? null;
@@ -85,6 +88,38 @@ export function Library() {
     plugin: { extension: p.extension, icon: p.icon },
   }));
   const tabs: LibraryTab[] = [...LIBRARY_TABS, ...pluginTabs];
+  const title = def ? panelTitle(def) : (plugin?.title ?? "");
+
+  const close = () => setLibraryOpen(false);
+
+  // Échap ou un clic hors du tiroir (et hors des menus ou dialogs ouverts depuis lui) le referment.
+  useEffect(() => {
+    if (!open || !chrome) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      if (target.closest("[data-library], [data-library-rail], [role=menu], [role=dialog]")) return;
+      setLibraryOpen(false);
+    };
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (document.querySelector("[role=menu], [role=dialog]")) return;
+      // Échap a servi à fermer le tiroir : pas aussi `edit.deselect`.
+      e.preventDefault();
+      const inDrawer =
+        e.target instanceof Node && document.querySelector("[data-library]")?.contains(e.target);
+      setLibraryOpen(false);
+      // Le focus était dans le tiroir : il revient au bouton qui l'a ouvert.
+      if (inDrawer) document.getElementById(`${listId}-${tab}`)?.focus({ preventScroll: true });
+    };
+    window.addEventListener("pointerdown", onDown, true);
+    // En capture : passe avant les raccourcis globaux, qui ignorent un Échap `defaultPrevented`.
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, chrome, listId, tab]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
@@ -99,7 +134,7 @@ export function Library() {
     );
   };
 
-  // Recliquer l'onglet ouvert referme le panneau ; un autre onglet l'ouvre ou le remplace.
+  // Recliquer l'onglet ouvert referme le tiroir ; un autre onglet l'ouvre ou le remplace.
   const choose = (panel: string) => {
     if (open && panel === tab) setLibraryOpen(false);
     else showLibraryTab(panel);
@@ -108,10 +143,11 @@ export function Library() {
   if (!chrome) return null;
   return (
     <>
+      {/* Au-dessus du tiroir : il glisse de dessous la colonne. */}
       <nav
         data-library-rail
         aria-label={t("rail.title")}
-        className="flex w-library-rail shrink-0 flex-col bg-bg"
+        className="relative z-40 flex w-library-rail shrink-0 flex-col bg-bg"
       >
         <div
           role="tablist"
@@ -153,26 +189,57 @@ export function Library() {
             role="tabpanel"
             aria-labelledby={`${listId}-${tab}`}
             {...motion}
-            onPointerDownCapture={() => focusedPanelStore.set(tab)}
-            className="flex w-drawer shrink-0 flex-col border-x border-border bg-surface"
+            onPointerDownCapture={(e) => {
+              focusedPanelStore.set(tab);
+              rememberTile(e.target, e.clientX, e.clientY);
+            }}
+            className="absolute inset-y-0 left-library-rail z-30 flex w-add-drawer flex-col border-r border-border bg-surface shadow-[var(--shadow-drawer)]"
           >
-            {(def || plugin) && (
-              <h2 className="shrink-0 truncate px-panel pt-4 pb-1 text-md font-semibold text-fg">
-                {def ? tk(def.titleKey) : plugin?.title}
-              </h2>
-            )}
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              {/* Zone qui défile à part : rien ne passe sous l’en-tête (titre). */}
-              <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-                {def && <PanelContent key={tab} panel={def} />}
-                {plugin && <PluginPanelView key={tab} panel={plugin} />}
-              </div>
+            <header className="flex shrink-0 items-center gap-2 pt-4 pr-3 pb-3 pl-panel">
+              <h2 className="min-w-0 flex-1 truncate text-md font-semibold text-fg">{title}</h2>
+              <Tooltip label={t("window.close", { panel: title })}>
+                <button
+                  type="button"
+                  aria-label={t("window.close", { panel: title })}
+                  onClick={close}
+                  className="press inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-surface-raised text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover hover:text-fg"
+                >
+                  <CloseIcon size={14} aria-hidden />
+                </button>
+              </Tooltip>
+            </header>
+            {/* Zone qui défile à part : rien ne passe sous l’en-tête (titre). */}
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+              {def && <PanelContent key={tab} panel={def} />}
+              {plugin && <PluginPanelView key={tab} panel={plugin} />}
             </div>
           </m.aside>
         )}
       </AnimatePresence>
+      <DragLift onDropped={close} />
     </>
   );
+}
+
+/**
+ * Entrée du tiroir : il glisse de sous la colonne en `--dur-drawer` (260 ms, ease-out, aucun
+ * ressort), sort plus vite. Mouvement réduit : un fondu, sans déplacement.
+ */
+function useDrawerMotion() {
+  const reduced = useReducedMotion() ?? false;
+  if (reduced) {
+    const fade = { duration: DUR.fast, ease: EASE_OUT };
+    return {
+      initial: { opacity: 0 },
+      animate: { opacity: 1, transition: fade },
+      exit: { opacity: 0, transition: fade },
+    };
+  }
+  return {
+    initial: { x: "-100%" },
+    animate: { x: 0, transition: { duration: DUR.drawer, ease: EASE_OUT } },
+    exit: { x: "-100%", transition: { duration: DUR.base, ease: EASE_OUT } },
+  };
 }
 
 /**

@@ -1,16 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { actionsVersion } from "../actions/registry";
+import { actionsVersion, runAction } from "../actions/registry";
 import { bindingsStore, formatCombo, IS_WINDOWS } from "../actions/shortcuts";
 import { paletteOpen } from "../actions/useAppActions";
 import { pluginTasksStore } from "../extensions/pluginTasks";
-import {
-  layoutStore,
-  saveNamedLayout,
-  switchBack,
-  switchWorkspace,
-  useLayout,
-} from "../layout/store";
+import { layoutStore, saveNamedLayout } from "../layout/store";
 import { useStore } from "../lib/store";
 import { lastBackupStore } from "../project/autosave";
 import { formatRate, sizeLabel } from "../project/compositions";
@@ -19,13 +13,13 @@ import { useProjectStatus, useSequence } from "../project/useProject";
 import { AccountMenu } from "./account/AccountMenu";
 import { aiSettingsOpen, mcpStatusStore } from "./ai/agent";
 import { compositionDialogStore } from "./composition/CompositionDialog";
-import { cancelExportTask, exportQueueStore, queueSummary } from "./export/exportStore";
+import { exportSessionStore } from "./export/exportSession";
 import { ProjectCover, ProjectMeta } from "./ProjectIdentity";
 import { AppMenu, useLayoutActions } from "./TopBarMenu";
 import { UndoControls } from "./UndoControls";
 import { ActionItem } from "./ui/ActionItem";
-import { Button, IconButton } from "./ui/Button";
-import { BobIcon, ChevronDownIcon, CloseIcon, DownloadIcon, SearchIcon } from "./ui/icons";
+import { Button } from "./ui/Button";
+import { BobIcon, ChevronDownIcon, DownloadIcon, SearchIcon } from "./ui/icons";
 import {
   Menu,
   MenuContent,
@@ -69,7 +63,6 @@ export function TopBar() {
         <McpIndicator />
         {!home && <UndoControls />}
         {!home && <PluginTaskIndicator />}
-        {!home && <ExportIndicator />}
         {!home && <ExportButton />}
         <AccountMenu />
       </div>
@@ -223,57 +216,8 @@ function McpIndicator() {
 }
 
 /**
- * Indicateur compact des exports en arrière-plan : tâche en cours (%), nombre en attente. Un clic
- * ouvre l'écran d'export, où la file se gère ; le montage reste libre pendant ce temps.
- */
-function ExportIndicator() {
-  const { t } = useTranslation();
-  const { running, progress, waiting } = queueSummary(useStore(exportQueueStore));
-  if (!running && waiting === 0) return null;
-  const percent = Math.round(progress * 100);
-  return (
-    <div className="flex h-10 items-center gap-1 field pr-1 pl-1">
-      <button
-        type="button"
-        aria-label={t("export.queue.open")}
-        onClick={() => switchWorkspace("export")}
-        className="flex h-8 items-center gap-2 rounded-md px-2"
-      >
-        <span className="tabular text-2xs text-fg-muted">
-          {running?.status.state === "measuring"
-            ? t("export.measuring")
-            : t("export.queue.indicator", { percent })}
-          {waiting > 0 && ` · ${t("export.queue.indicatorWaiting", { count: waiting })}`}
-        </span>
-        <span
-          role="progressbar"
-          aria-label={t("topbar.export")}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-1 w-16 overflow-hidden rounded-full bg-track"
-        >
-          <span
-            className="block h-full origin-left bg-accent transition-transform duration-(--dur-fast) ease-(--ease-out)"
-            style={{ transform: `scaleX(${progress})` }}
-          />
-        </span>
-      </button>
-      {running && (
-        <IconButton
-          size="sm"
-          icon={CloseIcon}
-          label={t("export.cancel")}
-          onClick={() => cancelExportTask(running.id)}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * Calcul natif d'un plugin en cours (lot P4) : nom du plugin, avancement. Même allure que
- * l'indicateur d'export ; le montage reste libre pendant ce temps.
+ * Calcul natif d'un plugin en cours (lot P4) : nom du plugin, avancement. Le montage reste
+ * libre pendant ce temps.
  */
 function PluginTaskIndicator() {
   const { t } = useTranslation();
@@ -305,25 +249,21 @@ function PluginTaskIndicator() {
   );
 }
 
-/** Bouton principal (rouge) : ouvre l'écran d'export. */
+/**
+ * Bouton principal (rouge) : ouvre l'export sur la scène (colonne Export, cadres des formats sur
+ * l'image). Une seule action principale par écran (V0) : colonne ouverte, c'est son « Exporter » ;
+ * celui-ci passe en bouton enfoncé et la referme.
+ */
 function ExportButton() {
   const { t } = useTranslation();
-  const { active } = useLayout();
-  // Une seule action principale par écran (V0) : dans l'espace Export, c'est celle du panneau ;
-  // le bouton reste là, en « Retour au montage » (audit du 2026-11-24, R-10).
-  if (active === "export") {
-    return (
-      <Button size="lg" onClick={switchBack}>
-        {t("topbar.backToEditing")}
-      </Button>
-    );
-  }
+  const open = useStore(exportSessionStore).open;
   return (
     <Button
-      variant="primary"
+      variant={open ? "secondary" : "primary"}
       icon={DownloadIcon}
       size="lg"
-      onClick={() => switchWorkspace("export")}
+      aria-pressed={open}
+      onClick={() => runAction("file.export")}
     >
       {t("topbar.export")}
     </Button>

@@ -5,6 +5,7 @@ import {
   type ModelId,
   type ModelInfo,
   type TaskState,
+  type TranscribeStage,
 } from "../../bindings";
 import i18n from "../../i18n";
 import { tellWhenAway } from "../../lib/attention";
@@ -13,6 +14,7 @@ import { notify } from "../../lib/notifications";
 import { createStore } from "../../lib/store";
 import { projectStore } from "../../project/useProject";
 import { baseName } from "../search/searchIndex";
+import { type Estimate, nextEstimate } from "./transcribeProgress";
 
 /**
  * Modèles locaux et état de l'IA par média. Un modèle Whisper n'est téléchargé qu'après
@@ -59,6 +61,14 @@ export const modelPrompt = createStore<{
 export const downloadsStore = createStore<Partial<Record<ModelId, TaskState>>>({});
 export const aiStatusesStore = createStore<Record<string, TaskState>>({});
 
+/** Étape, langue et estimation du temps restant des transcriptions en cours, par média. */
+export type TranscribeDetail = {
+  stage: TranscribeStage | null;
+  language: string | null;
+  estimate: Estimate;
+};
+export const aiDetailsStore = createStore<Record<string, TranscribeDetail>>({});
+
 /** Nom de fichier d'un média du projet ouvert (texte d'une notification). */
 function mediaName(id: string): string {
   const path = projectStore.get().project?.media.find((m) => m.id === id)?.path ?? id;
@@ -69,12 +79,35 @@ let started = false;
 export function startAiSync(): void {
   if (started) return;
   started = true;
-  const apply = (list: AiMediaStatus[]) =>
+  const apply = (list: AiMediaStatus[]) => {
     aiStatusesStore.set((current) => {
       const next = { ...current };
       for (const s of list) next[s.media] = s.transcript;
       return next;
     });
+    const now = performance.now();
+    aiDetailsStore.set((current) => {
+      const next = { ...current };
+      for (const s of list) {
+        if (s.transcript.state !== "running" && s.transcript.state !== "pending") {
+          delete next[s.media];
+          continue;
+        }
+        const progress = s.transcript.state === "running" ? (s.transcript.progress ?? 0) : 0;
+        next[s.media] = {
+          stage: s.stage ?? null,
+          language: s.language ?? null,
+          estimate: nextEstimate(
+            current[s.media]?.estimate ?? null,
+            s.stage ?? null,
+            progress,
+            now,
+          ),
+        };
+      }
+      return next;
+    });
+  };
   void commands.getAiStatuses().then(apply).catch(reportIpcError);
   // Un média importé après le lancement (projet d'exemple, réimport) peut avoir un transcript
   // déjà en cache : on relit les statuts quand la liste des médias change.
@@ -135,8 +168,8 @@ export function waitForDownload(model: ModelId): Promise<boolean> {
 }
 
 /**
- * Transcrire un média : la fenêtre « Transcrire » fait choisir le modèle (téléchargé si besoin),
- * détecte la langue et la fait confirmer, puis lance la tâche de fond (`startTranscription`).
+ * Transcrire un média : la fenêtre « Transcrire » fait choisir le modèle (téléchargé si besoin)
+ * et la langue (Automatique : Whisper la détecte), puis lance la tâche de fond (`startTranscription`).
  */
 export function transcribe(media: string): Promise<void> {
   transcribePrompt.set({ media });
@@ -146,6 +179,7 @@ export function transcribe(media: string): Promise<void> {
 export async function startTranscription(
   media: string,
   model: ModelId,
+  /** `null` = Automatique : le backend reçoit `None` et Whisper détecte la langue. */
   language: string | null,
 ): Promise<void> {
   try {

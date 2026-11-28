@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { BAND_HEIGHT, liveHeightStore, useTimelineMode } from "../components/timeline/timelineMode";
 import { AttachIcon, CloseIcon } from "../components/ui/icons";
 import { createStore, useStore } from "../lib/store";
 import { PanelContent } from "../panels/PanelContent";
@@ -112,11 +113,12 @@ const Node = memo(function Node({ node }: { node: LayoutNode }) {
   // droite (selon l'habillage du layout) : la timeline, dessous, garde toute la largeur.
   if (node.id === "center")
     return (
-      <>
+      // `relative` : le tiroir d'ajout se pose au-dessus de la scène, contre les boutons d'ajout.
+      <div className="relative flex min-h-0 min-w-0 flex-1">
         <Library />
         <TabGroup node={node} />
         <ContextualInspector />
-      </>
+      </div>
     );
   return <TabGroup node={node} />;
 });
@@ -143,11 +145,21 @@ function Split({ node }: { node: SplitNode }) {
   const sizes = live ?? node.sizes;
   // Parts rapportées aux enfants dépliés : une somme de `flex-grow` sous 1 ne distribue qu'une
   // fraction de la place (bande vide sous la timeline du layout Keyframes, audit du 2026-11-24).
-  const open = node.children.reduce(
-    (sum, child, i) => sum + (collapsed(child) ? 0 : (sizes[i] ?? 0)),
-    0,
-  );
+  // Timeline sous la scène (0.6.1) : en Bande, hauteur fixe ; pendant le geste de sa poignée,
+  // la hauteur suivie ; en Pistes, la part du séparateur. La scène, au-dessus, prend le reste.
+  const mode = useTimelineMode();
+  const liveHeight = useStore(liveHeightStore);
+  const docked = (child: LayoutNode) =>
+    !horizontal && child.type === "tabs" && child.active === "timeline";
+  const fixedHeight = liveHeight ?? (mode === "band" ? BAND_HEIGHT : null);
+  const fixed = (child: LayoutNode) => docked(child) && fixedHeight != null;
+  const share = (exclude: (child: LayoutNode) => boolean) =>
+    node.children.reduce((sum, child, i) => sum + (exclude(child) ? 0 : (sizes[i] ?? 0)), 0);
+  const open = share(collapsed);
+  // Une timeline de hauteur fixe ne compte pas : les autres se partagent toute la place restante.
+  const flowing = share((child) => collapsed(child) || fixed(child));
   const grow = (i: number) => (sizes[i] ?? 0) / (open || 1);
+  const flowGrow = (i: number) => (sizes[i] ?? 0) / (flowing || 1);
 
   const startDrag = (index: number, e: PointerEvent<HTMLDivElement>) => {
     const container = ref.current;
@@ -204,7 +216,11 @@ function Split({ node }: { node: SplitNode }) {
     >
       {node.children.map((child, i) => (
         <Fragment key={child.id}>
-          {i > 0 && (
+          {i > 0 && fixed(child) && (
+            // En Bande, la hauteur se change par la poignée de la timeline, pas par le séparateur.
+            <div aria-hidden className="h-px shrink-0 bg-bg" />
+          )}
+          {i > 0 && !fixed(child) && (
             // biome-ignore lint/a11y/useSemanticElements: un séparateur redimensionnable n'a pas d'élément HTML natif
             <div
               role="separator"
@@ -228,7 +244,15 @@ function Split({ node }: { node: SplitNode }) {
           )}
           <div
             className="flex min-h-0 min-w-0"
-            style={{ flex: collapsed(child) ? "0 0 auto" : `${grow(i)} 1 0px` }}
+            data-timeline-dock={docked(child) ? "" : undefined}
+            data-tracks-share={docked(child) ? grow(i) : undefined}
+            style={{
+              flex: collapsed(child)
+                ? "0 0 auto"
+                : fixed(child)
+                  ? `0 0 ${fixedHeight}px`
+                  : `${flowGrow(i)} 1 0px`,
+            }}
           >
             <Node node={child} />
           </div>

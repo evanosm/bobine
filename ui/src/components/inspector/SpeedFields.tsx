@@ -25,6 +25,7 @@ import { secondsToFlicks } from "../../time";
 import { NumberField } from "../ui/NumberField";
 import { PresetGrid } from "../ui/PresetGrid";
 import { Segmented } from "../ui/Segmented";
+import { Tiles } from "../ui/Tiles";
 import { Toggle } from "../ui/Toggle";
 import { SpeedCurveEditor } from "./SpeedCurveEditor";
 
@@ -71,7 +72,7 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
 
   // Un arrêt sur image n'a ni vitesse ni sens : rien d'autre à régler que sa durée (timeline).
   if (speed.type === "freeze") {
-    return <p className="pl-5.5 text-sm text-fg-muted">{t("speed.frozen")}</p>;
+    return <p className="pl-1 text-sm text-fg-muted">{t("speed.frozen")}</p>;
   }
 
   const percent = Math.round(meanRate(first) * 100);
@@ -157,23 +158,18 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
         defaultValue={100}
         onCommit={(v) => setSpeed(ids, Math.min(10, Math.max(0.1, v / 100)), ripple)}
       />
-      <div className="flex gap-1 pl-5.5">
-        {QUICK_SPEEDS.map((quick) => (
-          <button
-            key={quick}
-            type="button"
-            onClick={() => setSpeed(ids, quick, ripple)}
-            className={`h-field flex-1 rounded-md text-2xs tabular ${
-              speed.type === "constant" && rate === quick
-                ? "bg-accent-solid text-accent-fg"
-                : "bg-surface-raised text-fg-muted hover:text-fg"
-            }`}
-          >
-            {`${quick * 100} %`}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-center gap-2 pl-5.5">
+      <Tiles
+        label={t("speed.speed")}
+        columns={5}
+        active={speed.type === "constant" ? (QUICK_SPEEDS.find((q) => q === rate) ?? null) : null}
+        onPick={(quick) => setSpeed(ids, quick, ripple)}
+        items={QUICK_SPEEDS.map((quick) => ({
+          id: quick,
+          label: `${quick * 100} %`,
+          content: <span className="font-mono text-2xs">{`${quick * 100} %`}</span>,
+        }))}
+      />
+      <div className="flex items-center gap-2 pl-1">
         <span className="w-14 shrink-0 text-sm text-fg-muted">{t("speed.sound")}</span>
         <Segmented
           size="sm"
@@ -186,7 +182,7 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
           ]}
         />
       </div>
-      <div className="flex flex-col gap-1 pl-5.5">
+      <div className="flex flex-col gap-1 pl-1">
         <Toggle
           label={t("speed.reverse")}
           checked={reversed}

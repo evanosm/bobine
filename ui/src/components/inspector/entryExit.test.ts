@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Command_Deserialize } from "../../bindings";
 import { FLICKS_PER_SECOND } from "../../time";
-import { previewTimes } from "./animationPreview";
 import { previewWindow, replaceAnimationCommands, sideWindow } from "./entryExit";
 
 const S = FLICKS_PER_SECOND;
@@ -68,15 +67,5 @@ describe("entrée et sortie au clic", () => {
     expect(w.start).toBe(10);
     expect(w.end).toBeGreaterThan(10.5);
     expect(w.end).toBeLessThan(10.7);
-  });
-});
-
-describe("aperçu au survol", () => {
-  it("parcourt la plage du début à la fin, un instant par pas de 160 ms au plus", () => {
-    const times = previewTimes({ start: 2, end: 3 });
-    expect(times[0]).toBe(2);
-    expect(times.at(-1)).toBe(3);
-    expect(times.length).toBeGreaterThanOrEqual(7);
-    expect(times.length).toBeLessThanOrEqual(24);
   });
 });

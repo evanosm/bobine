@@ -23,11 +23,11 @@ struct Layer {
     // x, y = marge du quad autour du calque (fractions) : la texture aplatie d'un calque flouté
     // déborde du calque.
     quad: vec4<f32>,
-    // 0.6-G, rogner au cadre d'un groupe : point du calque → repère du parent (2 lignes d'une
-    // matrice 2×3, w de la 1re = 1 si actif, w de la 2e = rayon), puis demi-côtés de la zone.
-    clip_x: vec4<f32>,
-    clip_y: vec4<f32>,
-    clip_half: vec4<f32>,
+    // 0.6-G, rogner au cadre des groupes : x = nombre de zones (8 au plus, `MAX_CLIP_BOXES`).
+    clip_count: vec4<f32>,
+    // Trois vec4 par zone : point du calque → repère du groupe (2 lignes d'une matrice 2×3, w
+    // de la 1re = rayon des coins), puis demi-côtés de la zone.
+    clips: array<vec4<f32>, 24>,
 };
 
 @group(0) @binding(0) var tex_y: texture_2d<f32>;
@@ -107,18 +107,28 @@ fn crop_distance(local: vec2<f32>) -> f32 {
     return length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
 
-// Rogner au cadre (0.6-G) : part du pixel dans la zone du groupe (rectangle à coins arrondis du
-// repère du parent), 1 sans zone. Calculé sans branche (dérivées en flot uniforme).
+// Rogner au cadre (0.6-G) : part du pixel dans TOUTES les zones des groupes qui rognent
+// (rectangles à coins arrondis, chacun dans le repère de son groupe), 1 sans zone. Le nombre de
+// zones est uniforme (tampon `layer`) : les dérivées restent en flot uniforme.
 fn clip_coverage(local: vec2<f32>) -> f32 {
     let p = vec3<f32>(local, 1.0);
-    let g = vec2<f32>(dot(layer.clip_x.xyz, p), dot(layer.clip_y.xyz, p));
-    let half = max(layer.clip_half.xy, vec2<f32>(0.0));
-    let radius = clamp(layer.clip_y.w, 0.0, min(half.x, half.y));
-    let q = abs(g) - half + vec2<f32>(radius);
-    let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-    let aa = max(fwidth(d), 1e-4);
-    let inside = clamp(0.5 - d / aa, 0.0, 1.0);
-    return select(1.0, inside, layer.clip_x.w > 0.5);
+    let count = u32(layer.clip_count.x);
+    var coverage = 1.0;
+    for (var i = 0u; i < 8u; i = i + 1u) {
+        if i >= count {
+            break;
+        }
+        let row_x = layer.clips[i * 3u];
+        let row_y = layer.clips[i * 3u + 1u];
+        let half = max(layer.clips[i * 3u + 2u].xy, vec2<f32>(0.0));
+        let g = vec2<f32>(dot(row_x.xyz, p), dot(row_y.xyz, p));
+        let radius = clamp(row_x.w, 0.0, min(half.x, half.y));
+        let q = abs(g) - half + vec2<f32>(radius);
+        let d = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        let aa = max(fwidth(d), 1e-4);
+        coverage = coverage * clamp(0.5 - d / aa, 0.0, 1.0);
+    }
+    return coverage;
 }
 
 // Couleur finale d'un calque (prémultipliée) : image recadrée, teinte.

@@ -26,7 +26,7 @@ import { PresetGrid, PresetSlider } from "../ui/PresetGrid";
 import { endAnimationPreview, type PreviewWindow, showAnimationPreview } from "./animationPreview";
 import { previewWindow, replaceAnimationCommands } from "./entryExit";
 
-type Side = "in" | "out" | "emphasis";
+export type Side = "in" | "out" | "emphasis";
 
 const KIND: Record<Side, PresetKind> = { in: "entry", out: "exit", emphasis: "emphasis" };
 
@@ -41,7 +41,16 @@ const isTextAnimation = (id: string): id is TextAnimation =>
  * remplace l'animation de ce côté. Survol : aperçu dans le viewer. Les cascades (machine à
  * écrire, mots, lettres) ne s'offrent qu'au texte ; une emphase se pose à la tête de lecture.
  */
-export function AnimationPresets({ clips, sequence }: { clips: Clip[]; sequence: Sequence }) {
+export function AnimationPresets({
+  clips,
+  sequence,
+  sides = ["in", "out", "emphasis"],
+}: {
+  clips: Clip[];
+  sequence: Sequence;
+  /** Les grilles à montrer (une ligne de l'Inspector n'en montre qu'une). */
+  sides?: Side[];
+}) {
   const { t } = useTranslation();
   const duration = usePref<number>("animation.presetDuration");
   const [delay, setDelay] = useState(DEFAULT_ANIMATION.delay);
@@ -114,58 +123,49 @@ export function AnimationPresets({ clips, sequence }: { clips: Clip[]; sequence:
       : cascades.map((a) => ({ id: a, label: tk(`text.animations.${a}`) }))),
   ];
 
+  const grids: Record<Side, { label: string; reverse: boolean }> = {
+    in: { label: t("text.animations.entry"), reverse: false },
+    out: { label: t("text.animations.exit"), reverse: true },
+    emphasis: { label: t("animationPresets.emphasis"), reverse: false },
+  };
+
+  // Une seule grille (ligne Entrée, Sortie ou Emphase de l'Inspector) : pas de sous-titre.
   return (
-    <div className="flex flex-col gap-2 pl-5.5">
-      <span className="text-2xs text-fg-muted">{t("text.animations.entry")}</span>
-      <PresetGrid
-        label={t("text.animations.entry")}
-        items={itemsFor("in")}
-        active={last.in}
-        onApply={apply("in")}
-        onPreview={preview("in")}
+    <div className="flex flex-col gap-2">
+      {sides.map((side) => (
+        <div key={side} className="flex flex-col gap-1.5">
+          {sides.length > 1 && <h4 className="pl-1 text-2xs text-fg-muted">{grids[side].label}</h4>}
+          <PresetGrid
+            label={grids[side].label}
+            items={itemsFor(side)}
+            active={last[side]}
+            reverse={grids[side].reverse}
+            columns={3}
+            onApply={apply(side)}
+            onPreview={preview(side)}
+          />
+        </div>
+      ))}
+      <PresetSlider
+        label={t("text.animations.duration")}
+        value={duration}
+        min={0.1}
+        max={3}
+        step={0.05}
+        format={(v) => `${formatNumber(v, 2)} s`}
+        onChange={(v) => setPref("animation.presetDuration", v)}
       />
-      <span className="text-2xs text-fg-muted">{t("text.animations.exit")}</span>
-      <PresetGrid
-        label={t("text.animations.exit")}
-        items={itemsFor("out")}
-        active={last.out}
-        reverse
-        onApply={apply("out")}
-        onPreview={preview("out")}
-      />
-      <span className="text-2xs text-fg-muted">{t("animationPresets.emphasis")}</span>
-      <PresetGrid
-        label={t("animationPresets.emphasis")}
-        items={itemsFor("emphasis")}
-        active={last.emphasis}
-        onApply={apply("emphasis")}
-        onPreview={preview("emphasis")}
-        intensity={
-          <>
-            <PresetSlider
-              label={t("text.animations.duration")}
-              value={duration}
-              min={0.1}
-              max={3}
-              step={0.05}
-              format={(v) => `${formatNumber(v, 2)} s`}
-              onChange={(v) => setPref("animation.presetDuration", v)}
-            />
-            {isText && (
-              <PresetSlider
-                label={t("text.animations.delay")}
-                value={delay}
-                min={0.01}
-                max={0.5}
-                step={0.01}
-                format={(v) => `${formatNumber(v, 2)} s`}
-                onChange={setDelay}
-              />
-            )}
-          </>
-        }
-      />
-      <p className="text-2xs text-fg-subtle">{t("text.animations.replaceHint")}</p>
+      {isText && sides.some((s) => s !== "emphasis") && (
+        <PresetSlider
+          label={t("text.animations.delay")}
+          value={delay}
+          min={0.01}
+          max={0.5}
+          step={0.01}
+          format={(v) => `${formatNumber(v, 2)} s`}
+          onChange={setDelay}
+        />
+      )}
     </div>
   );
 }

@@ -32,6 +32,9 @@ export type Drag =
       blocked?: boolean;
       /** Clic sans glisser sur un clip d'une sélection multiple : la réduit à son groupe. */
       collapse: string[] | null;
+      /** Clic sans glisser sur une mini-barre d'un dossier replié (0.6.1) : cet enfant, choisi
+       * sans ouvrir le dossier. */
+      mini?: string | null;
     }
   | {
       kind: "trim";
@@ -226,4 +229,18 @@ export function groupIconPress(
 export function groupIconTip(rows: Row[], view: View, x: number, y: number): string | null {
   const hit = hitGroupIcon(rows, view, x, y);
   return hit ? i18n.t("timeline.groupIconTip", { name: graphicLabel(hit.group) }) : null;
+}
+
+/**
+ * Code court de chaque piste (en-têtes des Pistes, Scène 0.6.1) : « V1 » est la piste vidéo du
+ * bas (la plus proche du son), « A1 » la première piste audio. C'est l'ordre des noms donnés
+ * par défaut (`AddTrack`) ; un nom choisi par l'utilisateur s'affiche à côté (« V1 Plateau »).
+ */
+export function trackCodes(tracks: readonly { id: string; kind: string }[]): Map<string, string> {
+  const codes = new Map<string, string>();
+  const video = tracks.filter((t) => t.kind !== "audio");
+  for (const [i, t] of video.entries()) codes.set(t.id, `V${video.length - i}`);
+  for (const [i, t] of tracks.filter((t) => t.kind === "audio").entries())
+    codes.set(t.id, `A${i + 1}`);
+  return codes;
 }

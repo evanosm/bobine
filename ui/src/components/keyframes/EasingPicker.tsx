@@ -123,7 +123,7 @@ export function EasingPicker({
               step={5}
               value={intensity}
               disabled={!base || base.type === "linear" || base.type === "hold"}
-              className="min-w-0 flex-1 accent-accent"
+              className="slider-thin min-w-0 flex-1"
               onChange={(e) => setIntensity(Number(e.target.value))}
               // Une transaction quand on lâche le curseur, pas une par cran, et aucune sans
               // changement (simple clic, Tab).

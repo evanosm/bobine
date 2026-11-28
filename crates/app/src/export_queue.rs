@@ -65,6 +65,8 @@ pub struct ExportTask {
     /// Nom du préréglage (affiché).
     pub label: String,
     pub path: String,
+    /// Plage rendue, en temps de séquence : l'UI assombrit sur la timeline ce qui reste à rendre.
+    pub range: ExportRange,
     pub status: ExportStatus,
 }
 
@@ -139,6 +141,10 @@ impl ExportQueue {
             id,
             label,
             path: path.to_string_lossy().into_owned(),
+            range: ExportRange {
+                start: job.range.0,
+                end: job.range.1,
+            },
             status: ExportStatus::Waiting,
         };
         entries.push(Entry {
@@ -423,6 +429,15 @@ mod tests {
         queue.set_status(&c, done());
         assert!(queue.start_next().is_none());
         assert_eq!(queue.pending_count(), 0);
+    }
+
+    #[test]
+    fn une_tache_dit_a_l_ui_la_plage_figee_qu_elle_rend() {
+        let queue = ExportQueue::default();
+        let id = add(&queue, "a");
+        let task = queue.tasks().into_iter().find(|t| t.id == id).unwrap();
+        assert_eq!(task.range.start, Flicks::ZERO);
+        assert_eq!(task.range.end, Flicks::from_seconds(1));
     }
 
     #[test]

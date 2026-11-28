@@ -118,7 +118,6 @@
     "stepsEmpty": "No steps",
     "allHistory": "Full history…",
     "mcpClaude": "Connected to Claude",
-    "backToEditing": "Back to editing",
     "backupAt": "Backup saved at {{time}}"
   },
   "languages": {
@@ -171,7 +170,6 @@
     "history": "History",
     "stats": "Metrics",
     "transcript": "Transcript",
-    "export": "Export",
     "search": "Search",
     "text": "Text",
     "transitions": "Transitions",
@@ -312,7 +310,6 @@
       "proxyFailed": "Proxy failed",
       "hdrHint": "HDR video, converted to SDR for display",
       "vfrHint": "Variable frame rate",
-      "transcribing": "Transcribing",
       "transcribed": "Transcribed",
       "favoritesHint_one": "{{count}} favorite range",
       "favoritesHint_other": "{{count}} favorite ranges",
@@ -493,7 +490,17 @@
     "groupClip": "Group",
     "autoLayoutClip": "Auto layout",
     "cameraClip": "Camera",
-    "groupIconTip": "Select the group: {{name}}"
+    "groupIconTip": "Select the group: {{name}}",
+    "folderOpen": "Expand the group",
+    "folderClose": "Collapse the group",
+    "band": {
+      "a11yLabel": "Edit strip: press or drag to move the playhead, click a shot to select it",
+      "mode": "Timeline view",
+      "band": "Strip",
+      "tracks": "Tracks",
+      "handle": "Strip or tracks: drag or click",
+      "remove": "Remove"
+    }
   },
   "inspector": {
     "empty": "Select a clip",
@@ -505,7 +512,6 @@
     "audio": "Audio",
     "opacity": "Opacity",
     "positionX": "Position X",
-    "positionY": "Position Y",
     "scale": "Scale",
     "rotation": "Rotation",
     "volume": "Volume",
@@ -536,7 +542,6 @@
     "sections": {
       "style": "Style",
       "frame": "Frame",
-      "sound": "Sound",
       "clip": "Clip",
       "crop": "Crop and picture in picture"
     },
@@ -577,10 +582,6 @@
       }
     },
     "stack": {
-      "title": "Applied",
-      "add": "Add…",
-      "expand": "Show the setting",
-      "collapse": "Hide the setting",
       "seconds": "{{value}} s",
       "pending": "to set",
       "points_one": "{{count}} point",
@@ -603,14 +604,8 @@
         "opacity": "Opacity",
         "text_reveal": "Text reveal",
         "volume_db": "Volume"
-      }
-    },
-    "add": {
-      "motion": "Motion",
-      "sound": "Sound",
-      "animation": "Entrance or exit animation",
-      "fades": "Fades",
-      "setSpeed": "Change the speed…"
+      },
+      "keyframes": "Keyframes"
     },
     "parent": "Parent",
     "parentNone": "None",
@@ -625,7 +620,47 @@
       "screenFixedHint": "The camera does not move this layer (title, logo)",
       "depth": "Depth",
       "depthHint": "0 follows the camera, 1 moves half as much, 3 a quarter; negative comes forward"
-    }
+    },
+    "position": "Position",
+    "tabs": {
+      "label": "Settings",
+      "text": "Text",
+      "frame": "Frame",
+      "animation": "Animation",
+      "shape": "Shape",
+      "group": "Group",
+      "effects": "Effects",
+      "sound": "Sound"
+    },
+    "cells": {
+      "00": "Top left",
+      "01": "Top",
+      "02": "Top right",
+      "10": "Left",
+      "11": "Center",
+      "12": "Right",
+      "20": "Bottom left",
+      "21": "Bottom",
+      "22": "Bottom right"
+    },
+    "voice": "Voice",
+    "none": "none",
+    "entryExit": "In and out",
+    "kinds": {
+      "video": "Video",
+      "image": "Image",
+      "audio": "Sound",
+      "text": "Text",
+      "shape": "Shape",
+      "group": "Group",
+      "camera": "Camera",
+      "adjustment": "Effect layer",
+      "null": "Null",
+      "mixed": "Mixed",
+      "track": "Track",
+      "transition": "Transition"
+    },
+    "noFade": "none"
   },
   "history": {
     "initial": "Project opened",
@@ -680,7 +715,6 @@
     "importFonts_one": "Import {{count}} font",
     "importFonts_other": "Import {{count}} fonts",
     "setTextStyle": "Text: {{prop}}",
-    "applyTemplate": "Title template: {{name}}",
     "editText": "Edit text",
     "animateText": "Animate in and out",
     "transform": "Transform in the viewer",
@@ -755,7 +789,9 @@
     "editMask": "Edit a mask",
     "removeMask": "Remove a mask",
     "drawPath": "Draw a path",
-    "editPath": "Edit a path"
+    "editPath": "Edit a path",
+    "applyLook": "Text style: {{name}}",
+    "setFades": "Fades"
   },
   "file": {
     "saved": "Project saved",
@@ -892,7 +928,8 @@
       "previousMarker": "Previous marker",
       "extendEdit": "Nearest edge to playhead",
       "speed": "Clip speed",
-      "decomposeSvg": "Split into layers"
+      "decomposeSvg": "Split into layers",
+      "toggleMode": "Strip or tracks"
     },
     "media": {
       "place": "Place media at playhead",
@@ -931,7 +968,8 @@
       "newConversation": "New conversation",
       "detach": "Detach Bob into a window",
       "applyProposal": "Apply the proposal",
-      "rejectProposal": "Reject the proposal"
+      "rejectProposal": "Reject the proposal",
+      "askSelection": "Ask Bob about the selection"
     },
     "composition": {
       "settings": "Composition settings…",
@@ -1012,6 +1050,13 @@
     },
     "camera": {
       "add": "Add a camera"
+    },
+    "inspector": {
+      "style": "Selection style",
+      "animate": "Animate selection",
+      "fade": "Selection fades",
+      "frame": "Selection frame",
+      "effects": "Selection effects"
     }
   },
   "errors": {
@@ -1080,7 +1125,6 @@
     "cancel": "Cancel export",
     "measuring": "Measuring audio…",
     "progress": "Exporting {{percent}}%",
-    "remaining": "{{time}} left",
     "done": "Export finished: {{name}} ({{seconds}} s)",
     "reveal": "Show in folder",
     "revealMac": "Show in Finder",
@@ -1093,13 +1137,11 @@
     "audioOnly": "Audio only: this format has no picture.",
     "auto": "Auto",
     "hardware": "hardware",
-    "variable": "variable",
     "notSupported": "not supported",
     "sequenceValue": "Same as sequence",
     "customValue": "Custom…",
     "mono": "Mono",
     "stereo": "Stereo",
-    "loudnessSummary": "normalized to {{lufs}} LUFS",
     "adapted": {
       "summary": "Adjusted for {{encoder}}: {{changes}}",
       "video.b_frames": "no B-frames",
@@ -1112,10 +1154,8 @@
       "fps": "fps"
     },
     "range": {
-      "all": "Whole sequence",
-      "marked": "In to out: {{from}} to {{to}}",
-      "useMarks": "In to out ({{from}} to {{to}})",
-      "end": "the end"
+      "end": "the end",
+      "only": "In to out"
     },
     "scale": {
       "title": "Scaling",
@@ -1201,7 +1241,6 @@
       "prores_always_10bit": "ProRes 422 is always 10-bit",
       "orientation_mismatch": "vertical format: switch the composition to vertical first"
     },
-    "back": "Back",
     "celebration": "Export finished: {{name}}",
     "queue": {
       "title": "Queue",
@@ -1210,9 +1249,14 @@
       "waiting": "Waiting",
       "cancelled": "Cancelled",
       "clear": "Clear finished",
-      "indicator": "Export {{percent}}%",
-      "indicatorWaiting": "+{{count}} waiting",
-      "open": "Open the export queue"
+      "indicatorWaiting": "+{{count}} waiting"
+    },
+    "close": "Cancel",
+    "stop": "Stop",
+    "rendering": "Rendering {{percent}}%",
+    "lufs": "{{value}} LUFS",
+    "frames": {
+      "refused": "Landscape project: switch the composition to portrait (Format button, top bar) to export this format."
     }
   },
   "proposal": {
@@ -1264,7 +1308,6 @@
   "transcript": {
     "noMedia": "Import a media file with sound to transcribe it.",
     "start": "Transcribe",
-    "running": "Transcribing…",
     "empty": "No transcript.",
     "failed": "Transcription failed:",
     "media": "Media",
@@ -1621,8 +1664,7 @@
     "transcript": "Transcript"
   },
   "workspaces": {
-    "editing": "Editing",
-    "export": "Export"
+    "editing": "Editing"
   },
   "composition": {
     "defaultName": "Sequence 1",
@@ -1830,7 +1872,8 @@
       "subtitleSample": "A subtitle",
       "lowerThirdSample": "First Last\nRole",
       "endScreenSample": "Thanks for watching",
-      "captionSample": "A caption"
+      "captionSample": "A caption",
+      "plain": "Text"
     },
     "fonts": {
       "heading": "Fonts",
@@ -1858,7 +1901,6 @@
     },
     "inspector": {
       "content": "Text",
-      "templates": "Template",
       "font": "Font",
       "weight": "Weight",
       "size": "Size",
@@ -1901,14 +1943,6 @@
       "addStroke": "Add an outline",
       "addShadow": "Add a shadow"
     },
-    "positions": {
-      "heading": "Quick position",
-      "top": "Top",
-      "center": "Center",
-      "lowerThird": "Lower third",
-      "captions": "Below center (65%)",
-      "bottom": "Bottom"
-    },
     "animations": {
       "heading": "Animation",
       "entry": "In",
@@ -1921,10 +1955,26 @@
       "pop": "Pop",
       "typewriter": "Typewriter",
       "cascadeWords": "Word cascade",
-      "cascadeLetters": "Letter cascade",
-      "replaceHint": "One click applies. Another thumbnail replaces it."
+      "cascadeLetters": "Letter cascade"
     },
-    "dropHere": "Drop here"
+    "dropHere": "Drop here",
+    "categories": {
+      "label": "Text categories",
+      "titles": "Titles",
+      "subtitles": "Subtitles",
+      "animated": "Animated",
+      "shapes": "Shapes"
+    },
+    "looks": {
+      "heading": "Style",
+      "sample": "Aa",
+      "bold": "Bold",
+      "blackBand": "Black band",
+      "yellow": "Yellow",
+      "outline": "Outline",
+      "serif": "Serif",
+      "redBand": "Red band"
+    }
   },
   "fades": {
     "in": "Fade in",
@@ -1939,6 +1989,13 @@
       "s_curve": "S-curve",
       "exponential": "Exponential",
       "ease_out": "Ease out"
+    },
+    "presets": {
+      "label": "Fade presets",
+      "none": "No fade",
+      "short": "Short",
+      "medium": "Medium",
+      "long": "Long"
     }
   },
   "transitions": {
@@ -2136,16 +2193,28 @@
     "already": "Already on.",
     "done": "The other tracks now go down under the voice."
   },
+  "transcribeStatus": {
+    "stage": {
+      "waiting": "Waiting",
+      "preparing": "Preparing the sound",
+      "transcribing": "Transcribing",
+      "aligning": "Aligning the words",
+      "saving": "Saving"
+    },
+    "remainingSoon": "Almost done",
+    "remainingSeconds": "About {{count}} s",
+    "remainingMinutes": "About {{count}} min",
+    "stop": "Stop"
+  },
   "transcribeDialog": {
     "title": "Transcribe {{name}}",
     "model": "Model",
-    "next": "Detect language",
     "downloading": "Downloading",
-    "detecting": "Detecting the language…",
     "language": "Language",
-    "auto": "Let Whisper decide",
-    "detected": "Language: {{language}} ({{percent}}%)",
-    "notDetected": "Language not recognized: pick it."
+    "auto": "Automatic",
+    "search": "Search a language",
+    "noLanguage": "No language found",
+    "languageHelp": "Automatic: Whisper recognizes the language while transcribing. If you know it, pick it: the text is more faithful."
   },
   "feedback": {
     "title": "Send feedback",
@@ -2826,7 +2895,12 @@
     "trackEffects": "Track effects",
     "newLayer": "Effect layer",
     "newLayerHint": "Its effects reach everything below it",
-    "dropOnTrack": "On the whole track"
+    "dropOnTrack": "On the whole track",
+    "categories": {
+      "label": "Effect categories",
+      "effects": "Effects"
+    },
+    "presetsLabel": "Presets"
   },
   "behaviors": {
     "kinds": {
@@ -2854,7 +2928,6 @@
     "remove": "Delete"
   },
   "shape": {
-    "heading": "Shapes",
     "kinds": {
       "rectangle": "Rectangle",
       "ellipse": "Ellipse",
@@ -3058,5 +3131,15 @@
       "opacity": "Opacity",
       "expansion": "Expansion"
     }
+  },
+  "miniBar": {
+    "title": "Selection actions",
+    "style": "Style",
+    "animate": "Animate",
+    "ask": "Ask",
+    "fade": "Fade",
+    "frame": "Frame",
+    "effects": "Effects",
+    "ungroup": "Ungroup"
   }
 }

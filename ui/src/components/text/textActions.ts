@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Vec2 } from "../../bindings";
+import type { Command_Deserialize, Project, Vec2 } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { run } from "../../project/dispatch";
 import { addGraphicCommands, type GraphicContent } from "../../project/graphics";
@@ -30,37 +30,38 @@ export type DropPlace = {
   track?: string;
 };
 
-async function addGraphic(
-  content: GraphicContent,
-  labelKey: string,
-  place?: DropPlace,
+/**
+ * Commandes d'un texte (modèle de titre, et titre animé s'il est donné) posé à `seconds` : le
+ * même chemin pour le clic, le dépôt et les vignettes du tiroir Texte (rendues par le moteur).
+ */
+export function textCommands(
+  project: Project,
+  seconds: number,
+  template?: TitleTemplate,
   animation?: TitlePreset,
-): Promise<void> {
-  const project = projectStore.get().project;
-  if (!project) return;
-  const placed = place?.position ? { ...content, position: place.position } : content;
-  const result = addGraphicCommands(
-    project,
-    place?.seconds ?? playheadStore.get().seconds,
-    placed,
-    place?.track,
-  );
-  if (!result) return;
+  place?: Omit<DropPlace, "seconds">,
+): { commands: Command_Deserialize[]; clip: string } | null {
+  const sequence = activeSequence(project);
+  if (!sequence) return null;
+  const preset = template ? templateStyle(template, sequence) : null;
+  const content: GraphicContent = {
+    kind: "text",
+    text: tk(`text.templates.${template ?? "plain"}Sample`),
+    ...(preset ? { style: preset.style, position: preset.position } : {}),
+    ...(place?.position ? { position: place.position } : {}),
+  };
+  const result = addGraphicCommands(project, seconds, content, place?.track);
+  if (!result || !animation) return result;
   // Titre animé de la bibliothèque (US-8.3) : posé ET animé en une seule étape d'annulation.
-  const commands = animation
-    ? [
-        ...result.commands,
-        setAnimators(
-          result.clip,
-          presetAnimators(
-            animation,
-            content.style?.font_size ?? 96,
-            project.settings.still_image_duration,
-          ),
-        ),
-      ]
-    : result.commands;
-  if (await run(labelKey, commands)) selectClips([result.clip]);
+  const animators = presetAnimators(
+    animation,
+    content.style?.font_size ?? 96,
+    project.settings.still_image_duration,
+  );
+  return {
+    clip: result.clip,
+    commands: [...result.commands, setAnimators(result.clip, animators)],
+  };
 }
 
 /** Pose un texte (un modèle de titre, et un titre animé s'il est donné) à la tête de lecture. */
@@ -69,19 +70,14 @@ export function addText(
   place?: DropPlace,
   animation?: TitlePreset,
 ): void {
-  const sequence = activeSequence(projectStore.get().project);
-  if (!sequence) return;
-  const preset = template ? templateStyle(template, sequence) : null;
-  void addGraphic(
-    {
-      kind: "text",
-      text: tk(`text.templates.${template ?? "plain"}Sample`),
-      ...(preset ? { style: preset.style, position: preset.position } : {}),
-    },
-    "history.addText",
-    place,
-    animation,
-  );
+  const project = projectStore.get().project;
+  if (!project) return;
+  const seconds = place?.seconds ?? playheadStore.get().seconds;
+  const result = textCommands(project, seconds, template, animation, place);
+  if (!result) return;
+  void run("history.addText", result.commands).then((ok) => {
+    if (ok) selectClips([result.clip]);
+  });
 }
 
 export const FONT_EXTENSIONS = ["ttf", "otf"];
@@ -137,15 +133,25 @@ export function placeGraphic(item: GraphicItem, place?: DropPlace): void {
   else addText(item.template, place, item.animation);
 }
 
-/** Préréglage de groupe (0.6-G) à la tête de lecture : textes rangés, groupe sélectionné. */
-export async function addGroupPreset(preset: GroupPreset): Promise<void> {
-  const project = projectStore.get().project;
-  if (!project) return;
+/** Textes d'exemple des préréglages de groupe, dans la langue de l'interface. */
+export function groupSampleTexts(): Record<string, string> {
   const texts: Record<string, string> = {};
   for (const key of ["button", "tag", "bullet1", "bullet2", "bullet3", "name", "role"]) {
     texts[key] = tk(`group.samples.${key}`);
   }
-  const made = groupPresetCommands(project, preset, playheadStore.get().seconds, texts);
+  return texts;
+}
+
+/** Préréglage de groupe (0.6-G) à la tête de lecture : textes rangés, groupe sélectionné. */
+export async function addGroupPreset(preset: GroupPreset): Promise<void> {
+  const project = projectStore.get().project;
+  if (!project) return;
+  const made = groupPresetCommands(
+    project,
+    preset,
+    playheadStore.get().seconds,
+    groupSampleTexts(),
+  );
   if (!made) return;
   const name = tk(`group.presets.${preset}`);
   if (await run("history.addGroupPreset", made.commands, { name })) selectClips([made.group]);

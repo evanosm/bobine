@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { actionLabel, actionsVersion, getAction, isEnabled } from "../../actions/registry";
 import type { Clip, SpeedPreset } from "../../bindings";
 import { tk } from "../../i18n";
-import { focusInspectorSection } from "../../layout/inspectorFocus";
-import { activeChrome, isPanelOpen, layoutStore, showPanel } from "../../layout/store";
+import { focusInspectorSection, openInspectorAt } from "../../layout/inspectorFocus";
+import { isPanelOpen, showPanel } from "../../layout/store";
 import { createStore, useStore } from "../../lib/store";
 import { rateLabel } from "../../project/clipTiming";
 import { playheadStore, usePausedPlayhead } from "../../project/playhead";
@@ -16,7 +16,7 @@ import {
   setSpeedPreset,
 } from "../../project/retouch";
 import { presetKeys, presetOf, SPEED_PRESETS, speedPath } from "../../project/speedCurves";
-import { useSequence } from "../../project/useProject";
+import { useProject, useSequence } from "../../project/useProject";
 import { useSelection } from "../../state/selection";
 import { secondsToFlicks } from "../../time";
 import { ActionItem } from "../ui/ActionItem";
@@ -36,6 +36,7 @@ import {
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { Tooltip } from "../ui/Tooltip";
+import { isStill, type MiniItem, miniBarClip, miniBarItems } from "../viewer/barPlacement";
 import { speedPill } from "./draw";
 
 /**
@@ -155,10 +156,24 @@ export function contextEntries(
   };
 }
 
+/**
+ * Boutons de sélection qui restent quand la mini-barre du viewer porte déjà les siens (Scène,
+ * 0.6.1) : Style, Vitesse et Fondu n'y sont qu'une fois. Testé.
+ */
+export function withoutMiniBar(entries: Entry[], items: MiniItem[]): Entry[] {
+  const inBar: Partial<Record<Entry["kind"], boolean>> = {
+    text: items.includes("style"),
+    speed: items.includes("speed"),
+    fade: items.includes("fade"),
+  };
+  return entries.filter((entry) => !inBar[entry.kind]);
+}
+
 export function ContextBar() {
   const { t } = useTranslation();
   // Relu quand la sélection, le projet ou les actions changent (état « activé » des boutons).
   useStore(actionsVersion);
+  const project = useProject();
   const sequence = useSequence();
   const selection = useSelection();
   const selectedTracks =
@@ -185,14 +200,14 @@ export function ContextBar() {
     selection: selectionEntries,
     more,
   } = contextEntries(hasClip, hasAudio, graphic !== undefined, hasMedia, playheadInside);
+  // Scène (0.6.1) : ce que la mini-barre du viewer montre déjà pour le calque choisi (Style,
+  // Vitesse, Fondu) quitte cette barre. Même règle que le viewer, à la dernière position à l'arrêt.
+  const barClip = sequence ? miniBarClip(sequence, selection.clips, at) : null;
+  const shown = withoutMiniBar(
+    selectionEntries,
+    barClip ? miniBarItems(barClip, isStill(barClip, project?.media ?? []), false) : [],
+  );
   const mediaClips = selectedClips.filter((c) => c.source.type === "media");
-  // L'Inspector traduit le nom (`fade` : Animation pour l'image, Son pour l'audio).
-  const openTab = (section: string) => {
-    focusInspectorSection(section);
-    // Hors Montage (pas d'Inspector contextuel), on ouvre le panneau.
-    if (!activeChrome(layoutStore.get()).contextualInspector && !isPanelOpen("inspector"))
-      showPanel("inspector");
-  };
 
   const renderEntry = (entry: Entry) =>
     entry.kind === "text" ? (
@@ -201,17 +216,17 @@ export function ContextBar() {
         icon={TextIcon}
         label={t("contextBar.textStyle")}
         enabled
-        onClick={() => openTab("style")}
+        onClick={() => openInspectorAt("style")}
       />
     ) : entry.kind === "speed" ? (
-      <SpeedMenu key="speed" clips={mediaClips} onMore={() => openTab("speed")} />
+      <SpeedMenu key="speed" clips={mediaClips} />
     ) : entry.kind === "fade" ? (
       <BarButton
         key="fade"
         icon={TransitionIcon}
         label={t("contextBar.fade")}
         enabled
-        onClick={() => openTab("fade")}
+        onClick={() => openInspectorAt("fade")}
       />
     ) : entry.kind === "volume" ? (
       <BarButton
@@ -219,7 +234,7 @@ export function ContextBar() {
         icon={VolumeIcon}
         label={t("contextBar.volume")}
         enabled
-        onClick={() => openTab("volume")}
+        onClick={() => openInspectorAt("volume")}
       />
     ) : (
       <ActionButton
@@ -260,10 +275,10 @@ export function ContextBar() {
         </MenuContent>
       </Menu>
       {/* Actions du clip : à droite des fixes, elles entrent sans déplacer les autres boutons. */}
-      {selectionEntries.length > 0 && (
+      {shown.length > 0 && (
         <div className="bar-in flex items-center gap-0.5">
           <span className="mx-0.5 h-4 w-px bg-border-strong" />
-          {selectionEntries.map(renderEntry)}
+          {shown.map(renderEntry)}
         </div>
       )}
     </div>
@@ -292,7 +307,7 @@ export function openSpeedMenu(): void {
  * « Réglages fins » ouvre la vitesse dans l'Inspector.
  * La suite de la timeline suit le changement de durée (comme le défaut de l'Inspector).
  */
-function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
+export function SpeedMenu({ clips }: { clips: Clip[] }) {
   const { t, i18n } = useTranslation();
   const open = useStore(speedMenuOpen);
   useEffect(() => {
@@ -367,13 +382,13 @@ function SpeedMenu({ clips, onMore }: { clips: Clip[]; onMore: () => void }) {
           {t("speed.reverse")}
         </MenuItem>
         <MenuSeparator />
-        <MenuItem onSelect={onMore}>{t("contextBar.speedMore")}</MenuItem>
+        <MenuItem onSelect={() => openInspectorAt("speed")}>{t("contextBar.speedMore")}</MenuItem>
       </MenuContent>
     </Menu>
   );
 }
 
-function ActionButton({
+export function ActionButton({
   id,
   icon,
   short,

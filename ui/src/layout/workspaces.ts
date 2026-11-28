@@ -1,13 +1,14 @@
-import { type Icon, ReelIcon, TimelineIcon } from "../components/ui/icons";
-import { defaultLayout, exportLayout, type LayoutNode } from "./tree";
+import { type Icon, TimelineIcon } from "../components/ui/icons";
+import { defaultLayout, type LayoutNode } from "./tree";
 
 /**
- * L'espace de travail (Montage) et l'écran d'export, qui s'ouvre depuis le bouton « Exporter ».
- * Un layout n'est qu'un ARRANGEMENT de panneaux : le projet, la timeline, la sélection, la tête
- * de lecture et l'agent sont les mêmes partout. Changer de layout ne touche que l'état
- * d'affichage (testé). Les autres layouts livrés sont supprimés de la v1.
+ * L'espace de travail unique (Montage). L'écran d'export était un second layout jusqu'en 0.6.0 :
+ * depuis la 0.6.1, « Exporter » ouvre une colonne sur la scène (`export/exportSession.ts`) et un
+ * `layouts.json` qui cite encore « export » retombe sur Montage (`parseLayoutFile`, testé).
+ * Un layout n'est qu'un ARRANGEMENT de panneaux : changer de layout ne touche que l'état
+ * d'affichage (testé).
  */
-export type WorkspaceId = "editing" | "export";
+export type WorkspaceId = "editing";
 
 /** Ce qui entoure l'arbre de panneaux dans un layout. */
 export type WorkspaceChrome = {
@@ -35,14 +36,6 @@ export const WORKSPACES: WorkspaceDef[] = [
     digit: 1,
     chrome: { library: true, contextualInspector: true },
     make: defaultLayout,
-  },
-  {
-    id: "export",
-    labelKey: "workspaces.export",
-    icon: ReelIcon,
-    digit: 2,
-    chrome: { library: false, contextualInspector: false },
-    make: exportLayout,
   },
 ];
 

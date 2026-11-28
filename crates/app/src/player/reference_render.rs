@@ -1,4 +1,4 @@
-//! T4 : images de référence du rendu. Seize montages types sont rendus hors écran par le chemin
+//! T4 : images de référence du rendu. Dix-huit montages types sont rendus hors écran par le chemin
 //! de l'EXPORT (`ExportFrames`, images décodées copiées sur le CPU) puis comparés :
 //! 1. aux autres chemins qui doivent donner la même image : export en zéro-copie (macOS),
 //!    lecteur (`VideoPool` comme dans l'app, zéro-copie sous macOS), cache du lecteur (image
@@ -900,6 +900,105 @@ fn autolayout_group() -> Option<Case> {
     case("15-autolayout-group", &montage, 0.5)
 }
 
+/// Rogner au cadre imbriqué (0.6-G, reports 0.6.1) : une rangée rognée (fond arrondi, plus
+/// étroite et plus basse que son contenu) contient un carré qui déborde et une colonne rognée
+/// elle aussi, plus basse que ses deux carrés, dont le bord droit sort de la rangée : chaque
+/// carré n'est visible que dans l'intersection des boîtes de ses groupes, coins compris.
+fn nested_clip() -> Option<Case> {
+    use editor_core::groups::{AutoLayout, GroupBackground, LayoutDirection, SizeMode, Sizing};
+    use editor_core::shapes::{ShapeGeometry, ShapePaint, ShapeSource, TrimPath};
+    let track = |n: usize| TrackId::new(format!("s.v{n}"));
+    let solid = |c: &str| ShapePaint::Solid { color: c.into() };
+    let px = |v: f32| Animatable::Static(v);
+    let fixed = |v: f32| Sizing {
+        mode: SizeMode::Fixed,
+        value: v,
+        min: None,
+        max: None,
+    };
+    let shape = |id: &str, n: usize, w: f32, h: f32, color: &str| {
+        Command::AddShape(AddShape {
+            id: ClipId::new(id),
+            track: track(n),
+            at: Flicks::ZERO,
+            duration: Some(seconds(2.0)),
+            shape: ShapeSource {
+                geometry: ShapeGeometry::Rectangle {
+                    size: Animatable::Static(Vec2 { x: w, y: h }),
+                    corner_radius: Animatable::Static(0.0),
+                },
+                fill: Some(solid(color)),
+                stroke: None,
+                trim: TrimPath::default(),
+            },
+            position: None,
+            mode: None,
+        })
+    };
+    let mut commands: Vec<Command> = (2..=5)
+        .map(|n| {
+            Command::AddTrack(AddTrack {
+                id: track(n),
+                kind: TrackKind::Video,
+                index: Some(n as u32 - 1),
+                name: None,
+            })
+        })
+        .collect();
+    commands.extend([
+        shape("big", 1, 400.0, 400.0, "#FFD60A"),
+        shape("top", 2, 500.0, 220.0, "#30A46C"),
+        shape("bottom", 3, 500.0, 220.0, "#3E63DD"),
+        Command::AddGroup(AddGroup {
+            id: ClipId::new("inner"),
+            track: track(4),
+            clips: vec![ClipId::new("top"), ClipId::new("bottom")],
+            layout: Some(AutoLayout {
+                direction: LayoutDirection::Column,
+                gap: px(20.0),
+                height: fixed(300.0),
+                clip: true,
+                ..AutoLayout::default()
+            }),
+            guess: false,
+            text_sizes: Vec::new(),
+        }),
+        Command::SetGroupBackground(SetGroupBackground {
+            group: ClipId::new("inner"),
+            background: Some(GroupBackground {
+                fill: Some(solid("#E5484D")),
+                stroke: None,
+                corner_radius: px(40.0),
+            }),
+        }),
+        Command::AddGroup(AddGroup {
+            id: ClipId::new("outer"),
+            track: track(5),
+            clips: vec![ClipId::new("big"), ClipId::new("inner")],
+            layout: Some(AutoLayout {
+                gap: px(40.0),
+                width: fixed(900.0),
+                height: fixed(340.0),
+                clip: true,
+                ..AutoLayout::default()
+            }),
+            guess: false,
+            text_sizes: Vec::new(),
+        }),
+        Command::SetGroupBackground(SetGroupBackground {
+            group: ClipId::new("outer"),
+            background: Some(GroupBackground {
+                fill: Some(solid("#1C2024")),
+                stroke: None,
+                corner_radius: px(80.0),
+            }),
+        }),
+    ]);
+    let mut montage = Montage::new();
+    montage.run(commands);
+    case("18-nested-clip", &montage, 0.5)
+}
+
 /// 0.6 : un logo dont la position suit un chemin COURBE (tangentes spatiales) : à mi-temps, en
 /// linéaire, il est au sommet de l'arc, bien au-dessus de la ligne droite entre ses keyframes.
 fn curved_motion_path() -> Option<Case> {
@@ -1332,7 +1431,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
     if renderer().is_none() {
         return;
     }
-    let cases: [(BuildCase, bool); 17] = [
+    let cases: [(BuildCase, bool); 18] = [
         (video_1080p, true),
         (vertical_in_horizontal, false),
         (hdr_hlg, false),
@@ -1350,6 +1449,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
         (autolayout_group, false),
         (curved_motion_path, false),
         (masks, false),
+        (nested_clip, false),
     ];
     let mut failures = String::new();
     for (build, with_proxy) in cases {

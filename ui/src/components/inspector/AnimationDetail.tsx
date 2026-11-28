@@ -13,7 +13,7 @@ import { useTimelineView } from "../timeline/viewState";
 import { Button } from "../ui/Button";
 import { TrashIcon } from "../ui/icons";
 import { Section } from "../ui/Section";
-import { AnimationPresets } from "./AnimationPresets";
+import { AnimationPresets, type Side } from "./AnimationPresets";
 import type { MotionProp } from "./appliedRows";
 import { replaceAnimationCommands } from "./entryExit";
 
@@ -63,8 +63,8 @@ export function MotionDetail({ clips, prop }: { clips: Clip[]; prop: MotionProp 
 }
 
 /**
- * Animation d'entrée ou de sortie, dépliée depuis sa ligne : les vignettes pour en choisir une
- * autre (elle REMPLACE celle de ce côté), et « Retirer ».
+ * Entrée, sortie ou emphase, dépliée depuis sa ligne : les vignettes pour en choisir une (elle
+ * REMPLACE celle de ce côté), la courbe, et « Retirer » quand une animation est posée.
  */
 export function EntryExitDetail({
   clips,
@@ -73,13 +73,14 @@ export function EntryExitDetail({
   sequence,
 }: {
   clips: Clip[];
-  side: "in" | "out";
-  /** Durée de l'animation posée (secondes) : ce que « Retirer » efface. */
-  seconds: number;
+  side: Side;
+  /** Durée de l'animation posée (secondes) : ce que « Retirer » efface ; `null` : aucune. */
+  seconds: number | null;
   sequence: Sequence;
 }) {
   const { t } = useTranslation();
   const remove = () => {
+    if (seconds === null || side === "emphasis") return;
     // Un millième de plus : la dernière keyframe de l'animation est dans la plage effacée.
     const options = { ...DEFAULT_ANIMATION, duration: seconds + 0.001 };
     const list = clips.flatMap((clip) =>
@@ -89,11 +90,15 @@ export function EntryExitDetail({
   };
   return (
     <div className="flex flex-col gap-1">
-      <AnimationPresets clips={clips} sequence={sequence} />
-      <Section id="inspector.graph" title={t("keyframes.graph.title")} level="advanced">
-        <GraphEditor />
-      </Section>
-      <RowTools removeLabel={t("inspector.stack.remove")} onRemove={remove} />
+      <AnimationPresets clips={clips} sequence={sequence} sides={[side]} />
+      {seconds !== null && (
+        <>
+          <Section id="inspector.graph" title={t("keyframes.graph.title")} level="advanced">
+            <GraphEditor />
+          </Section>
+          <RowTools removeLabel={t("inspector.stack.remove")} onRemove={remove} />
+        </>
+      )}
     </div>
   );
 }

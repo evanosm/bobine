@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Clip } from "../../bindings";
+import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
 import { mediaOf } from "../../project/clipSource";
 import { assetsVersion, thumbnail } from "../../project/mediaAssets";
@@ -9,15 +10,23 @@ import { flicksToSeconds } from "../../time";
 import { shortTime } from "../ai/context";
 import { graphicLabel } from "../timeline/timelineModel";
 import { MusicIcon } from "../ui/icons";
+import type { InspectorKind } from "./inspectorSections";
 import type { Selected } from "./PropField";
 
 /**
- * En-tête de l'Inspector (prototype Propriétés) : la vignette du clip, son nom lisible en gros,
- * le fichier d'origine en petit. Le modèle n'a pas encore de nom de clip : on montre le nom du
- * média sans extension, en attendant « Nommer mes clips » (Bob, audit du 2026-11-24).
- * Plusieurs clips : leur nombre.
+ * En-tête de l'Inspector (Scène) : la vignette du clip, son nom et sa nature sur UNE ligne, sans
+ * légende dessous (fichier et durée au survol du nom). Le modèle n'a pas encore de nom de clip :
+ * le nom du média sans extension, le début d'un texte. Plusieurs clips : leur nombre.
  */
-export function ClipHeader({ selected, single }: { selected: Selected[]; single: boolean }) {
+export function ClipHeader({
+  selected,
+  single,
+  kind,
+}: {
+  selected: Selected[];
+  single: boolean;
+  kind: InspectorKind;
+}) {
   const { t } = useTranslation();
   const project = useProject();
   const first = selected.find((s) => s.track.kind !== "audio") ?? selected[0];
@@ -34,33 +43,26 @@ export function ClipHeader({ selected, single }: { selected: Selected[]; single:
         : first.clip.source.type === "camera"
           ? t("timeline.cameraClip")
           : graphicTitle(first.clip, t("text.untitled"), t("timeline.nullClip"));
-  const kind = asset?.info?.kind;
+  const kindName = tk(`inspector.kinds.${kind}`);
+  const duration = shortTime(flicksToSeconds(first.clip.duration));
+  const hover = single ? [file, duration].filter(Boolean).join(" · ") : undefined;
   return (
-    <header className="flex items-center gap-3.5 pb-5">
+    <header className="flex h-11 items-center gap-3 pb-3">
       {single && media && (kind === "video" || kind === "image") && (
         <Thumb media={media} clip={first.clip} still={kind === "image"} />
       )}
       {single && kind === "audio" && (
-        <span className="flex h-11 w-20 shrink-0 items-center justify-center rounded-md bg-bg text-fg-muted">
-          <MusicIcon size={16} aria-hidden />
+        <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-sm bg-bg text-fg-muted">
+          <MusicIcon size={14} aria-hidden />
         </span>
       )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h2 className="truncate text-md font-semibold text-fg" title={name}>
-          {name}
-        </h2>
-        {single && file ? (
-          <p className="truncate font-mono text-2xs text-fg-muted" title={asset?.path}>
-            {file} · {shortTime(flicksToSeconds(first.clip.duration))}
-          </p>
-        ) : (
-          single && (
-            <p className="text-2xs text-fg-muted">
-              {shortTime(flicksToSeconds(first.clip.duration))}
-            </p>
-          )
-        )}
-      </div>
+      <h2 className="min-w-0 flex-1 truncate text-md font-semibold text-fg" title={hover}>
+        {name}
+      </h2>
+      {/* Nature du clip, sauf quand le nom la dit déjà (caméra, calque d'effets). */}
+      {kindName !== name && (
+        <span className="shrink-0 font-mono text-2xs text-fg-subtle">{kindName}</span>
+      )}
     </header>
   );
 }
@@ -88,7 +90,7 @@ function Thumb({ media, clip, still }: { media: string; clip: Clip; still: boole
       width={128}
       height={72}
       aria-hidden
-      className="h-11 w-20 shrink-0 rounded-md bg-bg outline outline-1 -outline-offset-1 outline-border"
+      className="h-8 w-12 shrink-0 rounded-sm bg-bg outline outline-1 -outline-offset-1 outline-border"
     />
   );
 }

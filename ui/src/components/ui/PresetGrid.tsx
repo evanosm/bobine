@@ -197,7 +197,7 @@ export function PresetSlider({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="min-w-0 flex-1 accent-accent"
+        className="slider-thin min-w-0 flex-1"
       />
       <span className="tabular w-10 text-right text-2xs text-fg-muted">{format(value)}</span>
     </label>

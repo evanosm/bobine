@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { Clip, Command_Deserialize } from "../bindings";
+import type { Clip, Command_Deserialize, TextStyle } from "../bindings";
 import { clip, project, s, track } from "./fixtures.test-utils";
 import { addGraphicCommands } from "./graphics";
 import {
   animationCommands,
-  quickPosition,
+  cellOf,
+  cellPosition,
+  lookOf,
+  lookStyle,
   safeZoneMargins,
   TEXT_ANIMATIONS,
+  TEXT_LOOKS,
   TITLE_TEMPLATES,
   templateStyle,
   unitCount,
@@ -66,14 +70,43 @@ describe("modèles de titres et positions", () => {
     }
   });
 
-  it("place les sous-titres à 65 % de la hauteur", () => {
+  it("colle une case du bord à la marge de 5 % et centre la case du milieu", () => {
     const base = project().sequences[0];
     if (!base) throw new Error("fixture");
-    // Centre du cadre à 50 %, +15 % = 65 %.
-    expect(quickPosition("captions", { ...base, width: 1080, height: 1920 })).toEqual({
-      x: 0,
-      y: 288,
-    });
+    const sequence = { ...base, width: 1920, height: 1080 };
+    const size = { width: 400, height: 100 };
+    // Bas gauche : bord gauche du calque à 96 px (5 %), bas à 1026 px.
+    expect(cellPosition({ col: 0, row: 2 }, sequence, size)).toEqual({ x: -664, y: 436 });
+    expect(cellPosition({ col: 1, row: 1 }, sequence, size)).toEqual({ x: 0, y: 0 });
+    // Un calque plus large que la place reste centré.
+    expect(cellPosition({ col: 2, row: 1 }, sequence, { width: 2000, height: 100 }).x).toBe(0);
+  });
+
+  it("retrouve la case d'un calque posé par la grille, rien pour une place à la main", () => {
+    const base = project().sequences[0];
+    if (!base) throw new Error("fixture");
+    const size = { width: 300, height: 80 };
+    const at = cellPosition({ col: 2, row: 0 }, base, size);
+    expect(cellOf(at, base, size)).toEqual({ col: 2, row: 0 });
+    expect(cellOf({ x: at.x + 40, y: at.y }, base, size)).toBeNull();
+  });
+
+  it("un style prêt pose toute l'apparence et se reconnaît ensuite", () => {
+    for (const look of TEXT_LOOKS) {
+      const patch = lookStyle(look, 96);
+      // Toute l'apparence est posée : un style ne garde rien du précédent.
+      expect(patch.background).toBeTruthy();
+      expect(patch.stroke).toBeTruthy();
+      expect(patch.fill).toBeTruthy();
+      expect(lookOf({ ...plainStyle(), ...patch } as TextStyle)).toBe(look);
+    }
+    expect(lookOf(plainStyle())).toBeNull();
+  });
+
+  it("le bandeau d'un style prêt suit la taille de la police", () => {
+    expect(lookStyle("blackBand", 100).background?.padding).toBe(25);
+    expect(lookStyle("blackBand", 200).background?.padding).toBe(50);
+    expect(lookStyle("yellow", 100).background?.enabled).toBe(false);
   });
 
   it("met les zones sûres à l'échelle de la séquence", () => {
@@ -154,3 +187,10 @@ describe("poser un texte", () => {
     if (addTrack?.type === "AddTrack") expect(addText).toMatchObject({ track: addTrack.id });
   });
 });
+
+/** Le style d'un texte neuf (sans style prêt). */
+function plainStyle(): TextStyle {
+  const source = textClip("x").source;
+  if (source.type !== "text") throw new Error("fixture");
+  return source.style;
+}

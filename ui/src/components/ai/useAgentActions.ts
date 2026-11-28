@@ -3,9 +3,11 @@ import defaults from "../../actions/default-shortcuts.json";
 import { useActions } from "../../actions/registry";
 import { layoutStore, setAgentCollapsed } from "../../layout/store";
 import { activeCommands, proposalStore } from "../../project/proposal";
+import { selectionStore } from "../../state/selection";
 import { focusAgentInput } from "./AgentSidebar";
 import { AgentKey } from "./agentKey";
-import { agentDetachedStore, receiveDictation, runAgentAction } from "./agentView";
+import { agentDetachedStore, agentViewStore, receiveDictation, runAgentAction } from "./agentView";
+import { dismissedSelection } from "./context";
 import { conversationsStore, currentConversation } from "./conversation";
 import { pickerStore, startPicker } from "./pick/picker";
 import { cancelVoice, startVoice, stopVoice, voiceStore } from "./voice";
@@ -123,6 +125,16 @@ export function useAgentActions(): void {
       run: () => runAgentAction({ type: agentDetachedStore.get() ? "attach" : "detach" }),
       checked: () => agentDetachedStore.get(),
     },
+    // Scène (0.6.1) : « Demander » de la mini-barre. La conversation s'ouvre, la sélection en
+    // puce de contexte (même si on l'avait écartée), le champ prêt à écrire.
+    {
+      id: "ai.askSelection",
+      labelKey: "actions.ai.askSelection",
+      group: "ai",
+      run: askAboutSelection,
+      enabled: () =>
+        selectionStore.get().clips.length > 0 && agentViewStore.get().access !== "none",
+    },
     {
       id: "ai.applyProposal",
       labelKey: "actions.ai.applyProposal",
@@ -143,4 +155,15 @@ export function useAgentActions(): void {
       enabled: () => proposalStore.get() !== null,
     },
   ]);
+}
+
+/** Ouvre Bob sur la sélection : sa puce de contexte revient, le champ prend le focus. */
+export function askAboutSelection(): void {
+  dismissedSelection.set(null);
+  if (agentDetachedStore.get()) {
+    runAgentAction({ type: "detach" });
+    return;
+  }
+  setAgentCollapsed(false);
+  requestAnimationFrame(() => focusAgentInput());
 }

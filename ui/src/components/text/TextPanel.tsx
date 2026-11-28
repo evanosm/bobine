@@ -1,202 +1,124 @@
-import type { CSSProperties, ReactNode } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import type { Sequence } from "../../bindings";
 import { tk } from "../../i18n";
-import { GROUP_PRESETS } from "../../project/groupPresets";
-import {
-  defaultShape,
-  geometryPath,
-  SHAPE_KINDS,
-  type ShapeKind,
-  svgPath,
-} from "../../project/shapes";
-import { TITLE_PRESETS } from "../../project/textAnimators";
-import { TITLE_TEMPLATES, type TitleTemplate, templateStyle } from "../../project/textPresets";
+import { createStore, useStore } from "../../lib/store";
+import { startPlanThumbs } from "../../project/effectThumbs";
+import { playheadStore } from "../../project/playhead";
 import { useSequence } from "../../project/useProject";
 import type { GraphicItem } from "../../state/graphicDrag";
-import { AnimatedTitleTile } from "../inspector/TextAnimationSection";
 import { Button } from "../ui/Button";
-import { PlusIcon, TextIcon } from "../ui/icons";
-import { GraphicDragGhost, useGraphicDrag } from "./graphicDrag";
+import { DrawerTile } from "../ui/DrawerTile";
+import { PlanThumb } from "../ui/PlanThumb";
+import { Segmented } from "../ui/Segmented";
+import { useGraphicDrag } from "./graphicDrag";
 import { addGroupPreset, addShape, addText, importFonts } from "./textActions";
+import {
+  TEXT_CATEGORIES,
+  TEXT_TILES,
+  type TextCategory,
+  type TextTile,
+  textThumbPlan,
+} from "./textTiles";
+
+/** Catégorie affichée, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
+const categoryStore = createStore<TextCategory>("titles");
 
 /**
- * Panneau Texte (V3), ouvert depuis la colonne d'icônes : poser un texte ou un modèle de titre
- * à la tête de lecture. Tout passe par `dispatch` (annulable,
- * et l'agent peut faire pareil avec `AddTextClip`).
+ * Tiroir Texte (V3, Scène 0.6.1) : titres, sous-titres, titres animés et formes en vignettes
+ * RENDUES PAR LE MOTEUR sur l'image sous la tête de lecture (`textThumbPlan`), le nom dessous.
+ * Un clic pose à la tête de lecture, un glissé où on lâche (image ou timeline). Tout passe par
+ * `dispatch` (annulable, et l'agent peut faire pareil avec `AddTextClip`).
  */
 export function TextPanel() {
   const { t } = useTranslation();
   const sequence = useSequence();
+  const category = useStore(categoryStore);
+  const tiles = TEXT_TILES[category];
   const disabled = !sequence;
+  useEffect(
+    () =>
+      startPlanThumbs((project, seq) =>
+        textThumbPlan(tiles, project, seq, playheadStore.get().seconds),
+      ),
+    [tiles],
+  );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-      <GraphicDragGhost />
-      <section className="flex flex-col gap-2">
-        <Button variant="primary" icon={PlusIcon} disabled={disabled} onClick={() => addText()}>
-          {t("text.add")}
-        </Button>
-        <h3 className="pt-1 text-2xs font-semibold text-fg-muted">{t("text.templates.heading")}</h3>
-        <div className="grid grid-cols-2 gap-1.5">
-          {TITLE_TEMPLATES.map((template) => (
-            <GraphicTile
-              key={template}
-              item={{ type: "text", template }}
-              disabled={disabled}
-              onClick={() => addText(template)}
-              className="flex h-14 flex-col items-start justify-center gap-0.5 rounded-md border border-border bg-surface-raised px-2.5 text-left hover:border-border-strong"
-            >
-              {sequence ? (
-                <TemplateSample template={template} sequence={sequence} />
-              ) : (
-                <TextIcon size={14} aria-hidden className="text-fg-muted" />
-              )}
-              <span className="text-2xs text-fg-muted">{tk(`text.templates.${template}`)}</span>
-            </GraphicTile>
-          ))}
-        </div>
-      </section>
-
-      {/* Formes (0.6) : un clic pose la forme à la tête de lecture, un glissé où on la lâche.
-          Géométrie, couleurs, contour et tracé progressif se règlent ensuite dans l'Inspector. */}
-      <section className="flex flex-col gap-2">
-        <h3 className="text-2xs font-semibold text-fg-muted">{t("shape.heading")}</h3>
-        <div className="grid grid-cols-4 gap-1.5">
-          {SHAPE_KINDS.map((kind) => (
-            <GraphicTile
-              key={kind}
-              item={{ type: "shape", kind }}
-              disabled={disabled}
-              onClick={() => void addShape(kind)}
-              title={tk(`shape.kinds.${kind}`)}
-              className="flex aspect-square items-center justify-center rounded-md border border-border bg-surface-raised text-accent hover:border-border-strong"
-            >
-              <ShapeGlyph kind={kind} />
-            </GraphicTile>
-          ))}
-        </div>
-      </section>
-
-      {/* Groupes (0.6-G) : textes rangés par un autolayout, avec un fond qui suit le texte. */}
-      <section className="flex flex-col gap-2">
-        <h3 className="text-2xs font-semibold text-fg-muted">{t("group.presets.heading")}</h3>
-        <div className="grid grid-cols-2 gap-1.5">
-          {GROUP_PRESETS.map((preset) => (
-            <button
-              key={preset}
-              type="button"
-              disabled={disabled}
-              onClick={() => void addGroupPreset(preset)}
-              className="flex h-10 items-center rounded-md border border-border bg-surface-raised px-2.5 text-left text-2xs text-fg-muted hover:border-border-strong disabled:opacity-50"
-            >
-              {tk(`group.presets.${preset}`)}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Titres animés (US-8.3) : aperçu au survol, un clic pose le titre animé à la tête de
-          lecture. L'animation se règle ensuite dans l'Inspector, comme tout texte. */}
-      {sequence && (
-        <section className="flex flex-col gap-2">
-          <h3 className="text-2xs font-semibold text-fg-muted">
-            {t("textAnimators.presets.title")}
-          </h3>
-          <div className="grid grid-cols-2 gap-1.5">
-            {TITLE_PRESETS.map((preset) => (
-              <AnimatedTitleTile
-                key={preset}
-                preset={preset}
-                text={t("text.templates.titleSample")}
-                style={null}
-                onApply={() => addText("title", undefined, preset)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <section className="flex flex-col gap-2">
-        <h3 className="text-2xs font-semibold text-fg-muted">{t("text.fonts.heading")}</h3>
-        <Button variant="secondary" disabled={disabled} onClick={() => void importFonts()}>
-          {t("text.fonts.import")}
-        </Button>
-      </section>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="shrink-0 px-panel pb-3">
+        <Segmented
+          label={t("text.categories.label")}
+          value={category}
+          onChange={(value) => categoryStore.set(value)}
+          options={TEXT_CATEGORIES.map((value) => ({
+            value,
+            label: tk(`text.categories.${value}`),
+          }))}
+        />
+      </div>
+      <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
+        {tiles.map((tile) => (
+          <TextTileButton key={tile.id} tile={tile} disabled={disabled} />
+        ))}
+        {category === "titles" && (
+          <Button
+            variant="secondary"
+            disabled={disabled}
+            className="col-span-2 mt-1 justify-self-start"
+            onClick={() => void importFonts()}
+          >
+            {t("text.fonts.import")}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
 
+/** Nom d'une vignette, dans la langue de l'interface. */
+function labelOf(tile: TextTile): string {
+  if (tile.type === "shape") return tk(`shape.kinds.${tile.kind}`);
+  if (tile.type === "group") return tk(`group.presets.${tile.preset}`);
+  if (tile.animation) return tk(`textAnimators.presets.${tile.animation}`);
+  return tk(`text.templates.${tile.template ?? "plain"}`);
+}
+
+/** Ce qu'un glissé emporte ; un groupe se pose seulement au clic (à la tête de lecture). */
+function itemOf(tile: TextTile): GraphicItem | null {
+  if (tile.type === "shape") return { type: "shape", kind: tile.kind };
+  if (tile.type === "text")
+    return {
+      type: "text",
+      ...(tile.template ? { template: tile.template } : {}),
+      ...(tile.animation ? { animation: tile.animation } : {}),
+    };
+  return null;
+}
+
+function apply(tile: TextTile): void {
+  if (tile.type === "shape") void addShape(tile.kind);
+  else if (tile.type === "group") void addGroupPreset(tile.preset);
+  else addText(tile.template, undefined, tile.animation);
+}
+
 /** Vignette cliquable (pose à la tête de lecture) et glissable (pose où on lâche). */
-function GraphicTile({
-  item,
-  disabled,
-  onClick,
-  title,
-  className,
-  children,
-}: {
-  item: GraphicItem;
-  disabled: boolean;
-  onClick: () => void;
-  title?: string;
-  className: string;
-  children: ReactNode;
-}) {
-  const onPointerDown = useGraphicDrag(item, onClick, disabled);
+function TextTileButton({ tile, disabled }: { tile: TextTile; disabled: boolean }) {
+  const item = itemOf(tile);
+  const onClick = () => apply(tile);
+  const drag = useGraphicDrag(item ?? { type: "text" }, onClick, disabled || item === null);
   return (
-    <button
-      type="button"
+    <DrawerTile
+      label={labelOf(tile)}
+      thumb={<PlanThumb id={tile.id} />}
       disabled={disabled}
-      title={title}
-      aria-label={title}
-      onPointerDown={onPointerDown}
-      // Le clic au clavier (Entrée, Espace) ne passe pas par le pointeur.
+      onPointerDown={item ? drag : undefined}
+      onClick={item ? undefined : onClick}
+      // Le clic au clavier (Entrée) ne passe pas par le pointeur.
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !disabled) {
+        if (item && e.key === "Enter" && !disabled) {
           e.preventDefault();
           onClick();
         }
       }}
-      className={`press touch-none disabled:opacity-40 ${className}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-/**
- * Aperçu d'un modèle de titre dans sa police, son poids et son alignement (audit panels-19) :
- * on voit la différence entre les modèles avant d'en poser un.
- */
-function TemplateSample({ template, sequence }: { template: TitleTemplate; sequence: Sequence }) {
-  const { style } = templateStyle(template, sequence);
-  const boxed = style.background?.enabled === true;
-  const css: CSSProperties = {
-    fontFamily: `"${style.font_family ?? "Inter"}", sans-serif`,
-    fontWeight: style.font_weight ?? 600,
-    textTransform: style.uppercase ? "uppercase" : "none",
-    // Le bandeau du modèle (bas de titre), dans sa couleur.
-    backgroundColor: boxed ? (style.background?.color ?? undefined) : undefined,
-  };
-  return (
-    <span
-      style={css}
-      className={`max-w-full truncate text-sm leading-tight ${
-        boxed ? "rounded-sm px-1 text-accent-fg" : "text-fg"
-      } ${style.align === "left" ? "self-start" : "self-center"}`}
-    >
-      {tk(`text.templates.${template}Sample`)}
-    </span>
-  );
-}
-
-/** Dessin d'une forme de base, le même tracé que le moteur (`geometryPath`). */
-function ShapeGlyph({ kind }: { kind: ShapeKind }) {
-  const shape = defaultShape(kind, { width: 100, height: 100 });
-  const d = svgPath(geometryPath(shape.geometry, 0));
-  return (
-    <svg viewBox="-16 -16 32 32" className="size-7" aria-hidden>
-      <path d={d} fill="currentColor" transform="scale(1.1)" />
-    </svg>
+    />
   );
 }

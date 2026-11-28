@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { formatNumber, parseNumber } from "../../lib/format";
 import { ResetIcon } from "./icons";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./Menu";
+import { usePropLook } from "./propLook";
 import { Tooltip } from "./Tooltip";
 
 /**
@@ -76,6 +77,7 @@ export function NumberField({
   mixed = false,
 }: Props) {
   const { t } = useTranslation();
+  const propLook = usePropLook();
   const [draft, setDraft] = useState<string | null>(null);
   // Valeur en cours de glissement ou de flèches maintenues : validée en une seule étape.
   const [liveValue, setLiveValue] = useState<number | null>(null);
@@ -236,12 +238,37 @@ export function NumberField({
     onLostPointerCapture: onLabelCancel,
   };
 
+  const reset = () => {
+    if (disabled) return;
+    if (resetChoices?.[0]) resetChoices[0].onSelect();
+    else if (!isDefault) onCommit(defaultValue);
+  };
+
+  // Ligne `.prop` (Scène) : libellé glissable à gauche, valeur en mono à droite, losange au bout.
+  // Double-clic sur le libellé : valeur par défaut (clic droit sur une valeur animée : le menu).
+  if (propLook) {
+    return (
+      <div className="grid h-prop min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(16px,auto)] items-center gap-2 pl-1">
+        <Tooltip label={t("inspector.scrubHintCompact")}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: glisser et double-clic sont des raccourcis, la valeur se tape aussi dans le champ */}
+          <span
+            className={`min-w-0 cursor-ew-resize truncate ${disabled ? "text-fg-subtle" : animated ? "text-fg" : "text-fg-muted"}`}
+            {...scrubProps}
+            onDoubleClick={reset}
+          >
+            {label}
+          </span>
+        </Tooltip>
+        <span className="flex h-field items-center rounded-sm transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-field focus-within:bg-field focus-within:shadow-[inset_0_0_0_1px_var(--color-accent)] [&_input]:w-[8ch] [&_input]:min-w-0 [&_input]:flex-none [&_input]:px-1 [&_input]:font-mono [&_input]:text-2xs">
+          {input}
+          {unit && <small className="pr-1.5 font-mono text-2xs text-fg-subtle">{unit}</small>}
+        </span>
+        <span className="flex min-w-4 items-center justify-center">{keyframe}</span>
+      </div>
+    );
+  }
+
   if (compact) {
-    const reset = () => {
-      if (disabled) return;
-      if (resetChoices?.[0]) resetChoices[0].onSelect();
-      else if (!isDefault) onCommit(defaultValue);
-    };
     const scrubLabel = (
       // biome-ignore lint/a11y/noStaticElementInteractions: glisser et double-clic sont des raccourcis, la valeur se tape aussi dans le champ
       <span

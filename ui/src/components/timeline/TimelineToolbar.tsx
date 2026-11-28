@@ -23,6 +23,7 @@ import {
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../ui/Menu";
 import { Tooltip } from "../ui/Tooltip";
 import { ContextBar } from "./ContextBar";
+import { ModeSwitch } from "./TimelineModeControls";
 import { setTool, type Tool, timelineStore, useTimelineView, zoomAtPlayhead } from "./viewState";
 
 type ToolEntry = {
@@ -178,6 +179,9 @@ export function TimelineToolbar({ fps }: { fps: Rational }) {
           </MenuItem>
         </MenuContent>
       </Menu>
+      <div className="ml-2">
+        <ModeSwitch />
+      </div>
     </div>
   );
 }
@@ -217,7 +221,7 @@ function MarkersMenu({ fps }: { fps: Rational }) {
 }
 
 /** Timecode de la tête de lecture : seul ce petit composant se re-rend pendant la lecture. */
-function PlayheadTimecode({ fps }: { fps: Rational }) {
+export function PlayheadTimecode({ fps }: { fps: Rational }) {
   const head = usePlayhead();
   const source = useSource();
   return (

@@ -1,6 +1,8 @@
 import { runAction } from "../actions/registry";
 import { paletteOpen, paletteSeed } from "../actions/useAppActions";
 import { runAgentAction } from "../components/ai/agentView";
+import { closeExport, openExport } from "../components/export/exportSession";
+import { exportQueueStore } from "../components/export/exportStore";
 import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
 import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
 import {
@@ -12,6 +14,7 @@ import {
 } from "../layout/store";
 import { leaveHome } from "../project/files";
 import { importPaths } from "../project/importFiles";
+import { sequenceEnd } from "../project/placement";
 import { activeSequence, projectStore } from "../project/useProject";
 import { mediaDragStore } from "../state/mediaDrag";
 import { whenMediaReady } from "../state/osDrop";
@@ -41,7 +44,7 @@ export async function captureSetup(list: string): Promise<void> {
     ?.clips[0];
   if (first) selectClips([first.id]);
   // `VITE_CAPTURE_OPEN` : palette, panneau (`drawer:media`, onglet de la bibliothèque), agent
-  // (conversation flottante), layout (`workspace:export`), « Mes extensions » (`plugins`), onglet
+  // (conversation flottante), layout (`workspace:editing`), export sur la scène (`export`, `export:render`), « Mes extensions » (`plugins`), onglet
   // de plugin (`tab:plugin:<id>:<panneau>`). Plusieurs directives : séparées par des virgules.
   for (const open of (import.meta.env.VITE_CAPTURE_OPEN ?? "").split(",")) await captureOpen(open);
 }
@@ -81,6 +84,24 @@ export async function captureOpen(open: string): Promise<void> {
     await fetchFromMarketplace(id, version);
     await confirmInstall();
   }
+  // `transcribe` ou `transcribe:<recherche>` : la fenêtre « Transcrire » sur le premier média, liste
+  // des langues ouverte avec la recherche tapée dans la page (essai sans clic).
+  if (open.startsWith("transcribe")) {
+    const { transcribePrompt } = await import("../components/ai/models");
+    // Le premier média peut arriver après la mise en place : on l'attend (10 s au plus).
+    for (let i = 0; i < 600 && !projectStore.get().project?.media[0]; i++) await nextFrames(1);
+    const media = projectStore.get().project?.media[0];
+    if (media) transcribePrompt.set({ media: media.id });
+    await nextFrames(60);
+    const field = document.querySelector<HTMLInputElement>("[data-capture-language]");
+    field?.focus();
+    const query = open.slice("transcribe:".length);
+    if (field && query) {
+      await nextFrames(10);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, query);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
   if (open === "plugins") runAction("plugins.manage");
   // `run:<action>` : déclenche une action après la mise en place (essai d'un plugin sans clic).
   if (open.startsWith("run:")) {
@@ -102,10 +123,21 @@ export async function captureOpen(open: string): Promise<void> {
   // `skills:find` : l'entrée « Trouver des skills… » (catalogue filtré sur les skills).
   if (open === "skills:find") runAgentAction({ type: "findSkills" });
   if (open.startsWith("workspace:")) switchWorkspace(open.slice(10));
+  // `export` : la colonne Export et les cadres des formats sur l'image ; `export:render` ajoute un
+  // rendu fictif à 38 % (pastille et règle assombrie sur la timeline), sans rien encoder.
+  if (open === "export") openExport();
+  if (open === "export:render") captureRender();
+  // `tracks` : la timeline en mode Pistes ; `band:proposal` : une proposition de Bob fictive
+  // (trois silences hachurés, pastille « Retirer » dans la bande), rien d'appliqué (Scène, 0.6.1).
+  if (open === "tracks") await captureTracks();
+  if (open === "band:proposal") await captureBandProposal();
   if (open === "sequence") await captureSequence();
   if (open === "panels") await capturePanels();
   if (open === "medias") await captureMedias();
   if (open === "transition") await captureTransition();
+  // `lift` (tiroir Texte ouvert) : la 3e vignette soulevée au-dessus de l'image, zone de dépôt
+  // affichée (`DragLift`), sans relâcher ; le pointeur est simulé dans la page, pas sur la machine.
+  if (open === "lift") await captureLift();
   // `textanim` : un titre animé (cascade) posé et sélectionné, réglages avancés de l'animateur ouverts.
   if (open === "textanim") {
     const { addText } = await import("../components/text/textActions");
@@ -134,6 +166,27 @@ export async function captureOpen(open: string): Promise<void> {
   if (open === "svg" || open === "svg:layers") await captureSvg(open === "svg:layers");
   // `markers` : un marqueur sur le clip vidéo, un sur le son (sélectionné), un sur la règle.
   if (open === "markers") await captureMarkers();
+  // `scene:text` (Scène, 0.6.1) : un texte au style « Bandeau noir » posé en bas à gauche par la
+  // grille, sélectionné, tête de lecture à 0,5 s (mini-barre au-dessus, onglet Texte de
+  // l'Inspector) ; `scene:frame` : puis l'onglet Cadre (grille de position) ; `scene:video` : le
+  // premier clip vidéo sélectionné à 1 s (mini-barre Scinder, Vitesse, Fondu).
+  if (open === "scene:text" || open === "scene:frame")
+    await captureSceneText(open === "scene:frame");
+  if (open === "scene:video") await captureSceneVideo();
+  // Inspector par nature (Scène, 0.6.1) : `scene:audio` choisit le premier son, `scene:multi` une vidéo
+  // et un texte posé pour l'occasion (valeurs mêlées), `scene:fx` pose un effet sur la vidéo choisie et
+  // le déplie (préréglages rendus) ; `inspector:<onglet>` ouvre ensuite cet onglet (`effects`, `animation`…).
+  if (open === "scene:audio") await captureSceneAudio();
+  if (open === "scene:multi") await captureSceneMulti();
+  if (open === "scene:fx") await captureSceneEffect();
+  if (open.startsWith("inspector:")) await captureInspectorTab(open.slice(10));
+  // `row:<nature>` déplie la ligne fixe de l'Inspector qui porte ce nom (`fade`, `speed`, `entry`…).
+  if (open.startsWith("row:")) {
+    await nextFrames(30);
+    document
+      .querySelector<HTMLButtonElement>(`aside [data-row^="${open.slice(4)}:"] > button`)
+      ?.click();
+  }
   // `autolayout` (0.6-G) : liste à puces + bouton posés, la liste sélectionnée (section
   // Autolayout), tête de lecture à 0,7 s (2 puces sur 3, place de la 3e gardée).
   if (open === "autolayout") await captureAutolayout();
@@ -495,11 +548,9 @@ export async function captureSequence(): Promise<void> {
         await show(`${tag}-bibliotheque-${drawer}`);
       }
       drawerStore.set(null);
-      for (const workspace of ["export"]) {
-        switchWorkspace(workspace);
-        await show(`${tag}-layout-${workspace}`);
-      }
-      switchWorkspace("editing");
+      openExport();
+      await show(`${tag}-export`);
+      closeExport();
     }
   };
   await cycle("large");
@@ -565,7 +616,7 @@ async function captureKeyframes(open: string): Promise<void> {
   const button = (text: string) =>
     [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
   for (const b of document.querySelectorAll<HTMLButtonElement>(
-    `button[aria-label="${i18n.t("inspector.stack.expand")}"]`,
+    '[data-row^="motion."] > button[aria-expanded="false"]',
   ))
     b.click();
   await nextFrames(10);
@@ -693,4 +744,179 @@ async function captureSvg(decompose: boolean): Promise<void> {
     ?.tracks.flatMap((t) => t.clips)
     .find((c) => c.source.type === "shape");
   if (shape) selectClips([shape.id]);
+}
+
+/** Glisser d'une vignette du tiroir Texte, figé au-dessus de l'image (tiroir de la Scène, 0.6.1). */
+async function captureLift(): Promise<void> {
+  await nextFrames(90);
+  const { rememberTile } = await import("../layout/DragLift");
+  const { graphicDragStore } = await import("../state/graphicDrag");
+  const tile = document.querySelectorAll<HTMLElement>("[data-library] [data-drawer-tile]")[2];
+  const viewer = document.querySelector<HTMLElement>("[data-viewer-drop]")?.getBoundingClientRect();
+  if (!tile || !viewer) return;
+  const from = tile.getBoundingClientRect();
+  rememberTile(tile, from.left + from.width / 2, from.top + from.height / 3);
+  const x = viewer.left + viewer.width * 0.62;
+  const y = viewer.top + viewer.height * 0.7;
+  graphicDragStore.set({ item: { type: "text", template: "lowerThird" }, x, y, dropped: false });
+}
+
+/** `scene:text` / `scene:frame` : texte stylé et placé par la grille, sélectionné (Scène, 0.6.1). */
+async function captureSceneText(frameTab: boolean): Promise<void> {
+  const { addText } = await import("../components/text/textActions");
+  const { run } = await import("../project/dispatch");
+  const { seekTo } = await import("../project/playhead");
+  const { lookStyle, cellPosition } = await import("../project/textPresets");
+  const { graphicSizesStore } = await import("../project/graphicSizes");
+  const i18n = (await import("../i18n")).default;
+  await nextFrames(30);
+  selectClips([]);
+  seekTo(0.5);
+  addText();
+  await nextFrames(30);
+  const sequence = activeSequence(projectStore.get().project);
+  const text = sequence?.tracks.flatMap((t) => t.clips).find((c) => c.source.type === "text");
+  if (!sequence || !text || text.source.type !== "text") return;
+  await run("history.applyLook", [
+    { type: "SetTextStyle", clips: [text.id], style: lookStyle("blackBand", 96) },
+  ]);
+  await nextFrames(30);
+  // Taille mesurée par Rust après le style (bandeau compris) : la case en dépend.
+  for (let i = 0; i < 60 && !(graphicSizesStore.get().get(text.id)?.width ?? 0); i++)
+    await nextFrames(5);
+  const size = graphicSizesStore.get().get(text.id) ?? { width: 0, height: 0 };
+  await run("history.setProp", [
+    {
+      type: "SetClipProp",
+      clip: text.id,
+      prop: "position",
+      value: cellPosition({ col: 0, row: 2 }, sequence, size),
+    },
+  ]);
+  selectClips([text.id]);
+  if (!frameTab) return;
+  await nextFrames(30);
+  const label = i18n.t("inspector.tabs.frame");
+  [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
+    .find((b) => b.textContent === label)
+    ?.click();
+}
+
+/** `scene:video` : le premier clip vidéo sélectionné, tête de lecture à 1 s (Scène, 0.6.1). */
+async function captureSceneVideo(): Promise<void> {
+  const { seekTo } = await import("../project/playhead");
+  await nextFrames(30);
+  const clip = activeSequence(projectStore.get().project)
+    ?.tracks.find((t) => t.kind === "video")
+    ?.clips.find((c) => c.source.type === "media");
+  seekTo(1);
+  if (clip) selectClips([clip.id]);
+}
+
+/** Rendu fictif pour les captures : une tâche « encodage à 38 % » sur toute la séquence. */
+function captureRender(): void {
+  const sequence = activeSequence(projectStore.get().project);
+  const end = sequence ? sequenceEnd(sequence) : 0;
+  exportQueueStore.set([
+    {
+      id: "capture-render",
+      label: "YouTube 1080p",
+      path: "/tmp/capture.mp4",
+      range: { start: 0, end },
+      status: { state: "encoding", progress: 0.38, eta_seconds: 64, fps: 120 },
+    },
+  ]);
+}
+
+/** `tracks` (Scène, 0.6.1) : la timeline en mode Pistes (la scène se réduit). */
+async function captureTracks(): Promise<void> {
+  const { settleMode } = await import("../components/timeline/timelineMode");
+  await nextFrames(10);
+  settleMode("tracks");
+}
+
+/**
+ * `band:proposal` (Scène, 0.6.1) : une proposition de Bob fictive, trois silences retirés à 40,
+ * 50 et 62 % de la séquence (zones hachurées dans la bande et dans les pistes, pastille « Retirer »).
+ * Rien n'est appliqué sans clic.
+ */
+async function captureBandProposal(): Promise<void> {
+  const [{ propose }, { default: i18n }, { formatDuration }] = await Promise.all([
+    import("../project/proposal"),
+    import("../i18n"),
+    import("../components/export/exportStore"),
+  ]);
+  const sequence = activeSequence(projectStore.get().project);
+  if (!sequence) return;
+  const end = sequenceEnd(sequence);
+  const tracks = sequence.tracks.map((t) => t.id);
+  const cuts = [0.4, 0.5, 0.62].map((at, i) => ({
+    start: Math.round(end * at),
+    end: Math.round(end * (at + 0.02 + i * 0.005)),
+  }));
+  const removed = cuts.reduce((sum, c) => sum + flicksToSeconds(c.end - c.start), 0);
+  propose({
+    label: i18n.t("silences.label", { removed: formatDuration(removed) }),
+    origin: "ai",
+    commands: cuts.map((c, i) => ({
+      type: "RippleDeleteRange",
+      tracks,
+      start: c.start,
+      end: c.end,
+      id_prefix: `capture-cut-${i}`,
+    })),
+    cuts,
+    changed: [],
+    removedSeconds: removed,
+    totalSeconds: flicksToSeconds(end),
+    summary: [],
+    adjust: null,
+  });
+}
+
+/** `scene:audio` : le premier clip d'une piste audio sélectionné (Inspector d'un son). */
+async function captureSceneAudio(): Promise<void> {
+  await nextFrames(30);
+  const clip = activeSequence(projectStore.get().project)?.tracks.find((t) => t.kind === "audio")
+    ?.clips[0];
+  if (clip) selectClips([clip.id]);
+}
+
+/** `scene:multi` : la première vidéo et un texte posé exprès, choisis ensemble (valeurs mêlées). */
+async function captureSceneMulti(): Promise<void> {
+  const { addText } = await import("../components/text/textActions");
+  const { seekTo } = await import("../project/playhead");
+  await nextFrames(30);
+  selectClips([]);
+  seekTo(1);
+  addText();
+  await nextFrames(30);
+  const clips = activeSequence(projectStore.get().project)?.tracks.flatMap((t) => t.clips) ?? [];
+  const video = clips.find((c) => c.source.type === "media");
+  const text = clips.find((c) => c.source.type === "text");
+  if (video && text) selectClips([video.id, text.id]);
+}
+
+/** `scene:fx` : un effet posé sur la première vidéo, choisie, onglet Effets (préréglages rendus). */
+async function captureSceneEffect(): Promise<void> {
+  const { applyTile, EFFECT_TILES } = await import("../project/effects");
+  const { seekTo } = await import("../project/playhead");
+  await nextFrames(30);
+  const sequence = activeSequence(projectStore.get().project);
+  const video = sequence?.tracks.find((t) => t.kind === "video")?.clips[0];
+  const tile = EFFECT_TILES.find((t) => t.kind !== "punch_in");
+  if (!sequence || !video || !tile) return;
+  seekTo(1);
+  await applyTile(tile, [video], sequence, 1);
+  selectClips([video.id]);
+  await captureInspectorTab("effects");
+}
+
+/** `inspector:<onglet>` : clique l'onglet de l'Inspector qui porte ce nom (dans la page). */
+async function captureInspectorTab(tab: string): Promise<void> {
+  await nextFrames(30);
+  const label = (await import("../i18n")).tk(`inspector.tabs.${tab}`);
+  [...document.querySelectorAll<HTMLButtonElement>('aside [role="radio"]')]
+    .find((b) => b.textContent === label)
+    ?.click();
 }

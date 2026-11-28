@@ -1414,10 +1414,19 @@ fn layer_look(layer: &editor_core::playback::VideoLayer) -> LayerLook {
         crop: [crop.left, crop.top, crop.right, crop.bottom],
         corner_radius: crop.radius,
         tint: layer.tint,
-        clip_box: layer.clip_box.map(|c| editor_render::ClipBox {
-            half: [c.half.x, c.half.y],
-            radius: c.radius,
-        }),
+        clip_boxes: layer
+            .clip_boxes
+            .iter()
+            .map(|c| editor_render::ClipBox {
+                half: [c.half.x, c.half.y],
+                radius: c.radius,
+                to_box: editor_render::ParentPlacement {
+                    offset: [c.to_box.offset.x, c.to_box.offset.y],
+                    scale: c.to_box.scale,
+                    rotation_deg: c.to_box.rotation,
+                },
+            })
+            .collect(),
     }
 }
 

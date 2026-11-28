@@ -31,7 +31,8 @@ const ALIGNS: LayoutAlign[] = ["start", "center", "end"];
 
 /**
  * Autolayout d'UN groupe (0.6-G), compact, à la Figma : direction, alignement en grille 3 × 3,
- * écart (ou auto), marges, largeur et hauteur ; sous « Avancé », la présence et le glissement ;
+ * écart (ou auto), marges, largeur et hauteur, rogner au cadre ; sous « Avancé », la présence et
+ * le glissement ;
  * puis le fond. Les valeurs animables (écart, marges, rayon) passent par `PropField` (losanges) ;
  * le reste remplace la mise en page par `SetAutoLayout`, en une étape.
  */
@@ -103,7 +104,7 @@ export function GroupSection({ target, context }: { target: Selected; context: P
               onChange={(on) => setLayout({ ...layout, align_cross: on ? "baseline" : "center" })}
             />
           )}
-          <div className="grid grid-cols-2 items-center gap-x-2">
+          <div className="flex flex-col">
             {layout.auto_gap ? (
               <NumberField
                 label={t("group.gap")}
@@ -124,14 +125,14 @@ export function GroupSection({ target, context }: { target: Selected; context: P
             />
           </div>
           {sides ? (
-            <div className="grid grid-cols-2 gap-x-2">
+            <div className="flex flex-col">
               {field(layoutPaddingProp("top"), t("group.padding.top"), 0)}
               {field(layoutPaddingProp("right"), t("group.padding.right"), 0)}
               {field(layoutPaddingProp("bottom"), t("group.padding.bottom"), 0)}
               {field(layoutPaddingProp("left"), t("group.padding.left"), 0)}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-x-2">
+            <div className="flex flex-col">
               <PairField
                 clip={clip}
                 label={t("group.padding.horizontal")}
@@ -159,14 +160,14 @@ export function GroupSection({ target, context }: { target: Selected; context: P
             current={box.height}
             onChange={(height) => setLayout({ ...layout, height })}
           />
+          <Toggle
+            label={t("group.clip")}
+            checked={layout.clip ?? false}
+            onChange={(clip) => setLayout({ ...layout, clip })}
+          />
           <Toggle label={t("group.advanced")} checked={advanced} onChange={setAdvanced} />
           {advanced && (
-            <div className="flex flex-col pl-4.5">
-              <Toggle
-                label={t("group.clip")}
-                checked={layout.clip ?? false}
-                onChange={(clip) => setLayout({ ...layout, clip })}
-              />
+            <div className="flex flex-col pl-1">
               <Toggle
                 label={t("group.firstOnTop")}
                 checked={layout.first_on_top ?? false}
@@ -343,7 +344,7 @@ function SizingRow({
   const mode = sizing?.mode ?? "hug";
   return (
     <div className="flex flex-col gap-1 py-1">
-      <span className="text-xs text-fg-muted">{label}</span>
+      <span className="pl-1 text-sm text-fg-muted">{label}</span>
       <div className="grid grid-cols-[1fr_auto] items-center gap-1.5">
         <Segmented<SizeMode>
           size="sm"
@@ -416,7 +417,7 @@ function BackgroundFields({
         }
       />
       {background && (
-        <div className="flex flex-col pl-4.5">
+        <div className="flex flex-col pl-1">
           <ColorField
             label={t("shape.color")}
             value={color}

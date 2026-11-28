@@ -258,22 +258,28 @@ fn dictation_of_a_five_second_sentence_is_ready_in_under_1_5_s() {
 
 #[test]
 #[ignore]
-fn the_language_of_the_interview_is_detected_as_french() {
+fn the_automatic_language_mode_still_transcribes_the_interview_in_french() {
     let Some(samples) = interview() else {
         eprintln!("bench/media/test-interview.wav absent : lancer `just media`");
         return;
     };
     let started = Instant::now();
-    let guesses = transcript::detect_language(&model(ModelId::WhisperBase), &samples).unwrap();
-    eprintln!("{guesses:?} en {:.1} s", started.elapsed().as_secs_f64());
-    assert_eq!(guesses[0].code, "fr");
-    assert!(guesses[0].probability > 0.5, "{guesses:?}");
-    assert!(
-        guesses.len() <= 5
-            && guesses
-                .windows(2)
-                .all(|w| w[0].probability >= w[1].probability)
+    let result = transcript::transcribe(
+        &model(ModelId::WhisperBase),
+        &samples,
+        None,
+        |_| {},
+        || false,
+    )
+    .unwrap();
+    eprintln!(
+        "{} mots, langue {} en {:.1} s",
+        result.words().len(),
+        result.language,
+        started.elapsed().as_secs_f64()
     );
+    assert_eq!(result.language, "fr");
+    assert!(result.words().len() > 20);
 }
 
 /// Part de la durée des mots qui tombe dans de la parole (selon la VAD) : 1 = aucun mot

@@ -50,9 +50,17 @@ import {
 } from "../ai/pick/viewerPick";
 import { addPathShape } from "../text/textActions";
 import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
+import {
+  isStill,
+  miniBarClip,
+  miniBarPlace,
+  rotateHandleBelow,
+  visibleImage,
+} from "./barPlacement";
 import { CameraFrame } from "./CameraFrame";
 import { GroupZones } from "./GroupZones";
 import { insertionIndex, insertionLine } from "./layoutZones";
+import { MiniBar } from "./MiniBar";
 import { MotionPath } from "./MotionPath";
 import { PathEditor } from "./PathEditor";
 import { PenLayer } from "./PenLayer";
@@ -205,6 +213,10 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const reorder = useRef<Reorder | null>(null);
   const [insertLine, setInsertLine] = useState<Rect | null>(null);
   const lastPointer = useRef<Point>({ x: 0, y: 0 });
+  // Mini-barre (Scène) : sa taille mesurée, et le côté de la poignée de rotation, figé pendant
+  // un geste (la barre est alors cachée : la poignée ne doit pas sauter sous le pointeur).
+  const [barSize, setBarSize] = useState({ width: 220, height: 38 });
+  const rotateSide = useRef(false);
 
   useEffect(() => {
     const element = hole.current;
@@ -725,17 +737,23 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const shownCrop = selected ? (cropLive ?? cropOf(selected.clip)) : null;
   // Recadrage en cours : le cadre suit le pointeur avant même que la commande parte.
   const shownBox = selected && shownCrop ? croppedBox(selected.fullBox, shownCrop) : null;
+  // Mini-barre (Scène, 0.6.1) : sur le seul calque choisi, au-dessus de lui, dans l'image ; hors
+  // écriture, recadrage, plume et masque. Pendant un geste elle se cache (sa place est gardée).
+  const barClip =
+    selected && miniBarClip(sequence, selection.clips, nowFlicks)?.id === selected.clip.id
+      ? selected.clip
+      : null;
+  const barPlace =
+    barClip && selected && !editing && !cropMode && !pen && !maskEdit
+      ? miniBarPlace(selected.rect, visibleImage(cadre, area), barSize)
+      : null;
+  const gesturing =
+    live !== null || anchorLive !== null || cropLive !== null || insertLine !== null;
   // La poignée de rotation passe sous le cadre quand elle sortirait du viewer (calque collé au
-  // bord haut, ou tourné vers un bord).
-  const rotateBelow = (() => {
-    if (!shownBox) return false;
-    const reach = shownBox.height / 2 + ROTATE_OFFSET - 6;
-    const r = (shownBox.rotation * Math.PI) / 180;
-    const x = shownBox.cx + reach * Math.sin(r);
-    const y = shownBox.cy - reach * Math.cos(r);
-    const margin = 8;
-    return x < margin || y < margin || x > area.width - margin || y > area.height - margin;
-  })();
+  // bord haut, ou tourné vers un bord) ou tomberait sous la mini-barre.
+  if (shownBox && !gesturing)
+    rotateSide.current = rotateHandleBelow(shownBox, area, barPlace, ROTATE_OFFSET);
+  const rotateBelow = rotateSide.current;
 
   const autoKey = selected
     ? autoKeyState(selected.clip, localTime(selected.clip), sequence.fps)
@@ -1051,6 +1069,20 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
           hole={hole}
           closedOnly={pen.kind === "mask"}
           onFinish={finishPen}
+        />
+      )}
+      {/* Au-dessus de tout le reste : la barre reçoit ses clics avant les poignées. */}
+      {barClip && barPlace && !gesturing && (
+        <MiniBar
+          key={barClip.id}
+          clip={barClip}
+          still={isStill(barClip, project.media)}
+          place={barPlace}
+          onSize={(size) =>
+            setBarSize((current) =>
+              current.width === size.width && current.height === size.height ? current : size,
+            )
+          }
         />
       )}
     </div>

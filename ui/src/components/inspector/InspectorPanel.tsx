@@ -5,13 +5,13 @@ import { actionLabel, getAction } from "../../actions/registry";
 import { bindingsStore, formatCombo, shortcutFor } from "../../actions/shortcuts";
 import { paletteOpen } from "../../actions/useAppActions";
 import type { Sequence } from "../../bindings";
+import { tk } from "../../i18n";
 import {
   focusInspectorSection,
   inspectorFocusRequest,
   useInspectorFocus,
 } from "../../layout/inspectorFocus";
-
-import { useStore } from "../../lib/store";
+import { createStore, useStore } from "../../lib/store";
 import { mediaOf } from "../../project/clipSource";
 import { isGroup, parentGroup } from "../../project/groups";
 import { takesMasks } from "../../project/masks";
@@ -20,8 +20,8 @@ import { useProject, useSequence } from "../../project/useProject";
 import { useSelection } from "../../state/selection";
 import { DUR, EASE_OUT } from "../../styles/motion";
 import { Button } from "../ui/Button";
-import { Section } from "../ui/Section";
-import { AppliedStack } from "./AppliedStack";
+import { PropLook } from "../ui/propLook";
+import { Segmented } from "../ui/Segmented";
 import {
   type AppliedRow,
   appliedRows,
@@ -33,16 +33,30 @@ import { BehaviorsBlock } from "./BehaviorsBlock";
 import { BobSuggestionCard } from "./BobSuggestionCard";
 import { ClipHeader } from "./ClipHeader";
 import { EffectsBlock } from "./EffectsBlock";
-import { FrameBlock, SoundBlock } from "./FrameBlock";
+import { BlockTitle, FrameBlock, SoundBlock } from "./FrameBlock";
 import { GroupSection, LayoutItemSection } from "./GroupSection";
 import { IntentRow } from "./IntentRow";
-import { blocksFor, type FocusTarget, groupSelection, resolveFocus } from "./inspectorSections";
+import {
+  blocksFor,
+  type FocusTarget,
+  groupSelection,
+  type InspectorTab,
+  kindOf,
+  resolveFocus,
+  sectionId,
+  tabOf,
+  tabsFor,
+} from "./inspectorSections";
 import { type IntentSubject, intentSuggestions } from "./intentSuggestions";
+import { KeyframeStack } from "./KeyframeStack";
 import { MasksBlock } from "./MasksBlock";
+import { MotionSection, TimingRows, timingClips, timingRowId } from "./MotionSection";
 import { type Selected, useClipValues } from "./PropField";
-import { StyleSection } from "./StyleSection";
+import { StyleSection, TextAnimation } from "./StyleSection";
+import { TextInspector } from "./TextInspector";
 import { TrackEffectsInspector } from "./TrackEffectsInspector";
 import { TransitionInspector } from "./TransitionInspector";
+import { VoiceCleanControl } from "./VoiceCleanControl";
 
 const PINS: PinKind[] = ["fade", "speed"];
 
@@ -106,6 +120,9 @@ export function InspectorPanel() {
   );
 }
 
+/** Onglet choisi : il reste d'une sélection à l'autre quand la nouvelle l'a aussi. */
+const inspectorTabStore = createStore<InspectorTab | null>(null);
+
 /** L'Inspector d'une sélection ; remonté à chaque nouvelle sélection (lignes ouvertes oubliées). */
 function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence: Sequence }) {
   const { t } = useTranslation();
@@ -123,26 +140,31 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
   // Pendant la lecture, l'Inspector se rend 10 fois par seconde (pas à chaque image d'écran).
   const seconds = usePlayheadSelector((state) => quantizedSeconds(state, 10));
   const values = useClipValues(selected, seconds, sequence);
-  const [pinned, setPinned] = useState<PinKind[]>([]);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
-  const [addOpen, setAddOpen] = useState(false);
 
+  const media = project?.media ?? [];
   const groups = groupSelection(selected);
+  const kind = kindOf(selected, (clip) => {
+    const id = mediaOf(clip);
+    return media.find((a) => a.id === id)?.info?.kind;
+  });
+  const tabs = tabsFor(kind, groups);
+  const stored = useStore(inspectorTabStore);
+  const tab = stored && tabs.includes(stored) ? stored : (tabs[0] ?? null);
+  const on = (which: InspectorTab) => tabs.includes(which) && (tabs.length < 2 || tab === which);
+
   const blocks = blocksFor(selected);
   const context = { values, seconds, fps: sequence.fps };
   const sources: RowSource[] = selected.map(({ clip, track }) => ({ clip, track }));
-  const rows = appliedRows(sources, {
-    single: groups.single,
-    pinned,
-  });
-  const pinnable = PINS.filter((kind) => sources.some((s) => pinAccepted(kind, s)));
+  const rows = appliedRows(sources, { single: groups.single, pinned: [] });
+  const pinnable = PINS.filter((k) => sources.some((s) => pinAccepted(k, s)));
   const suggestions = intentSuggestions({
-    subject: subjectOf(selected, project?.media ?? []),
+    subject: subjectOf(selected, media),
     hasAudio:
       groups.audios.length > 0 ||
       sources.some((s) => {
-        const media = mediaOf(s.clip);
-        return (project?.media.find((a) => a.id === media)?.info?.audio_streams ?? 0) > 0;
+        const id = mediaOf(s.clip);
+        return (media.find((a) => a.id === id)?.info?.audio_streams ?? 0) > 0;
       }),
     multiple: !groups.single,
     voiceCleaned: sources.some((s) => (s.clip.props.clean_voice ?? 0) > 0),
@@ -156,110 +178,182 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
       else next.add(id);
       return next;
     });
-  const pin = (kind: PinKind) => {
-    setPinned((current) => (current.includes(kind) ? current : [...current, kind]));
-    const existing = rows.find((r) => r.kind === kind);
-    const id = existing?.id ?? pendingId(kind, sources, groups.single);
-    if (id) setOpen((current) => new Set(current).add(id));
-  };
+  const reveal = (id: string) => setOpen((current) => new Set(current).add(id));
 
   const flash = useFocusRequests(scroller, { blocks, rows, pinnable }, (target) => {
-    if (target.type === "row") setOpen((current) => new Set(current).add(target.id));
-    else if (target.type === "pin") pin(target.kind);
-    else if (target.type === "add") setAddOpen(true);
+    const next = tabOf(target, tabs);
+    if (next) inspectorTabStore.set(next);
+    if (target.type === "row") reveal(target.id);
+    else if (target.type === "pin") {
+      const visual = timingClips(groups, target.kind, false);
+      const clips = visual.length > 0 ? visual : timingClips(groups, target.kind, true);
+      reveal(timingRowId(target.kind, clips, groups.single));
+    }
   });
 
+  const main = groups.single ? groups.visuals[0] : undefined;
+  const single = groups.visuals.length === 1 ? groups.visuals[0] : undefined;
+  // Effets : un seul clip qui a des pixels (ni nul ni caméra) ; plusieurs, par le tiroir Effets.
+  const effects = single &&
+    single.clip.source.type !== "null" &&
+    single.clip.source.type !== "camera" && (
+      <EffectsBlock
+        owner={{ type: "clip", clip: single.clip }}
+        target={single}
+        context={context}
+        keyframes={groups.single}
+      />
+    );
+  const masks = single && takesMasks(single.clip) && (
+    <MasksBlock target={single} context={context} keyframes={groups.single} />
+  );
+  const sound = groups.audios.length > 0;
+  // Un son seul a l'onglet Effets : la voix y est. Une vidéo et son son : la voix reste dans Son.
+  const voiceInEffects = kind === "audio";
+  // Le volume animé est dans Son quand il y a cet onglet ; le reste dans Animation.
+  const volumeInSound = tabs.includes("sound");
+  const motionRows = (forSound: boolean) =>
+    rows.filter(
+      (r) =>
+        r.kind === "motion" &&
+        (forSound ? r.prop === "volume_db" : !(volumeInSound && r.prop === "volume_db")),
+    );
+  const frame = blocks.includes("frame") && (
+    <FrameBlock groups={groups} sequence={sequence} context={context} selected={selected} />
+  );
+
   return (
-    <div
-      ref={scroller}
-      className="relative isolate min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-panel py-panel"
-    >
-      {flash && (
-        // Sous le contenu (`-z-10` dans le contexte `isolate`) : seul le fond se teinte.
-        <m.span
-          key={flash.nonce}
-          aria-hidden
-          className="pointer-events-none absolute inset-x-3 -z-10 rounded-md bg-accent-subtle"
-          style={{ top: flash.top, height: flash.height }}
-          initial={{ opacity: 1 }}
-          animate={{ opacity: 0 }}
-          transition={{ duration: DUR.slow, delay: 0.4, ease: EASE_OUT }}
-        />
-      )}
-      <ClipHeader selected={selected} single={groups.single} />
-      <IntentRow suggestions={suggestions} />
-      <BobSuggestionCard selected={selected} />
-      {/* Groupe (0.6-G) : son autolayout et son fond ; enfant d'un groupe rangé : sa place. */}
-      {groups.single && groups.videos[0] && isGroup(groups.videos[0].clip) && (
-        <Section id="inspector.group" title={t("group.autoLayout")}>
-          <GroupSection target={groups.videos[0]} context={context} />
-        </Section>
-      )}
-      {groups.single && groups.videos[0] && layoutParent(sequence, groups.videos[0].clip) && (
-        <Section id="inspector.layoutItem" title={t("group.item")}>
-          <LayoutItemSection clip={groups.videos[0].clip} />
-        </Section>
-      )}
-      {blocks.includes("style") && (
-        <StyleSection groups={groups} sequence={sequence} context={context} />
-      )}
-      {blocks.includes("frame") && (
-        <FrameBlock groups={groups} sequence={sequence} context={context} selected={selected} />
-      )}
-      {/* Pile d'effets (0.5) : un seul clip image à la fois ; plusieurs, par le panneau Effets. Ni
-          nul ni caméra : ils n'ont pas de pixels. */}
-      {groups.videos.length === 1 &&
-        groups.videos[0] &&
-        groups.videos[0].clip.source.type !== "null" &&
-        groups.videos[0].clip.source.type !== "camera" && (
-          <EffectsBlock
-            owner={{ type: "clip", clip: groups.videos[0].clip }}
-            target={groups.videos[0]}
-            context={context}
-            keyframes={groups.single}
+    <PropLook.Provider value>
+      <div
+        ref={scroller}
+        className="relative isolate min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-panel py-panel"
+      >
+        {flash && (
+          // Sous le contenu (`-z-10` dans le contexte `isolate`) : seul le fond se teinte.
+          <m.span
+            key={flash.nonce}
+            aria-hidden
+            className="pointer-events-none absolute inset-x-3 -z-10 rounded-md bg-accent-subtle"
+            style={{ top: flash.top, height: flash.height }}
+            initial={{ opacity: 1 }}
+            animate={{ opacity: 0 }}
+            transition={{ duration: DUR.slow, delay: 0.4, ease: EASE_OUT }}
           />
         )}
-      {/* Masques (0.6) : un seul clip qui a des pixels, ou un calque d'effets. */}
-      {groups.videos.length === 1 && groups.videos[0] && takesMasks(groups.videos[0].clip) && (
-        <MasksBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
-      )}
-      {/* Comportements (0.6) : un seul clip image à la fois, pas un calque d'effets. */}
-      {groups.videos.length === 1 &&
-        groups.videos[0] &&
-        groups.videos[0].clip.source.type !== "adjustment" && (
-          <BehaviorsBlock target={groups.videos[0]} context={context} keyframes={groups.single} />
+        <ClipHeader selected={selected} single={groups.single} kind={kind} />
+        <IntentRow suggestions={suggestions} />
+        <BobSuggestionCard selected={selected} />
+        {tabs.length >= 2 && tab && (
+          <div className="pb-3">
+            <Segmented
+              size="tabs"
+              value={tab}
+              onChange={inspectorTabStore.set}
+              label={t("inspector.tabs.label")}
+              options={tabs.map((value) => ({ value, label: tk(`inspector.tabs.${value}`) }))}
+            />
+          </div>
         )}
-      {blocks.includes("sound") && (
-        <SoundBlock
-          groups={groups}
-          sequence={sequence}
-          context={context}
-          selected={selected}
-          withClipFields={!blocks.includes("frame")}
-        />
-      )}
-      <AppliedStack
-        rows={rows}
-        selected={selected}
-        groups={groups}
-        sequence={sequence}
-        context={context}
-        open={open}
-        onToggle={toggle}
-        addOpen={addOpen}
-        onAddOpen={setAddOpen}
-        onPin={pin}
-      />
-    </div>
+        {on("text") && (
+          <section data-section={sectionId("style")} className="flex flex-col pb-4">
+            <TextInspector clips={groups.texts} />
+          </section>
+        )}
+        {on("shape") && <StyleSection groups={groups} context={context} />}
+        {on("group") && main && isGroup(main.clip) && (
+          <section data-section="inspector.group" className="flex flex-col pb-4">
+            <BlockTitle>{t("group.autoLayout")}</BlockTitle>
+            <GroupSection target={main} context={context} />
+          </section>
+        )}
+        {on("frame") && (
+          <>
+            {main && layoutParent(sequence, main.clip) && (
+              <section data-section="inspector.layoutItem" className="flex flex-col pb-4">
+                <BlockTitle>{t("group.item")}</BlockTitle>
+                <LayoutItemSection clip={main.clip} />
+              </section>
+            )}
+            {frame}
+            {/* Texte, forme, groupe, nul : effets et masques restent dans Cadre. */}
+            {!tabs.includes("effects") && (
+              <>
+                {effects}
+                {masks}
+              </>
+            )}
+          </>
+        )}
+        {on("effects") && (
+          <>
+            {/* Calque d'effets : sa dose (opacité) en tête de ses effets. */}
+            {!tabs.includes("frame") && frame}
+            {voiceInEffects ? (
+              <section data-section={sectionId("voice")} className="flex flex-col pb-4">
+                <BlockTitle>{t("inspector.voice")}</BlockTitle>
+                <VoiceCleanControl clips={groups.audios.map((s) => s.clip)} />
+              </section>
+            ) : (
+              <>
+                {effects}
+                {masks}
+              </>
+            )}
+          </>
+        )}
+        {on("animation") && (
+          <>
+            <MotionSection
+              groups={groups}
+              rows={rows}
+              sequence={sequence}
+              open={open}
+              onToggle={toggle}
+            />
+            {tabs.includes("text") && <TextAnimation groups={groups} context={context} />}
+            {/* Comportements (0.6) : un seul clip image à la fois, pas un calque d'effets. */}
+            {single && single.clip.source.type !== "adjustment" && (
+              <BehaviorsBlock target={single} context={context} keyframes={groups.single} />
+            )}
+            <KeyframeStack
+              rows={motionRows(false)}
+              selected={selected}
+              open={open}
+              onToggle={toggle}
+            />
+          </>
+        )}
+        {on("sound") && sound && (
+          <>
+            <SoundBlock
+              groups={groups}
+              sequence={sequence}
+              context={context}
+              selected={selected}
+              withClipFields={!blocks.includes("frame")}
+              withVoice={!voiceInEffects}
+              timing={
+                <TimingRows
+                  groups={groups}
+                  rows={rows}
+                  sequence={sequence}
+                  open={open}
+                  onToggle={toggle}
+                  sound
+                />
+              }
+            />
+            <KeyframeStack
+              rows={motionRows(true)}
+              selected={selected}
+              open={open}
+              onToggle={toggle}
+            />
+          </>
+        )}
+      </div>
+    </PropLook.Provider>
   );
-}
-
-/** Id de la ligne en attente que `appliedRows` créera pour `kind` (même règle). */
-function pendingId(kind: PinKind, sources: RowSource[], single: boolean): string | null {
-  const accepted = sources.filter((s) => pinAccepted(kind, s));
-  const first = accepted[0];
-  if (!first) return null;
-  return `${kind}:${!single && sources.length > 1 ? "*" : first.clip.id}`;
 }
 
 /** Ce que Bob verra comme sujet : la nature du clip choisi (ou de la vidéo d'un couple lié). */
@@ -324,9 +418,7 @@ function useFocusRequests(
           ? `[data-section="${CSS.escape(target.id)}"]`
           : target.type === "row"
             ? `[data-row="${CSS.escape(target.id)}"]`
-            : target.type === "pin"
-              ? `[data-row^="${CSS.escape(`${target.kind}:`)}"]`
-              : "[data-add-menu]";
+            : `[data-row^="${CSS.escape(`${target.kind}:`)}"]`;
       const element = box?.querySelector<HTMLElement>(selector);
       if (!box || !element) return;
       const top =

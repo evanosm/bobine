@@ -16,16 +16,7 @@ import {
   tabs,
 } from "./tree";
 
-const KNOWN = [
-  "media",
-  "viewer",
-  "inspector",
-  "timeline",
-  "history",
-  "stats",
-  "transcript",
-  "export",
-];
+const KNOWN = ["media", "viewer", "inspector", "timeline", "history", "stats", "transcript"];
 
 /** Layout complet du M3 (tous les panneaux), base des tests de manipulation de l'arbre. */
 function fullLayout(): LayoutNode {

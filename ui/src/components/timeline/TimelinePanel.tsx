@@ -22,11 +22,21 @@ import { registerPickSurface } from "../ai/pick/picker";
 import { pickTimeline, type Rect, timelineRectOf } from "../ai/pick/timelinePick";
 import { silenceBusy } from "../ai/silences";
 import { SequenceTabs } from "../composition/SequenceTabs";
+import { RenderProgress } from "../export/RenderProgress";
 import { EasingPopover } from "../keyframes/SelectedEasing";
 import { Button } from "../ui/Button";
 import { PlusIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
+import { BandView } from "./BandView";
 import { drawPlayhead, drawTimeline, EMPTY_OVERLAY, type Overlay, readPalette } from "./draw";
+import {
+  buildFolders,
+  foldersToOpen,
+  hiddenTracks,
+  setFoldersOpen,
+  takeQuiet,
+  useOpenFolders,
+} from "./folders";
 import { clipEnd, HEADER_WIDTH, layoutRows, RULER_HEIGHT, rowsHeight, timeToX } from "./geometry";
 import { LANDED_MS, landedStore } from "./landed";
 import { ProposalFloat } from "./ProposalFloat";
@@ -43,8 +53,10 @@ import {
 } from "./settle";
 import { TimelineAnnouncer } from "./TimelineAnnouncer";
 import { TimelineMenuContent } from "./TimelineContextMenu";
+import { ModeHandle } from "./TimelineModeControls";
 import { TimelineToolbar } from "./TimelineToolbar";
 import { TrackHeaders } from "./TrackHeaders";
+import { useTimelineMode } from "./timelineMode";
 import {
   allEmpty,
   baseName,
@@ -64,13 +76,28 @@ import { setView, timelineStore, useTimelineView } from "./viewState";
 const HEAD_GLIDE_K = 1 - Math.exp(-16.7 / 40);
 
 /**
- * Timeline (knowledge/04). Canvas 2D pour les clips, DOM pour les en-têtes de pistes.
+ * Timeline (knowledge/04), en deux modes (Scène, 0.6.1, `timelineMode.ts`) : la BANDE par défaut
+ * (`BandView`, toute la séquence d'un coup d'œil) et les PISTES (montage précis, ci-dessous). La
+ * poignée du bord haut passe de l'une à l'autre.
+ */
+export function TimelinePanel() {
+  const mode = useTimelineMode();
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <ModeHandle />
+      {mode === "band" ? <BandView /> : <TracksView />}
+    </div>
+  );
+}
+
+/**
+ * Mode Pistes. Canvas 2D pour les clips, DOM pour les en-têtes de pistes.
  * Ce module assemble : état et dessin ici ; gestes (`useTimelineGestures`), dépôts
  * (`useTimelineDrops`), molette et pincement (`useTimelineWheel`), barre d'outils
  * (`TimelineToolbar`), clic droit (`TimelineContextMenu`), proposition de l'IA
  * (`ProposalFloat`, hachures dans `draw.ts`).
  */
-export function TimelinePanel() {
+function TracksView() {
   const { t } = useTranslation();
   const project = useProject();
   const sequence = activeSequence(project);
@@ -92,10 +119,29 @@ export function TimelinePanel() {
     ...(workspace === "keyframes" ? selection.clips : []),
   ].join("|");
   const expanded = useMemo(() => new Set(expandedKey ? expandedKey.split("|") : []), [expandedKey]);
+  // Dossiers de groupes (0.6.1) : repliés par défaut, ouverts mémorisés par projet.
+  const projectId = project?.id ?? null;
+  const folders = useMemo(() => buildFolders(sequence), [sequence]);
+  const openList = useOpenFolders(projectId);
+  const openFolderSet = useMemo(() => new Set(openList), [openList]);
   const rows = useMemo(
-    () => layoutRows(sequence, heights, expanded),
-    [sequence, heights, expanded],
+    () => layoutRows(sequence, heights, expanded, { folders, open: openFolderSet }),
+    [sequence, heights, expanded, folders, openFolderSet],
   );
+  // Un enfant choisi ailleurs (viewer, Bob) dans un dossier replié : le dossier s'ouvre. Au
+  // changement de sélection seulement : un dossier refermé sur un enfant choisi reste fermé.
+  const revealedFor = useRef<string[] | null>(null);
+  useEffect(() => {
+    if (revealedFor.current === selection.clips) return;
+    // Clip choisi juste après sa création (préréglage, Bob) : attendre qu'il arrive du projet.
+    const known = new Set(sequence?.tracks.flatMap((t) => t.clips.map((c) => c.id)) ?? []);
+    if (!selection.clips.every((id) => known.has(id))) return;
+    revealedFor.current = selection.clips;
+    if (!projectId || takeQuiet(selection.clips)) return;
+    const hidden = hiddenTracks(folders, openFolderSet);
+    const heads = foldersToOpen(sequence, folders, hidden, selection.clips);
+    if (heads.length > 0) setFoldersOpen(projectId, heads, true);
+  }, [selection.clips, sequence, folders, openFolderSet, projectId]);
   const selectedKeys = useMemo(() => new Set(keySelection.map(refKey)), [keySelection]);
   /** Popover d'easing (V5), ancré au point cliqué dans la zone des clips. */
   const [easingAt, setEasingAt] = useState<{ x: number; y: number } | null>(null);
@@ -592,6 +638,8 @@ export function TimelinePanel() {
                   </Button>
                 </div>
               )}
+              {/* Rendu en cours (export sur la scène, 0.6.1) : en Pistes, sur la règle et les pistes. */}
+              <RenderProgress width={size.width} />
               <Scrollbar width={size.width} duration={duration} controls={canvasId} />
               <VerticalScrollbar
                 height={size.height}

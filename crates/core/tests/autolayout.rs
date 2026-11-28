@@ -714,7 +714,9 @@ fn a_clipping_group_masks_its_children_with_its_rounded_box() {
     // à 190, est entièrement dehors : pas dessiné.
     for id in ["a", "b"] {
         let layer = layers.iter().find(|l| l.clip.0 == id).unwrap();
-        let clip = layer.clip_box.unwrap();
+        assert_eq!(layer.clip_boxes.len(), 1);
+        let clip = layer.clip_boxes[0];
+        assert!(clip.to_box.is_identity());
         assert!((clip.half.x - 100.0).abs() < 1e-3, "{clip:?}");
         assert!((clip.radius - 30.0).abs() < 1e-3);
         assert!(layer.crop.is_none());
@@ -850,4 +852,66 @@ fn baseline_alignment_uses_the_baseline_measured_on_the_font() {
     // Pas la même place qu'avec l'estimation : la mesure compte.
     let estimated = seen(&e, "small", s(1)).y;
     assert!((base("small", 0.0) - estimated).abs() > 1.0);
+}
+
+#[test]
+fn a_clipping_group_inside_a_clipping_group_masks_its_children_with_both_boxes() {
+    let mut e = three(s(0), SPREAD);
+    e.dispatch(&tx(vec![Command::AddTrack(AddTrack {
+        id: TrackId::new("vh"),
+        kind: TrackKind::Video,
+        index: Some(4),
+        name: None,
+    })]))
+    .unwrap();
+    let column = AutoLayout {
+        direction: LayoutDirection::Column,
+        clip: true,
+        ..row(0.0)
+    };
+    group(&mut e, "inner", "vg", &["a", "b"], Some(column));
+    group(
+        &mut e,
+        "g",
+        "vh",
+        &["inner", "c"],
+        Some(AutoLayout {
+            clip: true,
+            ..row(10.0)
+        }),
+    );
+    let layers = video_layers_at(e.project().active().unwrap(), s(1));
+    let boxes = |id: &str| {
+        layers
+            .iter()
+            .find(|l| l.clip.0 == id)
+            .unwrap()
+            .clip_boxes
+            .clone()
+    };
+    // a, dans la colonne (200 × 130) elle-même rangée en -35 dans la rangée (270 × 130) : sa
+    // propre boîte d'abord, puis celle du groupe du dessus, vue depuis la colonne.
+    let a = boxes("a");
+    assert_eq!(a.len(), 2, "{a:?}");
+    assert!(a[0].to_box.is_identity());
+    assert!((a[0].half.x - 100.0).abs() < 1e-3 && (a[0].half.y - 65.0).abs() < 1e-3);
+    assert!((a[1].half.x - 135.0).abs() < 1e-3 && (a[1].half.y - 65.0).abs() < 1e-3);
+    assert!(close(a[1].to_box.offset, Vec2 { x: -35.0, y: 0.0 }));
+    assert!((a[1].to_box.scale - 1.0).abs() < 1e-6);
+    // c, enfant direct de la rangée : une seule boîte. La colonne elle-même est rognée par la
+    // rangée (son fond le serait).
+    assert_eq!(boxes("c").len(), 1);
+    // Sans rogner dans la colonne : a n'a plus que la boîte de la rangée.
+    e.dispatch(&tx(vec![Command::SetAutoLayout(SetAutoLayout {
+        group: ClipId::new("inner"),
+        layout: Some(AutoLayout {
+            direction: LayoutDirection::Column,
+            ..row(0.0)
+        }),
+    })]))
+    .unwrap();
+    let layers = video_layers_at(e.project().active().unwrap(), s(1));
+    let a = &layers.iter().find(|l| l.clip.0 == "a").unwrap().clip_boxes;
+    assert_eq!(a.len(), 1);
+    assert!(close(a[0].to_box.offset, Vec2 { x: -35.0, y: 0.0 }));
 }

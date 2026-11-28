@@ -23,11 +23,35 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
+/// Étape d'une transcription en cours, pour l'afficher en mots simples.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TranscribeStage {
+    /// Lecture et conversion du son.
+    Preparing,
+    /// Whisper écrit le texte (l'avancement de `TaskState::Running` vaut pour cette étape).
+    Transcribing,
+    /// Mots recalés sur la parole détectée (VAD).
+    Aligning,
+    Saving,
+}
+
+/// Ce qu'on sait d'une transcription en cours, en plus de son `TaskState`.
+#[derive(Debug, Clone, Default)]
+struct TranscribeDetail {
+    stage: Option<TranscribeStage>,
+    language: Option<String>,
+}
+
 /// État de l'IA pour un média (panneau Médias, panneau Transcription).
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct AiMediaStatus {
     pub media: MediaId,
     pub transcript: TaskState,
+    /// Étape en cours (`None` hors transcription).
+    pub stage: Option<TranscribeStage>,
+    /// Langue choisie ou détectée, dès qu'elle est connue.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, tauri_specta::Event)]
@@ -45,6 +69,7 @@ pub struct ModelDownload {
 #[derive(Default)]
 pub struct AiState {
     transcripts: Mutex<HashMap<MediaId, TaskState>>,
+    details: Mutex<HashMap<MediaId, TranscribeDetail>>,
     cancel: Arc<AtomicBool>,
     /// Annulation du téléchargement de modèle en cours (un seul à la fois, depuis l'UI).
     download_cancel: Arc<AtomicBool>,
@@ -116,56 +141,37 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
 
 /// Le son d'un média, en 16 kHz mono (le format de Whisper et de la VAD).
 fn decode_speech_audio(path: &Path, stream: u32) -> Result<Vec<f32>, String> {
-    decode_speech_prefix(path, stream, usize::MAX)
-}
-
-/// Comme `decode_speech_audio`, en s'arrêtant après `max_samples` (détection de langue).
-fn decode_speech_prefix(path: &Path, stream: u32, max_samples: usize) -> Result<Vec<f32>, String> {
     let mut decoder =
         AudioDecoder::open(path, stream as usize, SAMPLE_RATE, 1).map_err(|e| e.to_string())?;
     let mut samples = Vec::new();
-    while samples.len() < max_samples
-        && let Some(chunk) = decoder.next_chunk().map_err(|e| e.to_string())?
-    {
+    while let Some(chunk) = decoder.next_chunk().map_err(|e| e.to_string())? {
         samples.extend(chunk.samples);
     }
     Ok(samples)
 }
 
-/// Langues probables d'un média (avant sa transcription, pour la faire confirmer) : 5 au plus,
-/// de la plus probable à la moins. Lit au plus les 3 premières minutes.
-#[tauri::command]
-#[specta::specta]
-pub async fn detect_language(
-    media: MediaId,
-    model: ModelId,
-    app: AppHandle,
-) -> Result<Vec<editor_ai::transcript::LanguageGuess>, String> {
-    let project = project::current_project(&app);
-    let asset = project.asset(&media).ok_or("unknown media")?.clone();
-    let model_path = model.path(&models_dir(&app)?);
-    if !model_path.exists() {
-        return Err("model_missing".into());
+fn status_of(app: &AppHandle, media: &MediaId, transcript: TaskState) -> AiMediaStatus {
+    let detail = lock(&app.state::<AiState>().details)
+        .get(media)
+        .cloned()
+        .unwrap_or_default();
+    AiMediaStatus {
+        media: media.clone(),
+        transcript,
+        stage: detail.stage,
+        language: detail.language,
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let samples = decode_speech_prefix(Path::new(&asset.path), 0, 180 * SAMPLE_RATE as usize)?;
-        let guesses = editor_ai::transcript::detect_language(&model_path, &samples)
-            .map_err(|e| e.to_string())?;
-        tracing::info!(?guesses, "langue détectée");
-        Ok(guesses)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 fn emit_statuses(app: &AppHandle) {
     let state = app.state::<AiState>();
-    let statuses = lock(&state.transcripts)
+    let known: Vec<(MediaId, TaskState)> = lock(&state.transcripts)
         .iter()
-        .map(|(media, transcript)| AiMediaStatus {
-            media: media.clone(),
-            transcript: transcript.clone(),
-        })
+        .map(|(media, transcript)| (media.clone(), transcript.clone()))
+        .collect();
+    let statuses = known
+        .into_iter()
+        .map(|(media, transcript)| status_of(app, &media, transcript))
         .collect();
     if let Err(e) = (AiStatusChanged { statuses }).emit(app) {
         tracing::warn!(error = %e, "événement AiStatusChanged non émis");
@@ -175,6 +181,28 @@ fn emit_statuses(app: &AppHandle) {
 fn set_status(app: &AppHandle, media: &MediaId, status: TaskState) {
     lock(&app.state::<AiState>().transcripts).insert(media.clone(), status);
     emit_statuses(app);
+}
+
+/// Change l'étape affichée d'une transcription (et la langue si elle est donnée).
+fn set_stage(app: &AppHandle, media: &MediaId, stage: TranscribeStage, language: Option<String>) {
+    let state = app.state::<AiState>();
+    let mut details = lock(&state.details);
+    let detail = details.entry(media.clone()).or_default();
+    detail.stage = Some(stage);
+    if language.is_some() {
+        detail.language = language;
+    }
+    drop(details);
+    emit_statuses(app);
+}
+
+/// Statut d'un média hors transcription en cours : transcript en cache, ou rien.
+fn idle_status(app: &AppHandle, asset_fingerprint: &str) -> TaskState {
+    if transcript_path(app, asset_fingerprint).is_ok_and(|p| p.exists()) {
+        TaskState::Ready
+    } else {
+        TaskState::NotNeeded
+    }
 }
 
 // --- Modèles -------------------------------------------------------------------------------
@@ -247,17 +275,17 @@ pub fn get_ai_statuses(app: AppHandle) -> Vec<AiMediaStatus> {
             let known = lock(&app.state::<AiState>().transcripts)
                 .get(&asset.id)
                 .cloned();
-            let cached = transcript_path(&app, &asset.fingerprint).is_ok_and(|p| p.exists());
-            AiMediaStatus {
-                media: asset.id.clone(),
-                transcript: known.unwrap_or(if cached {
-                    TaskState::Ready
-                } else {
-                    TaskState::NotNeeded
-                }),
-            }
+            let transcript = known.unwrap_or_else(|| idle_status(&app, &asset.fingerprint));
+            status_of(&app, &asset.id, transcript)
         })
         .collect()
+}
+
+/// Arrête la transcription en cours ; le média retrouve son état d'avant (transcript en cache ou rien).
+#[tauri::command]
+#[specta::specta]
+pub fn cancel_transcription(app: AppHandle) {
+    app.state::<AiState>().cancel.store(true, Ordering::SeqCst);
 }
 
 /// Transcrit un média en arrière-plan (clic droit > Transcrire). Le modèle doit être installé.
@@ -266,7 +294,7 @@ pub fn get_ai_statuses(app: AppHandle) -> Vec<AiMediaStatus> {
 pub fn transcribe_media(
     media: MediaId,
     model: ModelId,
-    // Langue confirmée par l'utilisateur (`fr`, `en`…) ; `None` = détection automatique.
+    // Langue choisie par l'utilisateur (`fr`, `en`…) ; `None` = Whisper la détecte (voir `transcript::transcribe`).
     language: Option<String>,
     app: AppHandle,
 ) -> Result<(), String> {
@@ -285,19 +313,31 @@ pub fn transcribe_media(
     }
     set_status(&app, &media, TaskState::Pending);
     let cancel = Arc::clone(&app.state::<AiState>().cancel);
+    cancel.store(false, Ordering::SeqCst);
     std::thread::Builder::new()
         .name("transcribe".into())
         .spawn(move || {
             let started = std::time::Instant::now();
+            let stop = Arc::clone(&cancel);
             let result = (|| -> Result<Transcript, String> {
+                set_status(&app, &media, TaskState::Running { progress: 0.0 });
+                set_stage(&app, &media, TranscribeStage::Preparing, None);
                 let samples = decode_speech_audio(Path::new(&asset.path), 0)?;
                 let progress_app = app.clone();
                 let progress_media = media.clone();
                 let mut last = std::time::Instant::now();
-                let transcript = editor_ai::transcript::transcribe(
+                let transcript = editor_ai::transcript::transcribe_reporting(
                     &model_path,
                     &samples,
                     language.as_deref(),
+                    |code| {
+                        set_stage(
+                            &app,
+                            &media,
+                            TranscribeStage::Transcribing,
+                            Some(code.to_owned()),
+                        )
+                    },
                     move |p| {
                         if last.elapsed().as_millis() > 300 {
                             set_status(
@@ -313,6 +353,7 @@ pub fn transcribe_media(
                 .map_err(|e| e.to_string())?;
                 // Mots recalés sur la parole détectée (VAD) : un mot ne déborde plus sur le silence
                 // qui précède ou suit une phrase.
+                set_stage(&app, &media, TranscribeStage::Aligning, None);
                 let mut transcript = transcript;
                 let path = Path::new(&asset.path);
                 match speech_of(&app, path, &asset.fingerprint, 0, Detection::Vad) {
@@ -321,9 +362,11 @@ pub fn transcribe_media(
                     }
                     Err(e) => tracing::warn!(error = %e, "recalage sur la parole impossible"),
                 }
+                set_stage(&app, &media, TranscribeStage::Saving, None);
                 write_json(&transcript_path(&app, &asset.fingerprint)?, &transcript)?;
                 Ok(transcript)
             })();
+            lock(&app.state::<AiState>().details).remove(&media);
             match result {
                 Ok(t) => {
                     tracing::info!(
@@ -335,6 +378,10 @@ pub fn transcribe_media(
                     set_status(&app, &media, TaskState::Ready);
                     // Signaux mesurés d'avance (même thread de fond) : Bob les trouve prêts.
                     signals_of(&app, &media);
+                }
+                // Arrêtée par l'utilisateur (`cancel_transcription`) : pas une erreur.
+                Err(_) if stop.load(Ordering::SeqCst) => {
+                    set_status(&app, &media, idle_status(&app, &asset.fingerprint));
                 }
                 Err(message) => {
                     tracing::warn!(message, "transcription en échec");

@@ -57,29 +57,17 @@ export function split(
 }
 
 /**
- * Layout « Montage » par défaut (V0, knowledge/12) : viewer (~60 % de la hauteur), timeline
- * dessous. La colonne d'icônes, l'Inspector contextuel et la sidebar agent sont autour de
- * l'arbre (voir `workspaces.ts`), pas dedans.
+ * Layout « Montage » par défaut (V0, knowledge/12) : viewer au-dessus, timeline dessous. En Bande
+ * (0.6.1, défaut) la timeline a une hauteur fixe ; ces parts sont celles des Pistes : la scène
+ * passe à ~64 % de sa taille en Bande (maquette). La colonne d'icônes, l'Inspector contextuel et la
+ * sidebar agent sont autour de l'arbre (voir `workspaces.ts`), pas dedans.
  */
 export function defaultLayout(): LayoutNode {
   return split(
     "root",
     "column",
     [tabs("center", ["viewer"]), tabs("bottom", ["timeline"])],
-    [0.6, 0.4],
-  );
-}
-
-/** Layout « Export » : l'écran d'export en grand, viewer à sa gauche, timeline réduite (points I/O). */
-export function exportLayout(): LayoutNode {
-  return split(
-    "root",
-    "column",
-    [
-      split("top", "row", [tabs("center", ["viewer"]), tabs("right", ["export"])], [0.42, 0.58]),
-      tabs("bottom", ["timeline"]),
-    ],
-    [0.74, 0.26],
+    [0.45, 0.55],
   );
 }
 
@@ -102,7 +90,7 @@ export function dockPanel(node: LayoutNode, panel: string): LayoutNode {
  * structure se ressent, elle ne se voit pas »). « Personnaliser le layout » la fait réapparaître
  * pour glisser ou fermer.
  */
-const BARE_PANELS = ["viewer", "timeline", "export"];
+const BARE_PANELS = ["viewer", "timeline"];
 
 /** Un groupe d'onglets montre-t-il sa barre d'onglets ? */
 export function showsTabBar(panels: readonly string[], customizing: boolean): boolean {

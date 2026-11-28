@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Clip, Sequence, Track } from "../../bindings";
 import { FLICKS_PER_SECOND } from "../../time";
 import { DEFAULT_TRACK_HEIGHT, GROUP_ICON_SIZE, layoutRows, type View } from "./geometry";
-import { groupIconPress, groupIconTip } from "./timelineModel";
+import { groupIconPress, groupIconTip, trackCodes } from "./timelineModel";
 
 const s = (seconds: number) => seconds * FLICKS_PER_SECOND;
 
@@ -49,5 +49,22 @@ describe("clic sur l'icône de groupe d'un enfant (0.6-G)", () => {
     const r = rows();
     expect(groupIconTip(r, view, 12, iconY(r))).toBeTruthy();
     expect(groupIconTip(r, view, 150, iconY(r))).toBeNull();
+  });
+});
+
+describe("codes des pistes (en-têtes des Pistes)", () => {
+  it("numérote la vidéo du bas vers le haut et l'audio du haut vers le bas", () => {
+    const codes = trackCodes([
+      { id: "t", kind: "video" },
+      { id: "v", kind: "video" },
+      { id: "a", kind: "audio" },
+      { id: "m", kind: "audio" },
+    ]);
+    expect([...codes.entries()]).toEqual([
+      ["t", "V2"],
+      ["v", "V1"],
+      ["a", "A1"],
+      ["m", "A2"],
+    ]);
   });
 });

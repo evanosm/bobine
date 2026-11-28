@@ -118,7 +118,6 @@
     "stepsEmpty": "Aucune étape",
     "allHistory": "Tout l’historique…",
     "mcpClaude": "Connecté à Claude",
-    "backToEditing": "Retour au montage",
     "backupAt": "Copie de secours à {{time}}"
   },
   "languages": {
@@ -171,7 +170,6 @@
     "history": "Historique",
     "stats": "Mesures",
     "transcript": "Transcription",
-    "export": "Export",
     "search": "Recherche",
     "text": "Texte",
     "transitions": "Transitions",
@@ -312,7 +310,6 @@
       "proxyFailed": "Proxy en échec",
       "hdrHint": "Vidéo HDR, convertie en SDR pour l'affichage",
       "vfrHint": "Cadence variable",
-      "transcribing": "Transcription",
       "transcribed": "Transcrit",
       "favoritesHint_one": "{{count}} plage favorite",
       "favoritesHint_other": "{{count}} plages favorites",
@@ -493,7 +490,17 @@
     "groupClip": "Groupe",
     "autoLayoutClip": "Autolayout",
     "cameraClip": "Caméra",
-    "groupIconTip": "Sélectionner le groupe : {{name}}"
+    "groupIconTip": "Sélectionner le groupe : {{name}}",
+    "folderOpen": "Déplier le groupe",
+    "folderClose": "Replier le groupe",
+    "band": {
+      "a11yLabel": "Bande du montage : appuyer ou glisser pour déplacer la tête de lecture, cliquer un plan pour le choisir",
+      "mode": "Affichage de la timeline",
+      "band": "Bande",
+      "tracks": "Pistes",
+      "handle": "Bande ou pistes : tirer ou cliquer",
+      "remove": "Retirer"
+    }
   },
   "inspector": {
     "empty": "Sélectionne un clip",
@@ -505,7 +512,6 @@
     "audio": "Audio",
     "opacity": "Opacité",
     "positionX": "Position X",
-    "positionY": "Position Y",
     "scale": "Échelle",
     "rotation": "Rotation",
     "volume": "Volume",
@@ -536,7 +542,6 @@
     "sections": {
       "style": "Style",
       "frame": "Cadre",
-      "sound": "Son",
       "clip": "Clip",
       "crop": "Recadrage et incrustation"
     },
@@ -577,10 +582,6 @@
       }
     },
     "stack": {
-      "title": "Appliqué",
-      "add": "Ajouter…",
-      "expand": "Afficher le réglage",
-      "collapse": "Masquer le réglage",
       "seconds": "{{value}} s",
       "pending": "à régler",
       "points_one": "{{count}} point",
@@ -603,14 +604,8 @@
         "opacity": "Opacité",
         "text_reveal": "Révélation du texte",
         "volume_db": "Volume"
-      }
-    },
-    "add": {
-      "motion": "Mouvement",
-      "sound": "Son",
-      "animation": "Animation d’entrée ou de sortie",
-      "fades": "Fondus",
-      "setSpeed": "Changer la vitesse…"
+      },
+      "keyframes": "Keyframes"
     },
     "parent": "Parent",
     "parentNone": "Aucun",
@@ -625,7 +620,47 @@
       "screenFixedHint": "La caméra ne bouge pas ce calque (titre, logo)",
       "depth": "Profondeur",
       "depthHint": "0 suit la caméra, 1 bouge deux fois moins, 3 quatre fois moins ; négatif passe devant"
-    }
+    },
+    "position": "Position",
+    "tabs": {
+      "label": "Réglages",
+      "text": "Texte",
+      "frame": "Cadre",
+      "animation": "Animation",
+      "shape": "Forme",
+      "group": "Groupe",
+      "effects": "Effets",
+      "sound": "Son"
+    },
+    "cells": {
+      "00": "En haut à gauche",
+      "01": "En haut",
+      "02": "En haut à droite",
+      "10": "À gauche",
+      "11": "Au centre",
+      "12": "À droite",
+      "20": "En bas à gauche",
+      "21": "En bas",
+      "22": "En bas à droite"
+    },
+    "voice": "Voix",
+    "none": "aucune",
+    "entryExit": "Entrée et sortie",
+    "kinds": {
+      "video": "Vidéo",
+      "image": "Image",
+      "audio": "Son",
+      "text": "Texte",
+      "shape": "Forme",
+      "group": "Groupe",
+      "camera": "Caméra",
+      "adjustment": "Calque d'effets",
+      "null": "Nul",
+      "mixed": "Mixte",
+      "track": "Piste",
+      "transition": "Transition"
+    },
+    "noFade": "aucun"
   },
   "history": {
     "initial": "Ouverture du projet",
@@ -680,7 +715,6 @@
     "importFonts_one": "Importer {{count}} police",
     "importFonts_other": "Importer {{count}} polices",
     "setTextStyle": "Texte : {{prop}}",
-    "applyTemplate": "Modèle de titre : {{name}}",
     "editText": "Modifier le texte",
     "animateText": "Animer l'entrée et la sortie",
     "transform": "Transformer dans le viewer",
@@ -755,7 +789,9 @@
     "editMask": "Modifier un masque",
     "removeMask": "Retirer un masque",
     "drawPath": "Dessiner un tracé",
-    "editPath": "Modifier un tracé"
+    "editPath": "Modifier un tracé",
+    "applyLook": "Style de texte : {{name}}",
+    "setFades": "Fondus"
   },
   "file": {
     "saved": "Projet enregistré",
@@ -892,7 +928,8 @@
       "previousMarker": "Marqueur précédent",
       "extendEdit": "Bord le plus proche à la tête",
       "speed": "Vitesse du clip",
-      "decomposeSvg": "Décomposer en calques"
+      "decomposeSvg": "Décomposer en calques",
+      "toggleMode": "Bande ou pistes"
     },
     "media": {
       "place": "Placer le média à la tête de lecture",
@@ -931,7 +968,8 @@
       "newConversation": "Nouvelle conversation",
       "detach": "Détacher Bob dans une fenêtre",
       "applyProposal": "Appliquer la proposition",
-      "rejectProposal": "Refuser la proposition"
+      "rejectProposal": "Refuser la proposition",
+      "askSelection": "Demander à Bob sur la sélection"
     },
     "composition": {
       "settings": "Réglages de la composition…",
@@ -1012,6 +1050,13 @@
     },
     "camera": {
       "add": "Ajouter une caméra"
+    },
+    "inspector": {
+      "style": "Style de la sélection",
+      "animate": "Animer la sélection",
+      "fade": "Fondus de la sélection",
+      "frame": "Cadre de la sélection",
+      "effects": "Effets de la sélection"
     }
   },
   "errors": {
@@ -1080,7 +1125,6 @@
     "cancel": "Annuler l'export",
     "measuring": "Mesure du son…",
     "progress": "Export {{percent}} %",
-    "remaining": "{{time}} restantes",
     "done": "Export terminé : {{name}} ({{seconds}} s)",
     "failed": "L'export a échoué :",
     "detecting": "Détection des encodeurs…",
@@ -1090,13 +1134,11 @@
     "audioOnly": "Audio seul : pas d'image dans ce format.",
     "auto": "Auto",
     "hardware": "matériel",
-    "variable": "variable",
     "notSupported": "non pris en charge",
     "sequenceValue": "Celle de la séquence",
     "customValue": "Personnalisée…",
     "mono": "Mono",
     "stereo": "Stéréo",
-    "loudnessSummary": "normalisé à {{lufs}} LUFS",
     "adapted": {
       "summary": "Ajusté pour {{encoder}} : {{changes}}",
       "video.b_frames": "sans images B",
@@ -1109,10 +1151,8 @@
       "fps": "i/s"
     },
     "range": {
-      "all": "Toute la séquence",
-      "marked": "Entre I et O : {{from}} à {{to}}",
-      "useMarks": "Entre I et O ({{from}} à {{to}})",
-      "end": "la fin"
+      "end": "la fin",
+      "only": "Entre I et O"
     },
     "scale": {
       "title": "Mise à l'échelle",
@@ -1190,7 +1230,6 @@
       "prores_always_10bit": "ProRes 422 est toujours en 10 bits",
       "orientation_mismatch": "format vertical : passe d'abord la composition en vertical"
     },
-    "back": "Retour",
     "celebration": "Export terminé : {{name}}",
     "queue": {
       "title": "File d'attente",
@@ -1199,9 +1238,7 @@
       "waiting": "En attente",
       "cancelled": "Annulé",
       "clear": "Effacer les terminés",
-      "indicator": "Export {{percent}} %",
-      "indicatorWaiting": "+{{count}} en attente",
-      "open": "Ouvrir la file d'export"
+      "indicatorWaiting": "+{{count}} en attente"
     },
     "reveal": "Afficher dans le dossier",
     "revealMac": "Afficher dans le Finder",
@@ -1213,6 +1250,13 @@
       "barsTop": "Bandes en haut et en bas",
       "barsSides": "Bandes sur les côtés",
       "stretch": "Image étirée"
+    },
+    "close": "Annuler",
+    "stop": "Arrêter",
+    "rendering": "Rendu {{percent}} %",
+    "lufs": "{{value}} LUFS",
+    "frames": {
+      "refused": "Projet horizontal : passe la composition en vertical (bouton Format, en haut) pour exporter ce format."
     }
   },
   "proposal": {
@@ -1264,7 +1308,6 @@
   "transcript": {
     "noMedia": "Importe un média avec du son pour le transcrire.",
     "start": "Transcrire",
-    "running": "Transcription…",
     "empty": "Pas de transcription.",
     "failed": "Transcription impossible :",
     "media": "Média",
@@ -1622,8 +1665,7 @@
     "transcript": "Transcription"
   },
   "workspaces": {
-    "editing": "Montage",
-    "export": "Export"
+    "editing": "Montage"
   },
   "composition": {
     "defaultName": "Séquence 1",
@@ -1831,7 +1873,8 @@
       "subtitleSample": "Un sous-titre",
       "lowerThirdSample": "Prénom Nom\nFonction",
       "endScreenSample": "Merci d'avoir regardé",
-      "captionSample": "Une légende"
+      "captionSample": "Une légende",
+      "plain": "Texte"
     },
     "fonts": {
       "heading": "Polices",
@@ -1859,7 +1902,6 @@
     },
     "inspector": {
       "content": "Texte",
-      "templates": "Modèle",
       "font": "Police",
       "weight": "Graisse",
       "size": "Taille",
@@ -1902,14 +1944,6 @@
       "addStroke": "Ajouter un contour",
       "addShadow": "Ajouter une ombre"
     },
-    "positions": {
-      "heading": "Position rapide",
-      "top": "Haut",
-      "center": "Centre",
-      "lowerThird": "Tiers inférieur",
-      "captions": "Sous le centre (65 %)",
-      "bottom": "Bas"
-    },
     "animations": {
       "heading": "Animation",
       "entry": "Entrée",
@@ -1922,10 +1956,26 @@
       "pop": "Pop",
       "typewriter": "Machine à écrire",
       "cascadeWords": "Cascade par mot",
-      "cascadeLetters": "Cascade par lettre",
-      "replaceHint": "Un clic applique. Une autre vignette la remplace."
+      "cascadeLetters": "Cascade par lettre"
     },
-    "dropHere": "Déposer ici"
+    "dropHere": "Déposer ici",
+    "categories": {
+      "label": "Catégories de texte",
+      "titles": "Titres",
+      "subtitles": "Sous-titres",
+      "animated": "Animés",
+      "shapes": "Formes"
+    },
+    "looks": {
+      "heading": "Style",
+      "sample": "Aa",
+      "bold": "Gras",
+      "blackBand": "Bandeau noir",
+      "yellow": "Jaune",
+      "outline": "Contour",
+      "serif": "Serif",
+      "redBand": "Bandeau rouge"
+    }
   },
   "fades": {
     "in": "Fondu d'entrée",
@@ -1940,6 +1990,13 @@
       "s_curve": "En S",
       "exponential": "Exponentielle",
       "ease_out": "Ralenti à la fin"
+    },
+    "presets": {
+      "label": "Fondus prêts",
+      "none": "Sans fondu",
+      "short": "Court",
+      "medium": "Moyen",
+      "long": "Long"
     }
   },
   "transitions": {
@@ -2137,16 +2194,28 @@
     "already": "Déjà actif.",
     "done": "Les autres pistes baissent sous la voix."
   },
+  "transcribeStatus": {
+    "stage": {
+      "waiting": "En attente",
+      "preparing": "Préparation du son",
+      "transcribing": "Transcription",
+      "aligning": "Calage des mots",
+      "saving": "Enregistrement"
+    },
+    "remainingSoon": "Presque fini",
+    "remainingSeconds": "Environ {{count}} s",
+    "remainingMinutes": "Environ {{count}} min",
+    "stop": "Arrêter"
+  },
   "transcribeDialog": {
     "title": "Transcrire {{name}}",
     "model": "Modèle",
-    "next": "Détecter la langue",
     "downloading": "Téléchargement",
-    "detecting": "Détection de la langue…",
     "language": "Langue",
-    "auto": "Laisser Whisper décider",
-    "detected": "Langue : {{language}} ({{percent}} %)",
-    "notDetected": "Langue non reconnue : choisis-la."
+    "auto": "Automatique",
+    "search": "Rechercher une langue",
+    "noLanguage": "Aucune langue",
+    "languageHelp": "Automatique : Whisper reconnaît la langue pendant la transcription. Si tu la connais, choisis-la : le texte est plus fidèle."
   },
   "feedback": {
     "title": "Envoyer un retour",
@@ -2827,7 +2896,12 @@
     "trackEffects": "Effets de la piste",
     "newLayer": "Calque d'effets",
     "newLayerHint": "Ses effets touchent tout ce qui est en dessous",
-    "dropOnTrack": "Sur toute la piste"
+    "dropOnTrack": "Sur toute la piste",
+    "categories": {
+      "label": "Catégories d'effets",
+      "effects": "Effets"
+    },
+    "presetsLabel": "Préréglages"
   },
   "behaviors": {
     "kinds": {
@@ -2855,7 +2929,6 @@
     "remove": "Supprimer"
   },
   "shape": {
-    "heading": "Formes",
     "kinds": {
       "rectangle": "Rectangle",
       "ellipse": "Ellipse",
@@ -3059,5 +3132,15 @@
       "opacity": "Opacité",
       "expansion": "Expansion"
     }
+  },
+  "miniBar": {
+    "title": "Actions de la sélection",
+    "style": "Style",
+    "animate": "Animer",
+    "ask": "Demander",
+    "fade": "Fondu",
+    "frame": "Cadre",
+    "effects": "Effets",
+    "ungroup": "Dissocier"
   }
 }

@@ -735,7 +735,7 @@ pub async fn preview_text_animation(
     {
         return Vec::new();
     }
-    let frames = frames.clamp(1, 24);
+    let frames = frames.clamp(1, 96); // plafond UI : `loopFrameCount(fps, 1.6, 96)`, 60 i/s
     let height = height.clamp(16, 256) as f32;
     tauri::async_runtime::spawn_blocking(move || {
         with_engine(&app, |engine, _| {

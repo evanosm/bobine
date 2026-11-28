@@ -1,8 +1,9 @@
 import { type PointerEvent as ReactPointerEvent, useEffect } from "react";
-import { commands, type TransitionKind } from "../../bindings";
+import { commands, type Project, type Sequence, type TransitionKind } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
+import { startPlanThumbs, type ThumbPlan } from "../../project/effectThumbs";
 import { playheadStore, seekTo, setPlaying } from "../../project/playhead";
 import {
   addTransition,
@@ -15,29 +16,65 @@ import {
 import { activeSequence, projectStore, useSequence } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { transitionDragStore } from "../../state/transitionDrag";
-import { secondsToFlicks, snapToFrame } from "../../time";
+import { loopPeriodMs, secondsToFlicks, snapToFrame } from "../../time";
+import { DrawerTile } from "../ui/DrawerTile";
+import { PlanThumb } from "../ui/PlanThumb";
 
 /**
- * Panneau Transitions (V4), ouvert depuis la colonne d'icônes : une vignette animée par
- * transition. On la GLISSE sur une coupe de la timeline (événements pointer, pas de drag &
- * drop HTML5 : Tauri l'intercepte sous Windows), ou on clique : elle va sur la coupe la plus
- * proche de la tête de lecture. Tout passe par `AddTransition` (annulable, et l'agent peut
- * faire pareil).
+ * Panneau Transitions (V4, tiroir de la Scène en 0.6.1) : une vignette par transition, RENDUE PAR
+ * LE MOTEUR à mi-chemin sur la coupe visée (celle d'un clic). On la GLISSE sur une coupe de la
+ * timeline ou sur l'image (événements pointer, pas de drag & drop HTML5 : Tauri l'intercepte sous
+ * Windows), ou on clique : elle va sur la coupe la plus proche de la tête de lecture. Tout passe
+ * par `AddTransition` (annulable, et l'agent peut faire pareil).
  */
 export function TransitionsPanel() {
   const sequence = useSequence();
   const disabled = !sequence;
   // Panneau fermé pendant un aperçu : la boucle s'arrête, la tête revient.
   useEffect(() => endTransitionPreview, []);
+  // Pas de nouvelle planche pendant un aperçu au survol (il déplace la tête de lecture).
+  useEffect(() => startPlanThumbs(transitionThumbPlan, () => preview !== null), []);
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <div className="grid grid-cols-2 gap-2">
-        {TRANSITION_KINDS.map((kind) => (
-          <TransitionTile key={kind} kind={kind} disabled={disabled} />
-        ))}
-      </div>
+    <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
+      {TRANSITION_KINDS.map((kind) => (
+        <TransitionTile key={kind} kind={kind} disabled={disabled} />
+      ))}
     </div>
   );
+}
+
+const thumbId = (kind: TransitionKind) => `transition:${kind}`;
+
+/**
+ * Chaque transition posée sur la coupe visée (copie du projet), l'image rendue au milieu de la
+ * transition, sur la coupe. Pas de coupe vidéo : pas de planche (vignettes schématiques).
+ */
+export function transitionThumbPlan(_: Project, sequence: Sequence): ThumbPlan {
+  const cut = targetCut(sequence, selectionStore.get().clips, playheadStore.get().seconds);
+  if (cut?.track.kind !== "video") return null;
+  const duration = secondsToFlicks(snapToFrame(DEFAULT_TRANSITION_SECONDS, sequence.fps));
+  const at = cut.right.timeline_start;
+  return {
+    key: `${cut.left.id}|${at}`,
+    thumbs: TRANSITION_KINDS.map((kind) => ({
+      id: thumbId(kind),
+      variant: {
+        commands: [
+          {
+            type: "AddTransition",
+            id: "__thumb",
+            clip: cut.left.id,
+            kind,
+            duration,
+            direction: null,
+            easing: null,
+            with_audio: false,
+          },
+        ],
+        times: [at],
+      },
+    })),
+  };
 }
 
 /** Coupe visée maintenant : celle du clip sélectionné, sinon la plus proche de la tête. */
@@ -55,7 +92,8 @@ function currentCut(): Cut | null {
  * quittant la vignette, la tête de lecture revient où elle était.
  */
 const PREVIEW_DWELL_MS = 250;
-const PREVIEW_LOOP_MS = 2000;
+/** Durée visée d'un tour, arrondie à un nombre entier d'images de la séquence (`loopPeriodMs`). */
+const PREVIEW_LOOP_SECONDS = 2;
 let preview: {
   dwell: ReturnType<typeof setTimeout>;
   loop: ReturnType<typeof setInterval> | null;
@@ -75,7 +113,7 @@ function startPreview(kind: TransitionKind): void {
     dwell: setTimeout(() => {
       if (playheadStore.get().playing) return; // on ne coupe pas une lecture en cours
       state.restore = playheadStore.get().seconds;
-      const from = Math.max(0, cut.at - 1);
+      const from = snapToFrame(Math.max(0, cut.at - 1), sequence.fps);
       void commands
         .showInViewer({
           label: "",
@@ -96,7 +134,10 @@ function startPreview(kind: TransitionKind): void {
         .catch(() => undefined);
       seekTo(from);
       setPlaying(true);
-      state.loop = setInterval(() => seekTo(from), PREVIEW_LOOP_MS);
+      state.loop = setInterval(
+        () => seekTo(from),
+        loopPeriodMs(sequence.fps, PREVIEW_LOOP_SECONDS),
+      );
     }, PREVIEW_DWELL_MS),
   };
   preview = state;
@@ -159,10 +200,22 @@ function TransitionTile({ kind, disabled }: { kind: TransitionKind; disabled: bo
   };
 
   return (
-    <button
-      type="button"
+    <DrawerTile
+      label={label}
+      thumb={
+        <PlanThumb
+          id={thumbId(kind)}
+          // Sans coupe vidéo à montrer : le schéma A → B de la transition.
+          fallback={
+            <span className={`transition-thumb block transition-${kind}`}>
+              <span className="transition-a">A</span>
+              <span className="transition-b">B</span>
+              <span className="transition-veil" />
+            </span>
+          }
+        />
+      }
       disabled={disabled}
-      aria-label={label}
       onPointerDown={onPointerDown}
       onPointerEnter={() => !disabled && startPreview(kind)}
       onPointerLeave={endTransitionPreview}
@@ -174,14 +227,6 @@ function TransitionTile({ kind, disabled }: { kind: TransitionKind; disabled: bo
           applyNearest();
         }
       }}
-      className="press flex touch-none flex-col gap-1 rounded-md border border-border bg-surface-raised p-1.5 text-left hover:border-border-strong disabled:opacity-40"
-    >
-      <div className={`transition-thumb transition-${kind}`} aria-hidden>
-        <span className="transition-a">A</span>
-        <span className="transition-b">B</span>
-        <span className="transition-veil" />
-      </div>
-      <span className="truncate text-sm text-fg">{label}</span>
-    </button>
+    />
   );
 }

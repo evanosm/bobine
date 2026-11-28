@@ -36,6 +36,39 @@ export function nextPlayhead(
     : { seconds, playing };
 }
 
+/**
+ * Avance maximale (s) de la tête affichée sur la position du moteur : le moteur ne publie une
+ * position qu'à chaque image qu'il dessine (au plus 60 par seconde, `render_period`), alors que
+ * l'écran peut rafraîchir à 120 Hz. Entre deux positions neuves, la tête est extrapolée à
+ * l'horloge, au plus de cette durée (un moteur en attente ne l'emporte pas).
+ */
+export const MAX_LEAD_SECONDS = 0.025;
+/** Un recul plus petit que ça est du bruit d'extrapolation : la tête ne recule pas. */
+const BACKWARD_NOISE_SECONDS = 0.05;
+
+let engineSeconds = Number.NaN;
+let engineAt = 0;
+
+/**
+ * Position affichée : celle du moteur, avancée de l'horloge écoulée depuis qu'elle a changé, sans
+ * saut en arrière. À l'arrêt ou après un saut (seek, boucle), la valeur du moteur telle quelle.
+ */
+export function smoothedSeconds(
+  shown: number,
+  engine: number,
+  playing: boolean,
+  now: number,
+): number {
+  if (engine !== engineSeconds) {
+    engineSeconds = engine;
+    engineAt = now;
+  }
+  if (!playing) return engine;
+  const lead = Math.min(MAX_LEAD_SECONDS, Math.max(0, (now - engineAt) / 1000));
+  const target = engine + lead;
+  return target < shown && shown - target < BACKWARD_NOISE_SECONDS ? shown : target;
+}
+
 let started = false;
 /** Seek demandé par l'UI, pas encore confirmé par le moteur. */
 let pendingSeek: number | null = null;
@@ -63,7 +96,9 @@ export function startPlayheadSync(): void {
         playheadStore.set((current) =>
           nextPlayhead(
             current,
-            pendingSeek == null ? (head.seconds ?? 0) : current.seconds,
+            pendingSeek == null
+              ? smoothedSeconds(current.seconds, head.seconds ?? 0, head.playing, performance.now())
+              : current.seconds,
             head.playing,
           ),
         );

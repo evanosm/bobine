@@ -24,6 +24,8 @@ import { agentRefAttr } from "../ai/pick/picker";
 import { ChevronLeftIcon, ChevronRightIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "../ui/Menu";
 import { NumberField } from "../ui/NumberField";
+import { usePropLook } from "../ui/propLook";
+import { sharedValue } from "./mixedValues";
 
 /**
  * Champ d'une propriété animable de l'Inspector (knowledge/04) : la valeur à la tête de lecture
@@ -172,6 +174,7 @@ export function PropField({
   compact = false,
 }: PropFieldProps) {
   const { t } = useTranslation();
+  const propLook = usePropLook();
   // Valeur validée en attente des valeurs recalculées par Rust : le champ ne revient pas une
   // fraction de seconde à l'ancienne valeur après un glisser (pas de saut).
   const [pending, setPending] = useState<number | null>(null);
@@ -193,12 +196,9 @@ export function PropField({
     const v = current(s.clip, axis);
     return v == null ? null : v * scale;
   });
-  const firstValue = shown[0] ?? null;
-  const same = shown.every(
-    (v) => v != null && firstValue != null && Math.abs(v - firstValue) < 1e-4,
-  );
-  const value = pending ?? (same ? firstValue : null);
-  const mixed = targets.length > 1 && shown.every((v) => v != null) && !same;
+  const shared = sharedValue(shown);
+  const value = pending ?? shared.value;
+  const mixed = shared.mixed;
   const first = targets[0];
   const anim = first ? animatable(first.clip, prop) : null;
   const animated = anim?.type === "keyframed";
@@ -299,6 +299,26 @@ export function PropField({
     if (target !== undefined) seekTo(flicksToSeconds(first.clip.timeline_start + target));
   };
 
+  const navigable = keyframes && animated && axis !== "y";
+  const jumpButton = (direction: -1 | 1) => {
+    const name = direction < 0 ? t("inspector.previousKeyframe") : t("inspector.nextKeyframe");
+    return (
+      <button
+        type="button"
+        aria-label={name}
+        title={name}
+        onClick={() => jump(direction)}
+        className={`flex h-field items-center justify-center text-fg-muted hover:text-fg ${propLook ? "w-4" : "w-6"}`}
+      >
+        {direction < 0 ? (
+          <ChevronLeftIcon size={12} aria-hidden />
+        ) : (
+          <ChevronRightIcon size={12} aria-hidden />
+        )}
+      </button>
+    );
+  };
+
   const diamond =
     keyframes && prop !== "anchor" && axis !== "y" ? (
       <button
@@ -361,7 +381,18 @@ export function PropField({
           precision={precision}
           min={min}
           max={max}
-          keyframe={diamond}
+          keyframe={
+            propLook && navigable ? (
+              // Ligne `.prop` : les flèches vers les keyframes voisines encadrent le losange.
+              <span className="flex items-center">
+                {jumpButton(-1)}
+                {diamond}
+                {jumpButton(1)}
+              </span>
+            ) : (
+              diamond
+            )
+          }
           compact={compact}
           mixed={mixed}
           animated={animated}
@@ -378,26 +409,10 @@ export function PropField({
           }
         />
       </div>
-      {keyframes && animated && axis !== "y" && !compact && (
+      {!propLook && navigable && !compact && (
         <span className="flex">
-          <button
-            type="button"
-            aria-label={t("inspector.previousKeyframe")}
-            title={t("inspector.previousKeyframe")}
-            onClick={() => jump(-1)}
-            className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg"
-          >
-            <ChevronLeftIcon size={12} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label={t("inspector.nextKeyframe")}
-            title={t("inspector.nextKeyframe")}
-            onClick={() => jump(1)}
-            className="flex h-field w-6 items-center justify-center text-fg-muted hover:text-fg"
-          >
-            <ChevronRightIcon size={12} aria-hidden />
-          </button>
+          {jumpButton(-1)}
+          {jumpButton(1)}
         </span>
       )}
     </div>

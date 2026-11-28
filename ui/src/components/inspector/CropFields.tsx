@@ -38,8 +38,8 @@ export function CropFields({ clips }: { clips: Clip[] }) {
       <h4 className="pt-2 pb-0.5 text-2xs font-semibold text-fg-muted">
         {t("inspector.sections.crop")}
       </h4>
-      <h4 className="pl-5.5 text-2xs font-semibold text-fg-muted">{t("frame.pip")}</h4>
-      <div className="grid grid-cols-5 gap-1 pb-1 pl-5.5">
+      <h4 className="pl-1 text-2xs font-semibold text-fg-muted">{t("frame.pip")}</h4>
+      <div className="grid grid-cols-5 gap-1 pb-1 pl-1">
         {CORNERS.map((corner) => (
           <button
             key={corner}
@@ -61,7 +61,7 @@ export function CropFields({ clips }: { clips: Clip[] }) {
           </button>
         ))}
       </div>
-      <div className="pb-1 pl-5.5">
+      <div className="pb-1 pl-1">
         <Button
           aria-pressed={cropMode}
           variant={cropMode ? "primary" : "secondary"}

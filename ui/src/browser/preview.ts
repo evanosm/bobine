@@ -17,39 +17,45 @@ const IDLE: PreviewState = { path: null, positionMs: 0, durationMs: 0 };
 
 export const previewStore = createStore<PreviewState>(IDLE);
 
-let timer: ReturnType<typeof setInterval> | null = null;
+/** Interrogation à chaque image d'écran (la tête de lecture de la bande suit le refresh de l'écran). */
+let polling = false;
+let frame: number | null = null;
 /** Le fichier demandé, avant que Rust n'ait confirmé (évite un clignotement de l'état). */
 let pending: string | null = null;
 
-function poll(): void {
-  void commands
-    .browserPreviewStatus()
-    .then((status) => {
-      if (pending && status.path !== pending && !status.failed) return;
+async function poll(): Promise<void> {
+  try {
+    const status = await commands.browserPreviewStatus();
+    if (!pending || status.path === pending || status.failed) {
       pending = null;
       if (!status.path) {
         stopPolling();
         previewStore.set(IDLE);
-        return;
+      } else {
+        previewStore.set({
+          path: status.path,
+          positionMs: status.position_ms,
+          durationMs: status.duration_ms,
+        });
       }
-      previewStore.set({
-        path: status.path,
-        positionMs: status.position_ms,
-        durationMs: status.duration_ms,
-      });
-    })
-    .catch(reportIpcError);
+    }
+  } catch (error) {
+    reportIpcError(error);
+  }
+  // Une interrogation à la fois, relancée à l'image d'écran suivante tant que ça joue.
+  frame = polling ? requestAnimationFrame(() => void poll()) : null;
 }
 
 function startPolling(): void {
-  if (timer) return;
-  timer = setInterval(poll, 50);
+  if (polling) return;
+  polling = true;
+  frame = requestAnimationFrame(() => void poll());
 }
 
 function stopPolling(): void {
-  if (!timer) return;
-  clearInterval(timer);
-  timer = null;
+  polling = false;
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
 }
 
 /**

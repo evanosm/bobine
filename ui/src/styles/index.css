@@ -735,6 +735,33 @@ select,
   }
 }
 
+/* Tiroir d'ajout (Scène, 0.6.1) : la vignette glissée se soulève (copie dans `DragLift`), sa place
+ * dans le tiroir pâlit, et la zone de dépôt s'affiche en tirets accent sur l'image. Ni ressort ni
+ * rebond ; avec le mouvement réduit, la vignette est soulevée d'emblée (animation coupée). */
+.drag-lift > [data-drawer-tile] {
+  transform: rotate(-2deg) scale(1.04);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lift);
+  animation: drag-lift-in var(--dur-fast) var(--ease-out);
+}
+@keyframes drag-lift-in {
+  from {
+    transform: none;
+  }
+}
+[data-lifted] {
+  opacity: 0.35;
+}
+.drop-zone {
+  border: 1.5px dashed var(--color-accent);
+  background: color-mix(in oklch, var(--color-accent) 8%, transparent);
+  animation: scrim-in var(--dur-fast) var(--ease-out);
+}
+.drop-zone[data-over="true"] {
+  background: color-mix(in oklch, var(--color-accent) 16%, transparent);
+}
+
 /* Barres de défilement discrètes, dans les neutres. */
 * {
   scrollbar-width: thin;
@@ -1167,5 +1194,40 @@ input[type="number"]::-webkit-outer-spin-button {
   to {
     opacity: 0;
     transform: scale(2.6);
+  }
+}
+
+/* Curseur fin de l'Inspector (Scène) : rail de 4 px, pastille de 14 px ; rien en rouge (règle 8). */
+@layer components {
+  .slider-thin {
+    appearance: none;
+    height: 14px;
+    background: transparent;
+  }
+  .slider-thin::-webkit-slider-runnable-track {
+    height: 4px;
+    border-radius: var(--radius-xs);
+    background: var(--color-border-strong);
+  }
+  .slider-thin::-webkit-slider-thumb {
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
+    border-radius: 50%;
+    background: var(--color-fg);
+    box-shadow: var(--shadow-control);
+  }
+  .slider-thin::-moz-range-track {
+    height: 4px;
+    border-radius: var(--radius-xs);
+    background: var(--color-border-strong);
+  }
+  .slider-thin::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--color-fg);
   }
 }

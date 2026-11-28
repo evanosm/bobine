@@ -56,49 +56,21 @@ impl Transcript {
     }
 }
 
-/// Une langue probable d'un enregistrement (détection avant transcription).
-#[derive(Debug, Clone, PartialEq, Serialize, Type)]
-pub struct LanguageGuess {
-    /// Code Whisper (`fr`, `en`…), celui qu'attend `transcribe`.
-    pub code: String,
-    /// Probabilité entre 0 et 1.
-    pub probability: f32,
-}
-
 /// Durée analysée pour reconnaître la langue : la fenêtre d'entrée de Whisper.
 const DETECTION_WINDOW_SECONDS: usize = 30;
 
-/// Langues les plus probables de `samples` (16 kHz mono), de la plus probable à la moins
-/// (5 au plus). Analyse 30 s à partir du début de la parole : un long silence au début
-/// donnerait une langue au hasard.
-pub fn detect_language(
-    model: &Path,
+/// Code Whisper de la langue de `samples` (16 kHz mono), sur 30 s à partir du début de la
+/// parole : un long silence au début donnerait une langue au hasard. `None` si Whisper n'en
+/// reconnaît aucune.
+fn detect_language_code(
+    state: &mut whisper_rs::WhisperState,
     samples: &[f32],
-) -> Result<Vec<LanguageGuess>, TranscribeError> {
+) -> Result<Option<String>, TranscribeError> {
     let start = speech_start(samples);
     let end = (start + DETECTION_WINDOW_SECONDS * SAMPLE_RATE as usize).min(samples.len());
-    let context = WhisperContext::new_with_params(model, WhisperContextParameters::default())?;
-    let mut state = context.create_state()?;
-    let threads = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .min(8);
-    state.pcm_to_mel(&samples[start..end], threads)?;
-    let (_, probabilities) = state.lang_detect(0, threads)?;
-    let mut guesses: Vec<LanguageGuess> = probabilities
-        .iter()
-        .enumerate()
-        .filter_map(|(id, p)| {
-            let code = whisper_rs::get_lang_str(id as i32)?;
-            Some(LanguageGuess {
-                code: code.to_owned(),
-                probability: *p,
-            })
-        })
-        .collect();
-    // `total_cmp` : tri des flottants sans panique sur NaN.
-    guesses.sort_by(|a, b| b.probability.total_cmp(&a.probability));
-    guesses.truncate(5);
-    Ok(guesses)
+    state.pcm_to_mel(&samples[start..end], background_threads())?;
+    let (id, _) = state.lang_detect(0, background_threads())?;
+    Ok(whisper_rs::get_lang_str(id).map(str::to_owned))
 }
 
 /// Premier échantillon d'une fenêtre de 0,5 s assez forte pour être de la parole (sinon 0).
@@ -163,12 +135,26 @@ fn chunk_bounds(samples: &[f32]) -> Vec<(usize, usize)> {
 }
 
 /// Transcrit `samples` (16 kHz mono). `progress` reçoit l'avancement dans [0, 1] ;
-/// `cancelled` interrompt le calcul. `language` : `None` = détection automatique (d'un seul
-/// tenant, sans amorce) ; connue, par tranches d'une minute avec l'amorce mot pour mot.
+/// `cancelled` interrompt le calcul. `language` : `None` = Whisper la détecte lui-même sur les
+/// 30 premières secondes de parole, puis la transcription suit comme pour une langue connue
+/// (tranches d'une minute avec l'amorce mot pour mot, si la langue en a une).
 pub fn transcribe(
     model: &Path,
     samples: &[f32],
     language: Option<&str>,
+    progress: impl FnMut(f32) + 'static,
+    cancelled: impl Fn() -> bool + 'static,
+) -> Result<Transcript, TranscribeError> {
+    transcribe_reporting(model, samples, language, |_| {}, progress, cancelled)
+}
+
+/// Comme `transcribe`, et `on_language` reçoit le code de la langue dès qu'elle est connue
+/// (choisie, ou détectée par Whisper) : l'interface l'affiche pendant le calcul.
+pub fn transcribe_reporting(
+    model: &Path,
+    samples: &[f32],
+    language: Option<&str>,
+    on_language: impl FnOnce(&str),
     progress: impl FnMut(f32) + 'static,
     cancelled: impl Fn() -> bool + 'static,
 ) -> Result<Transcript, TranscribeError> {
@@ -182,6 +168,14 @@ pub fn transcribe(
     }
     let context = WhisperContext::new_with_params(model, context_params)?;
     let mut state = context.create_state()?;
+    let detected = match language {
+        Some(code) => Some(code.to_owned()),
+        None => detect_language_code(&mut state, samples)?,
+    };
+    let language = detected.as_deref();
+    if let Some(code) = language {
+        on_language(code);
+    }
     let prompt = verbatim_prompt(language);
     let chunks = if prompt.is_some() {
         chunk_bounds(samples)
@@ -193,7 +187,6 @@ pub fn transcribe(
     let cancelled = std::rc::Rc::new(cancelled);
     let total = chunks.len() as f32;
     let mut segments = Vec::new();
-    let mut detected = None;
     for (n, (from, to)) in chunks.iter().enumerate() {
         if cancelled() {
             return Err(TranscribeError::Cancelled);
@@ -225,11 +218,6 @@ pub fn transcribe(
             tracing::info!(error = %e, "transcription interrompue ou en échec");
             TranscribeError::Whisper(e)
         })?;
-        detected.get_or_insert_with(|| {
-            whisper_rs::get_lang_str(state.full_lang_id_from_state())
-                .unwrap_or("?")
-                .to_owned()
-        });
         segments.extend(read_segments(&state, *from as f64 / SAMPLE_RATE as f64)?);
     }
     Ok(Transcript {

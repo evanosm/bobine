@@ -37,7 +37,8 @@ import {
   type TitlePreset,
   textPathOf,
 } from "../../project/textAnimators";
-import { secondsToFlicks, snapToFrame } from "../../time";
+import { useSequence } from "../../project/useProject";
+import { frameMs, frameToFlicks, loopFrameCount, secondsToFlicks, snapToFrame } from "../../time";
 import { EasingThumbs } from "../keyframes/EasingThumbs";
 import { IconButton } from "../ui/Button";
 import { ChevronDownIcon, PlusIcon, TrashIcon } from "../ui/icons";
@@ -149,7 +150,13 @@ function sampleText(clip: Clip): string {
   return words.length > 0 ? words.slice(0, 14) : tk("textAnimators.presets.sample");
 }
 
-const PREVIEW_FRAMES = 12;
+/**
+ * Aperçu d'un titre animé : une image par image de séquence (instants espacés de 1/fps, joués
+ * à 1/fps), `PREVIEW_SECONDS` visées. Plafond de 96 images rendues (1,6 s à 60 i/s ; le moteur plafonne aussi à 96) :
+ * la durée visée est exacte jusqu'à 60 i/s.
+ */
+const PREVIEW_MAX_FRAMES = 96;
+const DEFAULT_FPS = { num: 30, den: 1 };
 const PREVIEW_SECONDS = 1.6;
 
 /**
@@ -171,18 +178,21 @@ export function AnimatedTitleTile({
   const [frames, setFrames] = useState<ImageBitmap[] | null>(null);
   const [playing, setPlaying] = useState(false);
   const loading = useRef(false);
+  const fps = useSequence()?.fps ?? DEFAULT_FPS;
 
   const load = () => {
     if (loading.current || frames) return;
     loading.current = true;
-    const duration = secondsToFlicks(PREVIEW_SECONDS);
+    const count = loopFrameCount(fps, PREVIEW_SECONDS, PREVIEW_MAX_FRAMES);
+    // Le moteur répartit `count` images de 0 à `duration` : pas de 1/fps exactement.
+    const duration = frameToFlicks(Math.max(1, count - 1), fps);
     void commands
       .previewTextAnimation(
         text,
         style,
         presetAnimators(preset, style?.font_size ?? 96, duration),
         duration,
-        PREVIEW_FRAMES,
+        count,
         48,
       )
       .then((list) =>
@@ -232,14 +242,14 @@ export function AnimatedTitleTile({
       return;
     }
     let index = 0;
-    const step = (PREVIEW_SECONDS * 1000) / PREVIEW_FRAMES;
+    const step = frameMs(fps);
     const timer = window.setInterval(() => {
       const frame = frames[index % (frames.length + 4)] ?? last;
       if (frame) draw(frame);
       index += 1;
     }, step);
     return () => window.clearInterval(timer);
-  }, [frames, playing]);
+  }, [frames, playing, fps]);
 
   const label = tk(`textAnimators.presets.${preset}`);
   return (
@@ -351,7 +361,7 @@ function AnimatorCard({
       <header className="flex items-center gap-1">
         <input
           type="checkbox"
-          className="accent-accent"
+          className="slider-thin"
           aria-label={t("textAnimators.enabled")}
           checked={enabled}
           onChange={(e) => patch({ enabled: e.target.checked }, t("textAnimators.enabled"))}
@@ -401,7 +411,7 @@ function AnimatorCard({
         />
       </header>
 
-      <div className="mt-1.5 flex flex-col gap-0.5 pl-5.5">
+      <div className="mt-1.5 flex flex-col gap-0.5 pl-1">
         <Segmented<AnimatorUnit>
           size="sm"
           label={t("textAnimators.unit")}
@@ -430,7 +440,7 @@ function AnimatorCard({
       {field("blur", { unit: "px", min: 0, max: 200, fallback: 0 })}
 
       <Section id="inspector.text.animator.more" title={t("textAnimators.more")} level="advanced">
-        <Row label={t("textAnimators.shape")} className="pl-5.5">
+        <Row label={t("textAnimators.shape")} className="pl-1">
           <select
             className="h-7 w-full field px-1.5 text-sm"
             value={animator.shape ?? "square"}
@@ -445,7 +455,7 @@ function AnimatorCard({
             ))}
           </select>
         </Row>
-        <Row label={t("textAnimators.order")} className="pl-5.5">
+        <Row label={t("textAnimators.order")} className="pl-1">
           <select
             className="h-7 w-full field px-1.5 text-sm"
             value={animator.order ?? "normal"}
@@ -471,7 +481,7 @@ function AnimatorCard({
             onCommit={(seed) => patch({ seed: Math.round(seed) }, t("textAnimators.seed"))}
           />
         )}
-        <div className="flex flex-col gap-1.5 pt-1.5 pb-1 pl-5.5">
+        <div className="flex flex-col gap-1.5 pt-1.5 pb-1 pl-1">
           <p className="text-sm text-fg-muted">{t("textAnimators.easing")}</p>
           <EasingThumbs
             label={t("textAnimators.easing")}
@@ -481,7 +491,7 @@ function AnimatorCard({
             columns={3}
           />
         </div>
-        <Row label={t("textAnimators.rangeUnits")} className="pl-5.5">
+        <Row label={t("textAnimators.rangeUnits")} className="pl-1">
           <Segmented<RangeUnits>
             size="sm"
             value={animator.range_units ?? "percent"}
@@ -496,7 +506,7 @@ function AnimatorCard({
         {field("end", { unit: percent ? "%" : "", fallback: 100 })}
         {field("amount", { unit: "%", scale: 100, min: 0, max: 100, fallback: 100 })}
         {field("tracking", { unit: "px", min: -1000, max: 1000, fallback: 0 })}
-        <div className="pl-5.5">
+        <div className="pl-1">
           <Toggle
             label={t("textAnimators.fill")}
             checked={animator.fill != null}

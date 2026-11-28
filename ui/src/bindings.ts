@@ -224,14 +224,11 @@ export const commands = {
 	downloadModel: (model: ModelId, options?: InvokeOptions) => __TAURI_INVOKE<null>("download_model", { model }, options),
 	/**  Arrête le téléchargement de modèle en cours (le fichier partiel est supprimé). */
 	cancelModelDownload: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_model_download", undefined, options),
-	getAiStatuses: (options?: InvokeOptions) => __TAURI_INVOKE<AiMediaStatus[]>("get_ai_statuses", undefined, options),
+	getAiStatuses: (options?: InvokeOptions) => __TAURI_INVOKE<AiMediaStatus_Serialize[]>("get_ai_statuses", undefined, options),
+	/**  Arrête la transcription en cours ; le média retrouve son état d'avant (transcript en cache ou rien). */
+	cancelTranscription: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_transcription", undefined, options),
 	/**  Transcrit un média en arrière-plan (clic droit > Transcrire). Le modèle doit être installé. */
 	transcribeMedia: (media: MediaId, model: ModelId, language: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("transcribe_media", { media, model, language }, options),
-	/**
-	 *  Langues probables d'un média (avant sa transcription, pour la faire confirmer) : 5 au plus,
-	 *  de la plus probable à la moins. Lit au plus les 3 premières minutes.
-	 */
-	detectLanguage: (media: MediaId, model: ModelId, options?: InvokeOptions) => __TAURI_INVOKE<LanguageGuess[]>("detect_language", { media, model }, options),
 	getTranscript: (media: MediaId, options?: InvokeOptions) => __TAURI_INVOKE<Transcript | null>("get_transcript", { media }, options),
 	/**  Paramètres par défaut pour la langue donnée (`fr`, `en`). */
 	defaultSilenceParams: (language: string, options?: InvokeOptions) => __TAURI_INVOKE<SilenceParams_Serialize>("default_silence_params", { language }, options),
@@ -460,7 +457,7 @@ export const commands = {
 export const events = {
 	agentProgressEvent: makeEvent<AgentProgressEvent, AgentProgressEvent>("agent-progress-event"),
 	agentWindowClosed: makeEvent<AgentWindowClosed, AgentWindowClosed>("agent-window-closed"),
-	aiStatusChanged: makeEvent<AiStatusChanged, AiStatusChanged>("ai-status-changed"),
+	aiStatusChanged: makeEvent<AiStatusChanged_Serialize, AiStatusChanged_Deserialize>("ai-status-changed"),
 	backupWritten: makeEvent<BackupWritten, BackupWritten>("backup-written"),
 	browserPlacesChanged: makeEvent<BrowserPlacesChanged_Serialize, BrowserPlacesChanged_Deserialize>("browser-places-changed"),
 	exportQueueChanged: makeEvent<ExportQueueChanged_Serialize, ExportQueueChanged_Deserialize>("export-queue-changed"),
@@ -1248,9 +1245,26 @@ export type AgentProgressEvent = {
 export type AgentWindowClosed = null;
 
 /**  État de l'IA pour un média (panneau Médias, panneau Transcription). */
-export type AiMediaStatus = {
+export type AiMediaStatus = AiMediaStatus_Serialize | AiMediaStatus_Deserialize;
+
+/**  État de l'IA pour un média (panneau Médias, panneau Transcription). */
+export type AiMediaStatus_Deserialize = {
 	media: MediaId,
 	transcript: TaskState,
+	/**  Étape en cours (`None` hors transcription). */
+	stage?: TranscribeStage | null,
+	/**  Langue choisie ou détectée, dès qu'elle est connue. */
+	language?: string | null,
+};
+
+/**  État de l'IA pour un média (panneau Médias, panneau Transcription). */
+export type AiMediaStatus_Serialize = {
+	media: MediaId,
+	transcript: TaskState,
+	/**  Étape en cours (`None` hors transcription). */
+	stage: TranscribeStage | null,
+	/**  Langue choisie ou détectée, dès qu'elle est connue. */
+	language: string | null,
 };
 
 /**
@@ -1315,8 +1329,14 @@ export type AiSettings_Serialize = {
 	skills: string[],
 };
 
-export type AiStatusChanged = {
-	statuses: AiMediaStatus[],
+export type AiStatusChanged = AiStatusChanged_Serialize | AiStatusChanged_Deserialize;
+
+export type AiStatusChanged_Deserialize = {
+	statuses: AiMediaStatus_Deserialize[],
+};
+
+export type AiStatusChanged_Serialize = {
+	statuses: AiMediaStatus_Serialize[],
 };
 
 /**  A property value that is either constant or animated by keyframes. */
@@ -3232,6 +3252,8 @@ export type ExportTask_Deserialize = {
 	/**  Nom du préréglage (affiché). */
 	label: string,
 	path: string,
+	/**  Plage rendue, en temps de séquence : l'UI assombrit sur la timeline ce qui reste à rendre. */
+	range: ExportRange,
 	status: ExportStatus_Deserialize,
 };
 
@@ -3241,6 +3263,8 @@ export type ExportTask_Serialize = {
 	/**  Nom du préréglage (affiché). */
 	label: string,
 	path: string,
+	/**  Plage rendue, en temps de séquence : l'UI assombrit sur la timeline ce qui reste à rendre. */
+	range: ExportRange,
 	status: ExportStatus_Serialize,
 };
 
@@ -3818,14 +3842,6 @@ export type Keyframe_Serialize<T> = {
 	 *  `schemars(skip)` : hors du schéma de Bob et du MCP (plafond de la requête de base).
 	 */
 	tangents?: Tangents,
-};
-
-/**  Une langue probable d'un enregistrement (détection avant transcription). */
-export type LanguageGuess = {
-	/**  Code Whisper (`fr`, `en`…), celui qu'attend `transcribe`. */
-	code: string,
-	/**  Probabilité entre 0 et 1. */
-	probability: number | null,
 };
 
 export type LayoutAlign = "start" | "center" | "end" | 
@@ -7544,6 +7560,15 @@ export type Transaction_Serialize = {
 	origin: Origin,
 	commands: Command_Serialize[],
 };
+
+/**  Étape d'une transcription en cours, pour l'afficher en mots simples. */
+export type TranscribeStage = 
+/**  Lecture et conversion du son. */
+"preparing" | 
+/**  Whisper écrit le texte (l'avancement de `TaskState::Running` vaut pour cette étape). */
+"transcribing" | 
+/**  Mots recalés sur la parole détectée (VAD). */
+"aligning" | "saving";
 
 export type Transcript = {
 	/**  Code de langue détecté (`fr`, `en`…). */

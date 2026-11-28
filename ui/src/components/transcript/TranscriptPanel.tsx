@@ -8,6 +8,7 @@ import { openHitWithRange } from "../../project/source";
 import { useProject, useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
 import { aiStatusesStore, transcribe } from "../ai/models";
+import { TranscribeStatus } from "../ai/TranscribeStatus";
 import { baseName } from "../search/searchIndex";
 import { Button } from "../ui/Button";
 import { BobIcon } from "../ui/icons";
@@ -79,19 +80,16 @@ export function TranscriptPanel() {
             </option>
           ))}
         </select>
-        {state !== "ready" && (
-          <Button
-            variant="secondary"
-            icon={BobIcon}
-            disabled={running}
-            onClick={() => void transcribe(media)}
-          >
-            {running ? t("transcript.running") : t("transcript.start")}
+        {state !== "ready" && !running && (
+          <Button variant="secondary" icon={BobIcon} onClick={() => void transcribe(media)}>
+            {t("transcript.start")}
           </Button>
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
-        {state !== "ready" ? (
+        {running && media ? (
+          <TranscribeStatus media={media} />
+        ) : state !== "ready" ? (
           <p className="p-4 text-center text-sm text-fg-muted">{t("transcript.empty")}</p>
         ) : (
           <ol aria-label={t("transcript.phrases")}>

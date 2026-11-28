@@ -25,6 +25,8 @@ import { FLICKS_PER_SECOND, flicksToSeconds, formatTimecode } from "../../time";
 import { BobPill } from "../ai/BobPill";
 import { registerPickSurface } from "../ai/pick/picker";
 import { layerAt, viewerLayers } from "../ai/pick/viewerPick";
+import { ExportFrames } from "../export/ExportFrames";
+import { exportSessionStore } from "../export/exportSession";
 import { ActionItem } from "../ui/ActionItem";
 import { Button, IconButton } from "../ui/Button";
 import {
@@ -110,6 +112,8 @@ export function ViewerPanel() {
   // Viewer détaché (0.3.3) : l'image est dans une autre fenêtre, le transport reste ici.
   const detached = useStore(viewerDetachedStore);
   const onWebview = useViewerOnWebview();
+  // Export sur la scène (0.6.1) : les cadres des formats remplacent l'overlay d'édition.
+  const exporting = useStore(exportSessionStore).open;
   useEffect(syncPlaybackQuality, []);
   // Moniteur source (V1) : le viewer montre un média, avec sa cadence et sa durée.
   const sourceAsset = assetOf(project, source.media);
@@ -199,7 +203,12 @@ export function ViewerPanel() {
             {onWebview && !detached && <WebviewCanvas container={holeRef} />}
             {hasContent && !detached && <ReducedQualityBadge />}
             {/* Poignées, édition directe et zones sûres (V3) : jamais sur un rush. */}
-            {hasContent && !sourceAsset && !detached && <ViewerOverlay hole={holeRef} />}
+            {hasContent && !sourceAsset && !detached && !exporting && (
+              <ViewerOverlay hole={holeRef} />
+            )}
+            {hasContent && !sourceAsset && !detached && exporting && canvas && (
+              <ExportFrames hole={holeRef} canvas={canvas} />
+            )}
           </div>
           {/* Viewer détaché : repère OPAQUE sur toute la scène (le moteur ne dessine plus ici, la
             dernière image resterait figée dessous). */}

@@ -25,6 +25,12 @@ const SIZES = {
     pill: undefined,
     item: "truncate whitespace-nowrap rounded-md px-2.5 text-sm font-medium",
   },
+  // Onglets d'un panneau (Scène, Inspector d'un texte) : toute la largeur, parts égales, arrondi lg.
+  tabs: {
+    group: "flex w-full rounded-lg bg-field",
+    pill: "bg-surface-raised shadow-[var(--shadow-control)]",
+    item: "min-w-0 flex-1 truncate whitespace-nowrap rounded-md px-1.5 text-sm font-medium",
+  },
 } as const;
 
 /**

@@ -48,6 +48,7 @@ import { flicksToSeconds, frameSeconds, secondsToFlicks, snapToFrame } from "../
 import { pickTimeline } from "../ai/pick/timelinePick";
 import { previewDrag } from "./dragPreview";
 import { EMPTY_OVERLAY, type Ghost, type Overlay, REFUSE_MS } from "./draw";
+import { selectQuietly, setFolderOpen } from "./folders";
 import {
   clipEnd,
   clipStart,
@@ -57,6 +58,7 @@ import {
   hitClip,
   hitFadeHandle,
   hitLane,
+  hitMiniBar,
   hitTransition,
   hitTransitionEdge,
   hitVolumeLine,
@@ -363,6 +365,17 @@ export function useTimelineGestures(ctx: GestureContext) {
     }
     selectClips(selected);
 
+    // Mini-barre d'un dossier replié (0.6.1) : un clic choisit cet enfant, un glisser déplace
+    // le groupe (et ses enfants) comme d'habitude.
+    const mini =
+      l.tool === "select" && hit.zone === "body" && !(e.shiftKey || e.ctrlKey || e.metaKey)
+        ? hitMiniBar(l.rows, l.view, x, ty)
+        : null;
+    if (mini && hit.row.track.locked) {
+      selectQuietly([mini.clip.id]);
+      selectClips([mini.clip.id]);
+      return;
+    }
     if (hit.row.track.locked) return;
     if (hit.zone === "body") {
       drag.current = {
@@ -378,6 +391,7 @@ export function useTimelineGestures(ctx: GestureContext) {
           !(e.shiftKey || e.ctrlKey || e.metaKey) && selected.length > members.length
             ? members
             : null,
+        mini: mini?.clip.id ?? null,
       };
     } else {
       drag.current = {
@@ -756,6 +770,10 @@ export function useTimelineGestures(ctx: GestureContext) {
         break;
       case "move": {
         if (!d.moved && d.collapse) selectClips(d.collapse);
+        if (!d.moved && d.mini) {
+          selectQuietly([d.mini]);
+          selectClips([d.mini]);
+        }
         if (!d.moved || d.blocked || (Math.abs(d.delta) < 1e-6 && !d.targetRow)) return;
         const commands = onePerLinkGroup(seq, d.ids).flatMap((id) => {
           const found = findClip(id);
@@ -868,12 +886,17 @@ export function useTimelineGestures(ctx: GestureContext) {
     const l = latest.current;
     const marker =
       y < RULER_HEIGHT ? markerAt(x) : laneMarkerAt(l.sequence, l.rows, l.view, x, trackY(y));
-    if (marker)
+    if (marker) {
       setRenaming({
         id: marker.id,
         x: timeToX(flicksToSeconds(marker.time), latest.current.view),
         label: marker.label,
       });
+      return;
+    }
+    // Dossier de groupe replié (0.6.1) : un double-clic sur sa ligne le déplie.
+    const row = y >= RULER_HEIGHT ? rowAt(l.rows, trackY(y)) : null;
+    if (row?.folder === "closed") setFolderOpen(row.track.id, true);
   };
 
   const onContextMenu = (e: MouseEvent<HTMLCanvasElement>) => {

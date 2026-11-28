@@ -12,14 +12,11 @@ import {
 const key = { ctrlKey: false, metaKey: false, altKey: true, shiftKey: false };
 
 describe("raccourcis des layouts (V0)", () => {
-  it("Alt+1 et Alt+2 sont lus par touche physique : ils marchent en AZERTY", () => {
+  it("Alt+1 est lu par touche physique : il marche en AZERTY", () => {
     // En AZERTY, la touche « 1 » donne « & » : seule sa position (`Digit1`) est fiable.
     const combo = codeComboFromEvent({ ...key, code: "Digit1" });
     expect(combo).toBe("alt+code:digit1");
     expect(actionsForCombo(defaults, combo)).toEqual(["workspace.editing"]);
-    expect(actionsForCombo(defaults, codeComboFromEvent({ ...key, code: "Digit2" }))).toEqual([
-      "workspace.export",
-    ]);
   });
 
   it("s'affichent comme une combinaison lisible", () => {

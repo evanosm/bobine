@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useInspectorFocus } from "../../layout/inspectorFocus";
 import "./animated.css";
 import { ChevronDownIcon } from "./icons";
+import { usePropLook } from "./propLook";
 import { readSectionOpen, type SectionLevel, writeSectionOpen } from "./sectionMemory";
 
 /** Dernière demande de focus traitée, par id de section (survit au démontage). */
@@ -30,6 +31,7 @@ export function Section({
   const [open, setOpen] = useState(() => readSectionOpen(id, level));
   const element = useRef<HTMLElement>(null);
   const focus = useInspectorFocus();
+  const propLook = usePropLook();
 
   const toggle = () => {
     writeSectionOpen(id, !open);
@@ -46,6 +48,31 @@ export function Section({
     setOpen(true);
     element.current?.scrollIntoView({ block: "nearest" });
   }, [id, nonce]);
+
+  // Inspector (Scène) : titre `.h4` (petit, gris, semi-gras), chevron à droite.
+  if (propLook) {
+    return (
+      <section ref={element} data-section={id} className="pt-3">
+        <div className="flex h-8 items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className="no-press flex h-full min-w-0 flex-1 items-center gap-1.5 pl-1 text-left text-2xs font-semibold text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:text-fg"
+          >
+            <span className="truncate">{title}</span>
+            <ChevronDownIcon
+              size={12}
+              className={`shrink-0 text-fg-subtle transition-transform duration-(--dur-fast) ease-(--ease-out) ${open ? "" : "-rotate-90"}`}
+              aria-hidden
+            />
+          </button>
+          {actions}
+        </div>
+        <SectionBody open={open}>{children}</SectionBody>
+      </section>
+    );
+  }
 
   return (
     <section ref={element} data-section={id} className="py-2">

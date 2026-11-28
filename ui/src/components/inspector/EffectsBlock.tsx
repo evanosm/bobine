@@ -2,8 +2,8 @@ import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } f
 import { useTranslation } from "react-i18next";
 import type { ClipEffect, EffectInfo, EffectParamInfo, ParamUnit } from "../../bindings";
 import { tk } from "../../i18n";
-import { showLibraryTab } from "../../layout/store";
-import { useStore } from "../../lib/store";
+import { layoutStore, showLibraryTab } from "../../layout/store";
+import { useStore, useStoreSelector } from "../../lib/store";
 import { run } from "../../project/dispatch";
 import {
   duplicateCommands,
@@ -17,12 +17,16 @@ import {
   stackFrozen,
 } from "../../project/effectStack";
 import { effectCatalogStore, loadEffectCatalog, matchingPreset } from "../../project/effects";
+import { presetThumbId, presetThumbPlan, startPlanThumbs } from "../../project/effectThumbs";
+import { playheadStore } from "../../project/playhead";
 import { effectProp } from "../../project/props";
 import { Button } from "../ui/Button";
 import { ColorInput } from "../ui/ColorInput";
 import { ChevronDownIcon, ChevronRightIcon, MoreIcon, PlusIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { NumberField } from "../ui/NumberField";
+import { PlanThumb } from "../ui/PlanThumb";
+import { Tiles } from "../ui/Tiles";
 import { Switch } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
 import { BlockTitle } from "./FrameBlock";
@@ -66,9 +70,10 @@ export function EffectsBlock({
     if (added.length > 0) setOpen((current) => new Set([...current, ...added]));
   }, [effects]);
   const drag = useRowDrag(owner, frozen ? [] : effects);
+  usePresetThumbs(owner, target, effects, open, catalog);
 
   return (
-    <section data-section={sectionId("effects")} className="flex flex-col pb-6">
+    <section data-section={sectionId("effects")} className="flex flex-col pb-4">
       {/* Sans effet : pas de section vide (Scène), une seule ligne pour en ajouter. */}
       {effects.length > 0 && <BlockTitle>{t("effects.title")}</BlockTitle>}
       {effects.length === 0 ? (
@@ -85,12 +90,7 @@ export function EffectsBlock({
           {effects.map((effect, index) => {
             const info = catalog.find((i) => i.kind === effect.kind);
             return (
-              <li
-                key={effect.id}
-                data-effect={effect.id}
-                style={drag.style(effect.id)}
-                className="border-b border-border last:border-b-0"
-              >
+              <li key={effect.id} data-effect={effect.id} style={drag.style(effect.id)}>
                 <EffectRow
                   owner={owner}
                   frozen={frozen}
@@ -408,24 +408,28 @@ function EffectSettings({
   };
 
   return (
-    <div className="flex flex-col pb-2 pl-4.5">
+    <div className="flex flex-col pb-2 pl-1">
       {info.presets.length > 1 && (
-        <div className="flex flex-wrap gap-1 py-1">
-          {info.presets.map((preset) => (
-            <PresetChip
-              key={preset.id}
-              disabled={frozen}
-              selected={active === preset.id}
-              onClick={() => onPreset(preset.id)}
-            >
-              {effect.kind === "filter"
-                ? tk(`effects.looks.${preset.id}`)
-                : tk(`effects.presets.${preset.id}`)}
-            </PresetChip>
-          ))}
-        </div>
+        // Préréglages en vignettes rendues par le moteur sur le plan en cours (`presetThumbPlan`).
+        <fieldset disabled={frozen} className="contents">
+          <Tiles
+            label={t("effects.presetsLabel")}
+            columns={3}
+            thumbs
+            active={active ?? null}
+            onPick={onPreset}
+            items={info.presets.map((preset) => ({
+              id: preset.id,
+              label:
+                effect.kind === "filter"
+                  ? tk(`effects.looks.${preset.id}`)
+                  : tk(`effects.presets.${preset.id}`),
+              content: <PlanThumb id={presetThumbId(effect.id, preset.id)} className="w-full" />,
+            }))}
+          />
+        </fieldset>
       )}
-      <div className="grid grid-cols-2 gap-x-2">{simple.map(field)}</div>
+      <div className="flex flex-col">{simple.map(field)}</div>
       {hasMore && (
         <>
           <button
@@ -442,7 +446,7 @@ function EffectSettings({
             {t("effects.advanced")}
           </button>
           {advanced && (
-            <div className="grid grid-cols-2 gap-x-2">
+            <div className="flex flex-col">
               {more.map(field)}
               {color && (
                 <label className="col-span-2 flex h-row items-center justify-between gap-2 text-sm text-fg-muted">
@@ -477,30 +481,40 @@ function EffectSettings({
   );
 }
 
-function PresetChip({
-  selected,
-  disabled,
-  onClick,
-  children,
-}: {
-  selected: boolean;
-  disabled: boolean;
-  onClick: () => void;
-  children: string;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      disabled={disabled}
-      onClick={onClick}
-      className={`h-field rounded-md border px-2.5 text-left text-2xs text-fg disabled:opacity-50 ${
-        selected
-          ? "border-accent bg-accent-subtle"
-          : "border-border bg-surface-raised hover:border-border-strong"
-      }`}
-    >
-      {children}
-    </button>
-  );
+/**
+ * Vignettes des préréglages des effets dépliés, rendues par le moteur sur le plan en cours. Une
+ * seule planche pour toute la pile ; aucune quand le tiroir est ouvert (il a la sienne : jamais
+ * deux planches à la fois, le rendu Rust abandonne la précédente).
+ */
+function usePresetThumbs(
+  owner: StackOwner,
+  target: Selected | null,
+  effects: ClipEffect[],
+  open: ReadonlySet<string>,
+  catalog: EffectInfo[],
+) {
+  const drawerOpen = useStoreSelector(layoutStore, (state) => state.library.open);
+  const shown = effects
+    .filter((e) => open.has(e.id))
+    .map((e) => ({
+      id: e.id,
+      presets: (catalog.find((i) => i.kind === e.kind)?.presets ?? []).map((p) => p.id),
+    }))
+    .filter((e) => e.presets.length > 1);
+  const key = shown.map((e) => `${e.id}:${e.presets.join("|")}`).join(";");
+  const latest = useRef({ owner, shown });
+  latest.current = { owner, shown };
+  const clip = target?.clip.id ?? null;
+  useEffect(() => {
+    if (drawerOpen || !key) return;
+    return startPlanThumbs((_, sequence) =>
+      presetThumbPlan(
+        latest.current.owner,
+        latest.current.shown,
+        sequence,
+        clip ? [clip] : [],
+        playheadStore.get().seconds,
+      ),
+    );
+  }, [drawerOpen, key, clip]);
 }

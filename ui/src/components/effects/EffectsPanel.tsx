@@ -1,11 +1,11 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { runAction } from "../../actions/registry";
 import { commands } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
-import { useStoreSelector } from "../../lib/store";
+import { createStore, useStore } from "../../lib/store";
 import { run } from "../../project/dispatch";
 import { trackTileCommands } from "../../project/effectLayers";
 import {
@@ -18,13 +18,16 @@ import {
   tileLabelKey,
   videoClipsOf,
 } from "../../project/effects";
-import { effectThumbsStore, startEffectThumbs, type ThumbImage } from "../../project/effectThumbs";
+import { startEffectThumbs } from "../../project/effectThumbs";
 import { playheadStore, seekTo, setPlaying } from "../../project/playhead";
 import { activeSequence, projectStore, useSequence } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
-import { flicksToSeconds } from "../../time";
+import { flicksToSeconds, loopPeriodMs } from "../../time";
 import { Button } from "../ui/Button";
+import { DrawerTile } from "../ui/DrawerTile";
 import { PlusIcon } from "../ui/icons";
+import { PlanThumb } from "../ui/PlanThumb";
+import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
 
 /**
@@ -40,38 +43,48 @@ export function EffectsPanel() {
   const { t } = useTranslation();
   const sequence = useSequence();
   const disabled = !sequence;
+  const category = useStore(categoryStore);
   // Panneau fermé pendant un aperçu : le viewer et la tête de lecture reviennent.
   useEffect(() => endEffectPreview, []);
   // Vignettes tenues à jour tant que le panneau est ouvert ; pas pendant un aperçu au survol (il
   // déplace la tête de lecture, puis la remet).
   useEffect(() => startEffectThumbs([...EFFECT_TILES, ...LOOK_TILES], () => preview !== null), []);
+  const tiles = category === "effects" ? EFFECT_TILES : LOOK_TILES;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-      <Tooltip label={t("effects.newLayerHint")}>
-        <Button
-          variant="secondary"
-          icon={PlusIcon}
-          disabled={disabled}
-          className="self-start"
-          onClick={() => runAction("effects.addLayer")}
-        >
-          {t("effects.newLayer")}
-        </Button>
-      </Tooltip>
-      <div className="grid grid-cols-2 gap-2">
-        {EFFECT_TILES.map((tile) => (
-          <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 items-center gap-2 px-panel pb-3">
+        <Segmented
+          label={t("effects.categories.label")}
+          value={category}
+          onChange={(value) => categoryStore.set(value)}
+          options={[
+            { value: "effects", label: t("effects.categories.effects") },
+            { value: "looks", label: t("effects.filters") },
+          ]}
+        />
+        <span className="flex-1" />
+        <Tooltip label={t("effects.newLayerHint")}>
+          <Button
+            variant="secondary"
+            icon={PlusIcon}
+            disabled={disabled}
+            onClick={() => runAction("effects.addLayer")}
+          >
+            {t("effects.newLayer")}
+          </Button>
+        </Tooltip>
       </div>
-      <h3 className="pt-2 text-2xs font-semibold text-fg-muted">{t("effects.filters")}</h3>
-      <div className="grid grid-cols-2 gap-2">
-        {LOOK_TILES.map((tile) => (
+      <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
+        {tiles.map((tile) => (
           <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
         ))}
       </div>
     </div>
   );
 }
+
+/** Catégorie affichée, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
+const categoryStore = createStore<"effects" | "looks">("effects");
 
 /** Clips visés par un clic : les clips sélectionnés des pistes vidéo. */
 function targets() {
@@ -90,7 +103,8 @@ const MOVING = new Set(["punch_in", "shake", "flash"]);
  * boucle pour un mouvement. En quittant la vignette, tout revient comme avant.
  */
 const PREVIEW_DWELL_MS = 250;
-const PREVIEW_LOOP_MS = 1500;
+/** Durée visée d'un tour, arrondie à un nombre entier d'images de la séquence (`loopPeriodMs`). */
+const PREVIEW_LOOP_SECONDS = 1.5;
 let preview: {
   dwell: ReturnType<typeof setTimeout>;
   loop: ReturnType<typeof setInterval> | null;
@@ -125,7 +139,10 @@ function startPreview(tile: EffectTile): void {
         const loopFrom = tile.kind === "flash" ? start : from;
         seekTo(loopFrom);
         setPlaying(true);
-        state.loop = setInterval(() => seekTo(loopFrom), PREVIEW_LOOP_MS);
+        state.loop = setInterval(
+          () => seekTo(loopFrom),
+          loopPeriodMs(found.sequence.fps, PREVIEW_LOOP_SECONDS),
+        );
       } else if (!inside) {
         state.restore = playhead.seconds;
         seekTo(from);
@@ -198,10 +215,10 @@ function EffectTileButton({ tile, disabled }: { tile: EffectTile; disabled: bool
   };
 
   return (
-    <button
-      type="button"
+    <DrawerTile
+      label={label}
+      thumb={<PlanThumb id={tile.id} />}
       disabled={disabled}
-      aria-label={label}
       onPointerDown={onPointerDown}
       onPointerEnter={() => !disabled && startPreview(tile)}
       onPointerLeave={endEffectPreview}
@@ -213,60 +230,6 @@ function EffectTileButton({ tile, disabled }: { tile: EffectTile; disabled: bool
           applyToSelection();
         }
       }}
-      className="press flex touch-none flex-col gap-1 rounded-md border border-border bg-surface-raised p-1.5 text-left hover:border-border-strong disabled:opacity-40"
-    >
-      <EffectThumb id={tile.id} />
-      <span className="truncate text-sm text-fg">{label}</span>
-    </button>
-  );
-}
-
-/**
- * L'image d'une vignette. Une nouvelle image se pose AU-DESSUS de l'ancienne, invisible, et
- * apparaît en fondu une fois décodée ; l'ancienne part ensuite : jamais de vignette vide entre
- * deux rendus. Une boucle de mouvement est une bande d'images que le CSS fait défiler.
- */
-function EffectThumb({ id }: { id: string }) {
-  const image = useStoreSelector(effectThumbsStore, (images) => images[id]);
-  const [layers, setLayers] = useState<{ image: ThumbImage; loaded: boolean }[]>([]);
-  useEffect(() => {
-    setLayers((current) => {
-      if (!image) return [];
-      if (current.at(-1)?.image === image) return current;
-      // L'image affichée (la dernière chargée) reste dessous jusqu'au fondu de la nouvelle.
-      return [...current.filter((l) => l.loaded).slice(-1), { image, loaded: false }];
-    });
-  }, [image]);
-  const loaded = (shown: ThumbImage) =>
-    setLayers((current) => current.map((l) => (l.image === shown ? { ...l, loaded: true } : l)));
-  const faded = (shown: ThumbImage) =>
-    setLayers((current) => current.slice(current.findIndex((l) => l.image === shown)));
-  return (
-    <div className="effect-thumb" aria-hidden>
-      {layers.map(({ image: layer, loaded: isLoaded }) => {
-        const loop = layer.frames > 1;
-        return (
-          <img
-            key={layer.src}
-            src={layer.src}
-            alt=""
-            draggable={false}
-            data-loaded={isLoaded}
-            onLoad={() => loaded(layer)}
-            onTransitionEnd={() => faded(layer)}
-            className={loop ? "effect-thumb-img effect-thumb-loop" : "effect-thumb-img"}
-            style={
-              loop
-                ? {
-                    width: `${layer.frames * 100}%`,
-                    animationDuration: `${layer.durationMs}ms`,
-                    animationTimingFunction: `steps(${layer.frames})`,
-                  }
-                : undefined
-            }
-          />
-        );
-      })}
-    </div>
+    />
   );
 }

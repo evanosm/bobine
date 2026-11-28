@@ -33,6 +33,7 @@
   "window.toggle.inspector": ["mod+2", "mod+code:digit2"],
   "window.maximize": ["mod+3", "mod+code:digit3"],
   "window.toggle.history": ["mod+4", "mod+code:digit4"],
+  "timeline.toggleMode": ["mod+5", "mod+code:digit5"],
   "playback.toggle": ["space"],
   "playback.play": ["l"],
   "playback.pause": ["k"],
@@ -96,6 +97,5 @@
   "timeline.markOut": ["o"],
   "timeline.clearInOut": ["alt+x", "alt+code:keyx"],
   "file.export": ["mod+m"],
-  "workspace.editing": ["alt+code:digit1"],
-  "workspace.export": ["alt+code:digit2"]
+  "workspace.editing": ["alt+code:digit1"]
 }

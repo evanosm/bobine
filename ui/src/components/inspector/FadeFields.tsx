@@ -1,11 +1,19 @@
 import { useTranslation } from "react-i18next";
 import type { Clip, FadeCurve, Sequence, Track } from "../../bindings";
 import { tk } from "../../i18n";
+import { formatNumber } from "../../lib/format";
 import { fadeCurvesFor, fadeSeconds } from "../../project/clipTiming";
 import { run } from "../../project/dispatch";
+import {
+  FADE_PRESETS,
+  type FadePresetId,
+  fadePresetCommands,
+  fadePresetOf,
+} from "../../project/fadePresets";
 import { setFade } from "../../project/retouch";
 import { NumberField } from "../ui/NumberField";
 import { Row } from "../ui/Row";
+import { Tiles } from "../ui/Tiles";
 import { Toggle } from "../ui/Toggle";
 
 /**
@@ -67,7 +75,7 @@ export function FadeCurveFields({ clips, kind }: { clips: Clip[]; kind: Track["k
       <Row
         label={edge === "in" ? t("fades.shapeIn") : t("fades.shapeOut")}
         labelWidth="md"
-        className="h-row pl-5.5"
+        className="h-row pl-1"
         contentClassName="flex items-center gap-1"
       >
         <select
@@ -115,5 +123,58 @@ export function MicroFadesToggle({ sequence }: { sequence: Sequence }) {
         ])
       }
     />
+  );
+}
+
+/**
+ * Fondus en vignettes (Scène, règle 6) : aucun, court, moyen, long, aux deux bords en une
+ * transaction. L'enveloppe de chaque vignette montre la durée relative de ses rampes.
+ */
+export function FadeTiles({ clips, sequence }: { clips: Clip[]; sequence: Sequence }) {
+  const { t, i18n } = useTranslation();
+  const active = fadePresetOf(clips, sequence.fps);
+  const pick = (id: FadePresetId) => {
+    const preset = FADE_PRESETS.find((p) => p.id === id);
+    if (!preset) return;
+    void run("history.setFades", fadePresetCommands(clips, preset.seconds, sequence.fps));
+  };
+  return (
+    <Tiles
+      label={t("fades.presets.label")}
+      active={active}
+      onPick={pick}
+      items={FADE_PRESETS.map((preset) => ({
+        id: preset.id,
+        label: tk(`fades.presets.${preset.id}`),
+        content: (
+          <>
+            <FadeEnvelope ramp={preset.seconds} />
+            <span className="font-mono text-2xs text-fg-muted">
+              {preset.seconds === 0
+                ? "0"
+                : t("inspector.stack.seconds", {
+                    value: formatNumber(preset.seconds, 2, i18n.language),
+                  })}
+            </span>
+          </>
+        ),
+      }))}
+    />
+  );
+}
+
+/** Enveloppe d'un fondu : montée, palier, descente ; `ramp` en secondes (1 s = un tiers). */
+function FadeEnvelope({ ramp }: { ramp: number }) {
+  const r = Math.min(1, ramp) * 12;
+  return (
+    <svg viewBox="0 0 40 16" aria-hidden className="h-4 w-10 text-fg-muted">
+      <path
+        d={`M2 14 L${2 + r} 3 L${38 - r} 3 L38 14`}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }

@@ -6,6 +6,7 @@ const task = (id: string, status: ExportStatus): ExportTask => ({
   id,
   label: id,
   path: `/${id}.mp4`,
+  range: { start: 0, end: 705_600_000 },
   status,
 });
 const encoding = (progress: number): ExportStatus => ({

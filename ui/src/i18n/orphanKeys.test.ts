@@ -26,7 +26,7 @@ const COMPUTED_PREFIXES = [
   "errors.",
   // Libellé d'un préréglage d'export : sa clé vient de Rust (`ExportPreset.label_key`).
   "export.presets.",
-  // Code d'un réglage impossible renvoyé par Rust (`export/ExportPanel.tsx`).
+  // Code d'un réglage impossible renvoyé par Rust (`export/ExportColumn.tsx`).
   "export.issues.",
   // Domaine retiré renvoyé par la migration (`project/migrated.ts`).
   "removed.",

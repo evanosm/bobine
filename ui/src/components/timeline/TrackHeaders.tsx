@@ -5,6 +5,7 @@ import {
   type PointerEvent,
   type RefObject,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -16,6 +17,7 @@ import { run } from "../../project/dispatch";
 import { trackEffectsOf, trackTileCommands } from "../../project/effectLayers";
 import { effectDragStore } from "../../project/effects";
 import { propKey, propLabel } from "../../project/props";
+import { useSequence } from "../../project/useProject";
 import { selectionStore, selectTrack } from "../../state/selection";
 import { askAgentAbout } from "../ai/askAbout";
 import { agentRefAttr } from "../ai/pick/picker";
@@ -23,6 +25,7 @@ import { IconButton } from "../ui/Button";
 import {
   BobIcon,
   CheckIcon,
+  ChevronRightIcon,
   EyeIcon,
   EyeOffIcon,
   HeadphonesIcon,
@@ -34,6 +37,7 @@ import {
   VolumeOffIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
+import { setFolderOpen } from "./folders";
 import {
   LANE_HEIGHT,
   MAX_TRACK_HEIGHT,
@@ -43,6 +47,7 @@ import {
   TALL_TRACK_HEIGHT,
 } from "./geometry";
 import { setTrackRole, TRACK_ROLES, TrackDuckingControls, TrackVolume } from "./TrackVolume";
+import { trackCodes } from "./timelineModel";
 import { timelineStore, useTimelineView } from "./viewState";
 
 /**
@@ -55,12 +60,18 @@ import { timelineStore, useTimelineView } from "./viewState";
 // ne changent que si les pistes changent.
 export const TrackHeaders = memo(function TrackHeaders({ rows }: { rows: Row[] }) {
   const { view, target } = useTimelineView();
+  const tracks = useSequence()?.tracks;
+  const codes = useMemo(() => trackCodes(tracks ?? []), [tracks]);
   return (
     <div className="relative h-full overflow-hidden border-r border-border bg-surface">
       <div className="absolute inset-x-0" style={{ top: RULER_HEIGHT - view.scrollY }}>
         {rows.map((row) => (
           <Fragment key={row.track.id}>
-            <TrackHeader row={row} targeted={target === row.track.id} />
+            <TrackHeader
+              row={row}
+              targeted={target === row.track.id}
+              code={codes.get(row.track.id) ?? row.track.name}
+            />
             {/* Lignes des propriétés animées (V5) : leur nom, aligné sur la ligne du canvas. */}
             {row.lanes.map((prop) => (
               <div
@@ -100,7 +111,7 @@ function setTrack(
   ]);
 }
 
-function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
+function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; code: string }) {
   const { t } = useTranslation();
   const { track } = row;
   const [editing, setEditing] = useState(false);
@@ -109,9 +120,12 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
   const kindLabel = tk(`timeline.trackKind.${track.kind}`);
   const toggleTarget = () =>
     timelineStore.set((s) => ({ ...s, target: targeted ? null : track.id }));
-  /** Un état actif reste visible ; sinon le contrôle n'apparaît qu'au survol (en-tête compact). */
+  /**
+   * Un état actif reste visible ; sinon le contrôle n'apparaît qu'au survol ou au clavier. Masqué,
+   * il ne prend AUCUNE place : le nom garde la largeur de l'en-tête (« V… » tronqué avant 0.6.1).
+   */
   const onHover = (active: boolean) =>
-    active ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100";
+    active ? "" : "hidden! group-hover:inline-flex! group-focus-within:inline-flex!";
 
   const startResize = (e: PointerEvent<HTMLDivElement>) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -156,8 +170,13 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
       <ContextMenu.Trigger asChild>
         <div
           ref={box}
-          className={`group relative flex items-start gap-0.5 border-b border-bg pt-0.5 pr-1 pl-3 ${targeted || dropping ? "bg-accent-subtle" : ""}`}
-          style={{ height: row.height }}
+          // Pastille arrondie (Scène, 0.6.1) : fond de la piste, rayon 10, posée sous le contenu.
+          className={`group relative isolate flex items-start gap-0.5 pt-1 pr-2 before:absolute before:inset-x-1 before:inset-y-0.5 before:-z-10 before:rounded-row ${targeted || dropping ? "before:bg-accent-subtle" : "before:bg-timeline-lane"}`}
+          // Dossiers de groupes (0.6.1) : une piste dans un dossier est décalée d'un cran par niveau.
+          style={{
+            height: row.height,
+            paddingLeft: `calc(var(--spacing) * ${3 + 2 * Math.min(4, row.depth ?? 0)})`,
+          }}
           title={dropping ? t("effects.dropOnTrack") : undefined}
           // Pointable en mode sélection de l'agent (V2) : la piste entière.
           {...agentRefAttr({ kind: "track", track: track.id })}
@@ -167,9 +186,27 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
             role="img"
             aria-label={kindLabel}
             title={targeted ? `${kindLabel} · ${t("timeline.target")}` : kindLabel}
-            className={`absolute inset-y-1 left-1 rounded-full ${targeted ? "w-1" : "w-0.5"}`}
+            className={`absolute inset-y-2 left-2 rounded-full ${targeted ? "w-1" : "w-0.5"}`}
             style={{ background: `var(--color-clip-${track.kind})` }}
           />
+          {row.folder && (
+            <button
+              type="button"
+              aria-expanded={row.folder === "open"}
+              aria-label={
+                row.folder === "open" ? t("timeline.folderClose") : t("timeline.folderOpen")
+              }
+              title={row.folder === "open" ? t("timeline.folderClose") : t("timeline.folderOpen")}
+              onClick={() => setFolderOpen(track.id, row.folder !== "open")}
+              className="-ml-1.5 flex h-6 w-4 shrink-0 items-center justify-center rounded-xs text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-surface-raised hover:text-fg"
+            >
+              <ChevronRightIcon
+                size={12}
+                aria-hidden
+                className={`transition-transform duration-(--dur-fast) ease-(--ease-out) motion-reduce:transition-none ${row.folder === "open" ? "rotate-90" : ""}`}
+              />
+            </button>
+          )}
           {editing ? (
             <input
               // biome-ignore lint/a11y/noAutofocus: le champ apparaît suite au double-clic de l'utilisateur
@@ -191,11 +228,19 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
             // Nom toujours visible (audit visuel du 2026-11-19) : renommable au double-clic.
             <button
               type="button"
-              className="h-6 min-w-0 flex-1 truncate rounded-sm px-1 text-left text-sm text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-surface-raised hover:text-fg"
+              className="h-6 min-w-0 flex-1 truncate rounded-sm px-1 text-left text-sm font-medium text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-surface-raised"
               onDoubleClick={() => setEditing(true)}
               title={t("timeline.renameHint")}
             >
-              {track.name}
+              {/* « V1 Plateau » : le code, puis le nom s'il en a un autre. */}
+              {track.name === code ? (
+                code
+              ) : (
+                <>
+                  <span className="tabular mr-1.5 text-2xs font-normal text-fg-subtle">{code}</span>
+                  {track.name}
+                </>
+              )}
             </button>
           )}
           <div className="flex shrink-0 items-center">
@@ -256,7 +301,7 @@ function TrackHeader({ row, targeted }: { row: Row; targeted: boolean }) {
                   size="sm"
                   icon={MoreIcon}
                   label={t("timeline.trackMore")}
-                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                  className="hidden! group-hover:inline-flex! group-focus-within:inline-flex! data-[state=open]:inline-flex!"
                 />
               </MenuTrigger>
               <MenuContent align="start">

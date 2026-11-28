@@ -36,7 +36,7 @@ use std::time::Instant;
 use tauri::AppHandle;
 
 /// Plage exportée, en temps de séquence.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Type)]
 pub struct ExportRange {
     pub start: Flicks,
     pub end: Flicks,

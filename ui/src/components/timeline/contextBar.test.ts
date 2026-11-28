@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import defaults from "../../actions/default-shortcuts.json";
-import { contextEntries } from "./ContextBar";
+import { contextEntries, withoutMiniBar } from "./ContextBar";
 
 /** Tous les boutons de la barre : fixes, puis liés à la sélection. */
 function all(
@@ -82,5 +82,23 @@ describe("barre contextuelle (V0)", () => {
       }
       for (const id of contextEntries(hasClip, true).more) expect(known).toContain(id);
     }
+  });
+});
+
+describe("barre contextuelle et mini-barre du viewer (Scène)", () => {
+  it("Vitesse et Fondu d'une vidéo ne sont qu'une fois : dans la mini-barre", () => {
+    const { selection } = contextEntries(true, true, false, true, false);
+    const kept = withoutMiniBar(selection, ["cut", "speed", "fade"]).map(idOf);
+    expect(kept).not.toContain("speed");
+    expect(kept).not.toContain("fade");
+    // Le son garde son volume, la suppression reste.
+    expect(kept).toContain("volume");
+    expect(kept).toContain("edit.delete");
+  });
+
+  it("le Style d'un texte quitte la barre quand la mini-barre le montre, rien ne part sans elle", () => {
+    const { selection } = contextEntries(true, false, true, false, false);
+    expect(withoutMiniBar(selection, ["style", "animate"]).map(idOf)).not.toContain("text");
+    expect(withoutMiniBar(selection, [])).toEqual(selection);
   });
 });

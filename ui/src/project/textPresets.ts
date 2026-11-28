@@ -5,13 +5,15 @@ import type {
   Easing,
   Rational,
   Sequence,
+  TextStyle,
   TextStylePatch_Deserialize,
   Vec2,
 } from "../bindings";
 import { FLICKS_PER_SECOND } from "../time";
+import type { Size } from "./graphicSizes";
 
 /**
- * Préréglages du texte (V3, knowledge/12) : modèles de titres, positions rapides, zones sûres,
+ * Préréglages du texte (V3, knowledge/12) : modèles de titres, styles prêts, position en grille, zones sûres,
  * animations d'entrée et de sortie. Ce ne sont QUE des données et des fonctions pures qui
  * produisent des commandes normales (styles, keyframes) : rien de nouveau dans le modèle,
  * l'agent peut faire exactement la même chose. Testé dans `textPresets.test.ts`.
@@ -123,35 +125,145 @@ export function templateStyle(
 }
 
 // ---------------------------------------------------------------------------------------
-// Positions rapides et zones sûres
+// Styles prêts (Scène, 0.6.1) : l'apparence seule, ni la taille ni la place du texte
 // ---------------------------------------------------------------------------------------
 
-export type QuickPosition = "top" | "center" | "lowerThird" | "captions" | "bottom";
+export type TextLook = "bold" | "blackBand" | "yellow" | "outline" | "serif" | "redBand";
 
-export const QUICK_POSITIONS: QuickPosition[] = [
-  "top",
-  "center",
-  "lowerThird",
-  "captions",
-  "bottom",
+/** Ordre de la grille 3 × 2 de l'Inspector. */
+export const TEXT_LOOKS: TextLook[] = [
+  "bold",
+  "blackBand",
+  "yellow",
+  "outline",
+  "serif",
+  "redBand",
 ];
 
-/** Position (décalage du centre, pixels de séquence) d'une position rapide. */
-export function quickPosition(position: QuickPosition, sequence: Sequence): Vec2 {
-  const h = sequence.height;
-  switch (position) {
-    case "top":
-      return { x: 0, y: Math.round(-h * 0.35) };
-    case "center":
-      return { x: 0, y: 0 };
-    case "lowerThird":
-      return { x: 0, y: Math.round(h * 0.3) };
-    // Sous-titres des formats verticaux : 65 % de la hauteur (knowledge/12).
-    case "captions":
-      return { x: 0, y: Math.round(h * 0.15) };
-    case "bottom":
-      return { x: 0, y: Math.round(h * 0.4) };
+/** Rouge Bobine, le même que la marque. */
+const BOBINE_RED = "#C8002AFF";
+
+/**
+ * Patch d'un style prêt, à la taille de police du texte (bandeau, contour et ombre en
+ * dépendent). Chaque style pose TOUTE l'apparence (police, remplissage, contour, ombre, halo,
+ * fond, couches en plus) : passer de « Bandeau noir » à « Jaune » retire le bandeau. Taille,
+ * alignement et place du texte ne bougent pas. Pas d'italique : le moteur n'en synthétise pas
+ * et aucune police embarquée n'a de fichier italique (l'aperçu mentirait).
+ */
+export function lookStyle(look: TextLook, fontSize: number): TextStylePatch_Deserialize {
+  const px = (ratio: number) => Math.max(1, Math.round(fontSize * ratio));
+  const shadow = {
+    enabled: true,
+    color: "#00000099",
+    offset: { x: 0, y: px(0.05) },
+    blur: px(0.1),
+  };
+  const band = (color: string) => ({
+    enabled: true,
+    color,
+    shape: "box" as const,
+    padding: px(0.25),
+    corner_radius: px(0.08),
+  });
+  const plain: TextStylePatch_Deserialize = {
+    font_family: "Montserrat",
+    font_weight: 800,
+    italic: false,
+    uppercase: false,
+    fill: { type: "solid", color: "#FFFFFFFF" },
+    stroke: { enabled: false, color: "#FFFFFFFF", width: px(0.04) },
+    shadow: { ...shadow, enabled: false },
+    glow: { enabled: false, color: "#FFFFFFFF", radius: 0 },
+    background: { ...band("#000000FF"), enabled: false },
+    extra_strokes: [],
+    extra_shadows: [],
+  };
+  switch (look) {
+    case "bold":
+      return { ...plain, shadow };
+    case "blackBand":
+      return { ...plain, background: band("#000000FF") };
+    case "yellow":
+      return { ...plain, fill: { type: "solid", color: "#FFD60AFF" }, shadow };
+    case "outline":
+      return {
+        ...plain,
+        fill: { type: "solid", color: "#FFFFFF00" },
+        stroke: { enabled: true, color: "#FFFFFFFF", width: px(0.04) },
+      };
+    case "serif":
+      return { ...plain, font_family: "DM Serif Display", font_weight: 400, shadow };
+    case "redBand":
+      return { ...plain, background: band(BOBINE_RED) };
   }
+}
+
+/** « #fff », « #FFFFFF » et « #ffffffff » se comparent ainsi. */
+function rgba(color: string | undefined): string {
+  const hex = (color ?? "").toUpperCase();
+  return hex.length === 7 ? `${hex}FF` : hex;
+}
+
+/**
+ * Le style prêt que le texte porte encore (police, remplissage, contour, ombre, fond), sinon
+ * `null` : la vignette active de l'Inspector. Retoucher un de ces réglages à la main l'éteint.
+ */
+export function lookOf(style: TextStyle): TextLook | null {
+  const fill = style.fill.type === "solid" ? rgba(style.fill.color) : null;
+  return (
+    TEXT_LOOKS.find((look) => {
+      const want = lookStyle(look, style.font_size ?? 96);
+      const wantFill = want.fill?.type === "solid" ? rgba(want.fill.color) : null;
+      return (
+        style.font_family === want.font_family &&
+        style.font_weight === want.font_weight &&
+        fill === wantFill &&
+        style.stroke.enabled === want.stroke?.enabled &&
+        style.shadow.enabled === want.shadow?.enabled &&
+        style.background.enabled === want.background?.enabled &&
+        (!style.background.enabled || rgba(style.background.color) === rgba(want.background?.color))
+      );
+    }) ?? null
+  );
+}
+
+// ---------------------------------------------------------------------------------------
+// Position en grille 3 × 3 et zones sûres
+// ---------------------------------------------------------------------------------------
+
+/** Case de la grille de position : colonne et rangée de 0 à 2 (1 = centre). */
+export type GridCell = { col: number; row: number };
+
+type Point = { x: number; y: number };
+
+/** Marge des cases du bord : la zone sûre des titres (5 % de chaque côté). */
+const GRID_MARGIN = 0.05;
+
+/**
+ * Position (décalage du centre, pixels de séquence) qui met un calque de taille `size` dans
+ * une case : centré, ou collé à la marge de 5 % du bord. Un calque plus grand que la place
+ * reste centré sur cet axe.
+ */
+export function cellPosition(cell: GridCell, sequence: Sequence, size: Size): Point {
+  const room = (frame: number, layer: number) =>
+    Math.max(0, frame / 2 - frame * GRID_MARGIN - layer / 2);
+  return {
+    x: Math.round((cell.col - 1) * room(sequence.width, size.width)),
+    y: Math.round((cell.row - 1) * room(sequence.height, size.height)),
+  };
+}
+
+/** La case où le calque est posé (à un pixel près), sinon `null` (posé à la main). */
+export function cellOf(position: Point, sequence: Sequence, size: Size): GridCell | null {
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const at = cellPosition({ col, row }, sequence, size);
+      if (Math.abs(at.x - position.x) <= 1 && Math.abs(at.y - position.y) <= 1) {
+        return { col, row };
+      }
+    }
+  }
+  return null;
 }
 
 export type SafeZone = "tiktok" | "reels" | "shorts" | "title";

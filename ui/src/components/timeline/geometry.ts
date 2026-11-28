@@ -9,6 +9,14 @@ import type {
 } from "../../bindings";
 import { ANIMATABLE, animatedProps, keysOf } from "../../project/animation";
 import { flicksToSeconds } from "../../time";
+import {
+  type Folders,
+  folderChain,
+  folderMinis,
+  hiddenTracks,
+  type MiniBar,
+  type Minis,
+} from "./folders";
 
 /**
  * Géométrie de la timeline, sans DOM : pistes → lignes, temps ↔ pixels, hit-test,
@@ -63,7 +71,18 @@ export const LANE_HEIGHT = 22;
  * `height` est la zone des clips ; les lignes des propriétés animées des clips dépliés (V5,
  * `lanes`) suivent dessous, `LANE_HEIGHT` chacune.
  */
-export type Row = { track: Track; top: number; height: number; lanes: PropPath[] };
+export type Row = {
+  track: Track;
+  top: number;
+  height: number;
+  lanes: PropPath[];
+  /** Dossiers de groupes (`folders.ts`) : niveau d'indentation de la piste, 0 hors dossier. */
+  depth?: number;
+  /** Piste tête d'un dossier : ouvert ou replié. */
+  folder?: "open" | "closed";
+  /** Dossier replié : les clips de ses pistes cachées, en mini-barres dans le clip du groupe. */
+  minis?: Minis;
+};
 
 /** Hauteur totale d'une piste, lignes de propriétés comprises. */
 export function rowSpan(row: Row): number {
@@ -76,12 +95,15 @@ export function layoutRows(
   sequence: Sequence | null,
   heights: Record<string, number>,
   expanded: ReadonlySet<string> = new Set(),
+  folders: { folders: Folders; open: ReadonlySet<string> } | null = null,
 ): Row[] {
   if (!sequence) return [];
+  // Dossiers de groupes repliés : leurs pistes n'ont pas de ligne.
+  const hidden = folders ? hiddenTracks(folders.folders, folders.open) : new Set<string>();
   const ordered = [
     ...sequence.tracks.filter((t) => t.kind === "video"),
     ...sequence.tracks.filter((t) => t.kind === "audio"),
-  ];
+  ].filter((t) => !hidden.has(t.id));
   let top = 0;
   return ordered.map((track) => {
     const height = heights[track.id] ?? DEFAULT_TRACK_HEIGHT[track.kind];
@@ -90,7 +112,16 @@ export function layoutRows(
       track.clips.filter((c) => expanded.has(c.id)).flatMap((c) => animatedProps(c)),
     );
     const lanes = ANIMATABLE.filter((prop) => animated.has(prop));
-    const row = { track, top, height, lanes };
+    const row: Row = { track, top, height, lanes };
+    if (folders) {
+      const depth = folderChain(folders.folders, track.id).length;
+      if (depth > 0) row.depth = depth;
+      if (folders.folders.heads.has(track.id)) {
+        const open = folders.open.has(track.id);
+        row.folder = open ? "open" : "closed";
+        if (!open) row.minis = folderMinis(sequence, folders.folders, track.id);
+      }
+    }
     top += rowSpan(row);
     return row;
   });
@@ -730,6 +761,69 @@ export function hitGroupIcon(
     if (!inside) continue;
     const group = parentGroup(rows, clip);
     if (group) return { clip, group };
+  }
+  return null;
+}
+
+/** Dossier replié (0.6.1) : hauteur gardée en haut du clip du groupe pour son nom. */
+const MINI_LABEL_ROOM = 18;
+/** Hauteur d'une mini-barre au plus (pixels). */
+const MINI_MAX_HEIGHT = 8;
+
+/**
+ * Mini-barre d'un clip caché dans le clip de son groupe, sur la ligne d'un dossier replié, en
+ * coordonnées de la zone des pistes (comme `hitClip`) : à l'instant exact du clip, bornée au
+ * clip du groupe, une rangée par piste cachée sous la place du nom. `null` hors du groupe.
+ */
+export function miniBarRect(
+  row: Row,
+  group: Clip,
+  bar: MiniBar,
+  view: View,
+): { x: number; y: number; w: number; h: number } | null {
+  const lanes = row.minis?.lanes ?? 0;
+  if (lanes === 0 || !bar.groups.has(group.id)) return null;
+  const g0 = timeToX(clipStart(group), view);
+  const g1 = timeToX(clipEnd(group), view);
+  const x0 = Math.max(g0, timeToX(clipStart(bar.clip), view));
+  const x1 = Math.min(g1, timeToX(clipEnd(bar.clip), view));
+  if (x1 - x0 <= 0) return null;
+  const top = row.top + 2;
+  const h = row.height - 5;
+  const areaTop = top + Math.min(MINI_LABEL_ROOM, h * 0.45);
+  const areaBottom = top + h - 3;
+  const pitch = Math.min(MINI_MAX_HEIGHT + 1, (areaBottom - areaTop) / lanes);
+  // Rangées serrées en bas du clip, la première piste en haut (même ordre que dépliées).
+  const y = areaBottom - (lanes - bar.lane) * pitch;
+  return { x: x0, y, w: x1 - x0, h: Math.max(1, pitch - 1) };
+}
+
+/** Mini-barre sous le point (dossier replié) : le clip caché et son groupe, sinon `null`. */
+export function hitMiniBar(
+  rows: Row[],
+  view: View,
+  x: number,
+  y: number,
+): { clip: Clip; group: Clip } | null {
+  const row = rowAt(rows, y);
+  if (!row?.minis) return null;
+  const t = xToTime(x, view);
+  for (const group of row.track.clips) {
+    if (group.source.type !== "group" || t < clipStart(group) || t >= clipEnd(group)) continue;
+    // La dernière dessinée (au-dessus) d'abord ; une rangée fine s'attrape à 2 px près.
+    for (let i = row.minis.bars.length - 1; i >= 0; i--) {
+      const bar = row.minis.bars[i];
+      const rect = bar ? miniBarRect(row, group, bar, view) : null;
+      if (!bar || !rect) continue;
+      const slack = Math.max(0, (4 - rect.h) / 2);
+      if (
+        x >= rect.x &&
+        x <= rect.x + rect.w &&
+        y >= rect.y - slack &&
+        y <= rect.y + rect.h + slack
+      )
+        return { clip: bar.clip, group };
+    }
   }
   return null;
 }

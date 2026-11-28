@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { describeRow } from "./AppliedStack";
 import type { AppliedRow } from "./appliedRows";
+import { describeRow } from "./KeyframeStack";
 
 const t = (key: string) => key;
 const row: AppliedRow = {

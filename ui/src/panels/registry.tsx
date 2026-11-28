@@ -3,7 +3,6 @@ import { browserStore } from "../browser/store";
 import { FilesPanel } from "../components/browser/FilesPanel";
 import { quickAccessPanel } from "../components/browser/QuickAccessPanel";
 import { EffectsPanel } from "../components/effects/EffectsPanel";
-import { ExportPanel } from "../components/export/ExportPanel";
 import { HistoryPanel } from "../components/history/HistoryPanel";
 import { InspectorPanel } from "../components/inspector/InspectorPanel";
 import { CurvePanel } from "../components/keyframes/CurvePanel";
@@ -22,7 +21,6 @@ import {
   HistoryIcon,
   type Icon,
   KeyframeIcon,
-  ReelIcon,
   SearchIcon,
   StatsIcon,
   StoreIcon,
@@ -98,7 +96,6 @@ export const PANELS: PanelDef[] = [
   { id: "effects", titleKey: "panels.effects", icon: SwatchIcon, component: EffectsPanel },
   // V5 : éditeur d'easing en grand (layout Keyframes).
   { id: "curve", titleKey: "panels.curve", icon: KeyframeIcon, component: CurvePanel },
-  { id: "export", titleKey: "panels.export", icon: ReelIcon, component: ExportPanel, hidden: true },
   // 0.3 : dossiers, clés USB et disques externes (bibliothèque, ou ancré dans le layout).
   { id: "files", titleKey: "panels.files", icon: FolderIcon, component: FilesPanel },
   // Marketplace et extensions installées, dans la bibliothèque (2026-11-26).

@@ -11,7 +11,8 @@
 use crate::blur::{BlurEngine, LayerGeo, PassSpec, plan, spread};
 use crate::effects::EffectDraw;
 use crate::layout::{
-    Placement, ViewportRect, layer_matrix, layer_matrix_pixels, local_to_parent, scale_frame,
+    ParentPlacement, Placement, ViewportRect, layer_matrix, layer_matrix_pixels, local_to_parent,
+    scale_frame,
 };
 use std::collections::HashMap;
 
@@ -83,7 +84,7 @@ pub struct LayerDraw {
 
 /// Apparence d'un calque ajoutée en V4. Les couleurs sont en sRGB « droit » (0 à 1),
 /// converties en lumière linéaire par le compositing.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct LayerLook {
     /// Recadrage (gauche, haut, droite, bas), fractions de l'image affichée.
     pub crop: [f32; 4],
@@ -91,16 +92,23 @@ pub struct LayerLook {
     pub corner_radius: f32,
     /// Mélange vers une couleur (rgb, quantité) : fondu au noir ou au blanc.
     pub tint: [f32; 4],
-    /// Rogner au cadre d'un groupe (0.6-G) : zone hors de laquelle rien n'est dessiné.
-    pub clip_box: Option<ClipBox>,
+    /// Rogner au cadre des groupes (0.6-G) : rien n'est dessiné hors de l'une de ces zones
+    /// (intersection). Au plus `MAX_CLIP_BOXES`, les suivantes sont ignorées.
+    pub clip_boxes: Vec<ClipBox>,
 }
 
-/// Zone de masque dans le repère du PARENT du calque (celui de `placement.position`) :
-/// rectangle centré sur l'origine, demi-côtés `half`, coins de rayon `radius` (pixels).
+/// Zones de rognage par calque (une par groupe ancêtre qui rogne ; 8 niveaux de groupes au plus).
+pub const MAX_CLIP_BOXES: usize = 8;
+
+/// Zone de masque : rectangle centré sur l'origine du repère du groupe, demi-côtés `half`,
+/// coins de rayon `radius` (pixels de ce repère).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ClipBox {
     pub half: [f32; 2],
     pub radius: f32,
+    /// Repère du PARENT du calque (celui de `placement.position`) → repère du groupe, appliqué
+    /// comme un parent : identité pour le groupe direct.
+    pub to_box: ParentPlacement,
 }
 
 impl Default for LayerLook {
@@ -109,9 +117,49 @@ impl Default for LayerLook {
             crop: [0.0; 4],
             corner_radius: 0.0,
             tint: [0.0; 4],
-            clip_box: None,
+            clip_boxes: Vec::new(),
         }
     }
+}
+
+/// Paramètres de rognage du shader (`clip_count` puis `clips` de composite.wgsl) : le nombre de
+/// zones, puis par zone deux lignes de la matrice point du calque (u, v) → repère du groupe (w
+/// de la 1re = rayon) et les demi-côtés.
+fn clip_box_floats(
+    boxes: &[ClipBox],
+    size: (f32, f32),
+    fit: f32,
+    placement: &Placement,
+) -> Vec<f32> {
+    let count = boxes.len().min(MAX_CLIP_BOXES);
+    let mut floats = vec![count as f32, 0.0, 0.0, 0.0];
+    let [l0, l1] = local_to_parent(size, fit, placement);
+    for clip in &boxes[..count] {
+        // Repère du parent → repère du groupe : p' = s·R·p + offset (rotation horaire, y vers
+        // le bas, comme un parent).
+        let to = &clip.to_box;
+        let (sin, cos) = to.rotation_deg.to_radians().sin_cos();
+        let (a, b, c, d) = (
+            to.scale * cos,
+            -to.scale * sin,
+            to.scale * sin,
+            to.scale * cos,
+        );
+        let row = |x: f32, y: f32, o: f32| {
+            [
+                x * l0[0] + y * l1[0],
+                x * l0[1] + y * l1[1],
+                x * l0[2] + y * l1[2] + o,
+            ]
+        };
+        let r0 = row(a, b, to.offset[0]);
+        let r1 = row(c, d, to.offset[1]);
+        floats.extend([r0[0], r0[1], r0[2], clip.radius]);
+        floats.extend([r1[0], r1[1], r1[2], 0.0]);
+        floats.extend([clip.half[0], clip.half[1], 0.0, 0.0]);
+    }
+    floats.resize(4 + MAX_CLIP_BOXES * 12, 0.0);
+    floats
 }
 
 /// sRGB (0 à 1) → lumière linéaire, comme `srgb_to_linear` du shader.
@@ -143,8 +191,9 @@ pub struct Frame {
 }
 
 /// Taille du bloc de paramètres du shader (`struct Layer` de composite.wgsl) :
-/// une mat4x4<f32> (64 octets) puis neuf vec4<f32> (144 octets).
-const LAYER_UNIFORM_SIZE: u64 = 208;
+/// une mat4x4<f32> (64 octets), sept vec4<f32> (112 octets), puis trois vec4 par zone de
+/// rognage (`MAX_CLIP_BOXES` × 48 octets).
+const LAYER_UNIFORM_SIZE: u64 = 64 + 7 * 16 + MAX_CLIP_BOXES as u64 * 48;
 
 /// Format de la texture intermédiaire : flottants 16 bits, lumière linéaire (knowledge/10).
 const COMPOSE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -727,27 +776,9 @@ impl Compositor {
                     c[3],
                 ]
             };
-            // Rogner au cadre (0.6-G) : point du calque → repère du parent, demi-côtés, rayon.
-            let clip_floats: [f32; 12] = match look.clip_box {
-                Some(clip) => {
-                    let [r0, r1] = local_to_parent(size, fit, &draw.placement);
-                    [
-                        r0[0],
-                        r0[1],
-                        r0[2],
-                        1.0,
-                        r1[0],
-                        r1[1],
-                        r1[2],
-                        clip.radius,
-                        clip.half[0],
-                        clip.half[1],
-                        0.0,
-                        0.0,
-                    ]
-                }
-                None => [0.0; 12],
-            };
+            // Rogner au cadre (0.6-G) : nombre de zones, puis par zone point du calque → repère
+            // du groupe (2 lignes), rayon, demi-côtés.
+            let clip_floats = clip_box_floats(&look.clip_boxes, size, fit, &draw.placement);
             // La matrice (16 floats, par colonnes), puis les vec4 de `struct Layer`.
             let base: Vec<f32> = m.iter().flatten().copied().collect();
             let params =
@@ -768,7 +799,7 @@ impl Compositor {
                     let tint = linear(tint_in);
                     floats.extend([tint[0], tint[1], tint[2], tint_in[3].clamp(0.0, 1.0)]);
                     floats.extend(quad);
-                    floats.extend(clip_floats);
+                    floats.extend(&clip_floats);
                     // Les floats sont copiés octet par octet dans le tampon du GPU.
                     floats
                         .iter()

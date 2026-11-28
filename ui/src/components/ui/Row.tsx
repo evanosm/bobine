@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { InfoIcon } from "./icons";
+import { usePropLook } from "./propLook";
 import { Tooltip } from "./Tooltip";
 
 // Classes écrites en entier : Tailwind ne voit pas les noms construits.
@@ -43,9 +44,10 @@ export function Row({
   contentClassName = "",
   className = "",
 }: RowProps) {
+  const propLook = usePropLook();
   return (
     <Tag
-      className={`flex ${size === "md" ? "min-h-row" : "min-h-field py-0.5"} ${align === "start" ? "items-start" : "items-center"} ${gap === "md" ? "gap-3" : "gap-2"} text-sm text-fg-muted ${className}`}
+      className={`flex ${size === "md" ? "min-h-row" : "min-h-field py-0.5"} ${align === "start" ? "items-start" : "items-center"} ${gap === "md" ? "gap-3" : "gap-2"} text-sm text-fg-muted ${propLook ? "pl-1" : ""} ${className}`}
     >
       <span
         className={`${LABEL_WIDTH[labelWidth]} shrink-0 truncate ${align === "start" ? "pt-1" : ""}`}
