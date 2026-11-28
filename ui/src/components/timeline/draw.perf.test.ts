@@ -128,13 +128,19 @@ function perFrameMs(
   return (performance.now() - started) / frames;
 }
 
+// Budget par image : 4 ms sur un poste de dev. Les machines partagées de la CI sont environ deux fois plus lentes
+// (7,1 ms mesurées le 2026-11-28 pour un code à ~3,5 ms en local) : 8 ms y gardent la même marge sous les 16,7 ms.
+// Vitest tourne sous Node, mais les types de l'UI ne déclarent pas `process`.
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env;
+const BUDGET_MS = env?.CI ? 8 : 4;
+
 describe("performance du dessin de la timeline", () => {
-  it("une image avec 500 clips coûte moins de 4 ms de JavaScript", () => {
+  it("une image avec 500 clips coûte moins de 4 ms de JavaScript (8 en CI)", () => {
     const sequence = bigSequence();
-    expect(perFrameMs(sequence, layoutRows(sequence, {}))).toBeLessThan(4);
+    expect(perFrameMs(sequence, layoutRows(sequence, {}))).toBeLessThan(BUDGET_MS);
   });
 
-  it("les lignes de keyframes dépliées des 500 clips restent sous 4 ms par image (V5)", () => {
+  it("les lignes de keyframes dépliées des 500 clips restent sous 4 ms par image, 8 en CI (V5)", () => {
     const sequence = bigSequence();
     const expanded = new Set(sequence.tracks.flatMap((t) => t.clips.map((c) => c.id)));
     const rows = layoutRows(sequence, {}, expanded);
@@ -144,6 +150,6 @@ describe("performance du dessin de la timeline", () => {
       selectedKeys: new Set([`c0-1|opacity|0`, `c0-1|opacity|${s(1)}`]),
     });
     console.info(`timeline, 500 clips dépliés : ${ms.toFixed(2)} ms par image`);
-    expect(ms).toBeLessThan(4);
+    expect(ms).toBeLessThan(BUDGET_MS);
   });
 });
