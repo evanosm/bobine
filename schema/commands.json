@@ -134,6 +134,57 @@
         "at"
       ]
     },
+    "AddCaptions": {
+      "description": "Add subtitles on a subtitle track, created on top of the others (video, role `captions`) when `track` does not\nexist. Each subtitle is a text clip `<id_prefix>.<n>` that keeps its words (cuts, splits and\nripple cuts of the captioned media follow them). Bobine builds the items from the transcript\n(action \"Generate subtitles\", tool `add_captions`).",
+      "type": "object",
+      "properties": {
+        "id_prefix": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CaptionItem"
+          }
+        },
+        "name": {
+          "description": "Name of the new track.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Vec2"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "style": {
+          "description": "Style changes from the default, like `AddTextClip`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextStylePatch"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "track": {
+          "$ref": "#/$defs/TrackId"
+        }
+      },
+      "required": [
+        "track",
+        "id_prefix",
+        "items"
+      ]
+    },
     "AddClip": {
       "description": "Place a media on a track. If the media has audio, linked audio clips are created with ids\n`<id>.a1`, `<id>.a2`… on the first audio tracks that are free over that range (with\n`overwrite`: the first unlocked audio tracks). Clips split by `insert` or `overwrite` get\nids starting with `<id>.`.",
       "type": "object",
@@ -1039,6 +1090,109 @@
           "type": "boolean"
         }
       }
+    },
+    "CaptionHighlight": {
+      "description": "Mise en valeur du mot actif : couleur d'accent et agrandissement (1 = aucun, sans ressort).",
+      "type": "object",
+      "properties": {
+        "color": {
+          "description": "`#RRGGBB` ou `#RRGGBBAA`.",
+          "type": "string"
+        },
+        "mode": {
+          "$ref": "#/$defs/HighlightMode"
+        },
+        "scale": {
+          "description": "De 1 à 2.",
+          "type": "number",
+          "format": "float"
+        }
+      },
+      "required": [
+        "mode",
+        "color",
+        "scale"
+      ]
+    },
+    "CaptionItem": {
+      "description": "One subtitle of `AddCaptions`: its text, where it sits and where its words come from.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "Timeline position (snapped to the nearest frame).",
+          "$ref": "#/$defs/Flicks"
+        },
+        "caption": {
+          "description": "The spoken media and the time of each word, in the clip (0 = `at`).",
+          "$ref": "#/$defs/CaptionSource"
+        },
+        "duration": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "text": {
+          "description": "At most two lines (`\\n`). One entry of `caption.words` per word of the text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "at",
+        "duration",
+        "caption"
+      ]
+    },
+    "CaptionSource": {
+      "description": "D'où vient un sous-titre : le média parlé, la plage de ce média qu'il couvre (indicative :\ncalculée en vitesse 1 après une coupe) et le temps de chaque mot dans le clip. Sans média\n(`media: None`, import SRT/VTT) le sous-titre vaut par ses seuls temps.",
+      "type": "object",
+      "properties": {
+        "media": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "source_end": {
+          "description": "Fin du dernier mot dans le média.",
+          "$ref": "#/$defs/Flicks"
+        },
+        "source_start": {
+          "description": "Début du premier mot dans le média.",
+          "$ref": "#/$defs/Flicks"
+        },
+        "words": {
+          "description": "Un par mot du texte, dans l'ordre.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CaptionWord"
+          }
+        }
+      },
+      "required": [
+        "source_start",
+        "source_end",
+        "words"
+      ]
+    },
+    "CaptionWord": {
+      "description": "Un mot du sous-titre, en temps du CLIP (0 = début du clip). Un mot dont le milieu sort de\n`[0, durée)` n'est plus dans le clip.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "start": {
+          "$ref": "#/$defs/Flicks"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ]
     },
     "ClearAnimation": {
       "description": "Remove the whole animation of a property (or of every property of the clip when `prop` is\nomitted). The property keeps its value at `at` (relative to the clip start, default 0).",
@@ -2095,6 +2249,71 @@
             }
           },
           "$ref": "#/$defs/SetTextPath",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "AddCaptions"
+            }
+          },
+          "$ref": "#/$defs/AddCaptions",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "SplitCaption"
+            }
+          },
+          "$ref": "#/$defs/SplitCaption",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "MergeCaptions"
+            }
+          },
+          "$ref": "#/$defs/MergeCaptions",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ShiftCaptions"
+            }
+          },
+          "$ref": "#/$defs/ShiftCaptions",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "SetCaptionStyle"
+            }
+          },
+          "$ref": "#/$defs/SetCaptionStyle",
           "required": [
             "type"
           ]
@@ -3458,6 +3677,21 @@
         "manual"
       ]
     },
+    "HighlightMode": {
+      "description": "Comment le mot actif d'un sous-titre (le dernier dont `start` est passé) ressort.",
+      "oneOf": [
+        {
+          "description": "Karaoké : tout le texte reste visible, le mot actif prend la couleur d'accent.",
+          "type": "string",
+          "const": "accent"
+        },
+        {
+          "description": "Mot par mot : seul le mot actif est visible (à sa place dans le texte).",
+          "type": "string",
+          "const": "single"
+        }
+      ]
+    },
     "ImportFonts": {
       "description": "Make font files (TTF, OTF) available to the text clips of this project. Their family names\nthen work in `font_family`. Already imported files are ignored.",
       "type": "object",
@@ -3989,6 +4223,22 @@
           "type": "string",
           "const": "marked"
         }
+      ]
+    },
+    "MergeCaptions": {
+      "description": "Merge two consecutive subtitles: `first` absorbs `second`. It keeps its id and takes the words and\nthe time of `second`, which disappears.",
+      "type": "object",
+      "properties": {
+        "first": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "second": {
+          "$ref": "#/$defs/ClipId"
+        }
+      },
+      "required": [
+        "first",
+        "second"
       ]
     },
     "MoveClip": {
@@ -5125,6 +5375,44 @@
       },
       "required": [
         "clips"
+      ]
+    },
+    "SetCaptionStyle": {
+      "description": "Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted\nfields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.\nReserved to the app (style picker), not offered to the assistant.",
+      "type": "object",
+      "properties": {
+        "highlight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptionHighlight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "description": "Where the block sits (centre, sequence pixels from the centre of the image), for a bigger or\nsmaller style that must stay above the safe zone. Omitted = unchanged.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Vec2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "style": {
+          "$ref": "#/$defs/TextStylePatch"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackId"
+        }
+      },
+      "required": [
+        "track",
+        "style"
       ]
     },
     "SetCleanVoice": {
@@ -6358,6 +6646,22 @@
         "width"
       ]
     },
+    "ShiftCaptions": {
+      "description": "Move every subtitle of a subtitle track by `delta`. Negative = earlier, snapped to the\nframe. Fails if the first one would start before 0.",
+      "type": "object",
+      "properties": {
+        "delta": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "track": {
+          "$ref": "#/$defs/TrackId"
+        }
+      },
+      "required": [
+        "track",
+        "delta"
+      ]
+    },
     "SizeMode": {
       "type": "string",
       "enum": [
@@ -6523,6 +6827,28 @@
           "type": "string",
           "const": "mute"
         }
+      ]
+    },
+    "SplitCaption": {
+      "description": "Split a subtitle before word number `before_word` (1 = after the first). The cut is at the\nmiddle of the pause between the two words; the right part gets `new_id`.",
+      "type": "object",
+      "properties": {
+        "before_word": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "new_id": {
+          "$ref": "#/$defs/ClipId"
+        }
+      },
+      "required": [
+        "clip",
+        "before_word",
+        "new_id"
       ]
     },
     "SplitClip": {
@@ -6799,6 +7125,17 @@
           "items": {
             "$ref": "#/$defs/TextAnimator"
           }
+        },
+        "caption": {
+          "description": "Subtitle (0.6.3): where the text comes from and the time of each word. Set by\n`AddCaptions`, kept by cuts, splits and trims. See `captions.rs`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CaptionSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "path": {
           "description": "Lay the text along a path (0.3). Set with `SetTextPath`.",
@@ -7111,7 +7448,7 @@
       ]
     },
     "TrackRole": {
-      "description": "What an audio track carries (audit 2026-11-24). `Voice` tracks drive the ducking of the\nother tracks (see `TrackDucking`); the other roles are labels for the mixing desk.",
+      "description": "What a track carries (audit 2026-11-24; `Captions`, 0.6.3, is for video tracks). `Voice` tracks drive the ducking of the\nother tracks (see `TrackDucking`); the other roles are labels for the mixing desk.",
       "oneOf": [
         {
           "type": "string",
@@ -7125,6 +7462,11 @@
           "description": "No role chosen.",
           "type": "string",
           "const": "unset"
+        },
+        {
+          "description": "Video track of subtitles (0.6.3, see `AddCaptions`): follows the ripple cuts of the\nmedia it captions.",
+          "type": "string",
+          "const": "captions"
         }
       ]
     },

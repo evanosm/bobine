@@ -13,6 +13,7 @@ function preset(id: string, width: number | null, height: number | null, video =
       container: video ? "mp4" : "wav",
       video: video ? { ...defaultVideo(), width, height } : null,
       audio: { codec: "pcm", sample_rate: 48000, channels: 2, bitrate_kbps: 0, loudness: null },
+      subtitles: "burned",
     },
   };
 }

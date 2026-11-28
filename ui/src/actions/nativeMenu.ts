@@ -265,6 +265,7 @@ export const MENU_SPEC: TopMenu[] = [
       "ai.pick",
       SEPARATOR,
       "ai.transcribe",
+      "ai.generateCaptions",
       "ai.removeSilences",
       SEPARATOR,
       "ai.applyProposal",

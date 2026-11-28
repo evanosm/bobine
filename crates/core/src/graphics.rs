@@ -31,6 +31,10 @@ pub struct TextSource {
     /// Lay the text along a path (0.3). Set with `SetTextPath`.
     #[serde(default)]
     pub path: Option<TextPath>,
+    /// Subtitle (0.6.3): where the text comes from and the time of each word. Set by
+    /// `AddCaptions`, kept by cuts, splits and trims. See `captions.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<crate::captions::CaptionSource>,
 }
 
 impl TextSource {
@@ -42,6 +46,7 @@ impl TextSource {
             reveal: full_reveal(),
             animators: Vec::new(),
             path: None,
+            caption: None,
         }
     }
 }

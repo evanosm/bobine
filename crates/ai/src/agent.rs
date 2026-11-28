@@ -16,6 +16,7 @@ pub use crate::commands::proposal_schema;
 use crate::commands::{self, DESCRIBE_COMMANDS};
 use crate::context::{self, ContextRef};
 use crate::cut_list::{self, CUT_LIST};
+use crate::layering;
 use crate::llm::{
     CreditReceipt, DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage,
     ToolResult, Transport, Turn, Usage, build_request, demand_usage, estimate_credits,
@@ -613,6 +614,18 @@ struct Proposed {
 pub struct ValidProposal {
     pub transaction: Transaction,
     pub diff: PreviewDiff,
+    /// Corrections faites par `layering::fix`, dites à Bob (jamais envoyées à l'interface).
+    #[serde(skip)]
+    pub notes: Vec<String>,
+}
+
+/// Ajoute les corrections de pistes au texte rendu à Bob.
+fn with_notes(text: String, valid: &ValidProposal) -> String {
+    if valid.notes.is_empty() {
+        text
+    } else {
+        format!("{text}\nTracks fixed by Bobine: {}", valid.notes.join(" "))
+    }
 }
 
 /// Décode et valide une proposition sur une copie du projet. `Err` : message pour le modèle.
@@ -632,6 +645,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::ImportFonts(_)
                 | Command::SetMediaVector(_)
                 | Command::SetSvgLayer(_)
+                | Command::SetCaptionStyle(_)
                 | Command::AddMask(_)
                 | Command::RemoveMask(_)
                 | Command::SetMask(_)
@@ -640,6 +654,8 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     }) {
         return Err(format!("command not allowed for the assistant: {c:?}"));
     }
+    // Un clip graphique ajouté ne reste jamais caché sous une vidéo (0.6.3).
+    let (commands, notes) = layering::fix(project, commands)?;
     let transaction = Transaction {
         label: proposed.label.trim().to_string(),
         origin: Origin::Ai,
@@ -650,6 +666,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
     Ok(ValidProposal {
         diff: diff(project, &applied.project),
         transaction,
+        notes,
     })
 }
 
@@ -687,7 +704,10 @@ pub fn propose_cuts_on_words(
             .project;
         let shortened = after.active().ok_or("no active sequence")?;
         let captions = captions::build(shortened, &json!({}), id_prefix, words)?;
-        text += &format!(" {} caption(s) added on the words.", captions.len() - 1);
+        text += &format!(
+            " {} caption(s) added on the words.",
+            captions::count(&captions)
+        );
         commands.extend(captions);
     }
     let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
@@ -724,7 +744,10 @@ pub fn propose_assembly(
             id_prefix,
             words,
         )?;
-        text += &format!("\n{} caption(s) added on the words.", captions.len() - 1);
+        text += &format!(
+            "\n{} caption(s) added on the words.",
+            captions::count(&captions)
+        );
         commands.extend(captions);
     }
     let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
@@ -760,7 +783,7 @@ pub fn propose_captions(
     let commands = captions::build(sequence, input, id_prefix, words)?;
     let text = format!(
         "Valid. Shown to the user as a preview: {} caption(s) on the spoken words.",
-        commands.len() - 1
+        captions::count(&commands)
     );
     let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
     Ok((valid, text))
@@ -1250,8 +1273,11 @@ pub fn run(
             // ici (`cut_list`).
             let proposed = match call.name.as_str() {
                 PROPOSE => Some(
-                    validate_proposal(&host.project(), &call.input)
-                        .map(|valid| (valid, "Valid. Shown to the user as a preview.".to_string())),
+                    validate_proposal(&host.project(), &call.input).map(|valid| {
+                        let text =
+                            with_notes("Valid. Shown to the user as a preview.".into(), &valid);
+                        (valid, text)
+                    }),
                 ),
                 CUT_LIST => Some(propose_cuts_on_words(
                     &host.project(),
@@ -1284,6 +1310,7 @@ pub fn run(
                     // Première proposition valide, autocritique demandée : Bob relit le
                     // résultat avant que l'utilisateur ne le voie.
                     Ok((valid, text)) if request.self_review && reviewed.is_none() => {
+                        let text = with_notes(text, &valid);
                         let before = host.project();
                         let report = apply_transaction(&before, &valid.transaction)
                             .map(|applied| {
@@ -1304,6 +1331,7 @@ pub fn run(
                         })
                     }
                     Ok((valid, text)) => {
+                        let text = with_notes(text, &valid);
                         accepted = Some(valid);
                         Ok(ToolOutput {
                             text,

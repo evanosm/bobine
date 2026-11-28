@@ -3,27 +3,91 @@ import { useTranslation } from "react-i18next";
 import { useStore } from "../../lib/store";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
-import { BobIcon, CheckIcon, CloseIcon, UndoIcon } from "../ui/icons";
+import { ChevronRightIcon, CloseIcon, UndoIcon } from "../ui/icons";
 import { dismissMcpActivity, type McpActivity, mcpActivityStore, undoMcpActivity } from "./agent";
 
 /** Durée d'affichage d'une notification (mise en pause au survol). */
 const VISIBLE_MS = 12_000;
 
 /**
- * Ce qu'une IA externe (client MCP) vient de faire dans le projet : en haut à droite, bordé
- * du dégradé IA, avec les commandes en clair, le bilan (clips, durée) et « Annuler ». La
- * transaction est déjà appliquée (décision de l'utilisateur) ; les clips touchés sont
- * surlignés quelques secondes sur la timeline.
+ * Ce qu'une IA externe (client MCP) vient de faire dans le projet (Scène, 0.6.3) : une carte
+ * compacte en haut à droite (fond overlay, rayon 12, ombre flottante), le titre en clair, un
+ * bilan en une ligne, le détail à la demande et « Annuler ». La transaction est déjà appliquée
+ * (décision de l'utilisateur) ; les clips touchés sont surlignés quelques secondes sur la
+ * timeline. Plusieurs actions s'empilent : la dernière en carte, les précédentes en lignes.
  */
 export function McpActivityStack() {
   const items = useStore(mcpActivityStore);
   if (items.length === 0) return null;
+  const last = items.length - 1;
   return (
-    <div className="pointer-events-none fixed top-12 right-3 z-50 flex w-96 flex-col gap-2">
-      {items.map((item) => (
-        <ActivityCard key={item.id} item={item} />
-      ))}
+    <div className="pointer-events-none fixed top-12 right-3 z-50 flex w-80 flex-col gap-1.5">
+      {items.map((item, i) =>
+        i === last ? (
+          <ActivityCard key={item.id} item={item} />
+        ) : (
+          <ActivityRow key={item.id} item={item} />
+        ),
+      )}
     </div>
+  );
+}
+
+/** Entrée puis sortie en ease-out, sans ressort : opacité et léger déplacement. */
+function useEntered(): boolean {
+  const [entered, setEntered] = useState(false);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setEntered(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return entered;
+}
+
+const SHELL =
+  "pointer-events-auto bg-overlay shadow-[var(--shadow-float)] transition-[opacity,translate] duration-(--dur-base) ease-(--ease-out)";
+
+/** Monogramme de l'agent : la marque de l'agent externe, sans rouge (le rouge est à Bob). */
+function AgentMark({ client }: { client: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-5 shrink-0 items-center justify-center rounded-xs bg-field text-2xs font-semibold text-fg"
+    >
+      {client.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** Les anciennes actions, repliées sur une ligne : titre et « Annuler ». */
+function ActivityRow({ item }: { item: McpActivity }) {
+  const { t } = useTranslation();
+  const entered = useEntered();
+  const shown = entered && !item.leaving;
+  const undone = item.state === "undone";
+  return (
+    <section
+      aria-label={item.label}
+      className={`${SHELL} flex h-9 items-center gap-2 rounded-lg pr-1 pl-2.5 ${shown ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0"}`}
+    >
+      <AgentMark client={item.client} />
+      <span
+        className={`min-w-0 flex-1 truncate text-xs ${undone ? "text-fg-subtle line-through" : "text-fg-muted"}`}
+      >
+        {item.label}
+      </span>
+      {undone ? (
+        <span className="pr-1.5 text-2xs text-fg-subtle">{t("mcpActivity.undone")}</span>
+      ) : (
+        <button
+          type="button"
+          aria-label={t("mcpActivity.undo")}
+          onClick={() => void undoMcpActivity(item.id)}
+          className="press flex size-7 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
+        >
+          <UndoIcon size={14} aria-hidden />
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -31,28 +95,20 @@ function ActivityCard({ item }: { item: McpActivity }) {
   const { t } = useTranslation();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  const [entered, setEntered] = useState(false);
+  const [open, setOpen] = useState(false);
+  const entered = useEntered();
   const bar = useRef<HTMLDivElement>(null);
   const countdown = useRef<Animation | null>(null);
   const undone = item.state === "undone";
+  const shown = entered && !item.leaving;
 
-  // Entrée : glisse depuis la droite (désactivé si l'OS réduit les animations, via tokens.css).
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => setEntered(true));
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  // Compte à rebours : la barre se vide en `scaleX` (animation du navigateur, aucun re-rendu) ;
-  // à la fin, la notification se ferme.
+  // Compte à rebours : un filet en `scaleX` (animation du navigateur, aucun re-rendu) ; à la
+  // fin, la carte se ferme. Il se fige tant que le détail est ouvert.
   useEffect(() => {
     if (undone || !bar.current?.animate) return;
     const animation = bar.current.animate(
       [{ transform: "scaleX(1)" }, { transform: "scaleX(0)" }],
-      {
-        duration: VISIBLE_MS,
-        easing: "linear",
-        fill: "forwards",
-      },
+      { duration: VISIBLE_MS, easing: "linear", fill: "forwards" },
     );
     animation.onfinish = () => dismissMcpActivity(item.id);
     countdown.current = animation;
@@ -61,21 +117,19 @@ function ActivityCard({ item }: { item: McpActivity }) {
       animation.cancel();
     };
   }, [undone, item.id]);
-  // En pause au survol ET quand le focus clavier est dans la carte (« Annuler » atteint au Tab).
+  // En pause au survol, au focus clavier (« Annuler » atteint au Tab) et détail ouvert.
   useEffect(() => {
     const animation = countdown.current;
     if (!animation) return;
-    if (hovered || focused) animation.pause();
+    if (hovered || focused || open) animation.pause();
     else animation.play();
-  }, [hovered, focused]);
+  }, [hovered, focused, open]);
 
-  const stats = [
-    item.added > 0 && t("mcpActivity.added", { count: item.added }),
-    item.modified > 0 && t("mcpActivity.modified", { count: item.modified }),
-    item.removed > 0 && t("mcpActivity.removed", { count: item.removed }),
-    Math.abs(item.deltaSeconds) >= 0.05 &&
-      `${item.deltaSeconds < 0 ? "−" : "+"}${formatDuration(Math.abs(item.deltaSeconds))}`,
-  ].filter((v): v is string => Boolean(v));
+  // Un compteur n'est montré que s'il apprend quelque chose que le bilan ne dit pas : la durée.
+  const delta =
+    Math.abs(item.deltaSeconds) >= 0.05
+      ? `${item.deltaSeconds < 0 ? "−" : "+"}${formatDuration(Math.abs(item.deltaSeconds))}`
+      : null;
 
   return (
     <section
@@ -87,54 +141,62 @@ function ActivityCard({ item }: { item: McpActivity }) {
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
       }}
-      className={`ai-gradient pointer-events-auto rounded-lg p-px shadow-[var(--shadow-float)] transition-[opacity,translate] duration-(--dur-base) ease-(--ease-out) ${
-        entered ? "translate-x-0 opacity-100" : "translate-x-4 opacity-0"
-      }`}
+      className={`${SHELL} overflow-hidden rounded-lg ${shown ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0"}`}
     >
-      <div className="flex flex-col gap-2 overflow-hidden rounded-[calc(var(--radius-lg)-1px)] bg-surface-raised p-3">
+      <div className="flex flex-col gap-1.5 px-3 pt-2.5 pb-2">
         <header className="flex items-center gap-2">
-          <span className="ai-gradient flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-white">
-            {undone ? <UndoIcon size={14} aria-hidden /> : <BobIcon size={14} aria-hidden />}
+          <AgentMark client={item.client} />
+          <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">
+            {undone ? t("mcpActivity.undone") : item.client}
           </span>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <span className="text-2xs text-fg-muted">
-              {undone ? t("mcpActivity.undone") : t("mcpActivity.title", { client: item.client })}
-            </span>
-            <span
-              className={`truncate text-sm font-medium ${undone ? "text-fg-muted line-through" : "text-fg"}`}
-            >
-              {item.label}
-            </span>
-          </div>
           <button
             type="button"
             aria-label={t("dialogs.close")}
-            className="self-start text-fg-muted hover:text-fg"
+            className="press -mr-1 flex size-6 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
             onClick={() => dismissMcpActivity(item.id)}
           >
-            <CloseIcon size={14} aria-hidden />
+            <CloseIcon size={13} aria-hidden />
           </button>
         </header>
+        <p
+          className={`text-sm leading-snug font-medium ${undone ? "text-fg-subtle line-through" : "text-fg"}`}
+        >
+          {item.label}
+        </p>
+        {!undone && item.headline && <p className="text-xs text-fg-muted">{item.headline}</p>}
 
-        {!undone && item.summary.length > 0 && (
-          <ul className="flex flex-col gap-0.5 text-2xs text-fg-muted">
-            {item.summary.slice(0, 5).map((line, i) => (
+        {!undone && open && item.summary.length > 0 && (
+          <ul className="flex max-h-40 flex-col gap-0.5 overflow-y-auto text-2xs text-fg-muted">
+            {item.summary.map((line, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: deux commandes peuvent se décrire pareil
               <li key={i} className="flex gap-1.5">
-                <CheckIcon size={11} className="mt-0.5 shrink-0 text-ok" aria-hidden />
-                <span className="min-w-0 truncate">{line}</span>
+                <span aria-hidden className="mt-[7px] size-1 shrink-0 rounded-full bg-fg-subtle" />
+                <span className="min-w-0">{line}</span>
               </li>
             ))}
-            {item.summary.length > 5 && (
-              <li className="pl-4">{t("proposal.more", { count: item.summary.length - 5 })}</li>
-            )}
           </ul>
         )}
 
         {!undone && (
-          <footer className="flex items-center gap-2">
-            <span className="tabular min-w-0 flex-1 truncate text-2xs text-fg-subtle">
-              {stats.join(" · ")}
+          <footer className="flex items-center gap-2 pt-0.5">
+            {item.summary.length > 0 && (
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => setOpen((v) => !v)}
+                className="press -ml-1 flex h-7 items-center gap-0.5 rounded-md px-1 text-2xs text-fg-muted hover:text-fg"
+              >
+                <ChevronRightIcon
+                  size={12}
+                  aria-hidden
+                  className="transition-transform duration-(--dur-fast) ease-(--ease-out) data-[open=true]:rotate-90"
+                  data-open={open}
+                />
+                {t("mcpActivity.detail")}
+              </button>
+            )}
+            <span className="tabular min-w-0 flex-1 truncate text-right text-2xs text-fg-subtle">
+              {delta}
             </span>
             <Button
               variant="secondary"
@@ -145,14 +207,13 @@ function ActivityCard({ item }: { item: McpActivity }) {
             </Button>
           </footer>
         )}
-
-        {!undone && (
-          <div className="-mx-3 -mb-3 h-0.5 bg-field">
-            {/* Compte à rebours en `scaleX` (V0 : transform et opacité seulement). */}
-            <div ref={bar} className="ai-gradient h-full origin-left" />
-          </div>
-        )}
       </div>
+      {!undone && (
+        <div className="h-0.5 bg-transparent">
+          {/* Temps restant, discret : un filet neutre en `scaleX` (V0 : transform et opacité). */}
+          <div ref={bar} className="h-full origin-left bg-fg-subtle/40" />
+        </div>
+      )}
     </section>
   );
 }

@@ -16,6 +16,7 @@ import {
 import { projectStore } from "../../project/useProject";
 import { flicksToSeconds, formatTimecode } from "../../time";
 import { commandTarget } from "../ai/commandTargets";
+import { summarizeCommands } from "../ai/summary";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
 import { AdjustIcon, BobIcon, ChatIcon, CheckIcon, CloseIcon, ListIcon } from "../ui/icons";
@@ -78,15 +79,15 @@ export function ProposalFloat({ fps }: { fps: Rational }) {
   return (
     <section
       aria-label={t("proposal.region")}
-      className="float-in pointer-events-auto flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-xl bg-overlay/95 py-1.5 pr-1.5 pl-3 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150"
+      className="float-in pointer-events-auto flex max-w-[calc(100%-2rem)] items-center gap-2 rounded-lg bg-overlay py-1.5 pr-1.5 pl-3 text-sm shadow-[var(--shadow-float)]"
     >
-      <span className="ai-gradient flex h-5 w-5 shrink-0 items-center justify-center rounded-sm text-white">
+      <span className="flex shrink-0 items-center justify-center text-accent">
         <BobIcon size={13} aria-hidden />
       </span>
       {review === null ? (
         <>
           <span className="tabular min-w-0 truncate font-medium text-fg" title={proposal.label}>
-            {t("proposal.count", { count: active })}
+            {summarizeCommands(activeCommands(proposal)) || t("proposal.count", { count: active })}
             {gain > 0 && (
               <span className="text-fg-muted">
                 {" · "}

@@ -7,7 +7,8 @@
 
 use crate::export_queue::ExportStatus;
 use crate::export_settings::{
-    self, ExportPreset, ExportSettings, Resolved, ScaleMode, SettingIssue, builtin_presets,
+    self, ExportPreset, ExportSettings, Resolved, ScaleMode, SettingIssue, SubtitleMode,
+    builtin_presets,
 };
 use crate::graphics_layers::{GraphicLayers, LayerSize, Upload};
 use crate::mixer::{BLOCK_FRAMES, SequenceMix};
@@ -16,8 +17,10 @@ use crate::project;
 use crate::timeline::Timeline;
 use crate::video_pool::{FRAME_TOLERANCE, REVERSE_CHUNK, decode_chunk};
 use editor_core::Flicks;
+use editor_core::captions;
 use editor_core::model::Project;
 use editor_core::playback::{LayerContent, video_layers_measured};
+use editor_core::subtitles;
 use editor_media::{
     AudioEncodeConfig, ColorInfo, ColorMatrix, DecoderOptions, EncoderInfo, LoudnessMeter, Muxer,
     PixelLayout, RgbaImage, Transfer, VideoDecoder, VideoEncodeConfig, VideoFrame,
@@ -49,6 +52,56 @@ pub struct FrozenExport {
     pub settings: ExportSettings,
     pub resolved: Resolved,
     pub range: (Flicks, Flicks),
+    /// Écrit à côté de la vidéo une fois l'export réussi.
+    pub subtitles: Option<SubtitleFile>,
+}
+
+/// Le fichier de sous-titres écrit à côté de la vidéo (0.6.3).
+pub struct SubtitleFile {
+    pub format: subtitles::Format,
+    pub text: String,
+}
+
+/// Applique le choix de sous-titres d'un export : sauf « incrustés », les pistes de sous-titres
+/// quittent la copie qu'on rend (elles ne sont pas dessinées) ; en « fichier », renvoie le fichier,
+/// calé sur la plage exportée (0 = début de la plage). Sans sous-titre, pas de fichier.
+fn take_subtitles(
+    timeline: &mut Timeline,
+    mode: SubtitleMode,
+    (start, end): (Flicks, Flicks),
+) -> Option<SubtitleFile> {
+    if mode == SubtitleMode::Burned {
+        return None;
+    }
+    let mut cues = Vec::new();
+    for track in timeline
+        .sequence
+        .tracks
+        .iter()
+        .filter(|t| captions::is_captions_track(t))
+    {
+        if !track.muted {
+            cues.extend(subtitles::cues_of_track(track));
+        }
+    }
+    timeline
+        .sequence
+        .tracks
+        .retain(|t| !captions::is_captions_track(t));
+    let format = match mode {
+        SubtitleMode::Srt => subtitles::Format::Srt,
+        SubtitleMode::Vtt => subtitles::Format::Vtt,
+        _ => return None,
+    };
+    cues.sort_by_key(|c| (c.start, c.end));
+    let cues = subtitles::crop_cues(cues, start, end);
+    if cues.is_empty() {
+        return None;
+    }
+    Some(SubtitleFile {
+        format,
+        text: subtitles::write(&cues, format),
+    })
 }
 
 /// Fige l'export de la séquence active. Refuse un réglage impossible ou une plage vide.
@@ -66,7 +119,9 @@ pub fn freeze(
     if end <= start {
         return Err("empty range".into());
     }
-    let timeline = Timeline::from_project(project, &HashMap::new()).ok_or("no active sequence")?;
+    let mut timeline =
+        Timeline::from_project(project, &HashMap::new()).ok_or("no active sequence")?;
+    let subtitles = take_subtitles(&mut timeline, settings.subtitles, (start, end));
     let resolved =
         export_settings::resolve(settings, sequence, (end - start).as_seconds_f64(), encoders);
     // L'export encode les réglages adaptés à l'encodeur Auto, ceux que `resolve` a chiffrés.
@@ -76,6 +131,7 @@ pub fn freeze(
         settings,
         resolved,
         range: (start, end),
+        subtitles,
     })
 }
 
@@ -963,6 +1019,117 @@ mod freeze_tests {
             fps: Rational::new_unchecked(30, 1),
             audio_streams: 1,
         }
+    }
+
+    /// Un projet de 5 s avec deux sous-titres (1 s à 2 s, 3 s à 4 s) sur une piste de sous-titres.
+    fn project_with_subtitles() -> Project {
+        use editor_core::captions::CaptionSource;
+        use editor_core::command::{AddCaptions, CaptionItem};
+        use editor_core::ids::TrackId;
+        let mut editor = Editor::new(Project::new(ProjectId::new("p"), SequenceId::new("s")));
+        let add = import_and_append(editor.project(), "/a.mp4", "fa", clip(5));
+        editor.dispatch(&add).unwrap();
+        let item = |text: &str, at: i64| CaptionItem {
+            text: text.into(),
+            at: Flicks::from_seconds(at),
+            duration: Flicks::from_seconds(1),
+            caption: CaptionSource {
+                media: None,
+                source_start: Flicks::ZERO,
+                source_end: Flicks::from_seconds(1),
+                words: editor_core::captions::even_words(1, Flicks::from_seconds(1)),
+                highlight: None,
+            },
+        };
+        let captions = Transaction {
+            label: "sous-titres".into(),
+            origin: Origin::User,
+            commands: vec![Command::AddCaptions(AddCaptions {
+                track: TrackId::new("sub"),
+                name: None,
+                id_prefix: "c".into(),
+                items: vec![item("un", 1), item("deux", 3)],
+                style: None,
+                position: None,
+            })],
+        };
+        editor.dispatch(&captions).unwrap();
+        editor.project().clone()
+    }
+
+    #[test]
+    fn des_sous_titres_incrustes_restent_dans_l_image_et_sans_fichier() {
+        let project = project_with_subtitles();
+        let frozen = freeze(&project, &audio_settings(), None, &[]).unwrap();
+        assert!(frozen.subtitles.is_none());
+        assert!(
+            frozen
+                .timeline
+                .sequence
+                .tracks
+                .iter()
+                .any(captions::is_captions_track)
+        );
+    }
+
+    #[test]
+    fn un_fichier_srt_retire_la_piste_de_l_image_et_ecrit_les_entrees() {
+        let project = project_with_subtitles();
+        let mut settings = audio_settings();
+        settings.subtitles = SubtitleMode::Srt;
+        let frozen = freeze(&project, &settings, None, &[]).unwrap();
+        assert!(
+            !frozen
+                .timeline
+                .sequence
+                .tracks
+                .iter()
+                .any(captions::is_captions_track)
+        );
+        let file = frozen.subtitles.unwrap();
+        assert_eq!(file.format, subtitles::Format::Srt);
+        assert!(file.text.contains("00:00:01,000 --> 00:00:02,000\nun\n"));
+        assert!(
+            file.text
+                .contains("2\n00:00:03,000 --> 00:00:04,000\ndeux\n")
+        );
+    }
+
+    #[test]
+    fn le_fichier_vtt_d_une_plage_est_ramene_a_zero() {
+        let project = project_with_subtitles();
+        let mut settings = audio_settings();
+        settings.subtitles = SubtitleMode::Vtt;
+        let range = ExportRange {
+            start: Flicks::from_seconds(2),
+            end: Flicks::from_seconds(5),
+        };
+        let file = freeze(&project, &settings, Some(range), &[])
+            .unwrap()
+            .subtitles
+            .unwrap();
+        assert!(
+            file.text
+                .starts_with("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\ndeux\n")
+        );
+        assert!(!file.text.contains("un\n"));
+    }
+
+    #[test]
+    fn sans_sous_titres_dans_l_export_ni_image_ni_fichier() {
+        let project = project_with_subtitles();
+        let mut settings = audio_settings();
+        settings.subtitles = SubtitleMode::None;
+        let frozen = freeze(&project, &settings, None, &[]).unwrap();
+        assert!(frozen.subtitles.is_none());
+        assert!(
+            !frozen
+                .timeline
+                .sequence
+                .tracks
+                .iter()
+                .any(captions::is_captions_track)
+        );
     }
 
     #[test]

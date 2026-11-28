@@ -7,11 +7,13 @@ import {
   type EncoderInfo,
   type ExportPreview_Serialize,
   type ExportRange,
+  type SubtitleMode,
   type VideoSettings_Serialize,
 } from "../../bindings";
 import { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { newId, useStore } from "../../lib/store";
+import { captionTracks } from "../../project/captions";
 import { useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
 import { timelineStore } from "../timeline/viewState";
@@ -25,6 +27,7 @@ import { Advanced } from "./ExportAdvanced";
 import { ExportFormatList } from "./ExportFormatList";
 import { ExportFraming } from "./ExportFraming";
 import { ExportQueue } from "./ExportQueue";
+import { Select } from "./exportControls";
 import { clock } from "./exportPlan";
 import {
   chooseExportPreset,
@@ -48,6 +51,8 @@ import { exportQueueStore, formatDuration, hasPending } from "./exportStore";
 
 /** Cible de la normalisation proposée d'un geste (YouTube, Spotify) ; le détail est dans Avancé. */
 const DEFAULT_LOUDNESS = { target_lufs: -14, true_peak_dbtp: -1 };
+
+const SUBTITLE_MODES: SubtitleMode[] = ["burned", "srt", "vtt", "none"];
 
 /**
  * Colonne Export (0.6.1, « export sur la scène ») : elle prend la place de l'Inspector et pousse la
@@ -355,6 +360,28 @@ export function ExportColumn() {
               })
             }
           />
+          {captionTracks(sequence).length > 0 && (
+            // 0.6.3 : les sous-titres dans l'image, en fichier à côté de la vidéo, ou pas du tout.
+            <div className="flex h-row items-center gap-2 text-sm text-fg-muted">
+              <span className="min-w-0 flex-1 truncate">{t("export.subtitles.label")}</span>
+              <div className="w-40 shrink-0">
+                <Select<SubtitleMode>
+                  label={t("export.subtitles.label")}
+                  value={settings.subtitles}
+                  options={SUBTITLE_MODES.map((mode) => ({
+                    value: mode,
+                    label: t(`export.subtitles.${mode}`),
+                  }))}
+                  onChange={(mode) =>
+                    updateExportSettings((s) => {
+                      s.subtitles = mode;
+                      return s;
+                    })
+                  }
+                />
+              </div>
+            </div>
+          )}
           {hasRange && (
             <SwitchRow
               label={t("export.range.only")}

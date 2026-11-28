@@ -109,6 +109,11 @@ pub enum Command {
     SetTextStyle(SetTextStyle),
     SetTextAnimators(SetTextAnimators),
     SetTextPath(SetTextPath),
+    AddCaptions(AddCaptions),
+    SplitCaption(SplitCaption),
+    MergeCaptions(MergeCaptions),
+    ShiftCaptions(ShiftCaptions),
+    SetCaptionStyle(SetCaptionStyle),
     ImportFonts(ImportFonts),
     SetClipFade(SetClipFade),
     AddTransition(AddTransition),
@@ -1070,4 +1075,75 @@ pub struct ReverseClip {
 pub enum SideEffect {
     /// Lancer le probe d'un média, puis renvoyer le résultat avec `SetMediaInfo`.
     ProbeMedia { media: MediaId, path: String },
+}
+
+// ---------------------------------------------------------------------------------------
+// Sous-titres (0.6.3), voir `captions.rs`
+// ---------------------------------------------------------------------------------------
+
+/// One subtitle of `AddCaptions`: its text, where it sits and where its words come from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct CaptionItem {
+    /// At most two lines (`\n`). One entry of `caption.words` per word of the text.
+    pub text: String,
+    /// Timeline position (snapped to the nearest frame).
+    pub at: Flicks,
+    pub duration: Flicks,
+    /// The spoken media and the time of each word, in the clip (0 = `at`).
+    pub caption: crate::captions::CaptionSource,
+}
+
+/// Add subtitles on a subtitle track, created on top of the others (video, role `captions`) when `track` does not
+/// exist. Each subtitle is a text clip `<id_prefix>.<n>` that keeps its words (cuts, splits and
+/// ripple cuts of the captioned media follow them). Bobine builds the items from the transcript
+/// (action "Generate subtitles", tool `add_captions`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct AddCaptions {
+    pub track: TrackId,
+    /// Name of the new track.
+    pub name: Option<String>,
+    pub id_prefix: String,
+    pub items: Vec<CaptionItem>,
+    /// Style changes from the default, like `AddTextClip`.
+    pub style: Option<TextStylePatch>,
+    pub position: Option<Vec2>,
+}
+
+/// Split a subtitle before word number `before_word` (1 = after the first). The cut is at the
+/// middle of the pause between the two words; the right part gets `new_id`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SplitCaption {
+    pub clip: ClipId,
+    pub before_word: u32,
+    pub new_id: ClipId,
+}
+
+/// Merge two consecutive subtitles: `first` absorbs `second`. It keeps its id and takes the words and
+/// the time of `second`, which disappears.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct MergeCaptions {
+    pub first: ClipId,
+    pub second: ClipId,
+}
+
+/// Move every subtitle of a subtitle track by `delta`. Negative = earlier, snapped to the
+/// frame. Fails if the first one would start before 0.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct ShiftCaptions {
+    pub track: TrackId,
+    pub delta: Flicks,
+}
+
+/// Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
+/// fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
+/// Reserved to the app (style picker), not offered to the assistant.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SetCaptionStyle {
+    pub track: TrackId,
+    pub style: TextStylePatch,
+    pub highlight: Option<crate::captions::CaptionHighlight>,
+    /// Where the block sits (centre, sequence pixels from the centre of the image), for a bigger or
+    /// smaller style that must stay above the safe zone. Omitted = unchanged.
+    #[serde(default)]
+    pub position: Option<Vec2>,
 }

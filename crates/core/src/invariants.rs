@@ -193,6 +193,9 @@ fn clip_is_valid(project: &Project, clip: &Clip) -> Result<(), CommandError> {
         ClipSource::Text(text) => {
             validate_text_style(&text.style)
                 .map_err(|d| invariant(format!("clip {}: {d}", clip.id)))?;
+            if let Some(problem) = crate::captions::problem(text) {
+                return Err(invariant(format!("clip {}: {problem}", clip.id)));
+            }
             return keyframes_valid(clip);
         }
         // Objet nul (0.5) : ni fichier ni style.

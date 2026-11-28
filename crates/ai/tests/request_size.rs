@@ -346,9 +346,11 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// payés en resserrant le prompt (règle « Motion » réécrite : plus de « no camera », préréglages d'abord) et
 /// la description de `cut_list` ; plafond inchangé, il reste ~7 tokens : le prochain ajout devra économiser
 /// ailleurs ou relever le plafond après mesure.
+/// 0.6.3 (2026-11-28) : 8 350 avec les 4 commandes des sous-titres (`AddCaptions`, `SplitCaption`, `MergeCaptions`,
+/// `ShiftCaptions`, ~107 tokens de catalogue) : plafond relevé à 8 400 (~50 tokens de marge).
 /// Un dépassement veut dire qu'un outil, le prompt ou l'état de l'éditeur a grossi : le
 /// mesurer (`report_the_size_of_a_new_gaming_request`) avant de relever le plafond.
-const BASE_REQUEST_CEILING: usize = 8_250;
+const BASE_REQUEST_CEILING: usize = 8_400;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

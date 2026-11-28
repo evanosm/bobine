@@ -207,12 +207,16 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
 
 /// Applique une transaction validée (ou rend l'erreur de validation au client).
 fn apply(sink: &dyn TransactionSink, validated: Result<ValidProposal, String>) -> Value {
+    let notes = validated
+        .as_ref()
+        .map(|v| v.notes.clone())
+        .unwrap_or_default();
     match validated.and_then(|valid| sink.apply(valid)) {
         Ok(transaction_id) => tool_result(
             json!({
                 "transaction_id": transaction_id,
                 "status": "applied",
-                "message": "Applied as one undo step. The user can undo it from Bobine.",
+                "message": format!("Applied as one undo step. The user can undo it from Bobine.{}", if notes.is_empty() { String::new() } else { format!(" Tracks fixed by Bobine: {}", notes.join(" ")) }),
             })
             .to_string(),
             false,

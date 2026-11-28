@@ -8,6 +8,7 @@ import {
   proposalBarStore,
   useProposal,
 } from "../../project/proposal";
+import { summarizeCommands } from "../ai/summary";
 import { formatDuration } from "../export/exportStore";
 import { BobIcon, CloseIcon } from "../ui/icons";
 import { Tooltip } from "../ui/Tooltip";
@@ -61,8 +62,8 @@ export function BandProposal({
       style={{ left, top }}
     >
       <BobIcon size={14} className="shrink-0 text-accent" aria-hidden />
-      <span className="tabular whitespace-nowrap" title={proposal.label}>
-        {t("proposal.count", { count })}
+      <span className="tabular max-w-[16rem] truncate" title={proposal.label}>
+        {summarizeCommands(activeCommands(proposal)) || t("proposal.count", { count })}
         {gain > 0 && <span className="text-fg-muted"> · {formatDuration(gain)}</span>}
       </span>
       <Tooltip label={t("actions.ai.applyProposal")} actionId="ai.applyProposal">

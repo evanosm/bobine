@@ -11,6 +11,7 @@
 //!   invalides, tant que l'état final est valide.
 
 use crate::animation::easing_problem;
+use crate::caption_commands;
 use crate::clip_commands;
 use crate::command::*;
 use crate::ducking;
@@ -44,6 +45,9 @@ pub fn apply_transaction(project: &Project, tx: &Transaction) -> Result<Applied,
     for command in &tx.commands {
         apply_command(&mut next, command, &mut effects)?;
     }
+    // Sous-titres (0.6.3) : les mots sortis de leur clip quittent le texte (AVANT les
+    // transitions et les marqueurs, qui suivent un clip retiré).
+    crate::captions::normalize(&mut next);
     // Transitions dont la coupe a disparu ou trop longues après un rognage (V4).
     transitions::normalize(&mut next);
     // Marqueurs de clip qui suivent leur clip, marqueurs dont la piste ou le clip a disparu.
@@ -119,6 +123,11 @@ fn apply_command(
         Command::SetTextStyle(c) => set_text_style(project, c),
         Command::SetTextAnimators(c) => crate::text_animators::set_text_animators(project, c),
         Command::SetTextPath(c) => crate::text_animators::set_text_path(project, c),
+        Command::AddCaptions(c) => crate::caption_commands::add_captions(project, c),
+        Command::SplitCaption(c) => crate::caption_commands::split_caption(project, c),
+        Command::MergeCaptions(c) => crate::caption_commands::merge_captions(project, c),
+        Command::ShiftCaptions(c) => crate::caption_commands::shift_captions(project, c),
+        Command::SetCaptionStyle(c) => crate::caption_commands::set_caption_style(project, c),
         Command::SetClipFade(c) => clip_commands::set_clip_fade(project, c),
         Command::AddTransition(c) => clip_commands::add_transition(project, c),
         Command::RemoveTransition(c) => clip_commands::remove_transition(project, c),
@@ -758,7 +767,7 @@ pub(crate) fn neighbor(
     Ok(found.map(|c| c.id.clone()))
 }
 
-fn split_clip(project: &mut Project, c: &SplitClip) -> Result<(), CommandError> {
+pub(crate) fn split_clip(project: &mut Project, c: &SplitClip) -> Result<(), CommandError> {
     let seq = active_mut(project)?;
     let at = snap(c.at, seq.fps);
     let primary = clip(seq, &c.clip)?.clone();
@@ -807,6 +816,39 @@ fn delete_clips(project: &mut Project, c: &DeleteClips) -> Result<(), CommandErr
         }
     }
 
+    // 0.6.3 : les sous-titres d'un média supprimé partent avec lui (et se referment en ripple).
+    // Plages de la fin vers le début : une coupe ne décale pas celles qui restent à faire.
+    let mut ranges: Vec<(Flicks, Flicks, crate::ids::MediaId)> = Vec::new();
+    let mut doomed_tracks = Vec::new();
+    for (t, track) in seq.tracks.iter().enumerate() {
+        for clip in track.clips.iter().filter(|k| doomed.contains(&k.id)) {
+            if !doomed_tracks.contains(&t) {
+                doomed_tracks.push(t);
+            }
+            if let Some(media) = clip.media() {
+                let range = (clip.timeline_start, clip.end(), media.clone());
+                if !ranges.contains(&range) {
+                    ranges.push(range);
+                }
+            }
+        }
+    }
+    ranges.sort_by_key(|r| std::cmp::Reverse(r.0));
+    let prefix = format!("{}.cap", c.clips.first().map_or("", |id| id.0.as_str()));
+    let mut created = 0;
+    for (start, end, media) in &ranges {
+        caption_commands::follow_cut(
+            seq,
+            std::slice::from_ref(media),
+            &doomed_tracks,
+            *start,
+            *end,
+            &prefix,
+            &mut created,
+            c.ripple,
+        )?;
+    }
+
     for track in seq.tracks.iter_mut() {
         if !track.clips.iter().any(|clip| doomed.contains(&clip.id)) {
             continue;
@@ -846,10 +888,25 @@ fn remove_range_command(
         return Err(CommandError::out_of_range("end", "must be after start"));
     }
     let mut created = 0;
+    let mut indices = Vec::new();
     for track_id in tracks {
-        let index = track_index(seq, track_id)?;
+        indices.push(track_index(seq, track_id)?);
+    }
+    // 0.6.3 : les sous-titres du média coupé suivent la coupe.
+    let media = caption_commands::media_in_range(seq, &indices, start, end);
+    for &index in &indices {
         remove_range(seq, index, start, end, id_prefix, &mut created, ripple)?;
     }
+    caption_commands::follow_cut(
+        seq,
+        &media,
+        &indices,
+        start,
+        end,
+        id_prefix,
+        &mut created,
+        ripple,
+    )?;
     sort_tracks(seq);
     Ok(())
 }
@@ -857,7 +914,7 @@ fn remove_range_command(
 /// Retire [start, end) d'une piste. Avec `ripple`, ce qui suit recule pour fermer le trou.
 /// Les moitiés droites créées reçoivent les ids `<prefix>.<n>` (`created` compte sur toute
 /// la commande) et le lien `<prefix>.<lien>`, commun aux clips liés coupés ensemble.
-fn remove_range(
+pub(crate) fn remove_range(
     seq: &mut Sequence,
     index: usize,
     start: Flicks,
@@ -1370,6 +1427,10 @@ pub(crate) fn shift_keyframes(clip: &mut Clip, delta: Flicks) {
                 *animator = animator.shifted(delta);
             }
             text.path = text.path.as_ref().map(|p| p.shifted(delta));
+            // Sous-titre (0.6.3) : ses mots suivent le contenu du clip.
+            if let Some(caption) = text.caption.as_mut() {
+                caption.shift(delta);
+            }
         }
         ClipSource::Media { .. }
         | ClipSource::Null
@@ -1471,8 +1532,17 @@ fn set_text_content(project: &mut Project, c: &SetTextContent) -> Result<(), Com
     let seq = active_mut(project)?;
     let mut is_text = false;
     update_clip(seq, &c.clip, |clip| {
+        let duration = clip.duration;
         if let ClipSource::Text(text) = &mut clip.source {
             text.text = c.text.clone();
+            // Sous-titre (0.6.3) : un mot corrigé garde son temps ; un nombre de mots
+            // différent répartit les mots à parts égales sur le clip.
+            if let Some(caption) = text.caption.as_mut() {
+                let count = crate::captions::tokens(&c.text).len();
+                if caption.words.len() != count {
+                    caption.words = crate::captions::even_words(count, duration);
+                }
+            }
             is_text = true;
         }
     })?;
@@ -1508,7 +1578,7 @@ fn set_text_style(project: &mut Project, c: &SetTextStyle) -> Result<(), Command
 // Pistes et séquence
 // ---------------------------------------------------------------------------------------
 
-fn add_track(project: &mut Project, c: &AddTrack) -> Result<(), CommandError> {
+pub(crate) fn add_track(project: &mut Project, c: &AddTrack) -> Result<(), CommandError> {
     let seq = active_mut(project)?;
     if seq.tracks.iter().any(|t| t.id == c.id) {
         return Err(CommandError::DuplicateId { id: c.id.0.clone() });
@@ -1605,6 +1675,11 @@ fn set_track_state(project: &mut Project, c: &SetTrackState) -> Result<(), Comma
             track.pan = pan;
         }
         if let Some(role) = c.role {
+            if role == TrackRole::Captions && track.kind != TrackKind::Video {
+                return Err(CommandError::WrongTrackKind {
+                    track: c.track.clone(),
+                });
+            }
             track.role = role;
         }
     }
@@ -1945,6 +2020,11 @@ fn cut(clip: &Clip, offset: Flicks, right_id: ClipId, right_link: Option<LinkId>
         if let Some(path) = &whole.path {
             let (left_path, right_path) = path.split_at(offset);
             (l.path, r.path) = (Some(left_path), Some(right_path));
+        }
+        // Sous-titre (0.6.3) : les deux moitiés gardent tous les mots ; la droite les décale à
+        // son début, et `captions::normalize` retire de chaque texte ceux qui sortent du clip.
+        if let Some(caption) = r.caption.as_mut() {
+            caption.shift(Flicks::ZERO - offset);
         }
     }
     (left, right)

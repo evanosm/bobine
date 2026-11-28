@@ -7,6 +7,7 @@ import { run } from "../../project/dispatch";
 import { lookOf, lookStyle, TEXT_LOOKS, type TextLook } from "../../project/textPresets";
 import { loadEmbeddedFont } from "../text/embeddedFonts";
 import { Tiles } from "../ui/Tiles";
+import { CaptionInspector } from "./CaptionInspector";
 import { BlockTitle } from "./FrameBlock";
 import { TextStyleFields } from "./TextStyleFields";
 
@@ -46,6 +47,7 @@ export function TextInspector({ clips }: { clips: Clip[] }) {
   return (
     <>
       {texts.length === 1 && <ContentField clip={first.clip} text={first.text} />}
+      {texts.length === 1 && first.text.caption && <CaptionInspector clip={first.clip} />}
       <BlockTitle>{t("text.looks.heading")}</BlockTitle>
       <LookTiles
         active={texts.every((x) => lookOf(x.text.style) === active) ? active : null}

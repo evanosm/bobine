@@ -99,6 +99,8 @@
   --color-clip-video: oklch(54% 0.13 255);
   --color-clip-audio: oklch(52% 0.12 155);
   --color-clip-graphic: oklch(54% 0.14 300);
+  /* Sous-titres (0.6.3) : jaune, comme les sous-titres à l'écran. */
+  --color-clip-caption: oklch(62% 0.11 90);
   /* Ligne de volume sur un clip (rubber band) : claire, jamais l'accent. */
   --color-clip-volume: oklch(92% 0.02 160);
   /* Caméra et pivot (V7) : ils ne montrent rien, un fond de piste à peine plus clair. */
@@ -362,6 +364,7 @@
   --color-clip-video: oklch(74% 0.11 255);
   --color-clip-audio: oklch(77% 0.12 155);
   --color-clip-graphic: oklch(74% 0.12 300);
+  --color-clip-caption: oklch(80% 0.12 90);
   --color-clip-volume: oklch(32% 0.06 160);
   --color-clip-edge: oklch(30% 0.02 50 / 0.14);
   --color-waveform: oklch(34% 0.08 155);

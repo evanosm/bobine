@@ -7,10 +7,11 @@
 use crate::llm::ToolDef;
 use crate::transcript::Word;
 use editor_core::Flicks;
-use editor_core::command::{AddTextClip, AddTrack, Command};
+use editor_core::captions::{self, CaptionSource, CaptionWord, balance_lines};
+use editor_core::command::{AddCaptions, CaptionItem, Command};
 use editor_core::graphics::{BackgroundShape, BackgroundStyle, TextStylePatch};
-use editor_core::ids::{ClipId, TrackId};
-use editor_core::model::{Clip, Sequence, TrackKind, Vec2};
+use editor_core::ids::{MediaId, TrackId};
+use editor_core::model::{Clip, Sequence, Vec2};
 use editor_core::time::FLICKS_PER_SECOND;
 use serde_json::{Value, json};
 
@@ -42,10 +43,23 @@ pub fn tool_definition() -> ToolDef {
     }
 }
 
-/// Un mot placé sur la timeline (flicks de la séquence).
+/// Un mot placé sur la timeline (flicks de la séquence), avec son média et son temps dans le
+/// média.
 #[derive(Debug, Clone, PartialEq)]
 struct Placed {
     text: String,
+    start: Flicks,
+    end: Flicks,
+    media: MediaId,
+    source_start: Flicks,
+    source_end: Flicks,
+}
+
+/// Un sous-titre : ses mots, le texte sur deux lignes au plus, début et fin sur la timeline.
+#[derive(Debug, Clone, PartialEq)]
+struct Group {
+    text: String,
+    words: Vec<Placed>,
     start: Flicks,
     end: Flicks,
 }
@@ -76,6 +90,19 @@ fn media_clips(sequence: &Sequence) -> Vec<&Clip> {
     clips
 }
 
+/// Les médias dont la séquence montre du son, dans l'ordre d'apparition, sans doublon : ceux
+/// qu'il faut transcrire pour sous-titrer.
+pub fn spoken_media(sequence: &Sequence, from: Flicks, to: Flicks) -> Vec<MediaId> {
+    let mut out: Vec<MediaId> = Vec::new();
+    for clip in media_clips(sequence) {
+        let Some(media) = clip.media() else { continue };
+        if clip.timeline_start < to && clip.end() > from && !out.contains(media) {
+            out.push(media.clone());
+        }
+    }
+    out
+}
+
 /// Les mots entendus sur la timeline dans `[from, to)`, dans l'ordre. Un mot n'est gardé que
 /// s'il est entièrement dans la matière d'un clip (un mot coupé n'est pas sous-titré).
 fn placed_words(
@@ -89,7 +116,8 @@ fn placed_words(
         if clip.props.reversed {
             continue;
         }
-        let Some(list) = clip.media().and_then(|m| words(&m.0)) else {
+        let Some(media) = clip.media() else { continue };
+        let Some(list) = words(&media.0) else {
             continue;
         };
         let (material_from, material_to) = clip.material_range();
@@ -105,6 +133,9 @@ fn placed_words(
                     text: w.text.trim().to_string(),
                     start: at,
                     end: until,
+                    media: media.clone(),
+                    source_start: start,
+                    source_end: end,
                 });
             }
         }
@@ -113,18 +144,21 @@ fn placed_words(
     out
 }
 
-/// Regroupe les mots en sous-titres : `(texte, début, fin)` sur la timeline.
-fn group(words: &[Placed], max_chars: usize) -> Vec<(String, Flicks, Flicks)> {
-    let mut out: Vec<(String, Flicks, Flicks)> = Vec::new();
-    let mut current: Vec<&Placed> = Vec::new();
-    let flush = |current: &mut Vec<&Placed>, out: &mut Vec<(String, Flicks, Flicks)>| {
+/// Regroupe les mots en sous-titres de `max_chars` caractères au plus (sur 1 ou 2 lignes de
+/// `line_chars`), coupés aux fins de phrase, aux pauses, aux changements de média et à
+/// `MAX_SHOWN_S`.
+fn group(words: &[Placed], max_chars: usize, line_chars: usize) -> Vec<Group> {
+    let mut out: Vec<Group> = Vec::new();
+    let mut current: Vec<Placed> = Vec::new();
+    let flush = |current: &mut Vec<Placed>, out: &mut Vec<Group>| {
         if let (Some(first), Some(last)) = (current.first(), current.last()) {
-            let text = current
-                .iter()
-                .map(|w| w.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            out.push((text, first.start, last.end));
+            let list: Vec<&str> = current.iter().map(|w| w.text.as_str()).collect();
+            out.push(Group {
+                text: balance_lines(&list, line_chars),
+                start: first.start,
+                end: last.end,
+                words: current.clone(),
+            });
         }
         current.clear();
     };
@@ -134,18 +168,130 @@ fn group(words: &[Placed], max_chars: usize) -> Vec<(String, Flicks, Flicks)> {
             let too_long = length + w.text.chars().count() > max_chars;
             let pause = seconds(w.start - last.end) > PAUSE_S;
             let shown = seconds(w.end - first.start) > MAX_SHOWN_S;
-            if ends_sentence(&last.text) || too_long || pause || shown {
+            let other_media = w.media != first.media;
+            if ends_sentence(&last.text) || too_long || pause || shown || other_media {
                 flush(&mut current, &mut out);
             }
         }
-        current.push(w);
+        current.push(w.clone());
     }
     flush(&mut current, &mut out);
     out
 }
 
-/// Les commandes : une piste vidéo neuve et un texte par sous-titre, aux images exactes. `Err` :
-/// message pour le modèle.
+/// L'aspect par défaut des sous-titres de `sequence` : style et position (16:9 : en bas ; 9:16 :
+/// au-dessus de la zone des boutons des réseaux, `safeZoneMargins` : 25 % du bas). Partagé par
+/// « Générer » et l'import SRT/VTT.
+pub fn default_look(sequence: &Sequence, uppercase: bool) -> (TextStylePatch, Vec2) {
+    let vertical = sequence.height > sequence.width;
+    let (w, h) = (sequence.width as f32, sequence.height as f32);
+    let size = (h * if vertical { 0.035 } else { 0.045 }).round();
+    let style = TextStylePatch {
+        font_family: Some("Inter".into()),
+        font_weight: Some(700),
+        font_size: Some(size),
+        max_width: Some((w * 0.85).round()),
+        uppercase: uppercase.then_some(true),
+        background: Some(BackgroundStyle {
+            enabled: true,
+            color: "#000000B3".into(),
+            shape: BackgroundShape::Pill,
+            padding: (h * 0.01).round(),
+            corner_radius: 0.0,
+        }),
+        ..TextStylePatch::default()
+    };
+    // Vertical : le bloc de deux lignes finit au-dessus de la zone sûre du bas (25 % de la
+    // hauteur) ; large : à 5 % du bord.
+    let position = Vec2 {
+        x: 0.0,
+        y: if vertical {
+            (h * 0.25 - size * 1.2).round()
+        } else {
+            (h * 0.39).round()
+        },
+    };
+    (style, position)
+}
+
+/// Les sous-titres de la séquence dans `[from, to)` (défaut : toute la séquence), prêts à
+/// être posés : UNE commande `AddCaptions` (piste `track` créée au besoin). 16:9 : 2 lignes de
+/// 36 caractères, en bas ; 9:16 : 2 lignes de 20, au-dessus de la zone des boutons des
+/// réseaux (`safeZoneMargins` : 25 % du bas). `Err` : message pour le modèle ou l'utilisateur.
+pub fn generate(
+    sequence: &Sequence,
+    range: Option<(Flicks, Flicks)>,
+    uppercase: bool,
+    track: &TrackId,
+    name: &str,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<Word>>,
+) -> Result<AddCaptions, String> {
+    let fps = sequence.fps;
+    let (from, to) = range.unwrap_or((Flicks::ZERO, sequence.duration()));
+    let line_chars = captions::line_chars(sequence.width, sequence.height);
+    let placed = placed_words(sequence, from, to, words);
+    if placed.is_empty() {
+        return Err(
+            "no transcribed words in this range: transcribe the media first, or check \
+            the range"
+                .into(),
+        );
+    }
+    let groups = group(&placed, line_chars * captions::MAX_LINES, line_chars);
+    let (style, position) = default_look(sequence, uppercase);
+    let frames: Vec<(i64, i64)> = groups
+        .iter()
+        .map(|g| (g.start.to_frame_nearest(fps), g.end.to_frame_nearest(fps)))
+        .collect();
+    let bridge = (BRIDGE_S * fps.num as f64 / fps.den as f64).round() as i64;
+    let mut items = Vec::new();
+    for (n, group) in groups.iter().enumerate() {
+        let (start, end) = frames[n];
+        // Jusqu'au sous-titre suivant s'il arrive vite, jamais par-dessus.
+        let next = frames.get(n + 1).map(|(s, _)| *s);
+        let mut end = match next {
+            Some(next) if next - end <= bridge => next,
+            _ => end,
+        };
+        if let Some(next) = next {
+            end = end.min(next);
+        }
+        let end = end.max(start + 1);
+        let at = Flicks::from_frame(start, fps);
+        let first = &group.words[0];
+        let last = &group.words[group.words.len() - 1];
+        items.push(CaptionItem {
+            text: group.text.clone(),
+            at,
+            duration: Flicks::from_frame(end, fps) - at,
+            caption: CaptionSource {
+                media: Some(first.media.clone()),
+                source_start: first.source_start,
+                source_end: last.source_end,
+                words: group
+                    .words
+                    .iter()
+                    .map(|p| CaptionWord {
+                        start: (p.start - at).max(Flicks::ZERO),
+                        end: (p.end - at).max(Flicks::ZERO),
+                    })
+                    .collect(),
+                highlight: None,
+            },
+        });
+    }
+    Ok(AddCaptions {
+        track: track.clone(),
+        name: Some(name.into()),
+        id_prefix: id_prefix.into(),
+        items,
+        style: Some(style),
+        position: Some(position),
+    })
+}
+
+/// Les commandes de Bob : `AddCaptions` en JSON. `Err` : message pour le modèle.
 pub fn build(
     sequence: &Sequence,
     input: &Value,
@@ -156,82 +302,31 @@ pub fn build(
     let frame = |key: &str| input.get(key).and_then(Value::as_i64);
     let from = frame("start_f").map_or(Flicks::ZERO, |f| Flicks::from_frame(f, fps));
     let to = frame("end_f").map_or(sequence.duration(), |f| Flicks::from_frame(f, fps));
-    let vertical = sequence.height > sequence.width;
-    let max_chars = if vertical { 24 } else { 42 };
-    let placed = placed_words(sequence, from, to, words);
-    if placed.is_empty() {
-        return Err(
-            "no transcribed words in this range: transcribe the media first, or check \
-            the range"
-                .into(),
-        );
-    }
-    let captions = group(&placed, max_chars);
-    let (w, h) = (sequence.width as f32, sequence.height as f32);
-    let style = TextStylePatch {
-        font_family: Some("Inter".into()),
-        font_weight: Some(700),
-        font_size: Some((h * if vertical { 0.035 } else { 0.045 }).round()),
-        max_width: Some((w * 0.85).round()),
-        uppercase: input.get("uppercase").and_then(Value::as_bool),
-        background: Some(BackgroundStyle {
-            enabled: true,
-            color: "#000000B3".into(),
-            shape: BackgroundShape::Pill,
-            padding: (h * 0.01).round(),
-            corner_radius: 0.0,
-        }),
-        ..TextStylePatch::default()
-    };
-    // Formats verticaux : au-dessus des boutons des réseaux (zone sûre) ; sinon en bas.
-    let position = Vec2 {
-        x: 0.0,
-        y: (h * if vertical { 0.15 } else { 0.38 }).round(),
-    };
-    let track = TrackId(format!("{id_prefix}-captions"));
-    let mut commands = vec![Command::AddTrack(AddTrack {
-        id: track.clone(),
-        kind: TrackKind::Video,
-        index: None,
-        name: Some("Sous-titres".into()),
-    })];
-    let frames: Vec<(String, i64, i64)> = captions
-        .iter()
-        .map(|(text, start, end)| {
-            (
-                text.clone(),
-                start.to_frame_nearest(fps),
-                end.to_frame_nearest(fps),
-            )
-        })
-        .collect();
-    for (n, (text, start, end)) in frames.iter().enumerate() {
-        // Jusqu'au sous-titre suivant s'il arrive vite, jamais par-dessus.
-        let next = frames.get(n + 1).map(|(_, s, _)| *s);
-        let bridge = (BRIDGE_S * fps.num as f64 / fps.den as f64).round() as i64;
-        let mut end = match next {
-            Some(next) if next - end <= bridge => next,
-            _ => *end,
-        };
-        if let Some(next) = next {
-            end = end.min(next);
-        }
-        let end = end.max(start + 1);
-        commands.push(Command::AddTextClip(AddTextClip {
-            id: ClipId(format!("{id_prefix}-cap.{n}")),
-            track: track.clone(),
-            at: Flicks::from_frame(*start, fps),
-            duration: Some(Flicks::from_frame(end, fps) - Flicks::from_frame(*start, fps)),
-            text: text.clone(),
-            style: Some(style.clone()),
-            position: Some(position),
-            mode: None,
-        }));
-    }
+    let uppercase = input
+        .get("uppercase")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let command = generate(
+        sequence,
+        Some((from, to)),
+        uppercase,
+        &TrackId(format!("{id_prefix}-captions")),
+        "Sous-titres",
+        &format!("{id_prefix}-cap"),
+        words,
+    )?;
+    Ok(vec![
+        serde_json::to_value(Command::AddCaptions(command)).map_err(|e| e.to_string())?,
+    ])
+}
+
+/// Nombre de sous-titres des commandes de `build`.
+pub fn count(commands: &[Value]) -> usize {
     commands
-        .into_iter()
-        .map(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
-        .collect()
+        .iter()
+        .filter_map(|c| c["items"].as_array())
+        .map(Vec::len)
+        .sum()
 }
 
 #[cfg(test)]
@@ -243,7 +338,14 @@ mod tests {
             text: text.into(),
             start: flicks(start),
             end: flicks(end),
+            media: MediaId("m".into()),
+            source_start: flicks(start),
+            source_end: flicks(end),
         }
+    }
+
+    fn texts(groups: Vec<Group>) -> Vec<String> {
+        groups.into_iter().map(|g| g.text).collect()
     }
 
     #[test]
@@ -257,10 +359,24 @@ mod tests {
             // Pause de 1 s : nouveau sous-titre.
             placed("maintenant", 2.6, 3.1),
         ];
-        let groups: Vec<String> = group(&words, 42).into_iter().map(|g| g.0).collect();
+        let groups = texts(group(&words, 72, 36));
         assert_eq!(groups, vec!["Bonjour à tous.", "On commence", "maintenant"]);
         // Lignes courtes (format vertical) : coupé avant de dépasser.
-        let short: Vec<String> = group(&words[3..5], 8).into_iter().map(|g| g.0).collect();
+        let short = texts(group(&words[3..5], 8, 4));
         assert_eq!(short, vec!["On", "commence"]);
+    }
+
+    #[test]
+    fn a_long_caption_is_balanced_on_two_lines() {
+        let words = vec![
+            placed("Aujourd'hui", 0.0, 0.5),
+            placed("nous", 0.55, 0.7),
+            placed("allons", 0.75, 1.0),
+            placed("monter", 1.05, 1.4),
+            placed("une", 1.45, 1.6),
+            placed("vidéo", 1.65, 2.0),
+        ];
+        let groups = texts(group(&words, 40, 20));
+        assert_eq!(groups, vec!["Aujourd'hui nous\nallons monter une vidéo"]);
     }
 }

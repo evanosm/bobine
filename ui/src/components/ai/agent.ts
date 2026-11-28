@@ -24,6 +24,7 @@ import { AGENT_NAME, mcpCursorRead, replay } from "./cursor";
 import { clientLabel, cursorPhrase } from "./cursorPhrases";
 import { describeCommands } from "./describe";
 import { markMcpActivity } from "./mcpPresence";
+import { summarizeCommands } from "./summary";
 
 /**
  * Agent intégré et client MCP côté UI (knowledge/06, brique 3 ; V2). Une demande en langage
@@ -135,6 +136,9 @@ export type McpActivity = {
   id: string;
   label: string;
   client: string;
+  /** Bilan en une phrase (« 3 éléments ajoutés, 2 clips supprimés »). */
+  headline: string;
+  /** Une phrase claire par commande, montrée à la demande. */
   summary: string[];
   added: number;
   modified: number;
@@ -142,12 +146,19 @@ export type McpActivity = {
   /** Variation de la durée de la séquence, en secondes (négative : raccourcie). */
   deltaSeconds: number;
   state: "applied" | "undone";
+  /** Sortie en cours : la carte s'efface avant d'être retirée. */
+  leaving?: boolean;
 };
 
 export const mcpActivityStore = createStore<McpActivity[]>([]);
 
+/** Durée de la sortie d'une carte (`--dur-fast`) avant son retrait du magasin. */
+const LEAVE_MS = 120;
+
+/** Ferme une carte : elle s'efface en ease-out, puis le magasin la retire. */
 export function dismissMcpActivity(id: string): void {
-  mcpActivityStore.set((items) => items.filter((i) => i.id !== id));
+  mcpActivityStore.set((items) => items.map((i) => (i.id === id ? { ...i, leaving: true } : i)));
+  setTimeout(() => mcpActivityStore.set((items) => items.filter((i) => i.id !== id)), LEAVE_MS);
 }
 
 function isUndoError(error: unknown): error is McpUndoError {
@@ -228,6 +239,7 @@ export function startAgentSync(): void {
         id,
         label: label || tk("agent.mcpProposal"),
         client: clientLabel(client),
+        headline: summarizeCommands(list),
         summary: describeCommands(list, projectStore.get().project),
         added: diff.added.length,
         modified: diff.modified.length,

@@ -25,7 +25,8 @@ pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 /// `SetKeyframeTangents` (0.6) : poignées du chemin de mouvement, geste du viewer seulement.
 /// Masques (0.6) : dessinés dans le viewer ; la requête de base de Bob n'a plus la place de leurs
 /// quatre lignes de catalogue (plafond de `request_size.rs`).
-pub const FORBIDDEN: [&str; 10] = [
+pub const FORBIDDEN: [&str; 11] = [
+    "SetCaptionStyle",
     "ImportMedia",
     "SetMediaInfo",
     "ImportFonts",

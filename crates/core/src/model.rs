@@ -203,7 +203,7 @@ pub enum TrackKind {
     Audio,
 }
 
-/// What an audio track carries (audit 2026-11-24). `Voice` tracks drive the ducking of the
+/// What a track carries (audit 2026-11-24; `Captions`, 0.6.3, is for video tracks). `Voice` tracks drive the ducking of the
 /// other tracks (see `TrackDucking`); the other roles are labels for the mixing desk.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Type)]
 #[serde(rename_all = "snake_case")]
@@ -214,6 +214,9 @@ pub enum TrackRole {
     Voice,
     Music,
     Ambience,
+    /// Video track of subtitles (0.6.3, see `AddCaptions`): follows the ripple cuts of the
+    /// media it captions.
+    Captions,
 }
 
 impl TrackRole {

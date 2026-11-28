@@ -239,6 +239,8 @@ export function describeCommands(
           clip: clip(c.clip),
         });
       // V5 : keyframes et easing.
+      case "SetKeyframeTangents":
+        return tk("agentSummary.SetKeyframeTangents");
       case "SetKeyframeEasing":
         return tk("agentSummary.SetKeyframeEasing", {
           count: c.keys.length,
@@ -326,8 +328,35 @@ export function describeCommands(
         return tk("agentSummary.SetLayoutItem", { clip: clip(c.clip) });
       case "Ungroup":
         return tk("agentSummary.Ungroup");
+      case "SetTextContent":
+        return tk("agentSummary.SetTextContent", { clip: clip(c.clip), text: text(c.text) });
+      case "ReverseClip":
+        return tk(c.reversed ? "agentSummary.ReverseClip" : "agentSummary.UnreverseClip", {
+          clips: clipList(c.clips),
+        });
+      case "FreezeFrame":
+        return tk("agentSummary.FreezeFrame", { clip: clip(c.clip), at: time(c.at) });
+      case "SetSpeedCurve":
+      case "SetSpeedSound":
+        return tk("agentSummary.SetSpeedCurve", { clips: clipList(c.clips) });
+      case "PasteClips":
+        return tk("agentSummary.PasteClips", { at: time(c.at) });
+      case "AddMask":
+      case "SetMask":
+      case "SetMaskPath":
+      case "RemoveMask":
+        return tk(`agentSummary.${c.type}`, { clip: clip(c.clip) });
+      case "SetSvgLayer":
+        return tk("agentSummary.SetSvgLayer", { clip: clip(c.clip) });
+      case "ImportMedia":
+      case "ImportFonts":
+      case "RemoveMedia":
+      case "RelinkMedia":
+      case "SetMediaInfo":
+      case "SetMediaVector":
+        return tk("agentSummary.media");
       default:
-        return tk("agentSummary.other", { type: c.type });
+        return tk("agentSummary.other");
     }
   });
 }

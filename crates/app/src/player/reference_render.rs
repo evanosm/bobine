@@ -1,4 +1,4 @@
-//! T4 : images de référence du rendu. Dix-huit montages types sont rendus hors écran par le chemin
+//! T4 : images de référence du rendu. Dix-neuf montages types sont rendus hors écran par le chemin
 //! de l'EXPORT (`ExportFrames`, images décodées copiées sur le CPU) puis comparés :
 //! 1. aux autres chemins qui doivent donner la même image : export en zéro-copie (macOS),
 //!    lecteur (`VideoPool` comme dans l'app, zéro-copie sous macOS), cache du lecteur (image
@@ -620,6 +620,62 @@ fn animated_text() -> Option<Case> {
         }),
     ]);
     case("08-animated-text", &montage, 0.75)
+}
+
+/// 0.6.3 : sous-titre karaoké (mot actif en jaune, un peu plus grand, sur fond pilule), rendu à
+/// 1,2 s : le deuxième des quatre mots (un par seconde) est actif.
+fn caption_karaoke() -> Option<Case> {
+    use editor_core::captions::{CaptionHighlight, CaptionSource, CaptionWord, HighlightMode};
+    use editor_core::graphics::{BackgroundShape, BackgroundStyle};
+    let words = (0..4)
+        .map(|i| CaptionWord {
+            start: Flicks::from_seconds(i),
+            end: Flicks::from_seconds(i + 1),
+        })
+        .collect();
+    let mut montage = Montage::new();
+    montage.run(vec![
+        Command::AddCaptions(AddCaptions {
+            track: TrackId::new("caps"),
+            name: Some("Sous-titres".into()),
+            id_prefix: "cap".into(),
+            items: vec![CaptionItem {
+                text: "Un mot après\nl'autre".into(),
+                at: Flicks::ZERO,
+                duration: Flicks::from_seconds(4),
+                caption: CaptionSource {
+                    media: None,
+                    source_start: Flicks::ZERO,
+                    source_end: Flicks::from_seconds(4),
+                    words,
+                    highlight: None,
+                },
+            }],
+            style: None,
+            position: None,
+        }),
+        Command::SetCaptionStyle(SetCaptionStyle {
+            track: TrackId::new("caps"),
+            style: TextStylePatch {
+                font_size: Some(120.0),
+                background: Some(BackgroundStyle {
+                    enabled: true,
+                    color: "#000000B3".into(),
+                    shape: BackgroundShape::Pill,
+                    padding: 24.0,
+                    corner_radius: 0.0,
+                }),
+                ..Default::default()
+            },
+            highlight: Some(CaptionHighlight {
+                mode: HighlightMode::Accent,
+                color: "#FFE600".into(),
+                scale: 1.15,
+            }),
+            position: None,
+        }),
+    ]);
+    case("19-caption-karaoke", &montage, 1.2)
 }
 
 fn crossfade() -> Option<Case> {
@@ -1431,7 +1487,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
     if renderer().is_none() {
         return;
     }
-    let cases: [(BuildCase, bool); 18] = [
+    let cases: [(BuildCase, bool); 19] = [
         (video_1080p, true),
         (vertical_in_horizontal, false),
         (hdr_hlg, false),
@@ -1450,6 +1506,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
         (curved_motion_path, false),
         (masks, false),
         (nested_clip, false),
+        (caption_karaoke, false),
     ];
     let mut failures = String::new();
     for (build, with_proxy) in cases {

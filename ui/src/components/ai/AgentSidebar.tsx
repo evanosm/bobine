@@ -12,6 +12,7 @@ import { Button, IconButton } from "../ui/Button";
 import {
   AttachIcon,
   BobIcon,
+  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -28,7 +29,7 @@ import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage } from "./conversation";
-import { ProposalCommands } from "./ProposalCommands";
+import { ProposalCard } from "./ProposalCard";
 import { SkillPicker } from "./SkillPicker";
 import { tapAgent } from "./useAgentActions";
 
@@ -142,25 +143,21 @@ export function focusAgentInput(): boolean {
   return input !== null;
 }
 
-/** Une étape de lecture, dépliable (« lit le transcript de interview.mp4 »). */
+/**
+ * Une étape de Bob (« lit le transcript », « prépare les coupes »), en une ligne : jamais le nom
+ * de l'outil ni ses arguments. Un échec se dit en rouge d'alerte.
+ */
 function Step({ step }: { step: { tool: string; input: string; result: string; ok: boolean } }) {
   const { t, i18n } = useTranslation();
   const key = `agentSteps.${step.tool}`;
   const label = i18n.exists(key) ? t(key as "agentSteps.other") : t("agentSteps.other");
   return (
-    <details className="group rounded-sm text-2xs text-fg-muted">
-      <summary className="flex list-none items-center gap-1 hover:text-fg">
-        <ChevronRightIcon
-          size={12}
-          aria-hidden
-          className="transition-transform group-open:rotate-90"
-        />
-        <span className={step.ok ? "" : "text-danger"}>{label}</span>
-      </summary>
-      <pre className="selectable mt-1 max-h-40 overflow-auto rounded-sm bg-bg p-1.5 text-2xs whitespace-pre-wrap break-all text-fg-subtle">
-        {`${step.tool}(${step.input})\n→ ${step.result}`}
-      </pre>
-    </details>
+    <p
+      className={`flex items-center gap-1.5 text-2xs ${step.ok ? "text-fg-muted" : "text-danger"}`}
+    >
+      <CheckIcon size={11} aria-hidden className="shrink-0" />
+      <span className="min-w-0 truncate">{label}</span>
+    </p>
   );
 }
 
@@ -634,60 +631,13 @@ export function AgentPanel({
       </div>
 
       {view.proposal && (
-        <section
-          aria-label={t("agentSidebar.proposal")}
-          className="float-in ai-gradient shrink-0 p-px"
-        >
-          <div className="flex max-h-72 flex-col gap-1.5 overflow-y-auto bg-surface p-3">
-            <span className="edge-label flex items-center gap-1.5" aria-hidden>
-              <span className="live-dot shrink-0" />
-              {t("agentSidebar.proposalWaiting")}
-            </span>
-            <span className="truncate text-sm font-semibold text-fg">{view.proposal.label}</span>
-            <ProposalCommands
-              lines={view.proposal.lines}
-              unchecked={view.proposal.unchecked}
-              activeStep={view.cursorStep}
-              onToggle={(index) => act({ type: "toggle", index })}
-              onFocus={(index) => act({ type: "focusCommand", index })}
-            />
-            {view.proposal.error && <p className="text-2xs text-danger">{view.proposal.error}</p>}
-            {/* Une seule barre d'Appliquer : celle de la timeline. Ici seulement sans timeline
-                visible (autre layout) ou dans la fenêtre détachée. */}
-            {showButtons ? (
-              <div className="flex items-center justify-end gap-2">
-                {view.replaying && (
-                  <Button variant="ghost" onClick={() => act({ type: "skipReplay" })}>
-                    {t("agentCursor.skip")}
-                  </Button>
-                )}
-                <Tooltip label={t("actions.ai.rejectProposal")} actionId="ai.rejectProposal">
-                  <Button variant="secondary" onClick={() => act({ type: "cancelProposal" })}>
-                    {t("proposal.cancel")}
-                  </Button>
-                </Tooltip>
-                <Tooltip label={t("actions.ai.applyProposal")} actionId="ai.applyProposal">
-                  <Button
-                    variant="primary"
-                    disabled={!view.proposal.canApply}
-                    onClick={() => act({ type: "apply" })}
-                  >
-                    {t("proposal.apply")}
-                  </Button>
-                </Tooltip>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-2xs text-fg-muted">{t("agentSidebar.applyOnTimeline")}</p>
-                {view.replaying && (
-                  <Button variant="ghost" onClick={() => act({ type: "skipReplay" })}>
-                    {t("agentCursor.skip")}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </section>
+        <ProposalCard
+          proposal={view.proposal}
+          cursorStep={view.cursorStep}
+          replaying={view.replaying}
+          showButtons={showButtons}
+          act={act}
+        />
       )}
 
       <div className="relative flex shrink-0 flex-col gap-2 border-t border-border p-3">

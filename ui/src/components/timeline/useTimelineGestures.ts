@@ -30,7 +30,7 @@ import {
   selectKeyframes,
   toggleKeyframe,
 } from "../../project/keyframes";
-import { linkGroup, onePerLinkGroup } from "../../project/placement";
+import { linkGroup } from "../../project/placement";
 import { seekTo } from "../../project/playhead";
 import { sameProp } from "../../project/props";
 import { setFade } from "../../project/retouch";
@@ -87,6 +87,7 @@ import {
   timelineHead,
   volumeAt,
 } from "./timelineModel";
+import { moveCommands } from "./trackShift";
 import { startTransitionEdge, transitionEdgeCommands } from "./transitionEdge";
 import { setView, type Tool, timelineStore, toggleExpanded } from "./viewState";
 
@@ -386,6 +387,7 @@ export function useTimelineGestures(ctx: GestureContext) {
         startX: x,
         delta: 0,
         targetRow: null,
+        targets: new Map(),
         moved: false,
         collapse:
           !(e.shiftKey || e.ctrlKey || e.metaKey) && selected.length > members.length
@@ -774,24 +776,8 @@ export function useTimelineGestures(ctx: GestureContext) {
           selectQuietly([d.mini]);
           selectClips([d.mini]);
         }
-        if (!d.moved || d.blocked || (Math.abs(d.delta) < 1e-6 && !d.targetRow)) return;
-        const commands = onePerLinkGroup(seq, d.ids).flatMap((id) => {
-          const found = findClip(id);
-          if (!found) return [];
-          const [clip] = found;
-          const track =
-            id === d.anchor.id && d.targetRow && d.targetRow.track.id !== d.anchorRow.track.id
-              ? d.targetRow.track.id
-              : null;
-          return [
-            {
-              type: "MoveClip" as const,
-              clip: id,
-              track,
-              at: Math.max(0, clip.timeline_start + toFlicks(d.delta)),
-            },
-          ];
-        });
+        if (!d.moved || d.blocked || (Math.abs(d.delta) < 1e-6 && d.targets.size === 0)) return;
+        const commands = moveCommands(seq, d.ids, toFlicks(d.delta), d.targets);
         void run("history.move", commands).then((ok) => {
           if (ok) markLanded(d.ids);
         });

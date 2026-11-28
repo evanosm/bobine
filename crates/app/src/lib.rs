@@ -41,6 +41,7 @@ mod plugin_frames;
 mod project;
 mod quit;
 mod recovery;
+mod subtitle_files;
 mod svg_import;
 mod svg_layers;
 mod telemetry;
@@ -127,6 +128,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             graphics_layers::layout_boxes,
             svg_import::decompose_svg_clip,
             graphics_layers::preview_text_animation,
+            graphics_layers::preview_caption_style,
             graphics_layers::list_fonts,
             ai_tasks::search_transcripts,
             export::get_export_encoders,
@@ -148,6 +150,9 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             ai_tasks::cancel_transcription,
             ai_tasks::transcribe_media,
             ai_tasks::get_transcript,
+            ai_tasks::plan_captions,
+            subtitle_files::plan_subtitle_import,
+            subtitle_files::export_subtitles,
             ai_tasks::default_silence_params,
             ai_tasks::plan_silence_removal,
             agent::get_ai_settings,

@@ -85,6 +85,8 @@ pub struct VideoLayer {
     /// Rogner au cadre des groupes ancêtres (0.6-G), du plus proche au plus lointain : le rendu
     /// masque tout ce qui sort de l'une de ces zones (intersection). Vide : aucune.
     pub clip_boxes: Vec<ClipBox>,
+    /// Calque d'une transition en cours (les deux côtés). Le viewer limite alors l'effet au cadre.
+    pub in_transition: bool,
 }
 
 /// Zone d'un groupe « rogner au cadre » (0.6-G) : rectangle centré sur l'origine du repère du
@@ -186,6 +188,8 @@ pub fn video_layers_measured(
                 match (layer_for(&at, from), layer_for(&at, to)) {
                     (Some(mut outgoing), Some(mut incoming)) => {
                         apply_transition(transition, eased, size, &mut outgoing, &mut incoming);
+                        outgoing.in_transition = true;
+                        incoming.in_transition = true;
                         // Ordre inverse (retourné à la fin) : celui qui arrive est dessiné au-dessus.
                         layers.push(incoming);
                         layers.push(outgoing);
@@ -241,7 +245,14 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
         },
         ClipSource::Text(text) => LayerContent::Text {
             reveal: text.reveal.value_at(local).clamp(0.0, 1.0),
-            animators: active_animators(&text.animators, local),
+            animators: {
+                // Mot actif d'un sous-titre : des animateurs de plus, après ceux de l'utilisateur.
+                let mut frames = active_animators(&text.animators, local);
+                if let Some(caption) = &text.caption {
+                    frames.extend(crate::captions::highlight_frames(caption, local));
+                }
+                frames
+            },
             path: text.path.as_ref().map(|p| evaluate_path(p, local)),
             text: text.as_ref().clone(),
         },
@@ -289,6 +300,7 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
         effects,
         masks: crate::masks::active_masks(&clip.props.masks, local),
         clip_boxes: Vec::new(),
+        in_transition: false,
     };
     clip_to_groups(sequence, clip, layouts, time, &mut layer);
     Some(layer)

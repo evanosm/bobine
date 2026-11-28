@@ -24,6 +24,7 @@ import { agentRefAttr } from "../ai/pick/picker";
 import { IconButton } from "../ui/Button";
 import {
   BobIcon,
+  ChatIcon,
   CheckIcon,
   ChevronRightIcon,
   EyeIcon,
@@ -117,7 +118,9 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
   const [editing, setEditing] = useState(false);
   // Une piste vidéo se masque (œil) ; une piste audio se coupe (haut-parleur).
   const isVideo = track.kind !== "audio";
-  const kindLabel = tk(`timeline.trackKind.${track.kind}`);
+  // Sous-titres (0.6.3) : une piste vidéo de rôle `captions`, jaune et marquée d'une bulle.
+  const isCaptions = track.role === "captions";
+  const kindLabel = isCaptions ? t("captions.track") : tk(`timeline.trackKind.${track.kind}`);
   const toggleTarget = () =>
     timelineStore.set((s) => ({ ...s, target: targeted ? null : track.id }));
   /**
@@ -187,7 +190,7 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
             aria-label={kindLabel}
             title={targeted ? `${kindLabel} · ${t("timeline.target")}` : kindLabel}
             className={`absolute inset-y-2 left-2 rounded-full ${targeted ? "w-1" : "w-0.5"}`}
-            style={{ background: `var(--color-clip-${track.kind})` }}
+            style={{ background: `var(--color-clip-${isCaptions ? "caption" : track.kind})` }}
           />
           {row.folder && (
             <button
@@ -232,6 +235,9 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
               onDoubleClick={() => setEditing(true)}
               title={t("timeline.renameHint")}
             >
+              {isCaptions && (
+                <ChatIcon size={12} aria-hidden className="mr-1.5 inline-block text-clip-caption" />
+              )}
               {/* « V1 Plateau » : le code, puis le nom s'il en a un autre. */}
               {track.name === code ? (
                 code

@@ -95,6 +95,10 @@ pub struct LayerLook {
     /// Rogner au cadre des groupes (0.6-G) : rien n'est dessiné hors de l'une de ces zones
     /// (intersection). Au plus `MAX_CLIP_BOXES`, les suivantes sont ignorées.
     pub clip_boxes: Vec<ClipBox>,
+    /// Calque d'une transition en cours. Au viewer (plan de travail), l'effet de la transition
+    /// (fondu, volet, flou...) reste dans le cadre : hors cadre, le calque n'est pas dessiné.
+    /// L'export, coupé au cadre, n'en tient pas compte.
+    pub in_transition: bool,
 }
 
 /// Zones de rognage par calque (une par groupe ancêtre qui rogne ; 8 niveaux de groupes au plus).
@@ -118,6 +122,7 @@ impl Default for LayerLook {
             corner_radius: 0.0,
             tint: [0.0; 4],
             clip_boxes: Vec::new(),
+            in_transition: false,
         }
     }
 }
@@ -197,8 +202,9 @@ pub struct Frame {
     pub background: [f64; 3],
 }
 
-/// Octets du bloc `Present` de la passe finale : deux vec4 (rectangle du cadre, voile).
-const PRESENT_UNIFORM_SIZE: u64 = 32;
+/// Octets du bloc `Present` de la passe finale : trois vec4 (rectangle du cadre, voile,
+/// taille du viewport).
+const PRESENT_UNIFORM_SIZE: u64 = 48;
 
 impl Frame {
     /// Rectangle du cadre dans la texture composée (u0, v0, u1, v1, de 0 à 1, y vers le bas).
@@ -220,6 +226,8 @@ impl Frame {
         let keep = self.outside.map_or(-1.0, |k| k.clamp(0.0, 1.0));
         let mut floats = self.frame_uv().to_vec();
         floats.extend([r, g, b, keep]);
+        // Taille du viewport : le shader lit alors la texture texel pour texel quand elle a la même.
+        floats.extend([self.viewport.width, self.viewport.height, 0.0, 0.0]);
         floats.iter().flat_map(|f| f.to_ne_bytes()).collect()
     }
 }
@@ -827,7 +835,17 @@ impl Compositor {
             };
             // Rogner au cadre (0.6-G) : nombre de zones, puis par zone point du calque → repère
             // du groupe (2 lignes), rayon, demi-côtés.
-            let clip_floats = clip_box_floats(&look.clip_boxes, size, fit, &draw.placement);
+            // Plan de travail : un calque en transition est rogné au cadre de la composition (zone
+            // centrée sur l'origine, dans le repère final : `to_box` = le parent du calque).
+            let mut boxes = look.clip_boxes.clone();
+            if frame.outside.is_some() && look.in_transition && boxes.len() < MAX_CLIP_BOXES {
+                boxes.push(ClipBox {
+                    half: [frame.canvas.0 as f32 / 2.0, frame.canvas.1 as f32 / 2.0],
+                    radius: 0.0,
+                    to_box: draw.placement.parent,
+                });
+            }
+            let clip_floats = clip_box_floats(&boxes, size, fit, &draw.placement);
             // La matrice (16 floats, par colonnes), puis les vec4 de `struct Layer`.
             let base: Vec<f32> = m.iter().flatten().copied().collect();
             let params =

@@ -5,7 +5,6 @@ import i18n from "../../i18n";
 import { isGraphic, mediaOf } from "../../project/clipSource";
 import { fadeSeconds, material } from "../../project/clipTiming";
 import { refKey, selectKeyframes } from "../../project/keyframes";
-import { onePerLinkGroup } from "../../project/placement";
 import { seekTo } from "../../project/playhead";
 import { projectStore } from "../../project/useProject";
 import { selectClips } from "../../state/selection";
@@ -37,6 +36,7 @@ import {
 } from "./gestureBounds";
 import { scaleBounds } from "./keyScale";
 import { type Drag, signedTimecode, volumeAt } from "./timelineModel";
+import { trackShift } from "./trackShift";
 import { moveTransitionEdge, transitionTip } from "./transitionEdge";
 import type { TimelineLatest } from "./useTimelineGestures";
 
@@ -114,21 +114,27 @@ export function previewDrag(
         dragged,
       );
       if (s) delta = Math.max(delta + s.offset, -earliest);
-      // Changement de piste : un seul groupe, vers une piste du même type.
+      // Changement de piste (0.6.3) : le décalage de l'ancre s'applique à toute la sélection,
+      // chaque clip sur les pistes de son type ; le son lié suit sa vidéo.
       const row = rowAt(l.rows, trackY(y));
-      const single = onePerLinkGroup(seq, d.ids).length === 1;
-      d.targetRow =
-        single && row && row.track.kind === d.anchorRow.track.kind && !row.track.locked
-          ? row
+      const trackMove =
+        row && row.track.kind === d.anchorRow.track.kind
+          ? trackShift(seq, l.rows, d.ids, d.anchorRow.track.id, row.track.id)
           : null;
+      d.targets = trackMove?.targets ?? new Map();
+      const anchorTarget = d.targets.get(d.anchor.id);
+      d.targetRow = anchorTarget ? (l.rows.find((r) => r.track.id === anchorTarget) ?? null) : null;
       // Place prise : le clip se colle au voisin ; sans place du tout, il ne bouge pas et le
       // fantôme le dit (audit timeline-1), au lieu d'un refus au relâchement.
-      const moves = clips.map((c) => ({
+      const moving = new Map(
+        [...d.ids, ...d.targets.keys()].flatMap((id) => {
+          const found = findClip(id);
+          return found ? [[id, found] as const] : [];
+        }),
+      );
+      const moves = [...moving.values()].map(([c, r]) => ({
         clip: c,
-        track:
-          c.id === d.anchor.id && d.targetRow
-            ? d.targetRow.track.id
-            : (findClip(c.id)?.[1].track.id ?? ""),
+        track: d.targets.get(c.id) ?? r.track.id,
       }));
       const free = clampMove(seq, moves, delta);
       const wasBlocked = d.blocked === true;
@@ -149,8 +155,9 @@ export function previewDrag(
       const ghosts: Ghost[] = [];
       for (const row of l.rows) {
         for (const clip of row.track.clips) {
-          if (!d.ids.includes(clip.id)) continue;
-          const targetRow = clip.id === d.anchor.id && d.targetRow ? d.targetRow : row;
+          if (!d.ids.includes(clip.id) && !d.targets.has(clip.id)) continue;
+          const to = d.targets.get(clip.id);
+          const targetRow = (to && l.rows.find((r) => r.track.id === to)) || row;
           ghosts.push(
             ghost(
               clip,

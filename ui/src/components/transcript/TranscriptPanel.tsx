@@ -3,15 +3,23 @@ import { useTranslation } from "react-i18next";
 import { commands, type Transcript } from "../../bindings";
 import { reportIpcError } from "../../lib/ipc";
 import { useStore } from "../../lib/store";
+import { applyStyleCommand, captionStyleChoice } from "../../project/captionStyles";
+import { captionTracks } from "../../project/captions";
 import { mediaOf } from "../../project/clipSource";
+import { run } from "../../project/dispatch";
 import { openHitWithRange } from "../../project/source";
 import { useProject, useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
+import { captionsBusy, generateCaptions } from "../ai/captions";
 import { aiStatusesStore, transcribe } from "../ai/models";
 import { TranscribeStatus } from "../ai/TranscribeStatus";
+import { CaptionStylePicker } from "../inspector/CaptionStylePicker";
 import { baseName } from "../search/searchIndex";
 import { Button } from "../ui/Button";
-import { BobIcon } from "../ui/icons";
+import { BobIcon, ChatIcon } from "../ui/icons";
+import { Segmented } from "../ui/Segmented";
+import { CaptionLines } from "./CaptionLines";
+import { SubtitleFileActions } from "./SubtitleFileActions";
 
 /**
  * Transcript d'un média : la liste de ses phrases ; cliquer une phrase ouvre le média à cet
@@ -26,6 +34,9 @@ export function TranscriptPanel() {
   const statuses = useStore(aiStatusesStore);
   const [chosen, setChosen] = useState<string | null>(null);
   const [transcript, setTranscript] = useState<Transcript | null>(null);
+  const [view, setView] = useState<"transcript" | "captions">("transcript");
+  const generating = useStore(captionsBusy);
+  const choice = useStore(captionStyleChoice);
 
   const heard = useMemo(() => {
     const ids = new Set<string>();
@@ -60,32 +71,106 @@ export function TranscriptPanel() {
     };
   }, [media, state]);
 
-  if (!media) {
-    return <p className="p-6 text-center text-sm text-fg-muted">{t("transcript.noMedia")}</p>;
+  // Sous-titres (0.6.3) : leurs lignes s'éditent ici, à côté de la transcription dont elles viennent.
+  const hasCaptions = captionTracks(sequence).length > 0;
+  const shown = hasCaptions ? view : "transcript";
+  if (!media && !hasCaptions) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SubtitleFileActions className="shrink-0 border-b border-border px-2 py-1.5" />
+        <p className="p-6 text-center text-sm text-fg-muted">{t("transcript.noMedia")}</p>
+      </div>
+    );
   }
   const nameOf = (id: string) => baseName(project?.media.find((m) => m.id === id)?.path ?? id);
   const running = state === "running" || state === "pending";
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
+  const header = (
+    <>
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-2">
-        <select
-          aria-label={t("transcript.media")}
-          className="h-7 min-w-0 flex-1 field px-1.5 text-sm"
-          value={media}
-          onChange={(e) => setChosen(e.target.value)}
-        >
-          {heard.map((id) => (
-            <option key={id} value={id}>
-              {nameOf(id)}
-            </option>
-          ))}
-        </select>
-        {state !== "ready" && !running && (
+        {hasCaptions && (
+          <Segmented
+            label={t("captions.view")}
+            value={shown}
+            onChange={setView}
+            options={[
+              { value: "transcript", label: t("captions.transcript") },
+              { value: "captions", label: t("captions.track") },
+            ]}
+          />
+        )}
+        {shown === "transcript" && media && (
+          <select
+            aria-label={t("transcript.media")}
+            className="h-7 min-w-0 flex-1 field px-1.5 text-sm"
+            value={media}
+            onChange={(e) => setChosen(e.target.value)}
+          >
+            {heard.map((id) => (
+              <option key={id} value={id}>
+                {nameOf(id)}
+              </option>
+            ))}
+          </select>
+        )}
+        {shown === "transcript" && media && state !== "ready" && !running && (
           <Button variant="secondary" icon={BobIcon} onClick={() => void transcribe(media)}>
             {t("transcript.start")}
           </Button>
         )}
+        {(shown === "captions" || state === "ready") && (
+          <Button
+            variant="secondary"
+            icon={ChatIcon}
+            disabled={generating}
+            className="ml-auto"
+            onClick={() => void generateCaptions().then(() => setView("captions"))}
+          >
+            {t(hasCaptions ? "captions.regenerate" : "captions.generate")}
+          </Button>
+        )}
       </div>
+      <SubtitleFileActions className="shrink-0 border-b border-border px-2 py-1.5" />
+    </>
+  );
+  const canGenerate = shown === "captions" || state === "ready";
+  const picker = canGenerate ? (
+    <div className="shrink-0 border-b border-border px-2 pt-2">
+      <CaptionStylePicker
+        active={choice}
+        onPick={(id) => {
+          captionStyleChoice.set(id);
+          // Des sous-titres existent : le style leur est aussi appliqué (une étape d'annulation).
+          if (shown === "captions" && sequence) {
+            void run(
+              "history.captionStyle",
+              captionTracks(sequence).map((track) => applyStyleCommand(track, id, sequence)),
+            );
+          }
+        }}
+      />
+    </div>
+  ) : null;
+  if (shown === "captions") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {header}
+        {picker}
+        <CaptionLines />
+      </div>
+    );
+  }
+  if (!media) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        {header}
+        <p className="p-6 text-center text-sm text-fg-muted">{t("transcript.noMedia")}</p>
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {header}
+      {picker}
       <div className="min-h-0 flex-1 overflow-y-auto p-1">
         {running && media ? (
           <TranscribeStatus media={media} />

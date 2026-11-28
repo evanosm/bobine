@@ -2,6 +2,7 @@ import { commands } from "../bindings";
 import { accountStore, openAccount } from "../components/account/account";
 import { feedbackDialogOpen } from "../components/account/FeedbackDialog";
 import { agentDraft, aiSettingsOpen } from "../components/ai/agent";
+import { captionsBusy, generateCaptions } from "../components/ai/captions";
 import { transcribe } from "../components/ai/models";
 import { openSilenceRemoval, silenceBusy } from "../components/ai/silences";
 import { compositionDialogStore } from "../components/composition/CompositionDialog";
@@ -1187,6 +1188,13 @@ export function useAppActions(): void {
     },
 
     // IA locale (M5)
+    {
+      id: "ai.generateCaptions",
+      labelKey: "actions.ai.generateCaptions",
+      group: "ai",
+      run: () => void generateCaptions(),
+      enabled: () => hasContent() && !captionsBusy.get(),
+    },
     {
       id: "ai.removeSilences",
       labelKey: "actions.ai.removeSilences",

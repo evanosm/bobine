@@ -67,6 +67,7 @@ export type Palette = Record<
   | "clipVideo"
   | "clipAudio"
   | "clipGraphic"
+  | "clipCaption"
   | "clipVolume"
   | "clipEdge"
   | "clipLabel"
@@ -99,6 +100,7 @@ export function readPalette(): Palette {
     clipVideo: v("--color-clip-video"),
     clipAudio: v("--color-clip-audio"),
     clipGraphic: v("--color-clip-graphic"),
+    clipCaption: v("--color-clip-caption"),
     clipVolume: v("--color-clip-volume"),
     clipEdge: v("--color-clip-edge"),
     clipLabel: v("--color-clip-label"),
@@ -906,7 +908,12 @@ function hatch(
 }
 
 /** Couleur d'un clip selon son contenu (DA : la couleur est au contenu, lot 0). */
-export function clipColor(p: Palette, trackKind: Row["track"]["kind"], clip: Clip): string {
+export function clipColor(
+  p: Palette,
+  trackKind: Row["track"]["kind"],
+  clip: Clip,
+  role?: Row["track"]["role"],
+): string {
   if (trackKind === "audio") return p.clipAudio;
   // Objet nul (0.5) : invisible à l'image, donc sans couleur de contenu (hachures, `drawClip`).
   if (clip.source.type === "null") return p.surface;
@@ -916,6 +923,8 @@ export function clipColor(p: Palette, trackKind: Row["track"]["kind"], clip: Cli
   if (clip.source.type === "group") return p.surface;
   // Caméra (0.6-C) : sans image, rayée à la verticale (`drawClip`).
   if (clip.source.type === "camera") return p.surface;
+  // Sous-titres (0.6.3) : jaune, la couleur de leur piste.
+  if (clip.source.type === "text" && role === "captions") return p.clipCaption;
   if (clip.source.type !== "media") return p.clipGraphic;
   return p.clipVideo;
 }
@@ -952,7 +961,7 @@ function drawClip(
 
   // Petite piste : le nom seul ; moyenne : le contenu ; grande : keyframes et courbes.
   const detail = clipDetail(row.height);
-  const color = clipColor(p, row.track.kind, clip);
+  const color = clipColor(p, row.track.kind, clip, row.track.role);
 
   ctx.save();
   if (!clip.enabled) ctx.globalAlpha *= 0.4;

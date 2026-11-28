@@ -101,8 +101,9 @@ enum Display {
 }
 
 /// Part de l'image gardée hors du cadre de la composition (le reste est le fond du plan de
-/// travail) : de quoi lire un titre qui dépasse sans le confondre avec ce qui sera exporté.
-const OUTSIDE_KEEP: f32 = 0.5;
+/// travail) : de quoi deviner la place d'un calque hors cadre sans être distrait (0,15 à 0,20).
+/// Une seule valeur, lue par la surface ET la webview.
+const OUTSIDE_KEEP: f32 = 0.18;
 
 pub struct Viewer {
     instance: wgpu::Instance,
@@ -1037,6 +1038,29 @@ mod tests {
         let inside = pixel_at(&window, 200, 258);
         assert!(u32::from(inside[2]) + u32::from(inside[0]) > 0);
         // Les deux chemins montrent la même image, marge comprise.
+        assert_same_picture_of(&mut viewer, &layers);
+    }
+
+    #[test]
+    fn a_transition_stays_inside_the_frame_while_the_margin_shows_only_the_veil() {
+        let Some(mut viewer) = webview_viewer() else {
+            return;
+        };
+        viewer.set_canvas(1920, 1080);
+        viewer.set_viewport(rect(40.0, 50.0, 700.0, 500.0));
+        viewer.set_background([0.3, 0.1, 0.1]);
+        viewer.set_frame(Some(rect(180.0, 150.0, 384.0, 216.0)));
+        let mut layers = upload_pattern(&mut viewer);
+        layers[0].placement.scale = 1.5; // 96 px de chaque côté du cadre
+        // Sans transition : la marge montre le calque, voilé.
+        let plain = draw_like_the_surface(&mut viewer, &layers);
+        let background = pixel_at(&plain, 45, 55);
+        assert_ne!(pixel_at(&plain, 150, 258), background);
+        // En transition : le calque ne sort pas du cadre (marge = fond), le cadre est inchangé.
+        layers[0].look.in_transition = true;
+        let window = draw_like_the_surface(&mut viewer, &layers);
+        assert_eq!(pixel_at(&window, 150, 258), background);
+        assert_eq!(pixel_at(&window, 200, 258), pixel_at(&plain, 200, 258));
         assert_same_picture_of(&mut viewer, &layers);
     }
 }

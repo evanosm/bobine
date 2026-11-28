@@ -276,12 +276,24 @@ fn vs_fullscreen(@builtin(vertex_index) index: u32) -> VsOut {
 struct Present {
     frame: vec4<f32>,
     veil: vec4<f32>,
+    // Taille du viewport en pixels (xy).
+    view: vec4<f32>,
 }
 @group(0) @binding(2) var<uniform> present: Present;
 
 @fragment
 fn fs_present(in: VsOut) -> @location(0) vec4<f32> {
-    let c = textureSample(composed, composed_sampler, in.uv);
+    // Texture et viewport de même taille (chemin webview, surface 1:1) : lecture texel pour texel.
+    // Un échantillonnage bilinéaire à un centre de texel, à un epsilon d'interpolation près,
+    // pèse parfois le voisin d'un cran (lavapipe) : le chemin surface et le chemin webview
+    // (viewport à l'origine) ne donneraient plus la même image au pixel près.
+    let dims = vec2<f32>(textureDimensions(composed));
+    var c: vec4<f32>;
+    if all(dims == present.view.xy) {
+        c = textureLoad(composed, vec2<i32>(floor(in.uv * dims)), 0);
+    } else {
+        c = textureSample(composed, composed_sampler, in.uv);
+    }
     let keep = present.veil.w;
     let inside = in.uv.x >= present.frame.x && in.uv.y >= present.frame.y
         && in.uv.x < present.frame.z && in.uv.y < present.frame.w;

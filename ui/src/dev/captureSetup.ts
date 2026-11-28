@@ -131,6 +131,7 @@ export async function captureOpen(open: string): Promise<void> {
   // (trois silences hachurés, pastille « Retirer » dans la bande), rien d'appliqué (Scène, 0.6.1).
   if (open === "tracks") await captureTracks();
   if (open === "band:proposal") await captureBandProposal();
+  if (open.startsWith("agent:") && open !== "agent:skills") await captureAgentStates(open);
   if (open === "sequence") await captureSequence();
   if (open === "panels") await capturePanels();
   if (open === "medias") await captureMedias();
@@ -978,4 +979,147 @@ async function captureInspectorTab(tab: string): Promise<void> {
   [...document.querySelectorAll<HTMLButtonElement>('aside [role="radio"]')]
     .find((b) => b.textContent === label)
     ?.click();
+}
+
+/**
+ * `agent:mcp` (0.6.3) : deux actions d'un agent externe fictives (la plus récente en carte, l'autre
+ * repliée), `agent:proposal` : une proposition de Bob fictive avec la conversation ouverte,
+ * `agent:working` : Bob au travail (étapes, réflexion). Rien n'est appliqué ; aucun compte requis
+ * (compte fictif posé dans le magasin, la page seulement).
+ */
+async function captureAgentStates(open: string): Promise<void> {
+  const [{ accountStore }, agent, conversation, { propose }, { tk }] = await Promise.all([
+    import("../components/account/account"),
+    import("../components/ai/agent"),
+    import("../components/ai/conversation"),
+    import("../project/proposal"),
+    import("../i18n"),
+  ]);
+  await nextFrames(30);
+  if (open === "agent:mcp") {
+    const base = { added: 0, modified: 0, removed: 0, deltaSeconds: 0, state: "applied" } as const;
+    const items = () => [
+      {
+        ...base,
+        id: "cap-1",
+        client: "Claude Code",
+        label: "Titres animés",
+        headline: tk("agentSummary.groups.added", { count: 3 }),
+        summary: [],
+      },
+      {
+        ...base,
+        id: "cap-2",
+        client: "Claude Code",
+        label: "Relecture sous-titres TikTok 4",
+        headline: `${tk("agentSummary.groups.texts", { count: 1 })}, ${tk("agentSummary.groups.removed", { count: 2 })}`,
+        summary: [
+          tk("agentSummary.SetTextContent", {
+            clip: "un clip",
+            text: "« TikTok 4 — Le grec à 4,50 € »",
+          }),
+          tk("agentSummary.DeleteClips", { clips: tk("agentSummary.clipCount", { count: 2 }) }),
+        ],
+        removed: 2,
+        deltaSeconds: -4.1,
+      },
+    ];
+    // La carte expire seule après 12 s : on la repose tant que la page est ouverte (capture).
+    const show = () => {
+      if (agent.mcpActivityStore.get().length === 0) agent.mcpActivityStore.set(items());
+    };
+    show();
+    setInterval(show, 2000);
+    return;
+  }
+  accountStore.set({
+    configured: true,
+    signed_in: true,
+    email: null,
+    first_name: null,
+    access: { status: "free", reason: "no_account" },
+    pricing_available: false,
+  });
+  setAgentCollapsed(false);
+  await nextFrames(10);
+  const user: import("../components/ai/conversation").ChatMessage = {
+    id: "u1",
+    role: "user",
+    text: "Retire les silences",
+    chips: [],
+  };
+  const steps = [
+    { tool: "get_sequence_summary", input: "", result: "", ok: true },
+    { tool: "get_silences", input: "", result: "", ok: true },
+  ];
+  if (open === "agent:working") {
+    conversation.conversationsStore.set((s) => ({
+      ...s,
+      list: [
+        {
+          id: "cap",
+          createdAt: Date.now(),
+          messages: [
+            user,
+            {
+              id: "a1",
+              role: "agent",
+              text: "",
+              steps,
+              streaming: true,
+              error: false,
+              proposal: null,
+            },
+          ],
+        },
+      ],
+    }));
+    return;
+  }
+  const sequence = activeSequence(projectStore.get().project);
+  if (!sequence) return;
+  const end = sequenceEnd(sequence);
+  const tracks = sequence.tracks.map((t) => t.id);
+  const commands = [0.3, 0.5, 0.7].map((at, i) => ({
+    type: "RippleDeleteRange" as const,
+    tracks,
+    start: Math.round(end * at),
+    end: Math.round(end * (at + 0.03)),
+    id_prefix: `cap-${i}`,
+  }));
+  conversation.conversationsStore.set((s) => ({
+    ...s,
+    list: [
+      {
+        id: "cap",
+        createdAt: Date.now(),
+        messages: [
+          user,
+          {
+            id: "a1",
+            role: "agent",
+            text: "J'ai trouvé 3 silences.",
+            steps,
+            streaming: false,
+            error: false,
+            proposal: null,
+          },
+        ],
+      },
+    ],
+  }));
+  propose({
+    label: "Supprimer les silences",
+    origin: "ai",
+    commands,
+    cuts: commands.map((c) => ({ start: c.start, end: c.end })),
+    changed: [],
+    removedSeconds: 4.1,
+    totalSeconds: flicksToSeconds(end),
+    summary: (await import("../components/ai/describe")).describeCommands(
+      commands,
+      projectStore.get().project,
+    ),
+    adjust: null,
+  });
 }

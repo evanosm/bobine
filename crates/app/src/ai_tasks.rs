@@ -11,6 +11,7 @@ use crate::project;
 use editor_ai::models::{ModelId, ModelInfo};
 use editor_ai::silences::{self, Detection, MediaSpeech, SilenceParams, SilencePlan, Span};
 use editor_ai::transcript::{SAMPLE_RATE, Transcript};
+use editor_core::Flicks;
 use editor_core::ids::{ClipId, MediaId};
 use editor_core::model::Clip;
 use editor_media::AudioDecoder;
@@ -768,4 +769,83 @@ mod tests {
             dir.join("1048576-0123456789abcdef.transcript.json")
         );
     }
+}
+
+// --- Sous-titres (0.6.3) -------------------------------------------------------------------
+
+/// Ce que « Générer les sous-titres » peut faire maintenant : poser `command`, ou d'abord
+/// transcrire `missing` (une ligne et une action dans l'UI).
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct CaptionPlan {
+    /// Médias parlés de la séquence qui n'ont pas de transcript.
+    pub missing: Vec<MediaId>,
+    /// La commande qui pose la piste, quand tout est transcrit.
+    pub command: Option<editor_core::command::AddCaptions>,
+    /// Nombre de sous-titres de `command`.
+    pub count: u32,
+}
+
+/// Prépare les sous-titres de la séquence active, calés sur les mots des transcripts
+/// (`editor_ai::captions::generate`, le même calcul que l'outil `add_captions` de Bob). L'UI
+/// pose `command` dans UNE transaction (annulable).
+#[tauri::command]
+#[specta::specta]
+pub async fn plan_captions(
+    track: editor_core::ids::TrackId,
+    id_prefix: String,
+    name: String,
+    uppercase: bool,
+    app: AppHandle,
+) -> Result<CaptionPlan, String> {
+    // Lire les transcripts du cache touche au disque : hors du thread principal.
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = project::current_project(&app);
+        let sequence = project.active().ok_or("no active sequence")?;
+        let spoken: Vec<MediaId> =
+            editor_ai::captions::spoken_media(sequence, Flicks::ZERO, sequence.duration())
+                .into_iter()
+                .filter(|m| {
+                    project
+                        .asset(m)
+                        .and_then(|a| a.info.as_ref())
+                        .is_some_and(|i| i.audio_streams > 0)
+                })
+                .collect();
+        if spoken.is_empty() {
+            return Err("no_speech".to_string());
+        }
+        let mut words: HashMap<String, Vec<editor_ai::transcript::Word>> = HashMap::new();
+        let mut missing = Vec::new();
+        for media in &spoken {
+            match transcript_of(&app, media) {
+                Some(transcript) => {
+                    words.insert(media.0.clone(), transcript.words());
+                }
+                None => missing.push(media.clone()),
+            }
+        }
+        if !missing.is_empty() {
+            return Ok(CaptionPlan {
+                missing,
+                command: None,
+                count: 0,
+            });
+        }
+        let command = editor_ai::captions::generate(
+            sequence,
+            None,
+            uppercase,
+            &track,
+            &name,
+            &id_prefix,
+            &|media| words.get(media).cloned(),
+        )?;
+        Ok(CaptionPlan {
+            missing,
+            count: command.items.len() as u32,
+            command: Some(command),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

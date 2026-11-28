@@ -283,9 +283,12 @@ fn run_task(app: &AppHandle, started: Started) {
     );
     let status = match result {
         Ok(()) => match std::fs::rename(&partial, &target) {
-            Ok(()) => ExportStatus::Done {
-                path,
-                seconds: began.elapsed().as_secs_f64(),
+            Ok(()) => match write_subtitles(&target, job.subtitles.as_ref()) {
+                Ok(()) => ExportStatus::Done {
+                    path,
+                    seconds: began.elapsed().as_secs_f64(),
+                },
+                Err(message) => ExportStatus::Failed { message },
             },
             Err(e) => ExportStatus::Failed {
                 message: e.to_string(),
@@ -303,6 +306,15 @@ fn run_task(app: &AppHandle, started: Started) {
     tracing::info!(?status, "export terminé");
     queue.set_status(&id, status);
     notify(app);
+}
+
+/// Écrit le fichier de sous-titres à côté de la vidéo (même nom, extension `.srt` ou `.vtt`).
+fn write_subtitles(video: &Path, file: Option<&export::SubtitleFile>) -> Result<(), String> {
+    let Some(file) = file else {
+        return Ok(());
+    };
+    std::fs::write(video.with_extension(file.format.extension()), &file.text)
+        .map_err(|e| e.to_string())
 }
 
 // --- Commandes IPC ------------------------------------------------------------------------
@@ -387,6 +399,7 @@ mod tests {
             settings,
             resolved,
             range: (Flicks::ZERO, Flicks::from_seconds(1)),
+            subtitles: None,
         }
     }
 

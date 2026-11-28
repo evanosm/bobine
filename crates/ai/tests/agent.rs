@@ -1557,13 +1557,17 @@ fn captions_show_the_spoken_words_from_the_first_word_to_the_last() {
     )
     .unwrap();
     let commands = serde_json::to_value(&valid.transaction.commands).unwrap();
-    assert_eq!(commands[0]["type"], "AddTrack");
-    let first = &commands[1];
+    // Une seule commande : la piste de sous-titres (rôle captions) et ses clips qui gardent leurs mots.
+    assert_eq!(commands[0]["type"], "AddCaptions");
+    let items = commands[0]["items"].as_array().unwrap();
+    let first = &items[0];
     assert_eq!(first["text"], "Les puces coûtent cher.");
     // 1,0 s à 2,9 s à 25 im./s : images 25 à 73 (72,5 arrondi).
     assert_eq!(first["at"], frames(25));
     assert_eq!(first["duration"], frames(48));
-    assert_eq!(commands[2]["text"], "Et ensuite");
+    assert_eq!(first["caption"]["media"], "game");
+    assert_eq!(first["caption"]["words"].as_array().unwrap().len(), 4);
+    assert_eq!(items[1]["text"], "Et ensuite");
 }
 
 #[test]
@@ -1582,10 +1586,10 @@ fn captions_asked_with_cuts_follow_what_remains() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|c| c["type"] == "AddTextClip")
+        .find(|c| c["type"] == "AddCaptions")
         .unwrap();
     // La première seconde est coupée : la phrase commence maintenant à 0.
-    assert_eq!(caption["at"], 0);
+    assert_eq!(caption["items"][0]["at"], 0);
 }
 
 #[test]

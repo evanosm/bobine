@@ -6,7 +6,7 @@ use crate::project;
 use crate::svg_layers::{SvgLayers, fit_scale, svg_raster_scale};
 use crate::timeline::Timeline;
 use editor_core::autolayout::LayoutMeasure;
-use editor_core::graphics::{TextSource, TextStyle};
+use editor_core::graphics::{TextSource, TextStyle, TextStylePatch};
 use editor_core::groups::ClipSize;
 use editor_core::ids::{ClipId, MediaId};
 use editor_core::model::{Clip, ClipSource, Project, Vec2};
@@ -446,7 +446,7 @@ impl GraphicLayers {
                     looks: &looks,
                     scale: *scale,
                     animators,
-                    extent: editor_core::text_animators::extent(&text.animators),
+                    extent: editor_core::captions::text_extent(text),
                     path: path.as_ref(),
                 });
                 upload.premultiplied(key, raster.width, raster.height, &raster.pixels);
@@ -535,7 +535,7 @@ pub async fn measure_graphics(app: AppHandle) -> Vec<GraphicSize> {
                             engine.renderer().measure_text_with(
                                 &text.text,
                                 &text.style,
-                                editor_core::text_animators::extent(&text.animators),
+                                editor_core::captions::text_extent(text),
                                 path.as_ref(),
                             )
                         }
@@ -781,6 +781,84 @@ pub async fn preview_text_animation(
     })
     .await
     .unwrap_or_default()
+}
+
+/// Vignette « Aa » d'un style de sous-titres (0.6.3) : UNE image dessinée par le MÊME moteur que
+/// le lecteur, avec le deuxième mot actif (mise en valeur comprise), `height` pixels de haut au
+/// plus. RGBA à alpha droit, en base64. `None` si le style est invalide.
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_caption_style(
+    style: TextStylePatch,
+    highlight: Option<editor_core::captions::CaptionHighlight>,
+    height: u32,
+    app: AppHandle,
+) -> Option<crate::library::Thumbnail> {
+    use editor_core::captions::{CaptionSource, CaptionWord, highlight_frames, text_extent};
+    let mut text_style = TextStyle::default();
+    style.apply_to(&mut text_style);
+    if editor_core::graphics::validate_text_style(&text_style).is_err()
+        || highlight.as_ref().is_some_and(|h| h.problem().is_some())
+    {
+        return None;
+    }
+    let height = height.clamp(16, 256) as f32;
+    tauri::async_runtime::spawn_blocking(move || {
+        with_engine(&app, |engine, _| {
+            let renderer = engine.renderer();
+            // Deux mots d'une seconde ; à 1,5 s le second est actif.
+            let words = (0..2)
+                .map(|i| CaptionWord {
+                    start: editor_core::Flicks::from_seconds(i),
+                    end: editor_core::Flicks::from_seconds(i + 1),
+                })
+                .collect();
+            let caption = CaptionSource {
+                media: None,
+                source_start: editor_core::Flicks::ZERO,
+                source_end: editor_core::Flicks::from_seconds(2),
+                words,
+                highlight,
+            };
+            let mut source = TextSource::new("Aa Bb", text_style.clone());
+            source.caption = Some(caption.clone());
+            let reach = text_extent(&source);
+            let (_, layer_height) = renderer.measure_text_with("Aa Bb", &text_style, reach, None);
+            let scale = (height / layer_height.max(1.0)).min(1.0);
+            let shown = editor_graphics::displayed_text("Aa Bb", &text_style);
+            let units = unit_ranges(&shown, text_style.reveal_unit).len();
+            let looks = vec![UnitLook::SHOWN; units];
+            let frames = highlight_frames(
+                &caption,
+                editor_core::Flicks(editor_core::time::FLICKS_PER_SECOND * 3 / 2),
+            );
+            let raster = renderer.render_text(&TextRequest {
+                text: "Aa Bb",
+                style: &text_style,
+                looks: &looks,
+                scale,
+                animators: &frames,
+                extent: reach,
+                path: None,
+            });
+            let mut pixels = raster.pixels;
+            // L'UI attend un alpha droit (ImageData) : on défait la prémultiplication.
+            for p in pixels.chunks_mut(4) {
+                if p[3] > 0 && p[3] < 255 {
+                    for c in 0..3 {
+                        p[c] = ((u32::from(p[c]) * 255) / u32::from(p[3])).min(255) as u8;
+                    }
+                }
+            }
+            crate::library::Thumbnail {
+                width: raster.width,
+                height: raster.height,
+                rgba_base64: crate::library::base64(&pixels),
+            }
+        })
+    })
+    .await
+    .ok()
 }
 
 #[tauri::command]

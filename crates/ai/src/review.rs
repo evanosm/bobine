@@ -320,6 +320,12 @@ pub fn report(
         out += &texts.join("\n");
         out += "\n";
     }
+    let covered = crate::layering::hidden_lines(before, after);
+    if !covered.is_empty() {
+        out += "Hidden layers (drawn under a video):\n";
+        out += &covered.join("\n");
+        out += "\n";
+    }
     let motion = motion(before, after);
     if !motion.is_empty() {
         out += "Animation (sequence time; entries 0.3 to 0.8 s read well, emphases up to 1 s):\n";

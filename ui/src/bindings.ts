@@ -187,6 +187,12 @@ export const commands = {
 	 *  plus. RGBA à alpha droit, en base64. Liste vide si les animateurs ou le style sont invalides.
 	 */
 	previewTextAnimation: (text: string, style: TextStyle_Deserialize | null, animators: TextAnimator_Deserialize[], duration: Flicks, frames: number, height: number, options?: InvokeOptions) => __TAURI_INVOKE<Thumbnail[]>("preview_text_animation", { text, style, animators, duration, frames, height }, options),
+	/**
+	 *  Vignette « Aa » d'un style de sous-titres (0.6.3) : UNE image dessinée par le MÊME moteur que
+	 *  le lecteur, avec le deuxième mot actif (mise en valeur comprise), `height` pixels de haut au
+	 *  plus. RGBA à alpha droit, en base64. `None` si le style est invalide.
+	 */
+	previewCaptionStyle: (style: TextStylePatch_Deserialize, highlight: CaptionHighlight | null, height: number, options?: InvokeOptions) => __TAURI_INVOKE<Thumbnail | null>("preview_caption_style", { style, highlight, height }, options),
 	listFonts: (options?: InvokeOptions) => __TAURI_INVOKE<FontList>("list_fonts", undefined, options),
 	/**
 	 *  Cherche une phrase dans les transcripts de tous les médias du projet (layout Dérush, V1).
@@ -230,6 +236,19 @@ export const commands = {
 	/**  Transcrit un média en arrière-plan (clic droit > Transcrire). Le modèle doit être installé. */
 	transcribeMedia: (media: MediaId, model: ModelId, language: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("transcribe_media", { media, model, language }, options),
 	getTranscript: (media: MediaId, options?: InvokeOptions) => __TAURI_INVOKE<Transcript | null>("get_transcript", { media }, options),
+	/**
+	 *  Prépare les sous-titres de la séquence active, calés sur les mots des transcripts
+	 *  (`editor_ai::captions::generate`, le même calcul que l'outil `add_captions` de Bob). L'UI
+	 *  pose `command` dans UNE transaction (annulable).
+	 */
+	planCaptions: (track: TrackId, idPrefix: string, name: string, uppercase: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CaptionPlan_Serialize>("plan_captions", { track, idPrefix, name, uppercase }, options),
+	/**  Lit `path` (.srt ou .vtt) et prépare la piste de sous-titres de la séquence active. */
+	planSubtitleImport: (path: string, track: TrackId, idPrefix: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleImport_Serialize>("plan_subtitle_import", { path, track, idPrefix, name }, options),
+	/**
+	 *  Écrit la piste de sous-titres `track` de la séquence active dans `path` (`.srt` ou `.vtt`
+	 *  selon `format`). Renvoie le nombre d'entrées écrites ; une piste vide est une erreur (`empty`).
+	 */
+	exportSubtitles: (track: TrackId, format: SubtitleFormat, path: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("export_subtitles", { track, format, path }, options),
 	/**  Paramètres par défaut pour la langue donnée (`fr`, `en`). */
 	defaultSilenceParams: (language: string, options?: InvokeOptions) => __TAURI_INVOKE<SilenceParams_Serialize>("default_silence_params", { language }, options),
 	/**
@@ -658,6 +677,48 @@ export type AddCamera_Serialize = {
 	at: Flicks,
 	/**  Default: the project still image duration (5 s). */
 	duration: Flicks | null,
+};
+
+/**
+ *  Add subtitles on a subtitle track, created on top of the others (video, role `captions`) when `track` does not
+ *  exist. Each subtitle is a text clip `<id_prefix>.<n>` that keeps its words (cuts, splits and
+ *  ripple cuts of the captioned media follow them). Bobine builds the items from the transcript
+ *  (action "Generate subtitles", tool `add_captions`).
+ */
+export type AddCaptions = AddCaptions_Serialize | AddCaptions_Deserialize;
+
+/**
+ *  Add subtitles on a subtitle track, created on top of the others (video, role `captions`) when `track` does not
+ *  exist. Each subtitle is a text clip `<id_prefix>.<n>` that keeps its words (cuts, splits and
+ *  ripple cuts of the captioned media follow them). Bobine builds the items from the transcript
+ *  (action "Generate subtitles", tool `add_captions`).
+ */
+export type AddCaptions_Deserialize = {
+	track: TrackId,
+	/**  Name of the new track. */
+	name?: string | null,
+	id_prefix: string,
+	items: CaptionItem_Deserialize[],
+	/**  Style changes from the default, like `AddTextClip`. */
+	style?: TextStylePatch_Deserialize | null,
+	position?: Vec2 | null,
+};
+
+/**
+ *  Add subtitles on a subtitle track, created on top of the others (video, role `captions`) when `track` does not
+ *  exist. Each subtitle is a text clip `<id_prefix>.<n>` that keeps its words (cuts, splits and
+ *  ripple cuts of the captioned media follow them). Bobine builds the items from the transcript
+ *  (action "Generate subtitles", tool `add_captions`).
+ */
+export type AddCaptions_Serialize = {
+	track: TrackId,
+	/**  Name of the new track. */
+	name: string | null,
+	id_prefix: string,
+	items: CaptionItem_Serialize[],
+	/**  Style changes from the default, like `AddTextClip`. */
+	style: TextStylePatch_Serialize | null,
+	position: Vec2 | null,
 };
 
 /**
@@ -1746,6 +1807,128 @@ export type CameraLink_Serialize = {
 	depth: number | null,
 };
 
+/**  Mise en valeur du mot actif : couleur d'accent et agrandissement (1 = aucun, sans ressort). */
+export type CaptionHighlight = {
+	mode: HighlightMode,
+	/**  `#RRGGBB` ou `#RRGGBBAA`. */
+	color: string,
+	/**  De 1 à 2. */
+	scale: number | null,
+};
+
+/**  One subtitle of `AddCaptions`: its text, where it sits and where its words come from. */
+export type CaptionItem = CaptionItem_Serialize | CaptionItem_Deserialize;
+
+/**  One subtitle of `AddCaptions`: its text, where it sits and where its words come from. */
+export type CaptionItem_Deserialize = {
+	/**  At most two lines (`\n`). One entry of `caption.words` per word of the text. */
+	text: string,
+	/**  Timeline position (snapped to the nearest frame). */
+	at: Flicks,
+	duration: Flicks,
+	/**  The spoken media and the time of each word, in the clip (0 = `at`). */
+	caption: CaptionSource_Deserialize,
+};
+
+/**  One subtitle of `AddCaptions`: its text, where it sits and where its words come from. */
+export type CaptionItem_Serialize = {
+	/**  At most two lines (`\n`). One entry of `caption.words` per word of the text. */
+	text: string,
+	/**  Timeline position (snapped to the nearest frame). */
+	at: Flicks,
+	duration: Flicks,
+	/**  The spoken media and the time of each word, in the clip (0 = `at`). */
+	caption: CaptionSource_Serialize,
+};
+
+/**
+ *  Ce que « Générer les sous-titres » peut faire maintenant : poser `command`, ou d'abord
+ *  transcrire `missing` (une ligne et une action dans l'UI).
+ */
+export type CaptionPlan = CaptionPlan_Serialize | CaptionPlan_Deserialize;
+
+/**
+ *  Ce que « Générer les sous-titres » peut faire maintenant : poser `command`, ou d'abord
+ *  transcrire `missing` (une ligne et une action dans l'UI).
+ */
+export type CaptionPlan_Deserialize = {
+	/**  Médias parlés de la séquence qui n'ont pas de transcript. */
+	missing: MediaId[],
+	/**  La commande qui pose la piste, quand tout est transcrit. */
+	command?: AddCaptions_Deserialize | null,
+	/**  Nombre de sous-titres de `command`. */
+	count: number,
+};
+
+/**
+ *  Ce que « Générer les sous-titres » peut faire maintenant : poser `command`, ou d'abord
+ *  transcrire `missing` (une ligne et une action dans l'UI).
+ */
+export type CaptionPlan_Serialize = {
+	/**  Médias parlés de la séquence qui n'ont pas de transcript. */
+	missing: MediaId[],
+	/**  La commande qui pose la piste, quand tout est transcrit. */
+	command: AddCaptions_Serialize | null,
+	/**  Nombre de sous-titres de `command`. */
+	count: number,
+};
+
+/**
+ *  D'où vient un sous-titre : le média parlé, la plage de ce média qu'il couvre (indicative :
+ *  calculée en vitesse 1 après une coupe) et le temps de chaque mot dans le clip. Sans média
+ *  (`media: None`, import SRT/VTT) le sous-titre vaut par ses seuls temps.
+ */
+export type CaptionSource = CaptionSource_Serialize | CaptionSource_Deserialize;
+
+/**
+ *  D'où vient un sous-titre : le média parlé, la plage de ce média qu'il couvre (indicative :
+ *  calculée en vitesse 1 après une coupe) et le temps de chaque mot dans le clip. Sans média
+ *  (`media: None`, import SRT/VTT) le sous-titre vaut par ses seuls temps.
+ */
+export type CaptionSource_Deserialize = {
+	media?: MediaId | null,
+	/**  Début du premier mot dans le média. */
+	source_start: Flicks,
+	/**  Fin du dernier mot dans le média. */
+	source_end: Flicks,
+	/**  Un par mot du texte, dans l'ordre. */
+	words: CaptionWord[],
+	/**
+	 *  Mot actif mis en valeur (0.6.3, styles animés). Posé par `SetCaptionStyle` ; hors du schéma
+	 *  de Bob (plafond de `request_size.rs`).
+	 */
+	highlight?: CaptionHighlight | null,
+};
+
+/**
+ *  D'où vient un sous-titre : le média parlé, la plage de ce média qu'il couvre (indicative :
+ *  calculée en vitesse 1 après une coupe) et le temps de chaque mot dans le clip. Sans média
+ *  (`media: None`, import SRT/VTT) le sous-titre vaut par ses seuls temps.
+ */
+export type CaptionSource_Serialize = {
+	media: MediaId | null,
+	/**  Début du premier mot dans le média. */
+	source_start: Flicks,
+	/**  Fin du dernier mot dans le média. */
+	source_end: Flicks,
+	/**  Un par mot du texte, dans l'ordre. */
+	words: CaptionWord[],
+	/**
+	 *  Mot actif mis en valeur (0.6.3, styles animés). Posé par `SetCaptionStyle` ; hors du schéma
+	 *  de Bob (plafond de `request_size.rs`).
+	 */
+	highlight?: CaptionHighlight,
+};
+
+/**
+ *  Un mot du sous-titre, en temps du CLIP (0 = début du clip). Un mot dont le milieu sort de
+ *  `[0, durée)` n'est plus dans le clip.
+ */
+export type CaptionWord = {
+	start: Flicks,
+	end: Flicks,
+};
+
 /**
  *  Un échange précédent de la conversation (V2, conversation suivie) : renvoyé au modèle en
  *  texte simple pour qu'il suive le fil (« et baisse aussi la voix »).
@@ -2314,6 +2497,16 @@ export type Command_Deserialize = {
 } & SetTextAnimators_Deserialize | {
 	type: "SetTextPath",
 } & SetTextPath_Deserialize | {
+	type: "AddCaptions",
+} & AddCaptions_Deserialize | {
+	type: "SplitCaption",
+} & SplitCaption | {
+	type: "MergeCaptions",
+} & MergeCaptions | {
+	type: "ShiftCaptions",
+} & ShiftCaptions | {
+	type: "SetCaptionStyle",
+} & SetCaptionStyle_Deserialize | {
 	type: "ImportFonts",
 } & ImportFonts | {
 	type: "SetClipFade",
@@ -2511,6 +2704,16 @@ export type Command_Serialize = {
 } & SetTextAnimators_Serialize | {
 	type: "SetTextPath",
 } & SetTextPath_Serialize | {
+	type: "AddCaptions",
+} & AddCaptions_Serialize | {
+	type: "SplitCaption",
+} & SplitCaption | {
+	type: "MergeCaptions",
+} & MergeCaptions | {
+	type: "ShiftCaptions",
+} & ShiftCaptions | {
+	type: "SetCaptionStyle",
+} & SetCaptionStyle_Serialize | {
 	type: "ImportFonts",
 } & ImportFonts | {
 	type: "SetClipFade",
@@ -3213,6 +3416,8 @@ export type ExportSettings_Deserialize = {
 	/**  `None` = audio seul. */
 	video?: VideoSettings_Deserialize | null,
 	audio: AudioSettings_Deserialize,
+	/**  Absent d'un préréglage enregistré avant la 0.6.3 : sous-titres incrustés. */
+	subtitles?: SubtitleMode,
 };
 
 export type ExportSettings_Serialize = {
@@ -3220,6 +3425,8 @@ export type ExportSettings_Serialize = {
 	/**  `None` = audio seul. */
 	video: VideoSettings_Serialize | null,
 	audio: AudioSettings_Serialize,
+	/**  Absent d'un préréglage enregistré avant la 0.6.3 : sous-titres incrustés. */
+	subtitles: SubtitleMode,
 };
 
 /**  État d'une tâche, envoyé à l'UI (au plus quelques fois par seconde pour la progression). */
@@ -3694,6 +3901,13 @@ export type GroupSource_Serialize = {
 };
 
 export type GroupTiming = "content" | "manual";
+
+/**  Comment le mot actif d'un sous-titre (le dernier dont `start` est passé) ressort. */
+export type HighlightMode = 
+/**  Karaoké : tout le texte reste visible, le mot actif prend la couleur d'accent. */
+"accent" | 
+/**  Mot par mot : seul le mot actif est visible (à sa place dans le texte). */
+"single";
 
 /**  Une ligne du panneau Historique. */
 export type HistoryEntry = HistoryEntry_Serialize | HistoryEntry_Deserialize;
@@ -4371,6 +4585,15 @@ export type MediaStatus = {
 /**  Événement vers l'UI : l'état des tâches de fond a changé. */
 export type MediaStatusChanged = {
 	statuses: MediaStatus[],
+};
+
+/**
+ *  Merge two consecutive subtitles: `first` absorbs `second`. It keeps its id and takes the words and
+ *  the time of `second`, which disappears.
+ */
+export type MergeCaptions = {
+	first: ClipId,
+	second: ClipId,
 };
 
 /**  Avancement d'un téléchargement de modèle. */
@@ -5804,6 +6027,45 @@ export type SetCameraLink_Serialize = {
 };
 
 /**
+ *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
+ *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
+ *  Reserved to the app (style picker), not offered to the assistant.
+ */
+export type SetCaptionStyle = SetCaptionStyle_Serialize | SetCaptionStyle_Deserialize;
+
+/**
+ *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
+ *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
+ *  Reserved to the app (style picker), not offered to the assistant.
+ */
+export type SetCaptionStyle_Deserialize = {
+	track: TrackId,
+	style: TextStylePatch_Deserialize,
+	highlight?: CaptionHighlight | null,
+	/**
+	 *  Where the block sits (centre, sequence pixels from the centre of the image), for a bigger or
+	 *  smaller style that must stay above the safe zone. Omitted = unchanged.
+	 */
+	position?: Vec2 | null,
+};
+
+/**
+ *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
+ *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
+ *  Reserved to the app (style picker), not offered to the assistant.
+ */
+export type SetCaptionStyle_Serialize = {
+	track: TrackId,
+	style: TextStylePatch_Serialize,
+	highlight: CaptionHighlight | null,
+	/**
+	 *  Where the block sits (centre, sequence pixels from the centre of the image), for a bigger or
+	 *  smaller style that must stay above the safe zone. Omitted = unchanged.
+	 */
+	position: Vec2 | null,
+};
+
+/**
  *  Clean the voice of audio clips: removes background noise (hiss, hum, fan) from speech with
  *  a noise reduction made for voices. `amount` from 0 (off, the default) to 1 (strongest);
  *  0.8 is a good start. Applies to the whole clip. Example: `{clips: ["voice"], amount: 0.8}`.
@@ -6791,6 +7053,15 @@ export type ShapeStroke_Serialize = {
 	cap: LineCap,
 };
 
+/**
+ *  Move every subtitle of a subtitle track by `delta`. Negative = earlier, snapped to the
+ *  frame. Fails if the first one would start before 0.
+ */
+export type ShiftCaptions = {
+	track: TrackId,
+	delta: Flicks,
+};
+
 /**  Paramètres de la suppression (valeurs par défaut de knowledge/06). */
 export type SilenceParams = SilenceParams_Serialize | SilenceParams_Deserialize;
 
@@ -6986,6 +7257,16 @@ export type Speed_Serialize =
 { type: "freeze" };
 
 /**
+ *  Split a subtitle before word number `before_word` (1 = after the first). The cut is at the
+ *  middle of the pause between the two words; the right part gets `new_id`.
+ */
+export type SplitCaption = {
+	clip: ClipId,
+	before_word: number,
+	new_id: ClipId,
+};
+
+/**
  *  Cut a clip (and its linked clips) in two at timeline time `at`. The left part keeps
  *  its id; the right part gets `new_id` (linked right parts get `<new_id>.2`, `<new_id>.3`…).
  */
@@ -7014,6 +7295,43 @@ export type StrokeStyle = {
 	/**  Width of the outline outside the letters, in pixels. */
 	width: number | null,
 };
+
+/**  Format d'un fichier de sous-titres. */
+export type SubtitleFormat = "srt" | "vtt";
+
+/**  Ce que donne la lecture d'un fichier de sous-titres. */
+export type SubtitleImport = SubtitleImport_Serialize | SubtitleImport_Deserialize;
+
+/**  Ce que donne la lecture d'un fichier de sous-titres. */
+export type SubtitleImport_Deserialize = {
+	/**  La commande qui pose la piste ; `None` si le fichier ne contient aucune entrée valable. */
+	command?: AddCaptions_Deserialize | null,
+	/**  Entrées posées. */
+	count: number,
+	/**  Entrées ignorées (mal formées, vides, fin avant le début, au-delà du plafond). */
+	skipped: number,
+};
+
+/**  Ce que donne la lecture d'un fichier de sous-titres. */
+export type SubtitleImport_Serialize = {
+	/**  La commande qui pose la piste ; `None` si le fichier ne contient aucune entrée valable. */
+	command: AddCaptions_Serialize | null,
+	/**  Entrées posées. */
+	count: number,
+	/**  Entrées ignorées (mal formées, vides, fin avant le début, au-delà du plafond). */
+	skipped: number,
+};
+
+/**  Que devient la piste de sous-titres à l'export (0.6.3). */
+export type SubtitleMode = 
+/**  Dessinés dans l'image (comportement historique). */
+"burned" | 
+/**  Pas dans l'image : un fichier `.srt` à côté de la vidéo. */
+"srt" | 
+/**  Pas dans l'image : un fichier `.vtt` à côté de la vidéo. */
+"vtt" | 
+/**  Ni dans l'image ni en fichier. */
+"none";
 
 /**  Pourquoi un SVG est refusé : un code stable, traduit par l'UI (`errors.media.svg.*`). */
 export type SvgRefusal = 
@@ -7223,6 +7541,11 @@ export type TextSource_Deserialize = {
 	animators?: TextAnimator_Deserialize[],
 	/**  Lay the text along a path (0.3). Set with `SetTextPath`. */
 	path?: TextPath_Deserialize | null,
+	/**
+	 *  Subtitle (0.6.3): where the text comes from and the time of each word. Set by
+	 *  `AddCaptions`, kept by cuts, splits and trims. See `captions.rs`.
+	 */
+	caption?: CaptionSource_Deserialize | null,
 };
 
 /**
@@ -7243,6 +7566,11 @@ export type TextSource_Serialize = {
 	animators: TextAnimator_Serialize[],
 	/**  Lay the text along a path (0.3). Set with `SetTextPath`. */
 	path: TextPath_Serialize | null,
+	/**
+	 *  Subtitle (0.6.3): where the text comes from and the time of each word. Set by
+	 *  `AddCaptions`, kept by cuts, splits and trims. See `captions.rs`.
+	 */
+	caption?: CaptionSource_Serialize,
 };
 
 /**  Look of a text. Sizes are in sequence pixels. */
@@ -7463,12 +7791,17 @@ export type TrackId = string;
 export type TrackKind = "video" | "audio";
 
 /**
- *  What an audio track carries (audit 2026-11-24). `Voice` tracks drive the ducking of the
+ *  What a track carries (audit 2026-11-24; `Captions`, 0.6.3, is for video tracks). `Voice` tracks drive the ducking of the
  *  other tracks (see `TrackDucking`); the other roles are labels for the mixing desk.
  */
 export type TrackRole = 
 /**  No role chosen. */
-"unset" | "voice" | "music" | "ambience";
+"unset" | "voice" | "music" | "ambience" | 
+/**
+ *  Video track of subtitles (0.6.3, see `AddCaptions`): follows the ripple cuts of the
+ *  media it captions.
+ */
+"captions";
 
 export type Track_Deserialize = {
 	id: TrackId,

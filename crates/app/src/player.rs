@@ -1414,6 +1414,7 @@ fn layer_look(layer: &editor_core::playback::VideoLayer) -> LayerLook {
         crop: [crop.left, crop.top, crop.right, crop.bottom],
         corner_radius: crop.radius,
         tint: layer.tint,
+        in_transition: layer.in_transition,
         clip_boxes: layer
             .clip_boxes
             .iter()

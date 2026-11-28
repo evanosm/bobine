@@ -6,8 +6,11 @@ import { startPlanThumbs } from "../../project/effectThumbs";
 import { playheadStore } from "../../project/playhead";
 import { useSequence } from "../../project/useProject";
 import type { GraphicItem } from "../../state/graphicDrag";
+import { captionsBusy, generateCaptions } from "../ai/captions";
+import { importSubtitles } from "../ai/subtitleFiles";
 import { Button } from "../ui/Button";
 import { DrawerTile } from "../ui/DrawerTile";
+import { ChatIcon } from "../ui/icons";
 import { PlanThumb } from "../ui/PlanThumb";
 import { Segmented } from "../ui/Segmented";
 import { useGraphicDrag } from "./graphicDrag";
@@ -35,6 +38,7 @@ export function TextPanel() {
   const category = useStore(categoryStore);
   const tiles = TEXT_TILES[category];
   const disabled = !sequence;
+  const generating = useStore(captionsBusy);
   useEffect(
     () =>
       startPlanThumbs((project, seq) =>
@@ -59,6 +63,28 @@ export function TextPanel() {
         {tiles.map((tile) => (
           <TextTileButton key={tile.id} tile={tile} disabled={disabled} />
         ))}
+        {category === "subtitles" && (
+          // 0.6.3 : les sous-titres calés sur les mots, depuis la transcription du montage.
+          <Button
+            variant="secondary"
+            icon={ChatIcon}
+            disabled={disabled || generating}
+            className="col-span-2 mt-1 justify-self-start"
+            onClick={() => void generateCaptions()}
+          >
+            {t("captions.generate")}
+          </Button>
+        )}
+        {category === "subtitles" && (
+          <Button
+            variant="secondary"
+            disabled={disabled}
+            className="col-span-2 justify-self-start"
+            onClick={() => void importSubtitles()}
+          >
+            {t("captions.files.import")}
+          </Button>
+        )}
         {category === "titles" && (
           <Button
             variant="secondary"

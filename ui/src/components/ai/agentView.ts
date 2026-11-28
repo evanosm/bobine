@@ -44,6 +44,7 @@ import { cursorStore, pointAt, skipReplay } from "./cursor";
 import { estimateStore } from "./estimate";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
 import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
+import { summarizeCommands } from "./summary";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
 
 /**
@@ -66,6 +67,8 @@ export type AgentView = {
   input: string;
   proposal: {
     label: string;
+    /** Bilan en une phrase (`summary.ts`). */
+    headline: string;
     lines: string[];
     unchecked: number[];
     error: string | null;
@@ -160,6 +163,7 @@ export function buildView(): AgentView {
     proposal: proposal
       ? {
           label: proposal.label,
+          headline: summarizeCommands(activeCommands(proposal)),
           lines: proposal.summary,
           unchecked: proposal.unchecked ?? [],
           error: proposal.error ?? null,

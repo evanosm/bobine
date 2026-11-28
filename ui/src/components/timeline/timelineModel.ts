@@ -27,6 +27,8 @@ export type Drag =
       startX: number;
       delta: number;
       targetRow: Row | null;
+      /** Piste d'arrivée de chaque clip qui change de piste (`trackShift.ts`). */
+      targets: Map<string, string>;
       moved: boolean;
       /** Aucune place libre à cet endroit : le relâchement ne fait rien. */
       blocked?: boolean;

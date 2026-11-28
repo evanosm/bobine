@@ -12,6 +12,7 @@ function preset(id: string): Preset {
       container: "mp4",
       video: defaultVideo(),
       audio: { codec: "aac", sample_rate: 48000, channels: 2, bitrate_kbps: 192, loudness: null },
+      subtitles: "burned",
     },
   };
 }

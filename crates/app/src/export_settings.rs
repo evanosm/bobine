@@ -72,12 +72,30 @@ pub struct AudioSettings {
     pub loudness: Option<LoudnessTarget>,
 }
 
+/// Que devient la piste de sous-titres à l'export (0.6.3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SubtitleMode {
+    /// Dessinés dans l'image (comportement historique).
+    #[default]
+    Burned,
+    /// Pas dans l'image : un fichier `.srt` à côté de la vidéo.
+    Srt,
+    /// Pas dans l'image : un fichier `.vtt` à côté de la vidéo.
+    Vtt,
+    /// Ni dans l'image ni en fichier.
+    None,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct ExportSettings {
     pub container: Container,
     /// `None` = audio seul.
     pub video: Option<VideoSettings>,
     pub audio: AudioSettings,
+    /// Absent d'un préréglage enregistré avant la 0.6.3 : sous-titres incrustés.
+    #[serde(default)]
+    pub subtitles: SubtitleMode,
 }
 
 /// Un préréglage : un point de départ que l'utilisateur peut modifier puis enregistrer.
@@ -175,6 +193,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                     Some(12_000),
                 )),
                 audio: aac(384),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -190,6 +209,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                     Some(68_000),
                 )),
                 audio: aac(384),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -200,6 +220,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Mp4,
                 video: Some(shorts),
                 audio: aac(256),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -210,6 +231,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Mp4,
                 video: Some(video(VideoCodec::H264, Some((1080, 1350)), 10_000, None)),
                 audio: aac(256),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -220,6 +242,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Mp4,
                 video: Some(video(VideoCodec::H264, Some((1080, 1080)), 8_000, None)),
                 audio: aac(256),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -230,6 +253,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Mp4,
                 video: Some(video(VideoCodec::H264, Some((1280, 720)), 2_500, None)),
                 audio: aac(128),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -240,6 +264,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Mov,
                 video: Some(master),
                 audio: pcm.clone(),
+                subtitles: SubtitleMode::default(),
             },
         ),
         builtin(
@@ -250,6 +275,7 @@ pub fn builtin_presets() -> Vec<ExportPreset> {
                 container: Container::Wav,
                 video: None,
                 audio: pcm,
+                subtitles: SubtitleMode::default(),
             },
         ),
     ]

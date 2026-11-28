@@ -431,7 +431,9 @@ fn a_preset_can_animate_a_title_added_by_the_same_call() {
     )
     .unwrap();
     let c = commands(&valid.transaction);
-    assert_eq!(c[0]["type"], "AddTextClip");
+    // `s.v2` est sous la vidéo : la passe des pistes pose le titre sur une piste neuve au-dessus (0.6.3).
+    assert_eq!(c[0]["type"], "AddTrack");
+    assert_eq!(c[1]["type"], "AddTextClip");
     assert!(!keys(&c, "ai-1-t", "scale").is_empty());
 }
 

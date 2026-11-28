@@ -127,7 +127,8 @@ export type Pill = { clip: Clip; start: number; end: number };
 export function titlePills(sequence: Sequence | null): Pill[] {
   const pills: Pill[] = [];
   for (const track of sequence?.tracks ?? []) {
-    if (track.kind !== "video") continue;
+    // Les sous-titres (0.6.3) sont trop nombreux pour des pastilles : ils vivent en mode Pistes.
+    if (track.kind !== "video" || track.role === "captions") continue;
     for (const clip of track.clips) {
       const type = clip.source.type;
       if (type !== "text" && type !== "shape" && type !== "group") continue;
