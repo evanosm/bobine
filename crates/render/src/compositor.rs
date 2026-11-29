@@ -893,17 +893,29 @@ impl Compositor {
                 ((base_seq.0 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
                 ((base_seq.1 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
             );
-            let margin_px = if draw.pixel_size.is_some() {
-                let room = (MAX_BLUR_SIZE - base_px.0.max(base_px.1)) / 2;
-                (((spread(draw.blur) + crate::effects::spread(&draw.effects)) * ratio).ceil()
-                    as u32)
-                    .min(MAX_MARGIN)
-                    .min(room)
-            } else {
-                0
-            };
+            // Un média n'a de marge que pour l'effet « coins » (l'image peut sortir de son cadre).
+            let margin_px =
+                if draw.pixel_size.is_some() || crate::effects::has_corner_pin(&draw.effects) {
+                    let room = (MAX_BLUR_SIZE - base_px.0.max(base_px.1)) / 2;
+                    (((spread(draw.blur) + crate::effects::spread(&draw.effects, fit)) * ratio)
+                        .ceil() as u32)
+                        .min(MAX_MARGIN)
+                        .min(room)
+                } else {
+                    0
+                };
             let tex = (base_px.0 + 2 * margin_px, base_px.1 + 2 * margin_px);
-            let geo = LayerGeo { size: tex, ratio };
+            let geo = LayerGeo {
+                size: tex,
+                ratio,
+                source: [
+                    margin_px as f32,
+                    margin_px as f32,
+                    base_px.0 as f32,
+                    base_px.1 as f32,
+                ],
+                source_scale: fit * ratio,
+            };
             let mut passes = crate::effects::plan(&draw.effects, &geo);
             passes.extend(plan(draw.blur, &geo));
             if passes.is_empty() {
@@ -1032,6 +1044,8 @@ impl Compositor {
                 let geo = LayerGeo {
                     size: frame.compose,
                     ratio,
+                    source: [0.0, 0.0, frame.compose.0 as f32, frame.compose.1 as f32],
+                    source_scale: ratio,
                 };
                 let mut passes = crate::effects::plan(&draw.effects, &geo);
                 // Puis le mouvement (tremblement, position) : comme un calque est placé APRÈS

@@ -66,6 +66,7 @@ fn kinds(layer: &VideoLayer) -> Vec<&'static str> {
             ImageEffect::Color(_) => "color",
             ImageEffect::Vignette { .. } => "vignette",
             ImageEffect::Flash { .. } => "flash",
+            ImageEffect::CornerPin { .. } => "corner_pin",
         })
         .collect()
 }

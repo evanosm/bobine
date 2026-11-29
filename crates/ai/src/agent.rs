@@ -862,7 +862,7 @@ audio clip (`amount` 0.8).
 - Effects (video clips and titles): `AddEffect` with a preset looks right at once: `shake` \
 (`handheld` camera feel, `impact` for a hit), `flash` (`white`, at the clip start), `gaussian_blur`, \
 `vignette`, `color` (`auto_soft`), `filter` (preset = look: `warm`, `cool`, `mono`, `faded`, `cinema`, \
-`vintage`, `vivid`, `night`). Tune with `SetEffect`, animate with `SetKeyframe` and `prop: {{effect: \
+`vintage`, `vivid`, `night`), `corner_pin` (perspective: `tl_x`..`bl_y` move each corner, source px). Tune with `SetEffect`, animate with `SetKeyframe` and `prop: {{effect: \
 {{effect, param}}}}`, reorder with `MoveEffect`. A punch-in (impact zoom) is `PunchIn` (scale \
 keyframes), not an effect. Impact on a beat: `PunchIn` + shake `impact` + flash `white` on that clip.
 - Animation: `SetKeyframe` (omit `easing` for the default ease in-out). Easings: `linear`, \

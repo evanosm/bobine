@@ -246,7 +246,7 @@
       ]
     },
     "AddEffect": {
-      "description": "Add an effect to the stack of video clips (images, videos, texts), with a preset. Without\n`preset`, the effect comes with the one a drag would give (it looks right at once).\n`index`: place in the stack (0 = applied first), default at the end. The same `effect` id\nis used on every clip (ids are unique within a clip). At most 16 effects per clip.\nKinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,\n`black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,\n`tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:\n`warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).\nExample: `{clips: [\"c1\"], effect: \"fx1\", kind: \"shake\", preset: \"impact\", index: null}`.",
+      "description": "Add an effect to the stack of video clips (images, videos, texts), with a preset. Without\n`preset`, the effect comes with the one a drag would give (it looks right at once).\n`index`: place in the stack (0 = applied first), default at the end. The same `effect` id\nis used on every clip (ids are unique within a clip). At most 16 effects per clip.\nKinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,\n`black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,\n`tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:\n`warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;\nparams `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in\nsource pixels, perspective warp; non-convex corners draw nothing).\nExample: `{clips: [\"c1\"], effect: \"fx1\", kind: \"shake\", preset: \"impact\", index: null}`.",
       "type": "object",
       "properties": {
         "clips": {
@@ -3451,6 +3451,11 @@
           "description": "Look (filter): option `look` (see `LOOKS`), `amount` (0 to 1). Presets: one per look.",
           "type": "string",
           "const": "filter"
+        },
+        {
+          "description": "Corner pin (perspective): the image is warped so its four corners move by `tl_x`/`tl_y`\n(top left), `tr_x`/`tr_y` (top right), `br_x`/`br_y` (bottom right), `bl_x`/`bl_y` (bottom\nleft). Offsets are in pixels of the SOURCE, before the clip transform (-16384 to 16384,\n0 = unchanged). Outside the warped image it is transparent; a non-convex or flat\nquadrilateral draws nothing. Preset: `none`.",
+          "type": "string",
+          "const": "corner_pin"
         }
       ]
     },

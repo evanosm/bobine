@@ -146,3 +146,87 @@ fn an_effect_blur_softens_a_hard_edge() {
         "bord adouci : {just_left}"
     );
 }
+
+#[test]
+fn corners_pulled_in_leave_the_picture_in_a_smaller_shape_with_nothing_around() {
+    let Some(mut r) = renderer() else { return };
+    // Les quatre coins rentrent de 60 pixels de chaque côté.
+    let out = render(
+        &mut r,
+        vec![EffectDraw::CornerPin {
+            offsets: [60.0, 40.0, -60.0, 40.0, -60.0, -40.0, 60.0, -40.0],
+        }],
+    );
+    let centre = pixel(&out, W / 2, H / 2);
+    assert!(centre[0] > 100, "le centre garde l'image : {centre:?}");
+    // Un pixel connu de la source (gris au centre) reste au centre ; le bord d'origine est vide.
+    let corner = pixel(&out, 5, 5);
+    assert!(corner[0] < 5, "hors du quadrilatère, rien : {corner:?}");
+    let inside = pixel(&out, 70, 50);
+    assert!(inside[0] > 100, "dans le quadrilatère : {inside:?}");
+}
+
+#[test]
+fn a_pushed_corner_moves_a_known_source_pixel_to_the_right_place() {
+    let Some(mut r) = renderer() else { return };
+    // Moitié gauche noire, moitié droite blanche ; les bords haut et bas descendent de 0.
+    let edge: Vec<u8> = (0..W * H)
+        .flat_map(|i| {
+            let v = if i % W < W / 2 { 0u8 } else { 255 };
+            [v, v, v, 255]
+        })
+        .collect();
+    r.compositor().upload_rgba("clip", W, H, &edge);
+    // Les coins de droite se décalent de 40 vers la gauche : la frontière noir / blanc (milieu)
+    // passe de 160 à 140 (à mi-hauteur, la perspective est nulle).
+    let out = r
+        .render(
+            (W, H),
+            [1.0, 1.0],
+            &[layer(vec![EffectDraw::CornerPin {
+                offsets: [0.0, 0.0, -40.0, 0.0, -40.0, 0.0, 0.0, 0.0],
+            }])],
+        )
+        .unwrap()
+        .to_vec();
+    assert!(pixel(&out, 135, H / 2)[0] < 30, "à gauche du bord déplacé");
+    assert!(pixel(&out, 146, H / 2)[0] > 225, "à droite du bord déplacé");
+    // Au-delà du bord droit déplacé, plus d'image (le fond noir de la composition).
+    assert!(pixel(&out, W - 5, H / 2)[0] < 5);
+}
+
+#[test]
+fn a_butterfly_quadrilateral_draws_nothing() {
+    let Some(mut r) = renderer() else { return };
+    let out = render(
+        &mut r,
+        vec![EffectDraw::CornerPin {
+            offsets: [200.0, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        }],
+    );
+    let lit = out.chunks(4).filter(|p| p[0] > 5).count();
+    assert_eq!(lit, 0, "aucun pixel dessiné");
+}
+
+#[test]
+fn corners_at_zero_leave_the_picture_unchanged() {
+    let Some(mut r) = renderer() else { return };
+    let plain = render(&mut r, vec![]);
+    let pinned = render(&mut r, vec![EffectDraw::CornerPin { offsets: [0.0; 8] }]);
+    assert_eq!(plain, pinned);
+}
+
+#[test]
+fn a_pin_can_push_a_small_layer_beyond_its_own_edges() {
+    let Some(mut r) = renderer() else { return };
+    let grey: Vec<u8> = (0..W * H).flat_map(|_| [120u8, 100, 80, 255]).collect();
+    r.compositor().upload_rgba("clip", W, H, &grey);
+    // Calque à mi-taille (de 80 à 240) : le bord gauche part 80 pixels de source vers la gauche,
+    // soit 40 pixels de séquence, hors du cadre d'origine du calque.
+    let mut draw = layer(vec![EffectDraw::CornerPin {
+        offsets: [-80.0, 0.0, 0.0, 0.0, 0.0, 0.0, -80.0, 0.0],
+    }]);
+    draw.placement.scale = 0.5;
+    let out = r.render((W, H), [1.0, 1.0], &[draw]).unwrap().to_vec();
+    assert!(pixel(&out, 60, H / 2)[0] > 100, "l'image dépasse à gauche");
+}

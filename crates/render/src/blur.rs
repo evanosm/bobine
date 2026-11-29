@@ -12,6 +12,11 @@ pub(crate) struct LayerGeo {
     pub size: (u32, u32),
     /// Pixels de texture par pixel de séquence.
     pub ratio: f32,
+    /// Où est l'image d'origine dans la texture (x, y, largeur, hauteur en pixels de texture) :
+    /// toute la texture, sauf la marge d'un calque qui en a une.
+    pub source: [f32; 4],
+    /// Pixels de texture par pixel de la SOURCE (réglages du coin : pixels de la source).
+    pub source_scale: f32,
 }
 
 /// Une passe GPU (distances en pixels de texture).
@@ -36,6 +41,8 @@ pub(crate) enum PixelShader {
     Flash,
     /// Mouvement d'un calque d'effets (0.6-F).
     Transform,
+    /// Effet « coins » : homographie inverse (0.6.4).
+    CornerPin,
 }
 
 impl PixelShader {
@@ -45,6 +52,7 @@ impl PixelShader {
             PixelShader::Vignette => "fs_vignette",
             PixelShader::Flash => "fs_flash",
             PixelShader::Transform => "fs_transform",
+            PixelShader::CornerPin => "fs_corner_pin",
         }
     }
 }
@@ -624,6 +632,8 @@ mod tests {
         let geo = LayerGeo {
             size: (64, 36),
             ratio: 1.0,
+            source: [0.0, 0.0, 64.0, 36.0],
+            source_scale: 1.0,
         };
         let passes = plan(20.0, &geo);
         assert_eq!(passes.len(), 2);
@@ -641,6 +651,8 @@ mod tests {
         let geo = LayerGeo {
             size: (64, 36),
             ratio: 1.0,
+            source: [0.0, 0.0, 64.0, 36.0],
+            source_scale: 1.0,
         };
         let passes = plan(20.0, &geo);
         assert_eq!(pass_params(&geo, &passes[0]).len() as u64, PARAMS_SIZE);

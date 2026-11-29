@@ -1403,6 +1403,7 @@ fn effect_draw(effect: &editor_core::clip_effects::ImageEffect) -> editor_render
             softness,
             roundness,
         },
+        ImageEffect::CornerPin { offsets } => EffectDraw::CornerPin { offsets },
         ImageEffect::Flash { color, amount } => EffectDraw::Flash { color, amount },
     }
 }

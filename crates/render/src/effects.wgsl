@@ -137,3 +137,36 @@ fn fs_transform(in: VsOut) -> @location(0) vec4<f32> {
     }
     return sample_at(uv);
 }
+
+// --- Coins (0.6.4) : perspective. v0 à v2.x = homographie INVERSE (9 nombres, par lignes) qui
+// envoie un pixel de la texture vers le point de l'image d'origine qui s'y dessine ; v2.y = 1
+// si le quadrilatère est valide (0 : on efface tout) ; v2.zw, v3.xy = (x, y, largeur,
+// hauteur) de l'image d'origine dans la texture. Hors de l'image : transparent. Le bord est
+// adouci sur un pixel ---
+@fragment
+fn fs_corner_pin(in: VsOut) -> @location(0) vec4<f32> {
+    if (p.v[2].y < 0.5) {
+        return vec4<f32>(0.0);
+    }
+    let size = p.size.xy;
+    let x = in.uv.x * size.x;
+    let y = in.uv.y * size.y;
+    let w = p.v[1].z * x + p.v[1].w * y + p.v[2].x;
+    if (w <= 1e-6) {
+        return vec4<f32>(0.0);
+    }
+    let sx = (p.v[0].x * x + p.v[0].y * y + p.v[0].z) / w;
+    let sy = (p.v[0].w * x + p.v[1].x * y + p.v[1].y) / w;
+    let x0 = p.v[2].z;
+    let y0 = p.v[2].w;
+    let x1 = x0 + p.v[3].x;
+    let y1 = y0 + p.v[3].y;
+    let edge = min(min(sx - x0, x1 - sx), min(sy - y0, y1 - sy));
+    let coverage = clamp(edge + 0.5, 0.0, 1.0);
+    if (coverage <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    // Échantillon pris dans l'image d'origine (jamais dans la marge transparente).
+    let inside = clamp(vec2<f32>(sx, sy), vec2<f32>(x0 + 0.5, y0 + 0.5), vec2<f32>(x1 - 0.5, y1 - 0.5));
+    return sample_at(inside * p.size.zw) * coverage;
+}

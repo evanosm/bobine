@@ -946,7 +946,9 @@ pub struct ClearParent {
 /// Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
 /// `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
 /// `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
-/// `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+/// `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
+/// params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
+/// source pixels, perspective warp; non-convex corners draw nothing).
 /// Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct AddEffect {

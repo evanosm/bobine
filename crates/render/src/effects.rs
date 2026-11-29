@@ -24,6 +24,9 @@ pub enum EffectDraw {
         softness: f32,
         roundness: f32,
     },
+    /// Quatre coins déplacés (haut-gauche, haut-droite, bas-droite, bas-gauche, x puis y), en
+    /// pixels de la SOURCE : l'image est déformée en perspective, transparente autour.
+    CornerPin { offsets: [f32; 8] },
     /// Mélange vers une couleur.
     Flash { color: [f32; 3], amount: f32 },
 }
@@ -48,15 +51,27 @@ pub struct ColorValues {
 }
 
 /// Étalement des effets autour du calque, en pixels de séquence (marge des calques graphiques).
-pub(crate) fn spread(effects: &[EffectDraw]) -> f32 {
+/// `fit` = pixels de séquence par pixel de la source (les coins sont réglés en pixels de la source).
+pub(crate) fn spread(effects: &[EffectDraw], fit: f32) -> f32 {
     effects
         .iter()
         .map(|effect| match effect {
             EffectDraw::Blur { radius } => blur::spread(*radius),
             EffectDraw::MotionBlur { dx, dy } => dx.hypot(*dy),
+            // Majorant : le plus grand déplacement d'un coin (l'image peut sortir de son cadre).
+            EffectDraw::CornerPin { offsets } => {
+                offsets.iter().fold(0.0f32, |m, o| m.max(o.abs())) * fit
+            }
             _ => 0.0,
         })
         .sum()
+}
+
+/// L'effet « coins » est dans la pile : le calque a besoin d'une marge, même un média.
+pub(crate) fn has_corner_pin(effects: &[EffectDraw]) -> bool {
+    effects
+        .iter()
+        .any(|effect| matches!(effect, EffectDraw::CornerPin { .. }))
 }
 
 /// Mouvement d'un calque d'effets (0.6-F) appliqué à l'image composée : position, échelle et
@@ -144,6 +159,23 @@ pub(crate) fn plan(effects: &[EffectDraw], geo: &LayerGeo) -> Vec<PassSpec> {
                     0.0,
                 ],
             }),
+            EffectDraw::CornerPin { offsets } => {
+                let moved = offsets.map(|o| o * geo.source_scale);
+                if moved.iter().all(|o| o.abs() < 1e-3) {
+                    continue;
+                }
+                let mut v = [0.0; 16];
+                // Quadrilatère non convexe ou aplati : valeur 0 en v[9], la passe efface tout.
+                if let Some(h) = corner_pin_homography(geo.source, moved) {
+                    v[..9].copy_from_slice(&h);
+                    v[9] = 1.0;
+                }
+                v[10..14].copy_from_slice(&geo.source);
+                passes.push(PassSpec::Pixel {
+                    shader: PixelShader::CornerPin,
+                    v,
+                });
+            }
             EffectDraw::Flash { color, amount } => {
                 let linear = color.map(crate::compositor::srgb_to_linear);
                 passes.push(PassSpec::Pixel {
@@ -173,6 +205,79 @@ pub(crate) fn plan(effects: &[EffectDraw], geo: &LayerGeo) -> Vec<PassSpec> {
     passes
 }
 
+/// Homographie INVERSE d'un effet « coins » : envoie un point de la texture (pixels de texture)
+/// vers le point de l'image d'origine qui s'y dessine. `source` = (x, y, largeur, hauteur) de
+/// l'image d'origine dans la texture, `offsets` = déplacement des quatre coins (haut-gauche,
+/// haut-droite, bas-droite, bas-gauche, x puis y) en pixels de texture. Renvoie les 9 nombres
+/// d'une matrice 3 × 3 (par lignes), `None` si le quadrilatère d'arrivée n'est pas convexe ou
+/// est aplati : on ne dessine alors rien plutôt qu'une image fausse.
+pub(crate) fn corner_pin_homography(source: [f32; 4], offsets: [f32; 8]) -> Option<[f32; 9]> {
+    let [x, y, w, h] = source.map(f64::from);
+    let from = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+    let to: Vec<(f64, f64)> = from
+        .iter()
+        .enumerate()
+        .map(|(i, (px, py))| {
+            (
+                px + f64::from(offsets[2 * i]),
+                py + f64::from(offsets[2 * i + 1]),
+            )
+        })
+        .collect();
+    // Convexe : les quatre virages ont le même sens, aucun n'est plat.
+    let turn = |i: usize| {
+        let (a, b, c) = (to[i], to[(i + 1) % 4], to[(i + 2) % 4]);
+        (b.0 - a.0) * (c.1 - b.1) - (b.1 - a.1) * (c.0 - b.0)
+    };
+    let turns: Vec<f64> = (0..4).map(turn).collect();
+    let all_positive = turns.iter().all(|t| *t > 0.5);
+    let all_negative = turns.iter().all(|t| *t < -0.5);
+    if !all_positive && !all_negative {
+        return None;
+    }
+    // Système 8 × 8 : pour chaque coin d'arrivée (X, Y) vers son coin d'origine (u, v),
+    //   X·h0 + Y·h1 + h2 - u·X·h6 - u·Y·h7 = u   et   X·h3 + Y·h4 + h5 - v·X·h6 - v·Y·h7 = v.
+    let mut m = [[0.0f64; 9]; 8];
+    for i in 0..4 {
+        let (px, py) = to[i];
+        let (u, v) = from[i];
+        m[2 * i] = [px, py, 1.0, 0.0, 0.0, 0.0, -u * px, -u * py, u];
+        m[2 * i + 1] = [0.0, 0.0, 0.0, px, py, 1.0, -v * px, -v * py, v];
+    }
+    // Élimination de Gauss avec choix du plus grand pivot.
+    for col in 0..8 {
+        let pivot = (col..8).max_by(|a, b| m[*a][col].abs().total_cmp(&m[*b][col].abs()))?;
+        if m[pivot][col].abs() < 1e-12 {
+            return None;
+        }
+        m.swap(col, pivot);
+        for row in 0..8 {
+            if row != col {
+                let k = m[row][col] / m[col][col];
+                for c in col..9 {
+                    m[row][c] -= k * m[col][c];
+                }
+            }
+        }
+    }
+    let mut hm: Vec<f64> = (0..8).map(|i| m[i][8] / m[i][i]).collect();
+    hm.push(1.0);
+    // Le dénominateur doit être positif dans le quadrilatère (sinon les points au-delà de
+    // l'horizon se replieraient dans l'image) : on le lit au centre et on change le signe.
+    let cx = to.iter().map(|p| p.0).sum::<f64>() / 4.0;
+    let cy = to.iter().map(|p| p.1).sum::<f64>() / 4.0;
+    let w_center = hm[6] * cx + hm[7] * cy + hm[8];
+    if w_center.abs() < 1e-12 {
+        return None;
+    }
+    let sign = w_center.signum();
+    let mut out = [0.0f32; 9];
+    for (o, value) in out.iter_mut().zip(&hm) {
+        *o = (value * sign) as f32;
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +286,8 @@ mod tests {
         LayerGeo {
             size: (64, 36),
             ratio: 1.0,
+            source: [0.0, 0.0, 64.0, 36.0],
+            source_scale: 1.0,
         }
     }
 
@@ -224,6 +331,7 @@ mod tests {
                     PixelShader::Color => "color",
                     PixelShader::Flash => "flash",
                     PixelShader::Transform => "transform",
+                    PixelShader::CornerPin => "corner_pin",
                 },
             })
             .collect();
@@ -235,5 +343,84 @@ mod tests {
         let passes = plan(&[EffectDraw::MotionBlur { dx: 0.0, dy: 12.0 }], &geo());
         assert_eq!(passes.len(), 1);
         assert!(matches!(passes[0], PassSpec::Blur { direction, .. } if direction == (0.0, 1.0)));
+    }
+
+    /// Applique une matrice 3 × 3 (par lignes) à un point.
+    fn apply(h: &[f32; 9], x: f32, y: f32) -> (f32, f32) {
+        let w = h[6] * x + h[7] * y + h[8];
+        (
+            (h[0] * x + h[1] * y + h[2]) / w,
+            (h[3] * x + h[4] * y + h[5]) / w,
+        )
+    }
+
+    #[test]
+    fn corners_at_zero_give_the_identity_and_no_pass() {
+        let rect = [0.0, 0.0, 64.0, 36.0];
+        let h = corner_pin_homography(rect, [0.0; 8]).unwrap();
+        let (x, y) = apply(&h, 20.0, 10.0);
+        assert!((x - 20.0).abs() < 1e-3 && (y - 10.0).abs() < 1e-3);
+        assert!(plan(&[EffectDraw::CornerPin { offsets: [0.0; 8] }], &geo()).is_empty());
+    }
+
+    #[test]
+    fn moved_corners_send_each_dragged_corner_back_to_the_matching_source_corner() {
+        let rect = [0.0, 0.0, 64.0, 36.0];
+        // Haut-gauche poussé de (10, 4), bas-droite tiré de (-6, 2).
+        let h = corner_pin_homography(rect, [10.0, 4.0, 0.0, 0.0, -6.0, 2.0, 0.0, 0.0]).unwrap();
+        for ((dx, dy), (sx, sy)) in [
+            ((10.0, 4.0), (0.0, 0.0)),
+            ((64.0, 0.0), (64.0, 0.0)),
+            ((58.0, 38.0), (64.0, 36.0)),
+            ((0.0, 36.0), (0.0, 36.0)),
+        ] {
+            let (x, y) = apply(&h, dx, dy);
+            assert!((x - sx).abs() < 1e-2 && (y - sy).abs() < 1e-2, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn a_non_convex_or_flat_quadrilateral_clears_the_image_instead_of_warping_it() {
+        let rect = [0.0, 0.0, 64.0, 36.0];
+        // Haut-gauche passé au-delà du bas-droite : papillon.
+        assert!(corner_pin_homography(rect, [80.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]).is_none());
+        // Les quatre coins sur une droite : aplati.
+        assert!(
+            corner_pin_homography(rect, [0.0, 18.0, 0.0, 18.0, 0.0, -18.0, 0.0, -18.0]).is_none()
+        );
+        let passes = plan(
+            &[EffectDraw::CornerPin {
+                offsets: [80.0, 50.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            }],
+            &geo(),
+        );
+        assert!(matches!(passes[0], PassSpec::Pixel { v, .. } if v[9] == 0.0));
+    }
+
+    #[test]
+    fn a_mirrored_quadrilateral_is_still_drawn() {
+        // Coins gauche et droite échangés : l'image est retournée, pas effacée.
+        let rect = [0.0, 0.0, 64.0, 36.0];
+        let h = corner_pin_homography(rect, [64.0, 0.0, -64.0, 0.0, -64.0, 0.0, 64.0, 0.0]);
+        assert!(h.is_some());
+    }
+
+    #[test]
+    fn corner_offsets_are_scaled_from_source_pixels_to_texture_pixels() {
+        let mut geo = geo();
+        geo.source_scale = 0.5;
+        let passes = plan(
+            &[EffectDraw::CornerPin {
+                offsets: [20.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            }],
+            &geo,
+        );
+        let PassSpec::Pixel { v, .. } = passes[0] else {
+            panic!("une passe par pixel attendue");
+        };
+        // Le coin haut-gauche d'arrivée est à 10 pixels de texture : il revient en (0, 0).
+        let h: [f32; 9] = v[..9].try_into().unwrap();
+        let (x, y) = apply(&h, 10.0, 0.0);
+        assert!(x.abs() < 1e-2 && y.abs() < 1e-2, "{x} {y}");
     }
 }

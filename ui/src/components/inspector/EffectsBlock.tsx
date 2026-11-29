@@ -29,6 +29,7 @@ import { PlanThumb } from "../ui/PlanThumb";
 import { Tiles } from "../ui/Tiles";
 import { Switch } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
+import { openEffectsStore } from "../viewer/cornerPin";
 import { BlockTitle } from "./FrameBlock";
 import { sectionId } from "./inspectorSections";
 import { type PropContext, PropField, type Selected } from "./PropField";
@@ -71,6 +72,12 @@ export function EffectsBlock({
   }, [effects]);
   const drag = useRowDrag(owner, frozen ? [] : effects);
   usePresetThumbs(owner, target, effects, open, catalog);
+  // Les poignées du viewer (effet « coins ») n'existent que pour un effet ouvert ici.
+  const targetId = target?.clip.id ?? null;
+  useEffect(() => {
+    openEffectsStore.set(targetId ? open : new Set());
+    return () => openEffectsStore.set(new Set());
+  }, [open, targetId]);
 
   return (
     <section data-section={sectionId("effects")} className="flex flex-col pb-4">

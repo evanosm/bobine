@@ -781,7 +781,9 @@ export type AddClip_Serialize = {
  *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
  *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
- *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
+ *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
+ *  source pixels, perspective warp; non-convex corners draw nothing).
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect = AddEffect_Serialize | AddEffect_Deserialize;
@@ -794,7 +796,9 @@ export type AddEffect = AddEffect_Serialize | AddEffect_Deserialize;
  *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
  *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
- *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
+ *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
+ *  source pixels, perspective warp; non-convex corners draw nothing).
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect_Deserialize = {
@@ -813,7 +817,9 @@ export type AddEffect_Deserialize = {
  *  Kinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,
  *  `black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
- *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`).
+ *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
+ *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
+ *  source pixels, perspective warp; non-convex corners draw nothing).
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect_Serialize = {
@@ -3230,7 +3236,15 @@ export type EffectKind =
  */
 "color" | 
 /**  Look (filter): option `look` (see `LOOKS`), `amount` (0 to 1). Presets: one per look. */
-"filter";
+"filter" | 
+/**
+ *  Corner pin (perspective): the image is warped so its four corners move by `tl_x`/`tl_y`
+ *  (top left), `tr_x`/`tr_y` (top right), `br_x`/`br_y` (bottom right), `bl_x`/`bl_y` (bottom
+ *  left). Offsets are in pixels of the SOURCE, before the clip transform (-16384 to 16384,
+ *  0 = unchanged). Outside the warped image it is transparent; a non-convex or flat
+ *  quadrilateral draws nothing. Preset: `none`.
+ */
+"corner_pin";
 
 export type EffectOptionInfo = {
 	key: string,

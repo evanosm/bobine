@@ -61,6 +61,12 @@ pub enum EffectKind {
     Color,
     /// Look (filter): option `look` (see `LOOKS`), `amount` (0 to 1). Presets: one per look.
     Filter,
+    /// Corner pin (perspective): the image is warped so its four corners move by `tl_x`/`tl_y`
+    /// (top left), `tr_x`/`tr_y` (top right), `br_x`/`br_y` (bottom right), `bl_x`/`bl_y` (bottom
+    /// left). Offsets are in pixels of the SOURCE, before the clip transform (-16384 to 16384,
+    /// 0 = unchanged). Outside the warped image it is transparent; a non-convex or flat
+    /// quadrilateral draws nothing. Preset: `none`.
+    CornerPin,
 }
 
 /// An effect in the stack of a clip. Effects are applied in list order, after the clip is
@@ -360,7 +366,41 @@ const FILTER: EffectSpec = EffectSpec {
     tap_in: "cinema",
 };
 
-const CATALOG: [EffectSpec; 6] = [SHAKE, FLASH, GAUSSIAN_BLUR, VIGNETTE, COLOR, FILTER];
+/// Clés des huit réglages des coins, dans l'ordre haut-gauche, haut-droite, bas-droite, bas-gauche.
+pub const CORNER_PIN_KEYS: [&str; 8] = [
+    "tl_x", "tl_y", "tr_x", "tr_y", "br_x", "br_y", "bl_x", "bl_y",
+];
+
+const fn corner(key: &'static str) -> ParamSpec {
+    p(key, -16384.0, 16384.0, 0.0, U::Pixels)
+}
+
+const CORNER_PIN: EffectSpec = EffectSpec {
+    kind: EffectKind::CornerPin,
+    params: &[
+        corner("tl_x"),
+        corner("tl_y"),
+        corner("tr_x"),
+        corner("tr_y"),
+        corner("br_x"),
+        corner("br_y"),
+        corner("bl_x"),
+        corner("bl_y"),
+    ],
+    options: &[],
+    presets: &[preset("none", &[])],
+    tap_in: "none",
+};
+
+const CATALOG: [EffectSpec; 7] = [
+    SHAKE,
+    FLASH,
+    GAUSSIAN_BLUR,
+    VIGNETTE,
+    COLOR,
+    FILTER,
+    CORNER_PIN,
+];
 
 impl EffectKind {
     fn spec(self) -> &'static EffectSpec {
@@ -708,6 +748,11 @@ pub enum ImageEffect {
         softness: f32,
         roundness: f32,
     },
+    /// Déplacement des quatre coins (haut-gauche, haut-droite, bas-droite, bas-gauche, x puis y),
+    /// en pixels de la SOURCE ; jamais tout à zéro (alors pas d'effet).
+    CornerPin {
+        offsets: [f32; 8],
+    },
     /// Mélange vers une couleur, `amount` 0 = image inchangée.
     Flash {
         color: [f32; 3],
@@ -815,6 +860,13 @@ fn image_effect(effect: &ClipEffect, local: Flicks, fps: Rational) -> Option<Ima
         EffectKind::Filter => {
             let grade = look_grade(option(effect, "look")).scaled(v("amount"));
             (!grade.is_neutral()).then_some(ImageEffect::Color(grade))
+        }
+        EffectKind::CornerPin => {
+            let offsets = CORNER_PIN_KEYS.map(v);
+            offsets
+                .iter()
+                .any(|o| o.abs() > 1e-3)
+                .then_some(ImageEffect::CornerPin { offsets })
         }
         EffectKind::Flash => {
             // Image du clip, comptée depuis le début du flash : 1 sur la première, puis une

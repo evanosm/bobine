@@ -257,7 +257,8 @@
     "pathTangent": "Tangente du chemin (Alt : casser la symétrie)",
     "cameraFrame": "Glisser : cadrer · Maj : sur un axe",
     "cameraZoom": "Zoomer (vers l'extérieur : plus près)",
-    "cameraRoll": "Tourner la caméra (Maj : par 15°)"
+    "cameraRoll": "Tourner la caméra (Maj : par 15°)",
+    "cornerPin": "Glisser : déplacer ce coin"
   },
   "stats": {
     "displayFps": "Affichage",
@@ -791,6 +792,7 @@
     "cameraPreset": "Caméra : {{name}}",
     "cameraLink": "Régler le calque pour la caméra",
     "cameraFrame": "Cadrer la caméra",
+    "cornerPin": "Déplacer un coin",
     "decomposeSvg": "Décomposer en calques",
     "addMask": "Ajouter un masque",
     "editMask": "Modifier un masque",
@@ -2908,7 +2910,8 @@
       "gaussian_blur": "Flou gaussien",
       "vignette": "Vignette",
       "color": "Couleur",
-      "filter": "Filtre"
+      "filter": "Filtre",
+      "corner_pin": "Coins"
     },
     "looks": {
       "warm": "Chaud",
@@ -2936,7 +2939,8 @@
       "auto_soft": "Auto doux",
       "punchy": "Contrasté",
       "bright": "Lumineux",
-      "neutral": "Neutre"
+      "neutral": "Neutre",
+      "none": "Aucun"
     },
     "params": {
       "amplitude": "Amplitude",
@@ -2961,7 +2965,15 @@
       "shadows": "Ombres",
       "vibrance": "Vibrance",
       "color": "Couleur",
-      "seed": "Graine"
+      "seed": "Graine",
+      "tl_x": "Haut gauche, X",
+      "tl_y": "Haut gauche, Y",
+      "tr_x": "Haut droite, X",
+      "tr_y": "Haut droite, Y",
+      "br_x": "Bas droite, X",
+      "br_y": "Bas droite, Y",
+      "bl_x": "Bas gauche, X",
+      "bl_y": "Bas gauche, Y"
     },
     "history": {
       "add": "Ajouter un effet",

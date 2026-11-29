@@ -257,7 +257,8 @@
     "pathTangent": "Path tangent (Alt: break the symmetry)",
     "cameraFrame": "Drag: frame · Shift: one axis",
     "cameraZoom": "Zoom (outward: closer)",
-    "cameraRoll": "Roll the camera (Shift: 15° steps)"
+    "cameraRoll": "Roll the camera (Shift: 15° steps)",
+    "cornerPin": "Drag: move this corner"
   },
   "stats": {
     "displayFps": "Display",
@@ -791,6 +792,7 @@
     "cameraPreset": "Camera: {{name}}",
     "cameraLink": "Set the layer for the camera",
     "cameraFrame": "Frame the camera",
+    "cornerPin": "Move a corner",
     "decomposeSvg": "Split into layers",
     "addMask": "Add a mask",
     "editMask": "Edit a mask",
@@ -2907,7 +2909,8 @@
       "gaussian_blur": "Gaussian blur",
       "vignette": "Vignette",
       "color": "Color",
-      "filter": "Filter"
+      "filter": "Filter",
+      "corner_pin": "Corner pin"
     },
     "looks": {
       "warm": "Warm",
@@ -2935,7 +2938,8 @@
       "auto_soft": "Soft auto",
       "punchy": "Punchy",
       "bright": "Bright",
-      "neutral": "Neutral"
+      "neutral": "Neutral",
+      "none": "None"
     },
     "params": {
       "amplitude": "Amplitude",
@@ -2960,7 +2964,15 @@
       "shadows": "Shadows",
       "vibrance": "Vibrance",
       "color": "Color",
-      "seed": "Seed"
+      "seed": "Seed",
+      "tl_x": "Top left, X",
+      "tl_y": "Top left, Y",
+      "tr_x": "Top right, X",
+      "tr_y": "Top right, Y",
+      "br_x": "Bottom right, X",
+      "br_y": "Bottom right, Y",
+      "bl_x": "Bottom left, X",
+      "bl_y": "Bottom left, Y"
     },
     "history": {
       "add": "Add effect",

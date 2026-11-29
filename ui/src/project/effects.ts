@@ -30,6 +30,7 @@ export const EFFECT_TILES: EffectTile[] = [
   { id: "gaussian_blur", kind: "gaussian_blur", preset: null },
   { id: "vignette", kind: "vignette", preset: null },
   { id: "color", kind: "color", preset: null },
+  { id: "corner_pin", kind: "corner_pin", preset: null },
 ];
 
 /** Les looks des filtres (`LOOKS` côté Rust), dans l'ordre du panneau. */

@@ -52,6 +52,8 @@ import { addPathShape } from "../text/textActions";
 import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
 import { isStill, miniBarClip, miniBarPlace, rotateHandleBelow, workSurface } from "./barPlacement";
 import { CameraFrame } from "./CameraFrame";
+import { CornerPinHandles } from "./CornerPinHandles";
+import { openEffectsStore } from "./cornerPin";
 import { GroupZones } from "./GroupZones";
 import { insertionIndex, insertionLine } from "./layoutZones";
 import { MiniBar } from "./MiniBar";
@@ -199,6 +201,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const snapping = useStore(viewerSnapStore);
   const pen = useStore(penStore);
   const maskEdit = useStore(maskEditStore);
+  const openEffects = useStore(openEffectsStore);
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const dpr = window.devicePixelRatio;
   const frame = useRef(0);
@@ -1038,6 +1041,25 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
           }
         />
       )}
+      {/* Effet « coins » ouvert dans l'Inspector : ses quatre poignées (0.6.4). */}
+      {selected &&
+        !pen &&
+        !live &&
+        !editing &&
+        !cropMode &&
+        !editedMask &&
+        (selected.clip.props.effects ?? [])
+          .filter((e) => e.kind === "corner_pin" && e.enabled && openEffects.has(e.id))
+          .map((e) => (
+            <CornerPinHandles
+              key={e.id}
+              layer={selected}
+              effect={e}
+              space={layerSpace(selected)}
+              local={localTime(selected.clip)}
+              hole={hole}
+            />
+          ))}
       {/* Forme libre choisie : ses points et tangentes. */}
       {pathShape && freePath && !editedMask && !pen && !live && !editing && (
         <PathEditor

@@ -409,3 +409,70 @@ fn a_hostile_project_with_bad_effects_is_refused_at_opening() {
         serde_json::json!([blur]);
     refused(on_audio.to_string(), "on-audio.json");
 }
+
+#[test]
+fn a_corner_pin_with_every_corner_at_zero_draws_nothing() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add("pin", EffectKind::CornerPin, None)]))
+        .unwrap();
+    assert!(layer(&e, s(1)).effects.is_empty());
+}
+
+#[test]
+fn a_corner_pin_gives_the_eight_offsets_in_corner_order() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        add("pin", EffectKind::CornerPin, Some("none")),
+        set(
+            "pin",
+            &[("tl_x", 10.0), ("br_y", -20.0), ("bl_x", 5.0)],
+            None,
+        ),
+    ]))
+    .unwrap();
+    assert_eq!(
+        layer(&e, s(1)).effects,
+        [ImageEffect::CornerPin {
+            offsets: [10.0, 0.0, 0.0, 0.0, 0.0, -20.0, 5.0, 0.0]
+        }]
+    );
+}
+
+#[test]
+fn a_corner_pin_keyframe_is_interpolated_between_its_values() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add("pin", EffectKind::CornerPin, None)]))
+        .unwrap();
+    let key = |time, value| {
+        Command::SetKeyframe(SetKeyframe {
+            clip: ClipId::new("c1"),
+            prop: effect_prop("pin", "tr_x"),
+            time,
+            value: PropValue::Number(value),
+            easing: Some(Easing::Linear),
+        })
+    };
+    e.dispatch(&tx(vec![key(s(0), 0.0), key(s(2), -400.0)]))
+        .unwrap();
+    assert_eq!(
+        layer(&e, s(1)).effects,
+        [ImageEffect::CornerPin {
+            offsets: [0.0, 0.0, -200.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        }]
+    );
+}
+
+#[test]
+fn a_corner_pin_offset_out_of_bounds_is_refused() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![add("pin", EffectKind::CornerPin, None)]))
+        .unwrap();
+    assert!(
+        e.dispatch(&tx(vec![set("pin", &[("tl_x", 20000.0)], None)]))
+            .is_err()
+    );
+    assert!(
+        e.dispatch(&tx(vec![set("pin", &[("tl_x", -16384.0)], None)]))
+            .is_ok()
+    );
+}
