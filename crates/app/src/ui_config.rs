@@ -71,5 +71,22 @@ pub fn export_easings(path: String, contents: String) -> Result<(), String> {
     if path.extension().and_then(|e| e.to_str()) != Some("json") {
         return Err("the easing library is exported as a .json file".into());
     }
+    // Le chemin vient de la webview : on n'écrit qu'une bibliothèque d'easings, et on ne remplace
+    // qu'une autre bibliothèque (jamais un réglage de l'app ou d'un plugin).
+    if !is_easing_library(&contents) {
+        return Err("not an easing library".into());
+    }
+    if let Ok(existing) = fs::read_to_string(&path)
+        && !is_easing_library(&existing)
+    {
+        return Err("this file is not an easing library".into());
+    }
     fs::write(&path, contents).map_err(|e| e.to_string())
+}
+
+/// Texte au format de `serializeLibrary` (`ui/src/project/easings.ts`) : `{ version, easings: [] }`.
+fn is_easing_library(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text)
+        .map(|v| v["version"].is_number() && v["easings"].is_array())
+        .unwrap_or(false)
 }

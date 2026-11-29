@@ -1,19 +1,27 @@
-//! Partage d'un export par un lien (`docs/compte/partage.md` §4) : envoi multipart sur le stockage
-//! cloud par l'API Bobine, puis un lien aux réglages proposés. Régler les liens, voir les vues et
-//! gérer le stockage se fait sur le site (tableau de bord, `share_open_site`), pas dans l'app.
-//! Requêtes construites par `editor_account::share`, envoyées avec le jeton du compte.
+//! Partage d'un export par un lien (`docs/compte/partage.md` §4, §8, §9) : version web faite sur
+//! la machine, envoi multipart sur le stockage cloud par l'API Bobine, puis un lien aux réglages
+//! proposés. Régler les liens, voir les vues et gérer le stockage se fait sur le site (tableau de
+//! bord, `share_open_site`), pas dans l'app. Requêtes construites par `editor_account::share`,
+//! envoyées avec le jeton du compte.
 //!
-//! - `share_upload` sonde le fichier (vidéo locale), ouvre l'envoi (`POST /share/files` : offre,
-//!   quota et taille refusés tout de suite), puis un thread envoie les parts de 64 Mo sur des URL
-//!   signées (demandées par lots de 100, renouvelées avant leur heure), 3 essais par part.
+//! - `share_upload` rend tout de suite une tâche ; un thread sonde l'export (`inspect_for_web`) :
+//!   déjà lisible par les navigateurs, il part tel quel (ou recopié en MP4 `faststart` sans
+//!   réencodage) ; sinon la version web est fabriquée par l'encodeur H.264 des exports (matériel
+//!   d'abord, jamais libx264), phase « préparation » avec son avancement. Offre, taille et stockage
+//!   sont vérifiés AVANT un réencodage. Affiche JPEG tirée en local.
+//! - Puis `POST /share/files` (`web_ready`), événement `Opened` (l'UI crée le lien), parts de 64 Mo
+//!   sur des URL signées (lots de 100, renouvelées avant leur heure, 3 essais par part), PUT de
+//!   l'affiche, `complete` : le fichier est aussitôt prêt à regarder.
 //! - Une part qui échoue trois fois met l'envoi en pause : les parts déjà parties sont gardées,
 //!   `share_upload_resume` n'envoie que les autres. Annuler (ou fermer l'app) abandonne l'envoi
-//!   côté serveur (`DELETE /share/files/:id/upload`).
+//!   côté serveur (`DELETE /share/files/:id/upload`). Les fichiers fabriqués (`<données>/share-work`)
+//!   sont supprimés à la fin, à l'abandon et à la fermeture de l'app.
 
 use crate::account::{config, fresh_session, send_raw};
 use crate::cloud_render::{eta, millis, transfer_agent};
 use editor_account::share::{self, CreatedLink, ShareError, ShareErrorCode, ShareFileInfo};
 use editor_account::{ApiRequest, AuthConfig};
+use editor_media::WebPlan;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
@@ -32,25 +40,34 @@ const TRIES_PER_PART: u32 = 3;
 const URL_FRESH_FOR: Duration = Duration::from_secs(45 * 60);
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 
-/// Ce que l'UI reçoit au démarrage d'un envoi.
+/// Ce que l'UI reçoit au démarrage d'un partage (le fichier en ligne vient ensuite : `Opened`).
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct ShareUploadStarted {
     /// Id local de la tâche (barre des tâches de fond, annuler, reprendre).
     pub task: String,
-    pub file_id: String,
     pub name: String,
+    /// Taille de l'export choisi (la version web envoyée peut être plus petite).
     pub bytes: u64,
 }
 
-/// Nouvelles d'un envoi.
+/// Nouvelles d'un partage.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ShareUploadUpdate {
+    /// Fabrication de la version web sur la machine (réencodage ou recopie).
+    Preparing {
+        progress: f64,
+    },
+    /// Fichier ouvert côté serveur : le lien peut être créé. `bytes` = ce qui part.
+    Opened {
+        file_id: String,
+        bytes: u64,
+    },
     Progress {
         progress: f64,
         eta_s: Option<u32>,
     },
-    /// Le fichier est en ligne ; le serveur prépare sa version web.
+    /// Le fichier est en ligne, version web comprise.
     Done {
         file_id: String,
     },
@@ -71,19 +88,25 @@ pub struct ShareUploadEvent {
 /// Un envoi : ce qu'il faut pour le reprendre là où il s'est arrêté.
 #[derive(Clone)]
 struct Upload {
+    /// Fichier envoyé : l'export lui-même ou sa version web fabriquée.
     path: PathBuf,
     file_id: String,
     bytes: u64,
     part_size: u64,
     /// Parts envoyées : numéro → ETag.
     done: BTreeMap<u32, String>,
+    /// Affiche JPEG et son PUT signé (§9), envoyée avant `complete`.
+    poster: Option<(PathBuf, String)>,
 }
 
 struct Entry {
     cancel: Arc<AtomicBool>,
     /// `Some` quand l'envoi est en pause (une part a échoué trois fois).
     paused: Option<Upload>,
-    file_id: String,
+    /// `None` pendant la préparation (rien d'ouvert côté serveur).
+    file_id: Option<String>,
+    /// Dossier des fichiers fabriqués pour ce partage.
+    work: PathBuf,
 }
 
 /// Les envois suivis, par id local (géré par Tauri, `app.manage`).
@@ -121,7 +144,11 @@ fn account() -> Result<(AuthConfig, String), ShareError> {
 fn call(request: &ApiRequest) -> Result<Value, ShareError> {
     match send_raw(request) {
         Ok((status, body)) if (200..300).contains(&status) => Ok(body),
-        Ok((status, body)) => Err(share::refusal(status, &body)),
+        Ok((status, body)) => {
+            // Accord du compte manquant : la page s'ouvre (une fois par session).
+            crate::account::note_consent_refusal(status, &body);
+            Err(share::refusal(status, &body))
+        }
         Err(e) => Err(ShareError::new(ShareErrorCode::Network, e.detail)),
     }
 }
@@ -163,56 +190,203 @@ fn describe(path: &Path) -> Result<ShareFileInfo, ShareError> {
     })
 }
 
+/// Dossier des fichiers fabriqués pour les partages (version web, affiche).
+fn work_root(app: &AppHandle) -> PathBuf {
+    crate::paths::data_dir(app)
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("share-work")
+}
+
 fn start(app: &AppHandle, path: &Path) -> Result<ShareUploadStarted, ShareError> {
     let info = describe(path)?;
-    let (config, token) = account()?;
-    let body = call(&share::create_file(&config, &token, &info))?;
-    let opened = share::parse_upload_start(&body, info.bytes)?;
+    // Sans compte, inutile de fabriquer quoi que ce soit.
+    account()?;
     let task = editor_core::ids::new_id();
-    let upload = Upload {
-        path: path.to_path_buf(),
-        file_id: opened.file_id.clone(),
-        bytes: info.bytes,
-        part_size: opened.part_size,
-        done: BTreeMap::new(),
-    };
-    launch(app, &task, upload);
-    tracing::info!(%task, file = %opened.file_id, bytes = info.bytes, "envoi d'un export lancé");
+    let work = work_root(app).join(&task);
+    let cancel = Arc::new(AtomicBool::new(false));
+    uploads(app).insert(
+        task.clone(),
+        Entry {
+            cancel: cancel.clone(),
+            paused: None,
+            file_id: None,
+            work: work.clone(),
+        },
+    );
+    let (app2, task2, source) = (app.clone(), task.clone(), path.to_path_buf());
+    std::thread::spawn(move || {
+        let outcome = prepare_and_open(&app2, &task2, &source, &work, &cancel)
+            .map(|upload| send_parts(&app2, &task2, upload, &cancel));
+        let outcome = outcome.unwrap_or_else(Outcome::Stopped);
+        settle(&app2, &task2, outcome);
+    });
+    tracing::info!(%task, bytes = info.bytes, "partage d'un export lancé");
     Ok(ShareUploadStarted {
         task,
-        file_id: opened.file_id,
         name: info.name,
         bytes: info.bytes,
     })
 }
 
-fn launch(app: &AppHandle, task: &str, upload: Upload) {
-    let cancel = Arc::new(AtomicBool::new(false));
-    uploads(app).insert(
-        task.to_owned(),
-        Entry {
-            cancel: cancel.clone(),
-            paused: None,
-            file_id: upload.file_id.clone(),
+/// Avancement de la préparation, limité à un message toutes les 250 ms.
+fn preparing(app: &AppHandle, task: &str) -> impl FnMut(f64) {
+    let (app, task) = (app.clone(), task.to_owned());
+    let mut last: Option<Instant> = None;
+    move |progress| {
+        if last.is_some_and(|at| at.elapsed() < PROGRESS_EVERY) && progress < 1.0 {
+            return;
+        }
+        last = Some(Instant::now());
+        emit(&app, &task, ShareUploadUpdate::Preparing { progress });
+    }
+}
+
+/// Taille prévue d'une version web fabriquée (débit visé, son compris), pour les refus d'avance.
+fn estimated_web_bytes(duration_ms: u64) -> u64 {
+    let bits = editor_media::WEB_BITRATE + editor_media::WEB_AUDIO_BITRATE;
+    duration_ms.saturating_mul(bits) / 8_000
+}
+
+/// Ce qui part, après préparation si besoin : le fichier lui-même ou sa version web.
+fn prepare(
+    app: &AppHandle,
+    task: &str,
+    source: &Path,
+    work: &Path,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, ShareError> {
+    let invalid =
+        |e: &dyn std::fmt::Display| ShareError::new(ShareErrorCode::Invalid, e.to_string());
+    let facts = editor_media::inspect_for_web(source).map_err(|e| invalid(&e))?;
+    let plan = editor_media::web_plan(&facts);
+    tracing::info!(%task, ?plan, codec = %facts.video_codec, "version web d'un partage");
+    if plan == WebPlan::AsIs {
+        return Ok(source.to_path_buf());
+    }
+    std::fs::create_dir_all(work).map_err(|e| invalid(&e))?;
+    let web = work.join("web.mp4");
+    let mut progress = preparing(app, task);
+    progress(0.0);
+    if plan == WebPlan::Remux {
+        editor_media::remux_faststart(source, &web).map_err(|e| invalid(&e))?;
+        progress(1.0);
+        return Ok(web);
+    }
+    // Réencodage : offre, taille et stockage vérifiés d'abord (plusieurs minutes pour rien sinon).
+    let info = describe(source)?;
+    let (config, token) = account()?;
+    check_before(
+        &config,
+        &token,
+        crate::account::current_plan(),
+        estimated_web_bytes(info.duration_ms),
+    )?;
+    let probe = editor_media::probe(source).map_err(|e| invalid(&e))?;
+    let fps = probe
+        .video
+        .map(|v| v.fps)
+        .unwrap_or(editor_core::Rational::new_unchecked(30, 1));
+    let (width, height) = editor_media::web_size(facts.width, facts.height);
+    let encoders = editor_media::available_video_encoders();
+    let video = editor_media::web_encoder(&encoders, width, height, editor_media::web_fps(fps))
+        .ok_or_else(|| ShareError::new(ShareErrorCode::Invalid, "no h264 encoder"))?;
+    tracing::info!(%task, encoder = %video.encoder, width, height, "réencodage pour le web");
+    let stop = || cancel.load(Ordering::SeqCst);
+    editor_media::transcode_for_web(source, &web, &video, &mut progress, &stop).map_err(|e| {
+        if editor_media::web_cancelled(&e) {
+            ShareError::new(ShareErrorCode::Cancelled, "cancelled")
+        } else {
+            invalid(&e)
+        }
+    })?;
+    Ok(web)
+}
+
+/// Prépare la version web et son affiche, puis ouvre l'envoi côté serveur.
+fn prepare_and_open(
+    app: &AppHandle,
+    task: &str,
+    source: &Path,
+    work: &Path,
+    cancel: &AtomicBool,
+) -> Result<Upload, ShareError> {
+    let sent = prepare(app, task, source, work, cancel)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err(ShareError::new(ShareErrorCode::Cancelled, "cancelled"));
+    }
+    // Affiche : sans elle, la page montre une image neutre ; pas une raison d'arrêter.
+    let poster_file = work.join("poster.jpg");
+    let poster_ok = std::fs::create_dir_all(work).is_ok()
+        && editor_media::poster_jpeg(&sent, &poster_file)
+            .inspect_err(|e| tracing::warn!(%task, error = %e, "affiche non tirée"))
+            .is_ok();
+    let mut info = describe(&sent)?;
+    // Le nom affiché reste celui de l'export (la version web s'appelle `web.mp4`).
+    info.name = describe(source)?.name;
+    let (config, token) = account()?;
+    let body = call(&share::create_file(&config, &token, &info))?;
+    let opened = share::parse_upload_start(&body, info.bytes)?;
+    if let Some(entry) = uploads(app).get_mut(task) {
+        entry.file_id = Some(opened.file_id.clone());
+    }
+    emit(
+        app,
+        task,
+        ShareUploadUpdate::Opened {
+            file_id: opened.file_id.clone(),
+            bytes: info.bytes,
         },
     );
+    tracing::info!(%task, file = %opened.file_id, bytes = info.bytes, "envoi ouvert");
+    Ok(Upload {
+        path: sent,
+        file_id: opened.file_id,
+        bytes: info.bytes,
+        part_size: opened.part_size,
+        done: BTreeMap::new(),
+        poster: opened
+            .poster_url
+            .filter(|_| poster_ok)
+            .map(|url| (poster_file, url)),
+    })
+}
+
+fn launch(app: &AppHandle, task: &str, upload: Upload) {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(entry) = uploads(app).get_mut(task) {
+        entry.cancel = cancel.clone();
+        entry.paused = None;
+    }
     let app = app.clone();
     let task = task.to_owned();
-    std::thread::spawn(move || run(&app, &task, upload, &cancel));
+    std::thread::spawn(move || {
+        let outcome = send_parts(&app, &task, upload, &cancel);
+        settle(&app, &task, outcome);
+    });
 }
 
 /// Ce que le thread rend : fini, en pause (reprenable) ou abandonné.
 enum Outcome {
-    Done,
+    Done(String),
     Paused(Upload, ShareError),
     Stopped(ShareError),
 }
 
-fn run(app: &AppHandle, task: &str, upload: Upload, cancel: &AtomicBool) {
-    let file_id = upload.file_id.clone();
-    match send_parts(app, task, upload, cancel) {
-        Outcome::Done => {
-            uploads(app).remove(task);
+/// Supprime les fichiers fabriqués d'un partage (rien si l'export est parti tel quel).
+fn clean_work(work: &Path) {
+    if work.exists()
+        && let Err(e) = std::fs::remove_dir_all(work)
+    {
+        tracing::warn!(error = %e, "fichiers de partage non supprimés");
+    }
+}
+
+fn settle(app: &AppHandle, task: &str, outcome: Outcome) {
+    match outcome {
+        Outcome::Done(file_id) => {
+            if let Some(entry) = uploads(app).remove(task) {
+                clean_work(&entry.work);
+            }
             emit(app, task, ShareUploadUpdate::Done { file_id });
         }
         Outcome::Paused(upload, error) => {
@@ -230,12 +404,16 @@ fn run(app: &AppHandle, task: &str, upload: Upload, cancel: &AtomicBool) {
             );
         }
         Outcome::Stopped(error) => {
-            uploads(app).remove(task);
-            abort_remote(&file_id);
+            if let Some(entry) = uploads(app).remove(task) {
+                clean_work(&entry.work);
+                if let Some(file_id) = entry.file_id {
+                    abort_remote(&file_id);
+                }
+            }
             if error.code == ShareErrorCode::Cancelled {
                 emit(app, task, ShareUploadUpdate::Cancelled);
             } else {
-                tracing::info!(%task, code = ?error.code, "envoi abandonné");
+                tracing::info!(%task, code = ?error.code, "partage abandonné");
                 emit(
                     app,
                     task,
@@ -467,6 +645,12 @@ fn send_parts(app: &AppHandle, task: &str, mut upload: Upload, cancel: &AtomicBo
     }
     progress.last = None;
     progress.send(upload.bytes);
+    if let Some((file, url)) = &upload.poster {
+        // Au mieux : sans affiche, la page garde une image neutre.
+        if let Err(e) = put_poster(file, url) {
+            tracing::warn!(%task, detail = %e.detail, "affiche non envoyée");
+        }
+    }
     let parts: Vec<(u32, String)> = upload
         .done
         .iter()
@@ -476,32 +660,55 @@ fn send_parts(app: &AppHandle, task: &str, mut upload: Upload, cancel: &AtomicBo
         call(&share::complete(&config, &token, &upload.file_id, &parts)?)
     });
     match finished {
-        Ok(_) => Outcome::Done,
+        Ok(_) => Outcome::Done(upload.file_id),
         Err(e) if transient(&e) => Outcome::Paused(upload, e),
         Err(e) => Outcome::Stopped(e),
     }
 }
 
-/// Fermeture de l'app : chaque envoi, en cours ou en pause, est abandonné côté serveur.
+/// PUT de l'affiche JPEG sur son URL signée (§9), deux essais.
+fn put_poster(file: &Path, url: &str) -> Result<(), ShareError> {
+    let bytes =
+        std::fs::read(file).map_err(|e| ShareError::new(ShareErrorCode::Invalid, e.to_string()))?;
+    let mut last = ShareError::new(ShareErrorCode::Network, "poster");
+    for _ in 0..2 {
+        match transfer_agent()
+            .put(url)
+            .header("content-type", "image/jpeg")
+            .send(&bytes[..])
+        {
+            Ok(r) if r.status().is_success() => return Ok(()),
+            Ok(r) => {
+                last = ShareError::new(ShareErrorCode::Network, format!("poster {}", r.status()))
+            }
+            Err(e) => last = ShareError::new(ShareErrorCode::Network, e.to_string()),
+        }
+    }
+    Err(last)
+}
+
+/// Fermeture de l'app : chaque partage, en préparation, en cours ou en pause, est abandonné
+/// côté serveur et ses fichiers fabriqués supprimés.
 pub fn cancel_all(app: &AppHandle) {
     let ids: Vec<String> = {
         let all = uploads(app);
         for entry in all.values() {
             entry.cancel.store(true, Ordering::SeqCst);
         }
-        all.values().map(|e| e.file_id.clone()).collect()
+        all.values().filter_map(|e| e.file_id.clone()).collect()
     };
     for file_id in ids {
         abort_remote(&file_id);
     }
+    clean_work(&work_root(app));
 }
 
 // ---------------------------------------------------------------------------------------
 // Commandes de l'UI (`components/share`)
 // ---------------------------------------------------------------------------------------
 
-/// Envoie un export sur le stockage cloud. Refus immédiats (offre, quota, taille) en erreur ;
-/// la suite arrive par `ShareUploadEvent`.
+/// Partage un export : rend la tâche tout de suite (fichier illisible ou sans compte : erreur),
+/// la suite (préparation, ouverture, envoi, refus du serveur) arrive par `ShareUploadEvent`.
 #[tauri::command]
 #[specta::specta]
 pub async fn share_upload(path: String, app: AppHandle) -> Result<ShareUploadStarted, ShareError> {
@@ -520,8 +727,8 @@ pub fn share_upload_resume(task: String, app: AppHandle) -> Result<(), ShareErro
     Ok(())
 }
 
-/// Annule un envoi : en cours, le thread s'arrête et l'abandonne côté serveur ; en pause, il
-/// est abandonné tout de suite.
+/// Annule un partage : en préparation ou en cours, le thread s'arrête (fichiers supprimés, envoi
+/// abandonné côté serveur) ; en pause, tout est abandonné tout de suite.
 #[tauri::command]
 #[specta::specta]
 pub async fn share_upload_cancel(task: String, app: AppHandle) -> Result<(), ShareError> {
@@ -532,17 +739,20 @@ pub async fn share_upload_cancel(task: String, app: AppHandle) -> Result<(), Sha
             .ok_or_else(|| ShareError::new(ShareErrorCode::NotFound, "no upload"))?;
         entry.cancel.store(true, Ordering::SeqCst);
         if entry.paused.is_some() {
-            all.remove(&task).map(|e| e.file_id)
+            all.remove(&task)
         } else {
             None
         }
     };
-    if let Some(file_id) = paused {
-        blocking(move || {
-            abort_remote(&file_id);
-            Ok(())
-        })
-        .await?;
+    if let Some(entry) = paused {
+        clean_work(&entry.work);
+        if let Some(file_id) = entry.file_id {
+            blocking(move || {
+                abort_remote(&file_id);
+                Ok(())
+            })
+            .await?;
+        }
         emit(&app, &task, ShareUploadUpdate::Cancelled);
     }
     Ok(())
@@ -568,6 +778,55 @@ pub async fn share_create_link(
     .await
 }
 
+/// État de la version web d'un fichier (`GET /share/files/:id`).
+fn web_state(
+    config: &AuthConfig,
+    token: &str,
+    file_id: &str,
+) -> Result<share::ShareWebState, ShareError> {
+    share::parse_web_state(&call(&share::file_status(config, token, file_id)?)?)
+}
+
+/// Refus prévisible d'un export de `bytes` octets à partager, d'après les compteurs du serveur.
+fn check_before(
+    config: &AuthConfig,
+    token: &str,
+    plan: editor_account::Plan,
+    bytes: u64,
+) -> Result<(), ShareError> {
+    if plan == editor_account::Plan::Free {
+        return Err(ShareError::new(ShareErrorCode::Plan, "plan"));
+    }
+    let space = share::parse_space(&call(&share::list_files(config, token))?)?;
+    match share::refusal_before(plan, &space, bytes) {
+        Some(refused) => Err(refused),
+        None => Ok(()),
+    }
+}
+
+/// « Exporter et partager » (§8) : refus d'offre, de connexion, de taille, de stockage ou de
+/// liens annoncé AVANT le rendu, d'après la taille estimée par les réglages d'export.
+#[tauri::command]
+#[specta::specta]
+pub async fn share_preflight(bytes: u64) -> Result<(), ShareError> {
+    blocking(move || {
+        let (config, token) = account()?;
+        check_before(&config, &token, crate::account::current_plan(), bytes)
+    })
+    .await
+}
+
+/// Où en est la version web d'un fichier envoyé : l'UI la suit jusqu'à `ready` ou `failed`.
+#[tauri::command]
+#[specta::specta]
+pub async fn share_web_state(file_id: String) -> Result<share::ShareWebState, ShareError> {
+    blocking(move || {
+        let (config, token) = account()?;
+        web_state(&config, &token, &file_id)
+    })
+    .await
+}
+
 /// Ouvre le tableau de bord du site (`/dashboard?file=<id>`, sinon `#cloud`) : liens,
 /// réglages, vues et stockage s'y gèrent.
 #[tauri::command]
@@ -584,12 +843,131 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_reencoded_minute_is_estimated_at_the_web_bitrate_before_any_work() {
+        // 60 s × (8 Mb/s + 160 kb/s) / 8 = 61,2 Mo.
+        assert_eq!(estimated_web_bytes(60_000), 61_200_000);
+    }
+
+    #[test]
+    fn the_files_made_for_a_share_are_removed_with_their_folder() {
+        let work = std::env::temp_dir().join("bobine-share-work-test");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("web.mp4"), b"x").unwrap();
+        std::fs::write(work.join("poster.jpg"), b"x").unwrap();
+        clean_work(&work);
+        assert!(!work.exists());
+        // Export parti tel quel : aucun dossier, rien à faire.
+        clean_work(&work);
+    }
+
+    #[test]
     fn only_passing_failures_pause_an_upload() {
         let e = |code| ShareError::new(code, "");
         assert!(transient(&e(ShareErrorCode::Network)));
         assert!(transient(&e(ShareErrorCode::Unavailable)));
         assert!(!transient(&e(ShareErrorCode::Quota)));
         assert!(!transient(&e(ShareErrorCode::SignedOut)));
+    }
+
+    /// Faux serveur de l'API : répond, dans l'ordre, une réponse `(statut, corps)` par
+    /// requête et rend les lignes de requête reçues (`GET /api/share/files/f1`).
+    fn fake_api(
+        answers: Vec<(u16, &'static str)>,
+    ) -> (AuthConfig, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for (status, body) in answers {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                seen.push(line.trim().rsplit_once(' ').unwrap().0.to_owned());
+                // En-têtes lus jusqu'à la ligne vide (aucun corps en GET).
+                loop {
+                    let mut header = String::new();
+                    reader.read_line(&mut header).unwrap();
+                    if header.trim().is_empty() {
+                        break;
+                    }
+                }
+                let mut stream = stream;
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            seen
+        });
+        let config = AuthConfig {
+            supabase_url: "http://127.0.0.1".into(),
+            anon_key: "anon".into(),
+            api_url: format!("http://127.0.0.1:{port}/api"),
+        };
+        (config, server)
+    }
+
+    #[test]
+    fn the_web_version_is_followed_on_the_single_file_route_until_ready() {
+        let (config, server) = fake_api(vec![
+            (200, r#"{"id":"f1","web":"uploading"}"#),
+            (200, r#"{"id":"f1","web":"pending"}"#),
+            (
+                200,
+                r#"{"id":"f1","web":"ready","poster_url":"https://r2.example/p.jpg"}"#,
+            ),
+            (404, r#"{"error":{"code":"not_found"}}"#),
+        ]);
+        let states: Vec<_> = (0..4).map(|_| web_state(&config, "acc", "f1")).collect();
+        assert_eq!(states[0], Ok(share::ShareWebState::Uploading));
+        assert_eq!(states[1], Ok(share::ShareWebState::Pending));
+        assert_eq!(states[2], Ok(share::ShareWebState::Ready));
+        assert_eq!(
+            states[3].clone().unwrap_err().code,
+            ShareErrorCode::NotFound
+        );
+        let seen = server.join().unwrap();
+        assert!(
+            seen.iter().all(|l| l == "GET /api/share/files/f1"),
+            "{seen:?}"
+        );
+    }
+
+    #[test]
+    fn a_full_storage_or_a_free_plan_is_refused_before_the_render() {
+        use editor_account::Plan;
+        let (config, server) = fake_api(vec![
+            (
+                200,
+                r#"{"used":9500000000,"limit":10000000000,"links_active":0,"links_limit":3,"files":[]}"#,
+            ),
+            (
+                200,
+                r#"{"used":0,"limit":200000000000,"links_active":12,"links_limit":null,"files":[]}"#,
+            ),
+        ]);
+        let full = check_before(&config, "acc", Plan::Starter, 800_000_000).unwrap_err();
+        assert_eq!(
+            (full.code, full.used, full.limit),
+            (
+                ShareErrorCode::Quota,
+                Some(9_500_000_000),
+                Some(10_000_000_000)
+            )
+        );
+        assert_eq!(check_before(&config, "acc", Plan::Pro, 800_000_000), Ok(()));
+        // Gratuit : refusé sans appeler le serveur (il n'a répondu qu'aux deux premières).
+        assert_eq!(
+            check_before(&config, "acc", Plan::Free, 1)
+                .unwrap_err()
+                .code,
+            ShareErrorCode::Plan
+        );
+        assert_eq!(server.join().unwrap(), vec!["GET /api/share/files"; 2]);
     }
 
     #[test]

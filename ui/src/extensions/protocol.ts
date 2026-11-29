@@ -19,7 +19,13 @@ export type PluginCall = { bobine: 1; kind: "call"; id: number; method: string; 
 
 export type PluginReply =
   | { bobine: 1; kind: "result"; id: number; ok: true; value: unknown }
-  | { bobine: 1; kind: "result"; id: number; ok: false; error: { code: string; message: string } };
+  | {
+      bobine: 1;
+      kind: "result";
+      id: number;
+      ok: false;
+      error: { code: string; message: string; data?: Record<string, unknown> };
+    };
 
 export type PluginEvent = { bobine: 1; kind: "event"; name: string; data: unknown };
 
@@ -69,7 +75,14 @@ export const METHODS = {
 export type Method = keyof typeof METHODS;
 
 /** Commandes qu'aucun plugin ne peut envoyer : comme Bob, il n'importe ni fichier ni police. */
-export const FORBIDDEN_COMMANDS = ["ImportMedia", "SetMediaInfo", "ImportFonts"] as const;
+export const FORBIDDEN_COMMANDS = [
+  "ImportMedia",
+  "SetMediaInfo",
+  "ImportFonts",
+  // Chemins de fichiers locaux : seulement depuis une boîte de dialogue de l'app (audit du 2026-11-29).
+  "RelinkMedia",
+  "SetEffectLut",
+] as const;
 
 /** Plafonds : un plugin qui boucle ne noie ni l'historique ni l'interface. */
 export const MAX_CALLS_PER_SECOND = 40;
@@ -80,6 +93,8 @@ export class CallError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** Détails propres au code, rendus au plugin dans `error.data` (`retry_after`…). */
+    readonly data: Record<string, unknown> = {},
   ) {
     super(message);
   }
@@ -224,7 +239,14 @@ export function reply(id: number, value: unknown): PluginReply {
 export function failure(id: number, error: unknown): PluginReply {
   const code = error instanceof CallError ? error.code : "failed";
   const message = error instanceof Error ? error.message : String(error);
-  return { bobine: 1, kind: "result", id, ok: false, error: { code, message } };
+  const data = error instanceof CallError && Object.keys(error.data).length > 0 ? error.data : null;
+  return {
+    bobine: 1,
+    kind: "result",
+    id,
+    ok: false,
+    error: data ? { code, message, data } : { code, message },
+  };
 }
 
 export function event(name: string, data: unknown): PluginEvent {
@@ -455,7 +477,15 @@ export function asCallError(error: unknown): CallError {
   if (typeof error === "object" && error !== null) {
     const e = error as Record<string, unknown>;
     if (typeof e.code === "string" && /^[a-z0-9_]{1,40}$/.test(e.code)) {
-      return new CallError(e.code, typeof e.message === "string" ? e.message.slice(0, 500) : "");
+      const data =
+        typeof e.retry_after === "number" && Number.isFinite(e.retry_after)
+          ? { retry_after: e.retry_after }
+          : {};
+      return new CallError(
+        e.code,
+        typeof e.message === "string" ? e.message.slice(0, 500) : "",
+        data,
+      );
     }
   }
   return new CallError("failed", error instanceof Error ? error.message : String(error));
@@ -501,6 +531,8 @@ export function cloudEvent(update: CloudUpdate): PluginEvent {
         phase: update.phase,
         progress: update.progress ?? 0,
         eta_s: update.eta_s ?? null,
+        // Phase `queued` : entrée dans la file (ISO 8601), pour dire depuis quand on attend.
+        ...(update.queued_since ? { queued_since: update.queued_since } : {}),
       });
     case "done":
       return event("cloud.done", {

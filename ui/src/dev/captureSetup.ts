@@ -354,14 +354,19 @@ export async function captureOpen(open: string): Promise<void> {
 
 /**
  * Partage par lien, sans compte ni serveur : un compte Pro fictif (reposé si l'app relit le
- * vrai), puis `share:new` (envoi à 42 %), `share:ready` (lien créé) ou `share:free` (offre
- * Gratuite : la fenêtre explique).
+ * vrai), puis `share:converting` (version web fabriquée sur la machine, 42 %), `share:new` (envoi
+ * à 42 %, lien déjà copiable), `share:preparing` (envoyé, version
+ * web en préparation), `share:ready` (prête à regarder), `share:free` (offre Gratuite : la
+ * fenêtre explique) ou `share:before` (« Exporter et partager » refusé avant le rendu : stockage
+ * plein). `share:account` pose seulement le compte (`export,share:account` : bouton « Exporter et
+ * partager » de la colonne) ; `export` avant une autre directive ouvre la colonne derrière.
  */
 async function captureShare(open: string): Promise<void> {
   const { accountStore } = await import("../components/account/account");
   const share = await import("../components/share/share");
   const free = open === "share:free";
-  const ready = open === "share:ready";
+  const sent = open === "share:preparing" || open === "share:ready";
+  const converting = open === "share:converting";
   const fake = {
     configured: true,
     signed_in: true,
@@ -379,21 +384,45 @@ async function captureShare(open: string): Promise<void> {
   };
   keep();
   accountStore.subscribe(keep);
+  if (open === "share:account") return;
+  // `share:consent` : envoi refusé, le compte n'a pas donné l'accord (bouton vers /accord).
+  if (open === "share:consent") {
+    share.shareDialogStore.set({
+      path: "/exports/Lancement printemps.mp4",
+      task: null,
+      starting: false,
+      error: { code: "consent_required", used: null, limit: null, detail: "" },
+    });
+    return;
+  }
+  if (open === "share:before") {
+    share.shareDialogStore.set({
+      path: "",
+      task: null,
+      starting: false,
+      before: true,
+      error: { code: "quota", used: 9_400_000_000, limit: 10_000_000_000, detail: "" },
+    });
+    return;
+  }
   share.uploadsStore.set({
     capture: {
       task: "capture",
-      fileId: "f1",
+      fileId: converting ? null : "f1",
       name: "Lancement printemps.mp4",
       bytes: 1_240_000_000,
-      progress: ready ? 1 : 0.42,
-      state: ready ? "ready" : "uploading",
-      link: ready
-        ? {
+      progress: sent ? 1 : 0.42,
+      etaS: sent || converting ? null : 190,
+      state: converting ? "preparing" : sent ? "sent" : "uploading",
+      link: converting
+        ? null
+        : {
             id: "l1",
             slug: "a1AbCdEfGhIjKlMnOpQrSt",
             url: "https://genez.app/v/a1AbCdEfGhIjKlMnOpQrSt",
-          }
-        : null,
+          },
+      linkError: null,
+      web: open === "share:ready" ? "ready" : sent ? "pending" : "uploading",
       error: null,
     },
   });

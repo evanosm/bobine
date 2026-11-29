@@ -653,6 +653,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::PasteAttributes(_)
                 | Command::SetRetime(_)
                 | Command::SetEffectLut(_)
+                | Command::RelinkMedia(_)
         )
     }) {
         return Err(format!("command not allowed for the assistant: {c:?}"));

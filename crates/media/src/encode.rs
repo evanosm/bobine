@@ -562,6 +562,26 @@ impl Muxer {
         video: Option<&VideoEncodeConfig>,
         audio: Option<&AudioEncodeConfig>,
     ) -> Result<Muxer, MediaError> {
+        Muxer::create_with(path, container, video, audio, false)
+    }
+
+    /// MP4 lisible pendant le téléchargement (`faststart` : index en tête, recopié à la fin
+    /// par FFmpeg) : version web d'un partage (`docs/compte/partage.md` §9).
+    pub fn create_faststart(
+        path: &Path,
+        video: Option<&VideoEncodeConfig>,
+        audio: Option<&AudioEncodeConfig>,
+    ) -> Result<Muxer, MediaError> {
+        Muxer::create_with(path, Container::Mp4, video, audio, true)
+    }
+
+    fn create_with(
+        path: &Path,
+        container: Container,
+        video: Option<&VideoEncodeConfig>,
+        audio: Option<&AudioEncodeConfig>,
+        faststart: bool,
+    ) -> Result<Muxer, MediaError> {
         crate::init()?;
         let mut output =
             ff::format::output_as(path, container.ffmpeg_name()).map_err(|e| MediaError::Open {
@@ -676,7 +696,15 @@ impl Muxer {
             });
         }
 
-        output.write_header().map_err(MediaError::decode)?;
+        if faststart {
+            let mut options = ff::Dictionary::new();
+            options.set("movflags", "+faststart");
+            output
+                .write_header_with(options)
+                .map_err(MediaError::decode)?;
+        } else {
+            output.write_header().map_err(MediaError::decode)?;
+        }
         Ok(Muxer {
             output,
             video: video_track,
@@ -686,6 +714,29 @@ impl Muxer {
 
     pub fn has_video(&self) -> bool {
         self.video.is_some()
+    }
+
+    /// Format de pixels et taille qu'attend l'encodeur vidéo (`write_frame`).
+    pub(crate) fn video_input(&self) -> Option<(ff::format::Pixel, u32, u32)> {
+        self.video.as_ref().map(|t| (t.format, t.width, t.height))
+    }
+
+    /// Ajoute une image déjà au format et à la taille de l'encodeur (`video_input`), en BT.709
+    /// plage limitée : version web d'un partage, sans passer par le RGBA.
+    pub(crate) fn write_frame(&mut self, mut frame: ff::frame::Video) -> Result<(), MediaError> {
+        let Some(track) = self.video.as_mut() else {
+            return Ok(());
+        };
+        frame.set_pts(Some(track.next_pts));
+        frame.set_color_space(ff::color::Space::BT709);
+        frame.set_color_range(ff::color::Range::MPEG);
+        track.next_pts += 1;
+        track
+            .encoder
+            .send_frame(&frame)
+            .map_err(MediaError::decode)?;
+        let (index, time_base) = (track.stream_index, track.time_base);
+        drain_video(&mut track.encoder, &mut self.output, index, time_base)
     }
 
     /// Ajoute une image RGBA (lignes compactes ; 16 bits par composante si `sixteen_bit`).

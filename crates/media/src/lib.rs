@@ -18,6 +18,7 @@ mod still;
 mod tempo;
 mod thumbnail;
 mod vector;
+mod web;
 
 pub use analysis::{
     AudioAnalysis, Loudness, LoudnessMeter, Waveform, analyze_audio, normalization_gain_db,
@@ -63,3 +64,8 @@ pub fn init() -> Result<(), MediaError> {
     .clone()
     .map_err(|message| MediaError::Init { message })
 }
+pub use web::{
+    WEB_AUDIO_BITRATE, WEB_BITRATE, WebFacts, WebPlan, index_before_data, inspect_for_web,
+    is_cancelled as web_cancelled, poster_jpeg, remux_faststart, transcode_for_web, web_encoder,
+    web_fps, web_plan, web_size,
+};

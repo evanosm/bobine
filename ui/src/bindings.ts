@@ -505,15 +505,15 @@ export const commands = {
 	/**  `cloud.render.cancel` : arrête une tâche du plugin (événement `failed` `cancelled` ensuite). */
 	extensionCloudCancel: (id: string, job: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_cloud_cancel", { id, job }, options),
 	/**
-	 *  Envoie un export sur le stockage cloud. Refus immédiats (offre, quota, taille) en erreur ;
-	 *  la suite arrive par `ShareUploadEvent`.
+	 *  Partage un export : rend la tâche tout de suite (fichier illisible ou sans compte : erreur),
+	 *  la suite (préparation, ouverture, envoi, refus du serveur) arrive par `ShareUploadEvent`.
 	 */
 	shareUpload: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ShareUploadStarted>("share_upload", { path }, options),
 	/**  Reprend un envoi en pause : seules les parts manquantes partent. */
 	shareUploadResume: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_upload_resume", { task }, options),
 	/**
-	 *  Annule un envoi : en cours, le thread s'arrête et l'abandonne côté serveur ; en pause, il
-	 *  est abandonné tout de suite.
+	 *  Annule un partage : en préparation ou en cours, le thread s'arrête (fichiers supprimés, envoi
+	 *  abandonné côté serveur) ; en pause, tout est abandonné tout de suite.
 	 */
 	shareUploadCancel: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_upload_cancel", { task }, options),
 	/**
@@ -522,10 +522,26 @@ export const commands = {
 	 */
 	shareCreateLink: (fileId: string, expiresAt: string, options?: InvokeOptions) => __TAURI_INVOKE<CreatedLink>("share_create_link", { fileId, expiresAt }, options),
 	/**
+	 *  « Exporter et partager » (§8) : refus d'offre, de connexion, de taille, de stockage ou de
+	 *  liens annoncé AVANT le rendu, d'après la taille estimée par les réglages d'export.
+	 */
+	sharePreflight: (bytes: number, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_preflight", { bytes }, options),
+	/**  Où en est la version web d'un fichier envoyé : l'UI la suit jusqu'à `ready` ou `failed`. */
+	shareWebState: (fileId: string, options?: InvokeOptions) => __TAURI_INVOKE<ShareWebState>("share_web_state", { fileId }, options),
+	/**
 	 *  Ouvre le tableau de bord du site (`/dashboard?file=<id>`, sinon `#cloud`) : liens,
 	 *  réglages, vues et stockage s'y gèrent.
 	 */
 	shareOpenSite: (fileId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_open_site", { fileId }, options),
+	/**
+	 *  Consentements du compte connecté. `required` : la page de l'accord s'ouvre (une fois par
+	 *  session) ; au retour dans l'app, l'UI les relit.
+	 */
+	getAccountConsents: (options?: InvokeOptions) => __TAURI_INVOKE<Consents_Serialize>("get_account_consents", undefined, options),
+	/**  Mesure d'usage changée dans l'app : gardée sur le compte (`PUT /v1/me/consents { usage }`). */
+	setAccountUsageConsent: (usage: boolean, options?: InvokeOptions) => __TAURI_INVOKE<Consents_Serialize>("set_account_usage_consent", { usage }, options),
+	/**  Ouvre la page de l'accord (bouton d'un refus `consent_required`). */
+	openConsent: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_consent", undefined, options),
 };
 
 /** Events */
@@ -2486,22 +2502,36 @@ export type CloudEstimate = CloudEstimate_Serialize | CloudEstimate_Deserialize;
 /**  Réponse de `cloud.render.estimate` (§5.1). */
 export type CloudEstimate_Deserialize = {
 	available: boolean,
-	/**  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`. */
+	/**
+	 *  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`, `consent`,
+	 *  `too_many_jobs`, `too_many_cancels`, `daily_budget` (SDK 0.8.1).
+	 */
 	reason?: string | null,
 	credits: number,
 	credits_left: number,
 	eta_s: number,
+	/**  Crédits débités au moins dès qu'une machine est demandée, même annulée (§7). */
+	min_credits?: number | null,
+	/**  `too_many_jobs`, `too_many_cancels` : secondes avant de réessayer. */
+	retry_after?: number | null,
 	source: GpuSource,
 };
 
 /**  Réponse de `cloud.render.estimate` (§5.1). */
 export type CloudEstimate_Serialize = {
 	available: boolean,
-	/**  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`. */
+	/**
+	 *  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`, `consent`,
+	 *  `too_many_jobs`, `too_many_cancels`, `daily_budget` (SDK 0.8.1).
+	 */
 	reason: string | null,
 	credits: number,
 	credits_left: number,
 	eta_s: number,
+	/**  Crédits débités au moins dès qu'une machine est demandée, même annulée (§7). */
+	min_credits?: number,
+	/**  `too_many_jobs`, `too_many_cancels` : secondes avant de réessayer. */
+	retry_after?: number,
 	source: GpuSource,
 };
 
@@ -2524,14 +2554,18 @@ export type CloudStarted = {
 export type CloudUpdate = CloudUpdate_Serialize | CloudUpdate_Deserialize;
 
 /**  Nouvelles d'une tâche : `cloud.progress`, `cloud.done` ou `cloud.failed` côté plugin. */
-export type CloudUpdate_Deserialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s?: number | null } | 
+export type CloudUpdate_Deserialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s?: number | null; 
+/**  Phase `queued` : entrée dans la file (ISO 8601), pour le temps d'attente d'une machine. */
+queued_since?: string | null } | 
 /**  Le média est importé dans le projet, pas encore posé sur le clip. */
 { type: "done"; job: string; media: string; 
 /**  Point d'entrée dans le média reçu qui correspond au début du clip (flicks). */
 source_in: Flicks; credits: number } | { type: "failed"; job: string; code: string; message: string; refunded: boolean };
 
 /**  Nouvelles d'une tâche : `cloud.progress`, `cloud.done` ou `cloud.failed` côté plugin. */
-export type CloudUpdate_Serialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s: number | null } | 
+export type CloudUpdate_Serialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s: number | null; 
+/**  Phase `queued` : entrée dans la file (ISO 8601), pour le temps d'attente d'une machine. */
+queued_since?: string } | 
 /**  Le média est importé dans le projet, pas encore posé sur le clip. */
 { type: "done"; job: string; media: string; 
 /**  Point d'entrée dans le média reçu qui correspond au début du clip (flicks). */
@@ -3012,6 +3046,45 @@ export type ConformStrategy =
 "fill" | 
 /**  Clips keep their size in pixels, positions anchored to the center. */
 "keep_pixel_size";
+
+/**  L'état des consentements d'un compte. Les dates sont en ISO 8601. */
+export type Consents = Consents_Serialize | Consents_Deserialize;
+
+/**  L'état des consentements d'un compte. Les dates sont en ISO 8601. */
+export type Consents_Deserialize = {
+	/**  Version des conditions acceptée, `None` si jamais. */
+	terms_version?: string | null,
+	terms_accepted_at?: string | null,
+	/**  Version des conditions en vigueur. */
+	terms_current?: string | null,
+	/**  L'accord manque ou date d'une version plus ancienne : la page `/accord` est à montrer. */
+	required?: boolean,
+	/**  Envoi de fichiers au cloud (partage, rendu des plugins). */
+	cloud?: boolean,
+	cloud_at?: string | null,
+	/**  Mesure d'usage : `None` = jamais demandé. */
+	usage?: boolean | null,
+	usage_at?: string | null,
+	news?: boolean,
+};
+
+/**  L'état des consentements d'un compte. Les dates sont en ISO 8601. */
+export type Consents_Serialize = {
+	/**  Version des conditions acceptée, `None` si jamais. */
+	terms_version: string | null,
+	terms_accepted_at: string | null,
+	/**  Version des conditions en vigueur. */
+	terms_current: string | null,
+	/**  L'accord manque ou date d'une version plus ancienne : la page `/accord` est à montrer. */
+	required: boolean,
+	/**  Envoi de fichiers au cloud (partage, rendu des plugins). */
+	cloud: boolean,
+	cloud_at: string | null,
+	/**  Mesure d'usage : `None` = jamais demandé. */
+	usage: boolean | null,
+	usage_at: string | null,
+	news: boolean,
+};
 
 export type Container = "mp4" | "mov" | "wav" | "mp3";
 
@@ -5061,9 +5134,28 @@ export type MoveTrackEffect = {
 };
 
 /**  Erreur d'un appel natif, avec un `code` stable (voir `codes`, ou celui du worker). */
-export type NativeError = {
+export type NativeError = NativeError_Serialize | NativeError_Deserialize;
+
+/**  Erreur d'un appel natif, avec un `code` stable (voir `codes`, ou celui du worker). */
+export type NativeError_Deserialize = {
 	code: string,
 	message: string,
+	/**
+	 *  Secondes avant de réessayer (rendu cloud : `too_many_jobs`, `too_many_cancels`), rendu au
+	 *  plugin dans `error.data.retry_after`.
+	 */
+	retry_after?: number | null,
+};
+
+/**  Erreur d'un appel natif, avec un `code` stable (voir `codes`, ou celui du worker). */
+export type NativeError_Serialize = {
+	code: string,
+	message: string,
+	/**
+	 *  Secondes avant de réessayer (rendu cloud : `too_many_jobs`, `too_many_cancels`), rendu au
+	 *  plugin dans `error.data.retry_after`.
+	 */
+	retry_after?: number,
 };
 
 /**  Le menu complet : les menus de la barre, dans l'ordre (le premier est le menu de l'app). */
@@ -7570,7 +7662,9 @@ export type ShareErrorCode =
 /**  Stockage plein (`507 quota`, avec `used` et `limit`). */
 "quota" | 
 /**  Plus de lien actif possible (`409 links_limit`). */
-"links_limit" | "not_found" | 
+"links_limit" | 
+/**  Le compte n'a pas donné l'accord (`403 consent_required`) : l'app ouvre la page de l'accord. */
+"consent_required" | "not_found" | 
 /**  Réglage refusé avant l'envoi (adresse, mot de passe, date) ou fichier illisible. */
 "invalid" | "network" | "cancelled" | 
 /**  Service de partage pas prêt côté serveur (`503`). */
@@ -7604,31 +7698,45 @@ export type ShareUploadEvent_Serialize = {
 	update: ShareUploadUpdate_Serialize,
 };
 
-/**  Ce que l'UI reçoit au démarrage d'un envoi. */
+/**  Ce que l'UI reçoit au démarrage d'un partage (le fichier en ligne vient ensuite : `Opened`). */
 export type ShareUploadStarted = {
 	/**  Id local de la tâche (barre des tâches de fond, annuler, reprendre). */
 	task: string,
-	file_id: string,
 	name: string,
+	/**  Taille de l'export choisi (la version web envoyée peut être plus petite). */
 	bytes: number,
 };
 
-/**  Nouvelles d'un envoi. */
+/**  Nouvelles d'un partage. */
 export type ShareUploadUpdate = ShareUploadUpdate_Serialize | ShareUploadUpdate_Deserialize;
 
-/**  Nouvelles d'un envoi. */
-export type ShareUploadUpdate_Deserialize = { type: "progress"; progress: number | null; eta_s?: number | null } | 
-/**  Le fichier est en ligne ; le serveur prépare sa version web. */
+/**  Nouvelles d'un partage. */
+export type ShareUploadUpdate_Deserialize = 
+/**  Fabrication de la version web sur la machine (réencodage ou recopie). */
+{ type: "preparing"; progress: number | null } | 
+/**  Fichier ouvert côté serveur : le lien peut être créé. `bytes` = ce qui part. */
+{ type: "opened"; file_id: string; bytes: number } | { type: "progress"; progress: number | null; eta_s?: number | null } | 
+/**  Le fichier est en ligne, version web comprise. */
 { type: "done"; file_id: string } | 
 /**  En pause (`resumable`) ou abandonné. */
 { type: "failed"; error: ShareError_Deserialize; resumable: boolean } | { type: "cancelled" };
 
-/**  Nouvelles d'un envoi. */
-export type ShareUploadUpdate_Serialize = { type: "progress"; progress: number | null; eta_s: number | null } | 
-/**  Le fichier est en ligne ; le serveur prépare sa version web. */
+/**  Nouvelles d'un partage. */
+export type ShareUploadUpdate_Serialize = 
+/**  Fabrication de la version web sur la machine (réencodage ou recopie). */
+{ type: "preparing"; progress: number | null } | 
+/**  Fichier ouvert côté serveur : le lien peut être créé. `bytes` = ce qui part. */
+{ type: "opened"; file_id: string; bytes: number } | { type: "progress"; progress: number | null; eta_s: number | null } | 
+/**  Le fichier est en ligne, version web comprise. */
 { type: "done"; file_id: string } | 
 /**  En pause (`resumable`) ou abandonné. */
 { type: "failed"; error: ShareError_Serialize; resumable: boolean } | { type: "cancelled" };
+
+/**
+ *  Où en est la version web d'un fichier (§8) : envoi pas fini, préparation par le runner,
+ *  prête à regarder, ou échec (envoi abandonné compris).
+ */
+export type ShareWebState = "uploading" | "pending" | "ready" | "failed";
 
 /**
  *  Move every subtitle of a subtitle track by `delta`. Negative = earlier, snapped to the

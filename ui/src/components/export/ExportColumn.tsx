@@ -16,6 +16,8 @@ import { newId, useStore } from "../../lib/store";
 import { captionTracks } from "../../project/captions";
 import { useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
+import { accountStore } from "../account/account";
+import { canExportAndShare, checkBeforeRender } from "../share/share";
 import { timelineStore } from "../timeline/viewState";
 import { Button, IconButton } from "../ui/Button";
 import { AlertIcon, CloseIcon, FolderOpenIcon, SaveIcon } from "../ui/icons";
@@ -47,7 +49,7 @@ import {
   TEMPLATE_KEY,
   writeLocal,
 } from "./exportShared";
-import { exportQueueStore, formatDuration, hasPending } from "./exportStore";
+import { exportQueueStore, formatDuration, hasPending, shareWhenDone } from "./exportStore";
 
 /** Cible de la normalisation proposée d'un geste (YouTube, Spotify) ; le détail est dans Avancé. */
 const DEFAULT_LOUDNESS = { target_lufs: -14, true_peak_dbtp: -1 };
@@ -65,6 +67,7 @@ export function ExportColumn() {
   const sequence = useSequence();
   const timeline = useStore(timelineStore);
   const session = useStore(exportSessionStore);
+  const account = useStore(accountStore);
   const { presets, base, settings, modified } = session;
   // Un export tourne ou attend : « Exporter » devient « Ajouter à la file ».
   const busy = hasPending(useStore(exportQueueStore));
@@ -185,16 +188,20 @@ export function ExportColumn() {
   const rangeFrom = clock(timeline.inPoint ?? 0);
   const rangeTo = timeline.outPoint != null ? clock(timeline.outPoint) : t("export.range.end");
   const blocked = issues.length > 0 || !resolved;
+  const canShare = canExportAndShare(account, settings.container, !!video);
   const number = (value: number, digits: number) =>
     new Intl.NumberFormat(i18n.language, { maximumFractionDigits: digits }).format(value);
   const loudness = settings.audio.loudness;
 
   /**
    * Demande l'emplacement puis fige l'export dans la file (Rust le lance aussitôt si rien ne
-   * tourne). Lancé à vide, la colonne se referme : le rendu avance sur la timeline.
+   * tourne). Lancé à vide, la colonne se referme : le rendu avance sur la timeline. `share` :
+   * « Exporter et partager », refus du partage dit AVANT le rendu, envoi seul à la fin.
    */
-  const queueExport = async () => {
+  const queueExport = async (share: boolean) => {
     if (issues.length > 0) return;
+    if (share && !(await checkBeforeRender(accountStore.get(), resolved?.estimated_bytes ?? null)))
+      return;
     const ext = settings.container;
     const name = await commands.exportFileName(template, baseLabel);
     const folder = readLocal(FOLDER_KEY, "");
@@ -207,7 +214,8 @@ export function ExportColumn() {
     writeLocal(FOLDER_KEY, path.replace(/[\\/][^\\/]*$/, ""));
     writeLocal(TEMPLATE_KEY, template);
     const wasIdle = !busy;
-    await commands.enqueueExport(title, settings, path, range);
+    const task = await commands.enqueueExport(title, settings, path, range);
+    if (share) shareWhenDone(task.id);
     if (wasIdle) closeExport();
   };
 
@@ -412,15 +420,27 @@ export function ExportColumn() {
             <span>{`${tk(`export.fields.${issues[0].field}`)} : ${reason(issues[0].code)}`}</span>
           </p>
         )}
-        <div className="flex items-center justify-end gap-2">
-          <Button variant="ghost" onClick={closeExport}>
-            {t("export.close")}
-          </Button>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {canShare ? (
+            // Fermer reste dans l'en-tête (et Échap) : la place va au second geste d'export.
+            <Tooltip side="top" label={t("export.shareHint")}>
+              <Button
+                disabled={blocked}
+                onClick={() => void queueExport(true).catch(reportIpcError)}
+              >
+                {t("export.share")}
+              </Button>
+            </Tooltip>
+          ) : (
+            <Button variant="ghost" onClick={closeExport}>
+              {t("export.close")}
+            </Button>
+          )}
           <Button
             variant="primary"
             icon={FolderOpenIcon}
             disabled={blocked}
-            onClick={() => void queueExport().catch(reportIpcError)}
+            onClick={() => void queueExport(false).catch(reportIpcError)}
           >
             {t(busy ? "export.queue.add" : "export.start")}
           </Button>

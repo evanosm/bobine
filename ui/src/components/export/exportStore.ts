@@ -73,6 +73,13 @@ export async function shareExportLater(path: string): Promise<void> {
   shareExport(path);
 }
 
+/** Tâches lancées par « Exporter et partager » : l'envoi part seul à la fin du rendu. */
+const shareAfter = new Set<string>();
+
+export function shareWhenDone(taskId: string): void {
+  shareAfter.add(taskId);
+}
+
 export function revealExported(path: string): void {
   void commands.revealExport(path).catch(() => notify("error", i18n.t("export.missing")));
 }
@@ -119,9 +126,15 @@ function applyQueue(tasks: ExportTask[]): void {
   const finished = justFinished(before, tasks);
   for (const task of finished) {
     const status = task.status;
+    const share = shareAfter.delete(task.id);
     if (status.state === "done") {
       const name = status.path.split(/[\\/]/).pop() ?? status.path;
       const path = status.path;
+      if (share && isShareable(path)) {
+        void shareExportLater(path);
+        void tellWhenAway(i18n.t("attention.exported"), name);
+        continue;
+      }
       notify(
         "ok",
         i18n.t("export.done", { name, seconds: Math.round(status.seconds ?? 0) }),

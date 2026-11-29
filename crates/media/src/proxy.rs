@@ -316,7 +316,7 @@ fn write_packets(
 }
 
 /// Recopie une frame CPU (plans compacts) dans une frame FFmpeg (lignes avec padding).
-fn to_ffmpeg_frame(frame: &VideoFrame) -> ff::frame::Video {
+pub(crate) fn to_ffmpeg_frame(frame: &VideoFrame) -> ff::frame::Video {
     let format = match frame.layout {
         PixelLayout::Nv12 => ff::format::Pixel::NV12,
         PixelLayout::P010 => ff::format::Pixel::P010LE,

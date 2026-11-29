@@ -28,7 +28,8 @@ pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 /// `PasteAttributes` (0.6.4) : « Coller les attributs », geste de l'app, même plafond.
 /// `SetRetime` (0.6.5) : traitement du ralenti, réglage de l'Inspector, même plafond.
 /// `SetEffectLut` (FX-3) : chemin d'un fichier `.cube` choisi par l'utilisateur, jamais venu d'un agent.
-pub const FORBIDDEN: [&str; 14] = [
+/// `RelinkMedia` : pointe un média vers un chemin local ; un agent qui le devine ferait lire un fichier privé (audit du 2026-11-29).
+pub const FORBIDDEN: [&str; 15] = [
     "SetCaptionStyle",
     "ImportMedia",
     "SetMediaInfo",
@@ -43,6 +44,7 @@ pub const FORBIDDEN: [&str; 14] = [
     "PasteAttributes",
     "SetRetime",
     "SetEffectLut",
+    "RelinkMedia",
 ];
 
 /// Longueur maximale du résumé d'une commande dans le catalogue, en caractères.
@@ -433,6 +435,13 @@ mod tests {
         assert!(unknown.contains("unknown type `MakeItPop`"));
         let reserved = decode(&[json!({"type": "ImportFonts", "paths": []})], fps25()).unwrap_err();
         assert!(reserved.contains("not allowed"));
+        // Relier un média = lire un fichier local choisi par l'agent.
+        let relink = json!({"type": "RelinkMedia", "media": "m1", "path": "/Users/x/a.mov", "fingerprint": "f"});
+        assert!(
+            decode(&[relink], fps25())
+                .unwrap_err()
+                .contains("not allowed")
+        );
     }
 
     #[test]

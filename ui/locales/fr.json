@@ -1208,6 +1208,8 @@
     "title": "Exporter",
     "custom": "Personnalisé (basé sur {{preset}})",
     "start": "Exporter…",
+    "share": "Exporter et partager…",
+    "shareHint": "Rend la vidéo, puis l'envoie et crée son lien",
     "cancel": "Annuler l'export",
     "measuring": "Mesure du son…",
     "progress": "Export {{percent}} %",
@@ -3473,7 +3475,8 @@
   "share": {
     "share": "Partager",
     "copy": "Copier le lien",
-    "copied": "Lien copié.",
+    "copied": "Copié",
+    "copiedNotice": "Lien copié.",
     "copyFailed": "Copie impossible. Sélectionne le lien et copie-le à la main.",
     "retry": "Réessayer",
     "resume": "Reprendre",
@@ -3492,6 +3495,7 @@
       "quota": "Ton stockage est plein. Fais de la place sur genez.app ou passe à une offre plus grande.",
       "quotaOf": "Ton stockage est plein : {{used}} utilisés sur {{limit}}. Fais de la place sur genez.app ou passe à une offre plus grande.",
       "links_limit": "Tu as atteint le nombre de liens actifs de ton offre. Révoque un lien sur genez.app ou passe à Pro.",
+      "consent_required": "Pour partager, accepte d'abord les conditions de Bobine sur genez.app.",
       "not_found": "Ce fichier ou ce lien n'existe plus.",
       "invalid": "Ce fichier n'est pas une vidéo lisible, ou un réglage est refusé.",
       "network": "Serveur injoignable. Vérifie ta connexion et réessaie.",
@@ -3509,17 +3513,36 @@
     "linkReady": "Le lien de « {{name}} » est prêt.",
     "show": "Afficher",
     "manage": "Régler et gérer sur genez.app",
-    "defaults": "Valable {{days}} jours, sans téléchargement. Le filigrane (adresse du spectateur et date) dissuade et trace, mais n'empêche pas une capture d'écran.",
+    "consent": "Accepter les conditions",
     "dialog": {
-      "title": "Partager « {{name}} »"
+      "title": "Partager « {{name}} »",
+      "titleBefore": "Exporter et partager"
     },
     "upload": {
       "starting": "Préparation de l'envoi…",
       "paused": "Envoi en pause",
       "progress": "Envoi {{percent}} %",
+      "converting": "Préparation pour le web {{percent}} %",
+      "linkAfter": "Le lien arrive après la préparation",
+      "bytes": "{{sent}} sur {{total}}",
+      "eta": "environ {{minutes}} min",
       "hint": "Tu peux fermer cette fenêtre, l'envoi continue.",
       "stop": "Arrêter",
       "linking": "Création du lien…"
+    },
+    "web": {
+      "preparing": "Envoyé. Version web en préparation",
+      "ready": "Prête à regarder",
+      "failed": "La version web n'a pas pu être préparée",
+      "failedOf": "La version web de « {{name}} » n'a pas pu être préparée. Partage-le de nouveau."
+    },
+    "chips": {
+      "days": "{{days}} jours",
+      "daysHint": "Change la durée du lien sur genez.app",
+      "open": "Sans mot de passe",
+      "openHint": "Ajoute un mot de passe ou une liste d'adresses sur genez.app",
+      "watermark": "Filigrane",
+      "watermarkHint": "L'adresse du spectateur et la date passent sur l'image. Le filigrane dissuade et trace, il n'empêche pas une capture d'écran."
     }
   }
 }

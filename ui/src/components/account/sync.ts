@@ -7,8 +7,10 @@ import { agentStore } from "../ai/agent";
 import { agentAccess } from "../ai/agentAccess";
 import { exportStatusStore } from "../export/exportStore";
 import {
+  accountConsentsStore,
   accountStore,
   loadAccount,
+  loadAccountConsents,
   loadConsent,
   loadUsage,
   openBuyCredits,
@@ -33,10 +35,19 @@ export function startAccountSync(): void {
   if (started) return;
   started = true;
   accountStore.subscribe(() => rememberForSplash(accountStore.get()));
-  void loadAccount(false)
-    .then(() => loadAccount(true))
-    .then(loadUsage);
-  void loadConsent();
+  void Promise.all([
+    loadAccount(false)
+      .then(() => loadAccount(true))
+      .then(loadUsage),
+    loadConsent(),
+  ]).then(loadAccountConsents);
+  // Connexion ou déconnexion : consentements du compte relus (ou oubliés).
+  let signedIn = accountStore.get()?.signed_in ?? false;
+  accountStore.subscribe(() => {
+    const now = accountStore.get()?.signed_in ?? false;
+    if (now !== signedIn) void loadAccountConsents();
+    signedIn = now;
+  });
   startConversionNotices();
 
   // Retour dans l'app (après un achat dans le navigateur, le plus souvent) : droits et compteurs
@@ -44,9 +55,13 @@ export function startAccountSync(): void {
   let lastFocusRefresh = 0;
   window.addEventListener("focus", () => {
     const now = Date.now();
-    if (!accountStore.get()?.signed_in || now - lastFocusRefresh < FOCUS_REFRESH_MS) return;
+    if (!accountStore.get()?.signed_in) return;
+    // Retour de la page de l'accord (`/app/connecte`) : relu tout de suite, sans attendre 30 s.
+    if (accountConsentsStore.get()?.required) void loadAccountConsents();
+    if (now - lastFocusRefresh < FOCUS_REFRESH_MS) return;
     lastFocusRefresh = now;
     void refreshCredits();
+    void loadAccountConsents();
   });
 
   // Fin d'une demande à l'agent : le compteur de demandes restantes suit.

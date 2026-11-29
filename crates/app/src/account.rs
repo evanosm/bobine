@@ -760,6 +760,98 @@ pub fn open_pricing(target: PricingTarget) -> Result<(), AccountFailure> {
     crate::feedback::open_url(&url).map_err(|e| failure(AccountErrorCode::Network, e))
 }
 
+// ---------------------------------------------------------------------------------------
+// Consentements (docs/compte/consentements.md) : un seul accord, donné sur le site
+// ---------------------------------------------------------------------------------------
+
+/// La page de l'accord a-t-elle déjà été ouverte d'office pendant cette session de l'app ?
+static CONSENT_PAGE_OPENED: AtomicBool = AtomicBool::new(false);
+
+/// Ouvre la page de l'accord (`<origine>/accord?next=/app/connecte`). `once` : seulement la
+/// première fois de la session (refus `consent_required` du partage ou du cloud, état
+/// `required` au lancement), jamais une fenêtre par envoi. Rend vrai si la page s'est ouverte.
+pub(crate) fn open_consent_page(once: bool) -> bool {
+    if once && CONSENT_PAGE_OPENED.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    CONSENT_PAGE_OPENED.store(true, Ordering::SeqCst);
+    let Some(site) = setting(option_env!("BOBINE_SITE_URL"), "BOBINE_SITE_URL") else {
+        return false;
+    };
+    let url = editor_account::consent::consent_page_url(&site);
+    match crate::feedback::open_url(&url) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!(error = %e, "page de l'accord non ouverte");
+            false
+        }
+    }
+}
+
+/// Une réponse de l'API dit que l'accord manque : la page s'ouvre (une fois par session).
+pub(crate) fn note_consent_refusal(status: u16, body: &Value) {
+    if editor_account::consent::is_consent_required(status, body) {
+        open_consent_page(true);
+    }
+}
+
+fn consents_request(
+    make: impl FnOnce(&AuthConfig, &str) -> ApiRequest,
+) -> Result<editor_account::consent::Consents, AccountFailure> {
+    let config = require_config()?;
+    let session =
+        fresh_session().ok_or_else(|| failure(AccountErrorCode::Refused, "not signed in"))?;
+    let body = send(&make(&config, &session.access_token))?;
+    editor_account::consent::parse_consents(&body)
+        .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))
+}
+
+/// Consentements du compte connecté. `required` : la page de l'accord s'ouvre (une fois par
+/// session) ; au retour dans l'app, l'UI les relit.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_account_consents() -> Result<editor_account::consent::Consents, AccountFailure> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let consents = consents_request(editor_account::consent::consents)?;
+        if consents.required {
+            open_consent_page(true);
+        }
+        Ok(consents)
+    })
+    .await
+    .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
+}
+
+/// Mesure d'usage changée dans l'app : gardée sur le compte (`PUT /v1/me/consents { usage }`).
+#[tauri::command]
+#[specta::specta]
+pub async fn set_account_usage_consent(
+    usage: bool,
+) -> Result<editor_account::consent::Consents, AccountFailure> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let change = editor_account::consent::ConsentChange {
+            usage: Some(usage),
+            ..Default::default()
+        };
+        consents_request(|config, token| {
+            editor_account::consent::set_consents(config, token, &change)
+        })
+    })
+    .await
+    .map_err(|e| failure(AccountErrorCode::Server, e.to_string()))?
+}
+
+/// Ouvre la page de l'accord (bouton d'un refus `consent_required`).
+#[tauri::command]
+#[specta::specta]
+pub fn open_consent() -> Result<(), AccountFailure> {
+    if open_consent_page(false) {
+        Ok(())
+    } else {
+        Err(failure(AccountErrorCode::NotConfigured, "no site address"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

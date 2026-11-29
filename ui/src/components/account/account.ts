@@ -1,6 +1,7 @@
 import {
   type AccountFailure,
   type AccountView_Serialize as AccountView,
+  type Consents_Serialize as Consents,
   commands,
   type Plan,
   type PricingTarget,
@@ -69,6 +70,51 @@ export async function loadConsent(): Promise<void> {
 export async function setConsent(consent: boolean): Promise<void> {
   consentStore.set(consent);
   await commands.setTelemetryConsent(consent).catch(() => undefined);
+  // Connecté : le choix est gardé sur le compte (docs/compte/consentements.md).
+  if (accountStore.get()?.signed_in) {
+    const saved = await commands.setAccountUsageConsent(consent).catch(() => null);
+    if (saved) accountConsentsStore.set(saved);
+  }
+}
+
+/** Consentements du compte connecté (`null` sans compte ou avant la lecture). */
+export const accountConsentsStore = createStore<Consents | null>(null);
+
+/**
+ * Mesure d'usage du compte, à suivre dans l'app : `null` = rien à changer (jamais demandé, ou
+ * déjà le même choix sur l'appareil).
+ */
+export function usageToFollow(
+  consents: Consents | null,
+  local: boolean | null | undefined,
+): boolean | null {
+  const usage = consents?.usage ?? null;
+  return usage === null || usage === local ? null : usage;
+}
+
+/**
+ * Relit les consentements du compte (lancement, connexion, retour dans l'app). La mesure d'usage
+ * suit le choix du compte : la carte de l'accueil disparaît. `required` : Rust ouvre la page de
+ * l'accord, une fois par session.
+ */
+export async function loadAccountConsents(): Promise<void> {
+  if (!accountStore.get()?.signed_in) {
+    accountConsentsStore.set(null);
+    return;
+  }
+  const consents = await commands.getAccountConsents().catch(() => null);
+  if (!consents) return;
+  accountConsentsStore.set(consents);
+  const follow = usageToFollow(consents, consentStore.get());
+  if (follow !== null) {
+    consentStore.set(follow);
+    await commands.setTelemetryConsent(follow).catch(() => undefined);
+  }
+}
+
+/** Ouvre la page de l'accord (refus `consent_required`). */
+export function openConsentPage(): void {
+  void commands.openConsent().catch((error) => notify("error", accountErrorText(error)));
 }
 
 /**

@@ -20,13 +20,18 @@ pub const MAX_UPSCALE_WIDTH: u32 = 3840;
 pub const MAX_TARGET_FPS: f64 = 240.0;
 
 /// Raisons connues d'un rendu cloud indisponible (`available: false`).
-pub const REASONS: [&str; 6] = [
+pub const REASONS: [&str; 10] = [
     "signed_out",
     "no_credits",
     "too_long",
     "too_large",
     "offline",
     "plan",
+    // §7 et accord du compte (SDK 0.8.1).
+    "consent",
+    "too_many_jobs",
+    "too_many_cancels",
+    "daily_budget",
 ];
 
 /// Ce que l'app déclare du clip (le runner le revérifie, 5 % de tolérance).
@@ -44,6 +49,8 @@ pub struct GpuSource {
 pub struct GpuRefusal {
     pub code: String,
     pub message: String,
+    /// `too_many_jobs`, `too_many_cancels` : secondes avant de réessayer (§7).
+    pub retry_after: Option<u32>,
 }
 
 impl GpuRefusal {
@@ -51,6 +58,7 @@ impl GpuRefusal {
         GpuRefusal {
             code: code.to_owned(),
             message: message.into(),
+            retry_after: None,
         }
     }
 }
@@ -252,6 +260,10 @@ pub struct Estimate {
     pub eta_s: u32,
     pub allowed: bool,
     pub reason: Option<String>,
+    /// Crédits débités au moins dès qu'une machine est demandée, même annulée (§7).
+    pub min_credits: Option<u32>,
+    /// `too_many_jobs`, `too_many_cancels` : secondes avant de réessayer.
+    pub retry_after: Option<u32>,
 }
 
 pub(crate) fn whole(body: &Value, name: &str) -> Option<u64> {
@@ -296,12 +308,23 @@ pub fn parse_estimate(body: &Value) -> Result<Estimate, GpuRefusal> {
         .and_then(Value::as_str)
         .and_then(safe_code)
         .or_else(|| (!allowed).then(|| "plan".to_owned()));
+    // Pause du jour (§7) : `reason: "offline"` détaillé par `details.reason: "daily_budget"`.
+    let detail = body
+        .get("details")
+        .and_then(|d| d.get("reason"))
+        .and_then(Value::as_str);
+    let reason = match (reason.as_deref(), detail) {
+        (Some("offline"), Some("daily_budget")) => Some("daily_budget".to_owned()),
+        _ => reason,
+    };
     Ok(Estimate {
         credits: small(whole(body, "credits").unwrap_or(0)),
         credits_left,
         eta_s: small(whole(body, "eta_s").unwrap_or(0)),
         allowed,
         reason: if allowed { None } else { reason },
+        min_credits: whole(body, "min_credits").map(small),
+        retry_after: whole(body, "retry_after").map(small),
     })
 }
 
@@ -353,6 +376,8 @@ pub struct JobStatus {
     pub error: Option<String>,
     /// Crédits de la tâche : prix annoncé pendant le calcul, débit final ensuite (0 = rien débité).
     pub credits: Option<u32>,
+    /// Entrée dans la file d'attente (ISO 8601), pour dire depuis quand on attend une machine.
+    pub queued_since: Option<String>,
 }
 
 pub fn parse_job_status(body: &Value) -> Result<JobStatus, GpuRefusal> {
@@ -391,6 +416,16 @@ pub fn parse_job_status(body: &Value) -> Result<JobStatus, GpuRefusal> {
         credits: whole(body, "credits").map(small),
         download_url,
         error,
+        queued_since: body
+            .get("queued_since")
+            .and_then(Value::as_str)
+            .filter(|t| {
+                t.len() <= 40
+                    && t.chars().all(|c| {
+                        c.is_ascii_digit() || matches!(c, '-' | ':' | 'T' | 'Z' | '.' | '+')
+                    })
+            })
+            .map(str::to_owned),
     })
 }
 
@@ -408,8 +443,21 @@ pub(crate) fn api_code(body: &Value) -> Option<String> {
 pub fn refusal(status: u16, body: &Value) -> GpuRefusal {
     let api = api_code(body);
     let message = crate::auth::error_message(body);
+    // Champs d'un refus au même niveau que `code` (`{ error: { code, message, retry_after } }`).
+    let field = |name: &str| {
+        body.get("error")
+            .filter(|e| e.is_object())
+            .and_then(|e| e.get(name))
+            .or_else(|| body.get(name))
+    };
+    let detail = field("reason")
+        .or_else(|| field("details").and_then(|d| d.get("reason")))
+        .and_then(Value::as_str);
     let code = match status {
         401 => "signed_out".to_owned(),
+        403 if api.as_deref() == Some("consent_required") => "consent_required".to_owned(),
+        429 => api.unwrap_or_else(|| "too_many_jobs".to_owned()),
+        503 if detail == Some("daily_budget") => "daily_budget".to_owned(),
         403 if api.as_deref() == Some("plan_required") || api.as_deref() == Some("plan") => {
             "plan".to_owned()
         }
@@ -425,12 +473,29 @@ pub fn refusal(status: u16, body: &Value) -> GpuRefusal {
         503 => "offline".to_owned(),
         _ => "server".to_owned(),
     };
-    GpuRefusal { code, message }
+    let retry_after = field("retry_after")
+        .and_then(|v| {
+            v.as_u64().or_else(|| {
+                v.as_f64()
+                    .filter(|f| f.is_finite() && *f >= 0.0)
+                    .map(|f| f.ceil() as u64)
+            })
+        })
+        .map(small);
+    GpuRefusal {
+        code,
+        message,
+        retry_after,
+    }
 }
 
 /// La raison d'un estimé indisponible pour un refus (`signed_out`, `no_credits`…) : une raison
 /// connue, sinon `None` (l'erreur est rendue telle quelle).
 pub fn reason_of(refusal: &GpuRefusal) -> Option<&'static str> {
+    // Accord manquant : l'estimation le dit `consent` (SDK 0.8.1).
+    if refusal.code == "consent_required" {
+        return Some("consent");
+    }
     REASONS.iter().copied().find(|r| *r == refusal.code)
 }
 
@@ -604,6 +669,8 @@ mod tests {
                 eta_s: 90,
                 allowed: false,
                 reason: Some("plan".into()),
+                min_credits: None,
+                retry_after: None,
             }
         );
         let ok = parse_estimate(
@@ -614,6 +681,57 @@ mod tests {
         assert!(parse_estimate(&json!({ "credits": 5 })).is_err());
     }
 
+    #[test]
+    fn the_cost_guards_and_the_missing_agreement_become_stable_reasons() {
+        // Estimation : minimum facturé, attente avant de relancer, pause du jour.
+        let e = parse_estimate(&json!({ "credits": 40, "credits_left": 100, "eta_s": 60,
+            "allowed": false, "reason": "too_many_jobs", "min_credits": 3, "retry_after": 1200 }))
+        .unwrap();
+        assert_eq!(
+            (e.reason.as_deref(), e.min_credits, e.retry_after),
+            (Some("too_many_jobs"), Some(3), Some(1200))
+        );
+        let pause = parse_estimate(&json!({ "allowed": false, "reason": "offline",
+            "details": { "reason": "daily_budget" } }))
+        .unwrap();
+        assert_eq!(pause.reason.as_deref(), Some("daily_budget"));
+        // Démarrage : refus de l'API au format `{ error: { code, message, …champs } }`.
+        let consent = refusal(
+            403,
+            &json!({ "error": { "code": "consent_required", "message": "accept" } }),
+        );
+        assert_eq!(consent.code, "consent_required");
+        assert_eq!(reason_of(&consent), Some("consent"));
+        let busy = refusal(
+            429,
+            &json!({ "error": { "code": "too_many_cancels", "message": "slow down", "retry_after": 600 } }),
+        );
+        assert_eq!(
+            (busy.code.as_str(), busy.retry_after),
+            ("too_many_cancels", Some(600))
+        );
+        assert_eq!(reason_of(&busy), Some("too_many_cancels"));
+        let day = refusal(
+            503,
+            &json!({ "error": { "code": "gpu_unavailable", "message": "paused", "reason": "daily_budget" } }),
+        );
+        assert_eq!(day.code, "daily_budget");
+        assert_eq!(
+            refusal(503, &json!({ "error": { "code": "gpu_unavailable" } })).code,
+            "offline"
+        );
+        // Suivi : entrée dans la file, pour le temps d'attente.
+        let queued = parse_job_status(&json!({ "status": "queued", "progress": 0,
+            "queued_since": "2026-11-29T21:00:00.000Z" }))
+        .unwrap();
+        assert_eq!(
+            queued.queued_since.as_deref(),
+            Some("2026-11-29T21:00:00.000Z")
+        );
+        let odd =
+            parse_job_status(&json!({ "status": "queued", "queued_since": "<script>" })).unwrap();
+        assert_eq!(odd.queued_since, None);
+    }
     #[test]
     fn a_created_job_needs_a_safe_id_and_a_signed_https_url() {
         let job = parse_created_job(&json!({

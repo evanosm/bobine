@@ -1208,6 +1208,8 @@
     "title": "Export",
     "custom": "Custom (based on {{preset}})",
     "start": "Export…",
+    "share": "Export and share…",
+    "shareHint": "Renders the video, then uploads it and creates its link",
     "cancel": "Cancel export",
     "measuring": "Measuring audio…",
     "progress": "Exporting {{percent}}%",
@@ -3472,7 +3474,8 @@
   "share": {
     "share": "Share",
     "copy": "Copy link",
-    "copied": "Link copied.",
+    "copied": "Copied",
+    "copiedNotice": "Link copied.",
     "copyFailed": "Couldn't copy. Select the link and copy it by hand.",
     "retry": "Try again",
     "resume": "Resume",
@@ -3491,6 +3494,7 @@
       "quota": "Your storage is full. Free up space on genez.app or move to a bigger plan.",
       "quotaOf": "Your storage is full: {{used}} used of {{limit}}. Free up space on genez.app or move to a bigger plan.",
       "links_limit": "You've reached your plan's active links. Revoke a link on genez.app or move to Pro.",
+      "consent_required": "To share, first accept Bobine's terms on genez.app.",
       "not_found": "This file or link no longer exists.",
       "invalid": "This file isn't a readable video, or a setting was refused.",
       "network": "Can't reach the server. Check your connection and try again.",
@@ -3508,17 +3512,36 @@
     "linkReady": "The link for “{{name}}” is ready.",
     "show": "Show",
     "manage": "Set up and manage on genez.app",
-    "defaults": "Valid for {{days}} days, no download. The watermark (viewer email and date) deters and traces, but can't stop a screen capture.",
+    "consent": "Accept the terms",
     "dialog": {
-      "title": "Share “{{name}}”"
+      "title": "Share “{{name}}”",
+      "titleBefore": "Export and share"
     },
     "upload": {
       "starting": "Getting the upload ready…",
       "paused": "Upload paused",
       "progress": "Uploading {{percent}}%",
+      "converting": "Preparing for the web {{percent}}%",
+      "linkAfter": "The link comes after the preparation",
+      "bytes": "{{sent}} of {{total}}",
+      "eta": "about {{minutes}} min",
       "hint": "You can close this window, the upload keeps going.",
       "stop": "Stop",
       "linking": "Creating the link…"
+    },
+    "web": {
+      "preparing": "Uploaded. Web version in preparation",
+      "ready": "Ready to watch",
+      "failed": "The web version couldn't be prepared",
+      "failedOf": "The web version of “{{name}}” couldn't be prepared. Share it again."
+    },
+    "chips": {
+      "days": "{{days}} days",
+      "daysHint": "Change how long the link lasts on genez.app",
+      "open": "No password",
+      "openHint": "Add a password or a list of addresses on genez.app",
+      "watermark": "Watermark",
+      "watermarkHint": "The viewer's email and the date go over the picture. The watermark deters and traces, it can't stop a screen capture."
     }
   }
 }

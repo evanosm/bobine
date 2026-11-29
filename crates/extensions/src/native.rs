@@ -71,6 +71,10 @@ pub fn current_platform() -> Option<&'static str> {
 pub struct NativeError {
     pub code: String,
     pub message: String,
+    /// Secondes avant de réessayer (rendu cloud : `too_many_jobs`, `too_many_cancels`), rendu au
+    /// plugin dans `error.data.retry_after`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_after: Option<u32>,
 }
 
 impl NativeError {
@@ -78,6 +82,7 @@ impl NativeError {
         NativeError {
             code: code.to_owned(),
             message: message.into(),
+            retry_after: None,
         }
     }
 }
@@ -149,6 +154,7 @@ fn worker_error(error: &Value) -> NativeError {
     NativeError {
         code: if valid { code } else { codes::WORKER_ERROR }.to_owned(),
         message,
+        retry_after: None,
     }
 }
 

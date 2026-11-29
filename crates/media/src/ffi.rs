@@ -139,6 +139,43 @@ pub fn scaler_rgb_to_bt709(scaler: &mut ff::software::scaling::Context) {
     }
 }
 
+/// Règle la conversion YUV → YUV d'un `scaler` : matrice et plage de la source vers BT.709
+/// (`to_full_range` : plage complète, pour un JPEG ; sinon limitée, pour la vidéo). Sans ce
+/// réglage, swscale garde les nombres tels quels et une source BT.601 ou BT.2020 change de teinte.
+pub fn scaler_yuv_to(
+    scaler: &mut ff::software::scaling::Context,
+    source: crate::color::ColorMatrix,
+    source_full_range: bool,
+    target_601: bool,
+    to_full_range: bool,
+) {
+    use crate::color::ColorMatrix;
+    let space = |m: ColorMatrix| match m {
+        ColorMatrix::Bt601 => sys::SWS_CS_ITU601,
+        ColorMatrix::Bt709 => sys::SWS_CS_ITU709,
+        ColorMatrix::Bt2020 => sys::SWS_CS_BT2020,
+    };
+    let target = if target_601 {
+        sys::SWS_CS_ITU601
+    } else {
+        sys::SWS_CS_ITU709
+    };
+    // SAFETY : comme `scaler_rgb_to_bt709` : SwsContext vivant emprunté en écriture, tableaux
+    // statiques de FFmpeg, le reste des valeurs.
+    unsafe {
+        sys::sws_setColorspaceDetails(
+            scaler.as_mut_ptr(),
+            sys::sws_getCoefficients(space(source)),
+            i32::from(source_full_range),
+            sys::sws_getCoefficients(target),
+            i32::from(to_full_range),
+            0,
+            1 << 16,
+            1 << 16,
+        );
+    }
+}
+
 /// Seek sur un flux précis (image clé précédente de CE flux). `input.seek` de ffmpeg-next
 /// utilise le flux par défaut (la vidéo) : pour l'audio d'un fichier dont les images clés
 /// vidéo sont espacées, le décodage repartait de bien avant l'instant visé.

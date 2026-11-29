@@ -65,11 +65,18 @@ pub struct CloudRequest {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct CloudEstimate {
     pub available: bool,
-    /// `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`.
+    /// `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`, `consent`,
+    /// `too_many_jobs`, `too_many_cancels`, `daily_budget` (SDK 0.8.1).
     pub reason: Option<String>,
     pub credits: u32,
     pub credits_left: i32,
     pub eta_s: u32,
+    /// Crédits débités au moins dès qu'une machine est demandée, même annulée (§7).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_credits: Option<u32>,
+    /// `too_many_jobs`, `too_many_cancels` : secondes avant de réessayer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_after: Option<u32>,
     pub source: GpuSource,
 }
 
@@ -98,6 +105,9 @@ pub enum CloudUpdate {
         phase: CloudPhase,
         progress: f64,
         eta_s: Option<u32>,
+        /// Phase `queued` : entrée dans la file (ISO 8601), pour le temps d'attente d'une machine.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        queued_since: Option<String>,
     },
     /// Le média est importé dans le projet, pas encore posé sur le clip.
     Done {
@@ -140,7 +150,10 @@ fn jobs(app: &AppHandle) -> std::sync::MutexGuard<'_, HashMap<String, Job>> {
 }
 
 fn refused(refusal: GpuRefusal) -> NativeError {
-    NativeError::new(&refusal.code, refusal.message)
+    NativeError {
+        retry_after: refusal.retry_after,
+        ..NativeError::new(&refusal.code, refusal.message)
+    }
 }
 
 fn failed(code: &str, error: impl std::fmt::Display, message: &str) -> NativeError {
@@ -268,7 +281,11 @@ fn account() -> Result<(AuthConfig, String), GpuRefusal> {
 fn call(request: &ApiRequest) -> Result<Value, GpuRefusal> {
     match send_raw(request) {
         Ok((status, body)) if (200..300).contains(&status) => Ok(body),
-        Ok((status, body)) => Err(gpu::refusal(status, &body)),
+        Ok((status, body)) => {
+            // Accord du compte manquant : la page s'ouvre (une fois par session).
+            crate::account::note_consent_refusal(status, &body);
+            Err(gpu::refusal(status, &body))
+        }
         Err(e) => Err(GpuRefusal::new("offline", e.detail)),
     }
 }
@@ -288,6 +305,8 @@ fn estimate(
         credits: 0,
         credits_left: 0,
         eta_s: 0,
+        min_credits: None,
+        retry_after: None,
         source,
     };
     if let Some(reason) = gpu::local_limit(&source) {
@@ -312,11 +331,18 @@ fn estimate(
                 credits: e.credits,
                 credits_left: e.credits_left,
                 eta_s: e.eta_s,
+                min_credits: e.min_credits,
+                retry_after: e.retry_after,
                 source,
             })
         }
+        // Refus de l'API (accord manquant, trop de rendus cette heure-ci, pause du jour) :
+        // une indisponibilité, avec l'attente avant de réessayer.
         Err(e) => match gpu::reason_of(&e) {
-            Some(reason) => Ok(unavailable(reason, source)),
+            Some(reason) => Ok(CloudEstimate {
+                retry_after: e.retry_after,
+                ..unavailable(reason, source)
+            }),
             None => Err(refused(e)),
         },
     }
@@ -348,6 +374,8 @@ struct Context {
     /// Écart entre le début du fichier envoyé et le début du clip, et durée du fichier envoyé.
     offset: Flicks,
     copied: Flicks,
+    /// Matière du clip (`end − start`), qui doit tenir dans le résultat.
+    span: Flicks,
     cancel: Arc<AtomicBool>,
 }
 
@@ -449,6 +477,7 @@ fn start(
         op: request.op.clone(),
         offset: copied.offset,
         copied: copied.duration,
+        span: clip.end - clip.start,
         cancel,
     };
     let job = created.job_id.clone();
@@ -507,6 +536,8 @@ fn emit(context: &Context, update: CloudUpdate) {
 struct Progress<'a> {
     context: &'a Context,
     last: Option<(Instant, CloudPhase)>,
+    /// Entrée dans la file, lue au suivi (phase `queued`).
+    queued_since: Option<String>,
 }
 
 impl Progress<'_> {
@@ -526,6 +557,9 @@ impl Progress<'_> {
                 phase,
                 progress: progress.clamp(0.0, 1.0),
                 eta_s,
+                queued_since: (phase == CloudPhase::Queued)
+                    .then(|| self.queued_since.clone())
+                    .flatten(),
             },
         );
     }
@@ -598,6 +632,7 @@ fn drive(context: &Context) -> Result<(MediaId, Flicks, u32), Failure> {
     let mut progress = Progress {
         context,
         last: None,
+        queued_since: None,
     };
 
     // 1. Envoi du fichier recopié.
@@ -648,6 +683,7 @@ fn drive(context: &Context) -> Result<(MediaId, Flicks, u32), Failure> {
                 last_answer = Instant::now();
                 match status.state {
                     gpu::JobState::Uploading | gpu::JobState::Queued => {
+                        progress.queued_since = status.queued_since.clone();
                         progress.send(CloudPhase::Queued, 0.0, status.eta_s);
                     }
                     gpu::JobState::Running => {
@@ -662,7 +698,9 @@ fn drive(context: &Context) -> Result<(MediaId, Flicks, u32), Failure> {
                     }
                     gpu::JobState::Failed => {
                         let code = status.error.unwrap_or_else(|| "render_failed".to_owned());
-                        let refunded = status.credits.is_none_or(|c| c == 0);
+                        // `no_capacity` : aucune machine en 10 min, crédits rendus en entier (§7).
+                        let refunded =
+                            code == "no_capacity" || status.credits.is_none_or(|c| c == 0);
                         return Err(Failure::new(&code, "the cloud render failed", refunded));
                     }
                     gpu::JobState::Cancelled => {
@@ -781,17 +819,29 @@ fn import(context: &Context, path: &Path) -> Result<(MediaId, Flicks), Failure> 
     })?;
     Ok((
         media,
-        source_in(context.offset, context.copied, info.duration),
+        source_in(context.offset, context.copied, context.span, info.duration),
     ))
 }
 
 /// Point d'entrée dans le résultat. Même durée que le fichier envoyé (à 5 % près) : l'écart tel
-/// quel ; sinon (ralenti rendu plus long) l'écart à la même proportion.
-pub fn source_in(offset: Flicks, copied: Flicks, result: Flicks) -> Flicks {
-    if copied.0 <= 0 || result.0 <= 0 || (result.0 - copied.0).abs() * 20 <= copied.0 {
+/// quel ; sinon (ralenti rendu plus long) l'écart à la même proportion. Un résultat plus court d'une
+/// image ou deux (dernière image perdue à l'encodage) recule l'entrée pour que la matière du clip y
+/// tienne : sinon `ReplaceClipMedia` refuse (`BeyondMediaEnd`) un rendu payé et importé.
+pub fn source_in(offset: Flicks, copied: Flicks, span: Flicks, result: Flicks) -> Flicks {
+    if copied.0 <= 0 || result.0 <= 0 {
         return offset;
     }
-    Flicks((i128::from(offset.0) * i128::from(result.0) / i128::from(copied.0)) as i64)
+    let scale =
+        |t: Flicks| Flicks((i128::from(t.0) * i128::from(result.0) / i128::from(copied.0)) as i64);
+    let (start, used) = if (result.0 - copied.0).abs() * 20 <= copied.0 {
+        (offset, span)
+    } else {
+        (scale(offset), scale(span))
+    };
+    if start + used > result {
+        return Flicks((result - used).0.max(0));
+    }
+    start
 }
 
 pub(crate) fn transfer_agent() -> ureq::Agent {
@@ -1026,12 +1076,18 @@ mod tests {
 
     #[test]
     fn a_result_as_long_as_the_upload_keeps_the_offset() {
-        assert_eq!(source_in(ms(400), ms(2000), ms(2033)), ms(400));
+        assert_eq!(source_in(ms(400), ms(2000), ms(1600), ms(2033)), ms(400));
     }
 
     #[test]
     fn a_slow_motion_result_stretches_the_offset_in_proportion() {
-        assert_eq!(source_in(ms(400), ms(2000), ms(8000)), ms(1600));
+        assert_eq!(source_in(ms(400), ms(2000), ms(1600), ms(8000)), ms(1600));
+    }
+
+    #[test]
+    fn a_result_one_frame_short_moves_the_entry_back_so_the_clip_still_fits() {
+        // Recopie depuis l'image clé 400 ms avant le clip, rendu plus court d'une image à 60 im./s.
+        assert_eq!(source_in(ms(400), ms(5400), ms(5000), ms(5383)), ms(383));
     }
 
     #[test]

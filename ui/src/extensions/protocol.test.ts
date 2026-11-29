@@ -54,7 +54,13 @@ describe("protocole des plugins", () => {
   it("refuse l'import de fichiers et de polices, comme pour Bob", () => {
     const ok = { label: "Marqueur", commands: [{ type: "AddMarker", id: "m1", time: 0 }] };
     expect(checkTransaction(ok).label).toBe("Marqueur");
-    for (const type of ["ImportMedia", "SetMediaInfo", "ImportFonts"]) {
+    for (const type of [
+      "ImportMedia",
+      "SetMediaInfo",
+      "ImportFonts",
+      "RelinkMedia",
+      "SetEffectLut",
+    ]) {
       expect(() => checkTransaction({ label: "x", commands: [{ type }] })).toThrow(/not available/);
     }
     expect(() => checkTransaction({ label: "", commands: [{ type: "AddMarker" }] })).toThrow();
@@ -333,5 +339,50 @@ describe("rendu cloud des plugins", () => {
     expect(cloudOverall("render", 1)).toBeCloseTo(cloudOverall("download", 0));
     expect(cloudOverall("import", 1)).toBe(1);
     expect(cloudOverall("render", Number.NaN)).toBe(cloudOverall("render", 0));
+  });
+});
+
+describe("rendu cloud : garde-fous et accord du compte (SDK 0.8.1)", () => {
+  it("rend au plugin l'attente avant de relancer dans error.data", () => {
+    const error = asCallError({ code: "too_many_jobs", message: "slow down", retry_after: 1200 });
+    expect(error.data).toEqual({ retry_after: 1200 });
+    expect(failure(7, error)).toEqual({
+      bobine: 1,
+      kind: "result",
+      id: 7,
+      ok: false,
+      error: { code: "too_many_jobs", message: "slow down", data: { retry_after: 1200 } },
+    });
+    // Sans détail, pas de `data` (forme inchangée pour les autres erreurs).
+    expect(failure(8, asCallError({ code: "consent_required", message: "accept" }))).toEqual({
+      bobine: 1,
+      kind: "result",
+      id: 8,
+      ok: false,
+      error: { code: "consent_required", message: "accept" },
+    });
+  });
+
+  it("donne l'entrée dans la file pendant l'attente d'une machine", () => {
+    const queued = cloudEvent({
+      type: "progress",
+      job: "j1",
+      phase: "queued",
+      progress: 0,
+      eta_s: null,
+      queued_since: "2026-11-29T21:00:00.000Z",
+    });
+    expect(queued.data).toMatchObject({
+      phase: "queued",
+      queued_since: "2026-11-29T21:00:00.000Z",
+    });
+    const render = cloudEvent({
+      type: "progress",
+      job: "j1",
+      phase: "render",
+      progress: 0.5,
+      eta_s: 20,
+    });
+    expect(render.data).not.toHaveProperty("queued_since");
   });
 });

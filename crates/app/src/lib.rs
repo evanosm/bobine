@@ -252,7 +252,12 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             share::share_upload_resume,
             share::share_upload_cancel,
             share::share_create_link,
+            share::share_preflight,
+            share::share_web_state,
             share::share_open_site,
+            account::get_account_consents,
+            account::set_account_usage_consent,
+            account::open_consent,
         ])
         .events(tauri_specta::collect_events![
             project::ProjectChanged,

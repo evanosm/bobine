@@ -3,6 +3,7 @@
 //! l'app garde session et jeton dans le trousseau.
 
 pub mod auth;
+pub mod consent;
 pub mod entitlement;
 pub mod gpu;
 pub mod pkce;

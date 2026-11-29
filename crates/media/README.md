@@ -36,6 +36,7 @@ FFmpeg en build **LGPL shared** (headers + bibliothèques). Sous Windows, `scrip
 | `remux` | Rendu cloud des plugins : `copy_video_range` recopie le flux vidéo d'une plage SANS réencodage (copie de paquets depuis l'image clé précédente, Matroska, sans son) ; `CopiedRange.offset` = écart entre ce début et le point demandé. Seek reculé pas à pas pour un MPEG-TS sans index |
 | `tempo` | V4 : `Tempo`, vitesse du son sans changer sa hauteur (filtre `atempo` de FFmpeg, LGPL, 1 à 6 étages pour descendre à 10 %), vitesse constante |
 | `encode` | catalogue des encodeurs LGPL (matériels et logiciels) et test de ceux qui marchent ; `Muxer` : RGBA → BT.709 → encodeur, son f32 → AAC / MP3 / PCM, mux MP4 / MOV / WAV / MP3 ; ProRes par `prores_ks` (YUV 4:2:2 planaire 10 bits) ou `prores_videotoolbox` (P210, rendus des plugins) |
+| `web` | Version web d'un partage (`docs/compte/partage.md` §9) : `inspect_for_web` + `web_plan` (tel quel, recopie `faststart` sans réencodage, ou réencodage), `transcode_for_web` (premier encodeur H.264 du catalogue des exports, matériel d'abord, High, 1080p au plus, ~ 8 Mb/s, AAC 160 kb/s, BT.709, `faststart`, rotation appliquée, 60 i/s au plus ; fichier supprimé à l'arrêt ou à l'échec), `poster_jpeg` (image à 10 %, 1280 px de large au plus, MJPEG de FFmpeg). Pas d'adaptation des tons d'une source HDR |
 
 Le HDR → SDR est fait au rendu (shader de `editor-render`), à partir des métadonnées portées par chaque frame.
 

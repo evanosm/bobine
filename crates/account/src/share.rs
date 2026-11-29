@@ -9,6 +9,7 @@ use specta::Type;
 
 use crate::auth::{ApiRequest, AuthConfig, Method};
 use crate::gpu::{api_code, is_transfer_url, request, trim, whole};
+use crate::plan::Plan;
 
 /// Numéros de parts demandés en un appel à `/parts` (§4).
 pub const MAX_PARTS_PER_CALL: usize = 100;
@@ -34,6 +35,8 @@ pub enum ShareErrorCode {
     Quota,
     /// Plus de lien actif possible (`409 links_limit`).
     LinksLimit,
+    /// Le compte n'a pas donné l'accord (`403 consent_required`) : l'app ouvre la page de l'accord.
+    ConsentRequired,
     NotFound,
     /// Réglage refusé avant l'envoi (adresse, mot de passe, date) ou fichier illisible.
     Invalid,
@@ -135,6 +138,8 @@ pub fn create_file(config: &AuthConfig, token: &str, info: &ShareFileInfo) -> Ap
             "width": info.width,
             "height": info.height,
             "fps": info.fps,
+            // §9 : le fichier envoyé EST la version web (faite par l'app), avec son affiche.
+            "web_ready": true,
         })),
     )
 }
@@ -210,6 +215,8 @@ pub struct UploadStart {
     pub file_id: String,
     pub part_size: u64,
     pub upload_id: String,
+    /// PUT signé de l'affiche JPEG (§9), absent d'un serveur plus ancien.
+    pub poster_url: Option<String>,
 }
 
 pub fn parse_upload_start(body: &Value, bytes: u64) -> Result<UploadStart, ShareError> {
@@ -231,6 +238,11 @@ pub fn parse_upload_start(body: &Value, bytes: u64) -> Result<UploadStart, Share
         file_id: file_id.to_owned(),
         part_size,
         upload_id: upload_id.to_owned(),
+        poster_url: body
+            .get("poster_url")
+            .and_then(Value::as_str)
+            .filter(|u| u.len() <= 4096 && is_transfer_url(u))
+            .map(str::to_owned),
     })
 }
 
@@ -269,6 +281,122 @@ pub fn parse_part_urls(body: &Value, asked: &[u32]) -> Result<Vec<(u32, String)>
 pub fn clean_etag(etag: &str) -> Option<String> {
     let ok = !etag.is_empty() && etag.len() <= 200 && !etag.chars().any(char::is_control);
     ok.then(|| etag.to_owned())
+}
+
+// --- État d'un fichier et place restante ---------------------------------------------------
+
+/// Où en est la version web d'un fichier (§8) : envoi pas fini, préparation par le runner,
+/// prête à regarder, ou échec (envoi abandonné compris).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareWebState {
+    Uploading,
+    Pending,
+    Ready,
+    Failed,
+}
+
+/// `GET /share/files/:id` : le fichier seul, même forme qu'une ligne de la liste (§8).
+pub fn file_status(
+    config: &AuthConfig,
+    token: &str,
+    file_id: &str,
+) -> Result<ApiRequest, ShareError> {
+    Ok(request(
+        Method::Get,
+        format!(
+            "{}/share/files/{}",
+            trim(&config.api_url),
+            checked_id(file_id)?
+        ),
+        token,
+        None,
+    ))
+}
+
+/// Lit `web` d'un fichier ; un état inconnu (serveur plus récent) est refusé.
+pub fn parse_web_state(body: &Value) -> Result<ShareWebState, ShareError> {
+    let web = body.get("web").and_then(Value::as_str);
+    match web {
+        Some("uploading") => Ok(ShareWebState::Uploading),
+        Some("pending") => Ok(ShareWebState::Pending),
+        Some("ready") => Ok(ShareWebState::Ready),
+        Some("failed") => Ok(ShareWebState::Failed),
+        _ => Err(bad("invalid web state")),
+    }
+}
+
+/// `GET /share/files` : on n'en lit que les compteurs (stockage et liens).
+pub fn list_files(config: &AuthConfig, token: &str) -> ApiRequest {
+    request(
+        Method::Get,
+        format!("{}/share/files", trim(&config.api_url)),
+        token,
+        None,
+    )
+}
+
+/// Stockage et liens du compte (octets ; `links_limit` à `None` = sans limite).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareSpace {
+    pub used: u64,
+    pub limit: u64,
+    pub links_active: u64,
+    pub links_limit: Option<u64>,
+}
+
+pub fn parse_space(body: &Value) -> Result<ShareSpace, ShareError> {
+    let count = |name: &str| whole(body, name).ok_or_else(|| bad(name));
+    let links_limit = match body.get("links_limit") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(count("links_limit")?),
+    };
+    Ok(ShareSpace {
+        used: count("used")?,
+        limit: count("limit")?,
+        links_active: count("links_active")?,
+        links_limit,
+    })
+}
+
+const GB: u64 = 1_000_000_000;
+
+/// Taille permise d'un fichier selon l'offre (§2, en Go décimaux comme le serveur).
+pub fn max_file_bytes(plan: Plan) -> u64 {
+    match plan {
+        Plan::Free => 0,
+        Plan::Starter => 10 * GB,
+        Plan::Pro | Plan::Founder | Plan::Team => 20 * GB,
+    }
+}
+
+/// Refus prévisible AVANT un rendu à partager (§8) : offre, taille estimée, stockage, liens.
+/// Mêmes codes et compteurs que les refus du serveur, pour le même texte côté UI.
+pub fn refusal_before(plan: Plan, space: &ShareSpace, bytes: u64) -> Option<ShareError> {
+    if plan == Plan::Free || space.limit == 0 {
+        return Some(ShareError::new(ShareErrorCode::Plan, "plan"));
+    }
+    let max = max_file_bytes(plan);
+    if bytes > max {
+        return Some(ShareError {
+            limit: Some(max),
+            ..ShareError::new(ShareErrorCode::TooLarge, "estimated size")
+        });
+    }
+    if space.used.saturating_add(bytes) > space.limit {
+        return Some(ShareError {
+            used: Some(space.used),
+            limit: Some(space.limit),
+            ..ShareError::new(ShareErrorCode::Quota, "estimated size")
+        });
+    }
+    if space
+        .links_limit
+        .is_some_and(|max| space.links_active >= max)
+    {
+        return Some(ShareError::new(ShareErrorCode::LinksLimit, "links"));
+    }
+    None
 }
 
 // --- Lien ----------------------------------------------------------------------------------
@@ -344,6 +472,7 @@ pub fn refusal(status: u16, body: &Value) -> ShareError {
     let code = match status {
         401 => ShareErrorCode::SignedOut,
         403 if matches!(api.as_deref(), Some("plan" | "plan_required")) => ShareErrorCode::Plan,
+        403 if api.as_deref() == Some("consent_required") => ShareErrorCode::ConsentRequired,
         404 => ShareErrorCode::NotFound,
         409 if api.as_deref() == Some("links_limit") => ShareErrorCode::LinksLimit,
         413 => ShareErrorCode::TooLarge,
@@ -408,7 +537,7 @@ mod tests {
         assert_eq!(
             r.body.unwrap(),
             json!({ "name": "Fin.mp4", "bytes": 200 * MB, "duration_ms": 61_000,
-                    "width": 1920, "height": 1080, "fps": 25.0 })
+                    "width": 1920, "height": 1080, "fps": 25.0, "web_ready": true })
         );
         let r = request_parts(&config(), "acc", "f1", &[1, 2, 3]).unwrap();
         assert_eq!(r.url, "https://genez.app/api/share/files/f1/parts");
@@ -463,6 +592,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!((ok.file_id.as_str(), ok.part_size), ("f_1", 64 * MB));
+        assert_eq!(ok.poster_url, None);
+        let with_poster = |url: &str| {
+            parse_upload_start(
+                &json!({ "file_id": "f", "part_size": 64 * MB, "upload_id": "u", "poster_url": url }),
+                MB,
+            )
+            .unwrap()
+            .poster_url
+        };
+        assert_eq!(
+            with_poster("https://r2.example/poster.jpg?sig").as_deref(),
+            Some("https://r2.example/poster.jpg?sig")
+        );
+        // Une affiche qui irait ailleurs qu'en HTTPS est ignorée.
+        assert_eq!(with_poster("file:///etc/passwd"), None);
         for body in [
             json!({ "file_id": "../x", "part_size": 64 * MB, "upload_id": "u" }),
             json!({ "file_id": "f", "part_size": 1024, "upload_id": "u" }),
@@ -517,6 +661,82 @@ mod tests {
     }
 
     #[test]
+    fn the_web_version_state_is_read_from_the_single_file_route() {
+        let r = file_status(&config(), "acc", "f1").unwrap();
+        assert_eq!(
+            (r.method, r.url.as_str()),
+            (Method::Get, "https://genez.app/api/share/files/f1")
+        );
+        assert!(file_status(&config(), "acc", "../f").is_err());
+        let state = |web: &str| parse_web_state(&json!({ "id": "f1", "web": web }));
+        assert_eq!(state("uploading").unwrap(), ShareWebState::Uploading);
+        assert_eq!(state("pending").unwrap(), ShareWebState::Pending);
+        assert_eq!(state("ready").unwrap(), ShareWebState::Ready);
+        assert_eq!(state("failed").unwrap(), ShareWebState::Failed);
+        assert!(state("later").is_err());
+        assert!(parse_web_state(&json!({})).is_err());
+    }
+
+    #[test]
+    fn storage_and_links_are_read_from_the_file_list_with_no_link_limit_as_null() {
+        let r = list_files(&config(), "acc");
+        assert_eq!(
+            (r.method, r.url.as_str()),
+            (Method::Get, "https://genez.app/api/share/files")
+        );
+        let space = parse_space(&json!({ "used": 5, "limit": 10, "links_active": 2,
+                                          "links_limit": null, "files": [] }))
+        .unwrap();
+        assert_eq!(space.links_limit, None);
+        let space =
+            parse_space(&json!({ "used": 5, "limit": 10, "links_active": 2, "links_limit": 3 }))
+                .unwrap();
+        assert_eq!(space.links_limit, Some(3));
+        assert!(parse_space(&json!({ "used": 5 })).is_err());
+    }
+
+    #[test]
+    fn a_render_to_share_is_refused_before_it_starts_when_the_server_would_refuse_it() {
+        let space = ShareSpace {
+            used: 9 * GB,
+            limit: 10 * GB,
+            links_active: 1,
+            links_limit: Some(3),
+        };
+        let code = |plan, space: &ShareSpace, bytes| refusal_before(plan, space, bytes);
+        assert_eq!(
+            code(Plan::Free, &space, 1).unwrap().code,
+            ShareErrorCode::Plan
+        );
+        let large = code(Plan::Starter, &space, 11 * GB).unwrap();
+        assert_eq!(
+            (large.code, large.limit),
+            (ShareErrorCode::TooLarge, Some(10 * GB))
+        );
+        let full = code(Plan::Starter, &space, 2 * GB).unwrap();
+        assert_eq!(
+            (full.code, full.used, full.limit),
+            (ShareErrorCode::Quota, Some(9 * GB), Some(10 * GB))
+        );
+        assert_eq!(code(Plan::Starter, &space, GB / 2), None);
+        let no_link = ShareSpace {
+            links_active: 3,
+            ..space
+        };
+        assert_eq!(
+            code(Plan::Starter, &no_link, 1).unwrap().code,
+            ShareErrorCode::LinksLimit
+        );
+        let pro = ShareSpace {
+            used: 0,
+            limit: 200 * GB,
+            links_active: 40,
+            links_limit: None,
+        };
+        assert_eq!(code(Plan::Pro, &pro, 15 * GB), None);
+    }
+
+    #[test]
     fn a_created_link_needs_an_https_url() {
         let ok = parse_created_link(
             &json!({ "id": "l1", "slug": "s1", "url": "https://genez.app/v/s1" }),
@@ -565,6 +785,14 @@ mod tests {
         );
         assert_eq!(err(409, json!({})).code, ShareErrorCode::Refused);
         assert_eq!(err(401, json!({})).code, ShareErrorCode::SignedOut);
+        assert_eq!(
+            err(
+                403,
+                json!({ "error": { "code": "consent_required", "message": "accept" } })
+            )
+            .code,
+            ShareErrorCode::ConsentRequired
+        );
         assert_eq!(err(503, json!({})).code, ShareErrorCode::Unavailable);
         assert_eq!(err(500, json!({})).code, ShareErrorCode::Server);
         assert_eq!(err(403, json!({ "error": "nope" })).used, None);
