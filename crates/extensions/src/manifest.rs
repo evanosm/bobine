@@ -3,6 +3,7 @@
 //! chemins, permissions, références croisées), et rien n'est exécuté ici.
 
 use crate::error::ExtError;
+use crate::resources::Resource;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,10 @@ pub struct Manifest {
     pub skill: Option<String>,
     #[serde(default)]
     pub icon: Option<String>,
+    /// Plugin : fichiers téléchargés par Bobine au premier usage, avec l'accord de l'utilisateur
+    /// (poids de modèles, bibliothèque native), épinglés par leur somme (lot 0.6.6-R).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resources: Vec<Resource>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Type)]
@@ -299,13 +304,15 @@ impl Manifest {
                 || self.ui.is_some()
                 || !self.native.is_empty()
                 || !self.permissions.is_empty()
+                || !self.resources.is_empty()
                 || self.contributes != Contributions::default())
         {
             return Err(ExtError::invalid(
                 "kind",
-                "only a plugin can run code, declare permissions or contributions",
+                "only a plugin can run code, declare permissions, resources or contributions",
             ));
         }
+        crate::resources::validate(&self.resources)?;
         if !self.native.is_empty() && !permissions.contains(&Permission::NativeWorker) {
             return Err(ExtError::invalid(
                 "native",
@@ -612,6 +619,34 @@ mod tests {
             "version": "1.0.0", "api": "1", "skill": "skill.md"
         });
         assert!(parse(&skill, &["skill.md"]).is_ok());
+    }
+
+    #[test]
+    fn a_plugin_declares_resources_but_a_theme_cannot() {
+        let resource = serde_json::json!({
+            "id": "edgetam", "path": "edgetam/edgetam.json", "size": 2048,
+            "url": "https://github.com/evanosm/bobine-trackine/releases/download/ia-1/edgetam.json",
+            "sha256": "fa585fab".repeat(8)
+        });
+        let mut plugin = plugin_json();
+        plugin["resources"] = serde_json::json!([resource]);
+        let m = parse(&plugin, &["dist/main.js", "bin/worker"]).unwrap();
+        assert_eq!(m.resources[0].size, 2048);
+        plugin["resources"][0]["url"] = "http://github.com/x/y".into();
+        assert_eq!(
+            parse(&plugin, &["dist/main.js", "bin/worker"])
+                .unwrap_err()
+                .field(),
+            Some("resources")
+        );
+        let theme = serde_json::json!({
+            "id": "someone.night", "kind": "theme", "name": {"en": "Night"},
+            "version": "1.0.0", "api": "1", "theme": "theme.json", "resources": [resource]
+        });
+        assert_eq!(
+            parse(&theme, &["theme.json"]).unwrap_err().field(),
+            Some("kind")
+        );
     }
 
     #[test]

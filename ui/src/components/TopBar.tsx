@@ -19,7 +19,7 @@ import { AppMenu, useLayoutActions } from "./TopBarMenu";
 import { UndoControls } from "./UndoControls";
 import { ActionItem } from "./ui/ActionItem";
 import { Button } from "./ui/Button";
-import { BobIcon, ChevronDownIcon, DownloadIcon, SearchIcon } from "./ui/icons";
+import { BobIcon, ChevronDownIcon, CloseIcon, DownloadIcon, SearchIcon } from "./ui/icons";
 import {
   Menu,
   MenuContent,
@@ -216,8 +216,8 @@ function McpIndicator() {
 }
 
 /**
- * Calcul natif d'un plugin en cours (lot P4) : nom du plugin, avancement. Le montage reste
- * libre pendant ce temps.
+ * Calcul natif d'un plugin en cours (lot P4) ou téléchargement de ses ressources (0.6.6-R) : nom
+ * du plugin, avancement, Annuler pour un téléchargement. Le montage reste libre pendant ce temps.
  */
 function PluginTaskIndicator() {
   const { t } = useTranslation();
@@ -225,11 +225,17 @@ function PluginTaskIndicator() {
   const task = tasks[0];
   if (!task) return null;
   const percent = Math.round(task.progress * 100);
-  const label = t("extensions.task.label", { plugin: task.plugin });
+  const download = task.kind === "resources";
+  const label = t(download ? "extensions.task.downloadLabel" : "extensions.task.label", {
+    plugin: task.plugin,
+  });
   return (
     <div className="flex h-10 items-center gap-2 field px-3" title={label}>
       <span className="tabular text-2xs text-fg-muted">
-        {t("extensions.task.progress", { plugin: task.plugin, percent })}
+        {t(download ? "extensions.task.download" : "extensions.task.progress", {
+          plugin: task.plugin,
+          percent,
+        })}
         {tasks.length > 1 && ` · +${tasks.length - 1}`}
       </span>
       <span
@@ -245,6 +251,17 @@ function PluginTaskIndicator() {
           style={{ transform: `scaleX(${task.progress})` }}
         />
       </span>
+      {task.cancel && (
+        <button
+          type="button"
+          aria-label={t("extensions.task.cancel")}
+          title={t("extensions.task.cancel")}
+          onClick={task.cancel}
+          className="press -mr-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover hover:text-fg"
+        >
+          <CloseIcon size={12} aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

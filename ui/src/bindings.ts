@@ -476,6 +476,25 @@ export const commands = {
 	extensionEncodeFinish: (id: string, session: string, label: string, options?: InvokeOptions) => __TAURI_INVOKE<EncodeFinished>("extension_encode_finish", { id, session, label }, options),
 	/**  `media.encode.cancel` : abandonne le rendu (fichier partiel supprimé). */
 	extensionEncodeCancel: (id: string, session: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_encode_cancel", { id, session }, options),
+	/**  État des ressources d'un plugin (`resources.status` du pont). */
+	extensionResourcesStatus: (id: string, ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ResourcesView_Serialize>("extension_resources_status", { id, ids }, options),
+	/**
+	 *  L'utilisateur accepte le téléchargement des ressources de ce plugin, dans la version `key`
+	 *  qu'il a vue (une mise à jour arrivée entre-temps redemande l'accord). Appelé par le dialog de
+	 *  l'UI seulement : un plugin n'a pas accès aux commandes de Tauri.
+	 */
+	extensionResourcesConsent: (id: string, key: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_resources_consent", { id, key }, options),
+	/**
+	 *  Télécharge les ressources manquantes (`resources.fetch` du pont), une à une ; répond quand
+	 *  tout est prêt ou à la première erreur.
+	 */
+	extensionResourcesFetch: (id: string, ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ResourcesView_Serialize>("extension_resources_fetch", { id, ids }, options),
+	extensionResourcesCancel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("extension_resources_cancel", { id }, options),
+	/**
+	 *  Supprime des ressources (`resources.remove` du pont) ; elles se retéléchargent au prochain
+	 *  `fetch`, sans redemander l'accord.
+	 */
+	extensionResourcesRemove: (id: string, ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ResourcesView_Serialize>("extension_resources_remove", { id, ids }, options),
 };
 
 /** Events */
@@ -487,6 +506,7 @@ export const events = {
 	browserPlacesChanged: makeEvent<BrowserPlacesChanged_Serialize, BrowserPlacesChanged_Deserialize>("browser-places-changed"),
 	exportQueueChanged: makeEvent<ExportQueueChanged_Serialize, ExportQueueChanged_Deserialize>("export-queue-changed"),
 	extensionNativeProgress: makeEvent<ExtensionNativeProgress, ExtensionNativeProgress>("extension-native-progress"),
+	extensionResourcesProgress: makeEvent<ExtensionResourcesProgress, ExtensionResourcesProgress>("extension-resources-progress"),
 	extensionsChanged: makeEvent<ExtensionsChanged, ExtensionsChanged>("extensions-changed"),
 	mcpApplied: makeEvent<McpApplied_Serialize, McpApplied_Deserialize>("mcp-applied"),
 	mcpRead: makeEvent<McpRead_Serialize, McpRead_Deserialize>("mcp-read"),
@@ -3603,6 +3623,15 @@ export type ExtensionPreview_Serialize = {
 	size: number,
 };
 
+/**  Avancement d'un téléchargement de ressources (tous les fichiers demandés ensemble). */
+export type ExtensionResourcesProgress = {
+	extension: string,
+	/**  Ressource en cours. */
+	resource: string,
+	downloaded: number,
+	total: number,
+};
+
 /**  Une mise à jour disponible. */
 export type ExtensionUpdate = {
 	id: string,
@@ -5881,6 +5910,56 @@ export type Resolved_Serialize = {
 	duration_seconds: number | null,
 	/**  Champs changés pour l'encodeur Auto (`video.b_frames`…), voir `adapt_to_auto_encoder`. */
 	adapted: string[],
+};
+
+export type ResourceState = ResourceState_Serialize | ResourceState_Deserialize;
+
+export type ResourceState_Deserialize = {
+	id: string,
+	path: string,
+	size: number,
+	state: ResourceStatus,
+	/**  Octets reçus (téléchargement en cours ou interrompu). */
+	downloaded: number,
+	/**  Code de la dernière erreur (`network`, `checksum`…), si `failed`. */
+	error?: string | null,
+};
+
+export type ResourceState_Serialize = {
+	id: string,
+	path: string,
+	size: number,
+	state: ResourceStatus,
+	/**  Octets reçus (téléchargement en cours ou interrompu). */
+	downloaded: number,
+	/**  Code de la dernière erreur (`network`, `checksum`…), si `failed`. */
+	error: string | null,
+};
+
+/**  Où en est une ressource. */
+export type ResourceStatus = "missing" | "downloading" | "ready" | 
+/**  Le dernier téléchargement de cette session a échoué (`error` dit pourquoi). */
+"failed";
+
+/**  Les ressources d'un plugin pour cette plateforme. */
+export type ResourcesView = ResourcesView_Serialize | ResourcesView_Deserialize;
+
+/**  Les ressources d'un plugin pour cette plateforme. */
+export type ResourcesView_Deserialize = {
+	items: ResourceState_Deserialize[],
+	/**  L'utilisateur a accepté CETTE version des ressources. */
+	consented: boolean,
+	/**  Version des ressources, à rendre à `extension_resources_consent`. */
+	key: string,
+};
+
+/**  Les ressources d'un plugin pour cette plateforme. */
+export type ResourcesView_Serialize = {
+	items: ResourceState_Serialize[],
+	/**  L'utilisateur a accepté CETTE version des ressources. */
+	consented: boolean,
+	/**  Version des ressources, à rendre à `extension_resources_consent`. */
+	key: string,
 };
 
 /**

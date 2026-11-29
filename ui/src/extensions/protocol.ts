@@ -10,7 +10,7 @@ import type { NullRequest } from "../project/parenting";
  * Message reçu d'un plugin : `{ bobine: 1, kind: "call", id, method, params }`.
  * Réponse : `{ bobine: 1, kind: "result", id, ok, value | error }`.
  * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`,
- * `settings`, `theme`, `message`, `progress`, `panel`).
+ * `settings`, `theme`, `message`, `progress`, `panel`, `resources`).
  */
 export const PROTOCOL = 1;
 
@@ -35,6 +35,9 @@ export const METHODS = {
   // 0.6.5 : ouvrir ou fermer un panneau DU plugin (bibliothèque, ou la scène pour `where: "stage"`).
   "ui.panel.open": [],
   "ui.panel.close": [],
+  // 0.6.6 : Ctrl/Cmd+Z d'un panneau, relayé à l'historique de Bobine (panneaux seulement, `pluginHost`).
+  "history.undo": ["project_write"],
+  "history.redo": ["project_write"],
   "settings.get": [],
   "theme.get": [],
   "native.call": ["native_worker"],
@@ -50,6 +53,11 @@ export const METHODS = {
   "media.encode.append": ENCODE,
   "media.encode.finish": ENCODE,
   "media.encode.cancel": ENCODE,
+  // 0.6.6-R : ressources déclarées dans le manifeste (signé), téléchargées par Bobine avec
+  // l'accord de l'utilisateur. Pas de permission : Rust refuse un plugin qui n'en déclare pas.
+  "resources.status": [],
+  "resources.fetch": [],
+  "resources.remove": [],
 } as const satisfies Record<string, readonly Permission["type"][]>;
 
 export type Method = keyof typeof METHODS;

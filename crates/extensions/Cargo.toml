@@ -16,6 +16,8 @@ ring.workspace = true
 base64.workspace = true
 semver.workspace = true
 zip.workspace = true
+# Ressources des plugins (0.6.6-R) : téléchargées par Bobine, redirections vérifiées une à une.
+ureq.workspace = true
 
 [dev-dependencies]
 pretty_assertions.workspace = true

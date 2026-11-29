@@ -147,7 +147,26 @@ impl Registry {
                 std::fs::remove_dir_all(&dir).map_err(ExtError::io)?;
             }
         }
+        // Ressources téléchargées et données durables partent avec le plugin (mode dev compris).
+        crate::resources::remove_plugin_files(&self.root, &entry.id)?;
         self.write_state(&state)
+    }
+
+    /// Racine du registre (`<données>/extensions`).
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Supprime ressources et données des extensions qui ne sont plus installées.
+    pub fn remove_orphan_files(&self) -> Result<(), ExtError> {
+        let installed = self
+            .read_state()?
+            .installed
+            .into_iter()
+            .map(|e| e.id)
+            .collect();
+        crate::resources::remove_orphans(&self.root, &installed);
+        Ok(())
     }
 
     /// Le dossier des fichiers d'une extension installée (dossier source en mode développeur).
@@ -378,6 +397,55 @@ mod tests {
         registry.uninstall("someone.podcast").unwrap();
         assert!(registry.list().unwrap().is_empty());
         assert!(!root.join("someone.podcast").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn plugin_with_resource(version: &str, sha: &str) -> Package {
+        package(&[
+            (
+                "bobine.json",
+                serde_json::json!({
+                    "id": "genez.trackine", "kind": "plugin", "name": {"en": "Trackine"},
+                    "version": version, "api": "1", "main": "main.js",
+                    "resources": [{
+                        "id": "xfeat", "path": "xfeat/xfeat.onnx", "size": 4, "sha256": sha,
+                        "url": "https://github.com/genez/trackine/releases/download/ia-1/xfeat.onnx"
+                    }]
+                })
+                .to_string()
+                .into_bytes(),
+            ),
+            ("main.js", b"//".to_vec()),
+        ])
+    }
+
+    #[test]
+    fn resources_and_data_survive_an_update_and_leave_with_the_plugin() {
+        use crate::resources::{Store, data_dir};
+        let (registry, root) = temp_registry("resources");
+        let first = plugin_with_resource("1.0.0", &"a".repeat(64));
+        registry.install(&first, Source::Marketplace).unwrap();
+        let store = Store::new(&root, "genez.trackine");
+        let r = &first.manifest.resources[0];
+        std::fs::create_dir_all(store.file(r).parent().unwrap()).unwrap();
+        std::fs::write(store.file(r), b"onnx").unwrap();
+        store.mark_ready(r).unwrap();
+        let data = data_dir(&root, "genez.trackine");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("tracks.json"), b"[]").unwrap();
+
+        // Mise à jour avec la même ressource : rien à retélécharger, données gardées.
+        let second = plugin_with_resource("1.1.0", &"a".repeat(64));
+        registry.install(&second, Source::Marketplace).unwrap();
+        assert!(store.is_ready(&second.manifest.resources[0]));
+        assert!(data.join("tracks.json").exists());
+        // Une somme qui change : la ressource n'est plus prête (retéléchargée au prochain usage).
+        let third = plugin_with_resource("1.2.0", &"b".repeat(64));
+        registry.install(&third, Source::Marketplace).unwrap();
+        assert!(!store.is_ready(&third.manifest.resources[0]));
+
+        registry.uninstall("genez.trackine").unwrap();
+        assert!(!store.dir().exists() && !data.exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

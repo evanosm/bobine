@@ -8,11 +8,15 @@
 //! - `skill` : consignes d'un skill pour Bob ;
 //! - `native` : protocole des programmes natifs (lot P4), pur ;
 //! - `worker` : processus d'un programme natif (lancement, délai, arrêt), sans politique.
+//! - `resources` : ressources déclarées (validation, rangement, données durables) ; `download` :
+//!   leur téléchargement vérifié (lot 0.6.6-R).
 
+pub mod download;
 pub mod error;
 pub mod manifest;
 pub mod native;
 pub mod package;
+pub mod resources;
 
 pub use error::ExtError;
 pub use manifest::{ExtensionKind, Manifest, Permission};

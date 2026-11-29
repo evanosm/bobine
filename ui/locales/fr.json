@@ -23,7 +23,17 @@
     "fileType": "Extension Bobine",
     "task": {
       "progress": "{{plugin}} {{percent}} %",
-      "label": "Calcul de {{plugin}} en cours"
+      "label": "Calcul de {{plugin}} en cours",
+      "download": "Fichiers de {{plugin}} {{percent}} %",
+      "downloadLabel": "Téléchargement des fichiers de {{plugin}}",
+      "cancel": "Annuler le téléchargement"
+    },
+    "resources": {
+      "title": "Télécharger les fichiers de {{plugin}} ?",
+      "body": "{{plugin}} a besoin de {{size}} de fichiers en plus. Bobine les télécharge depuis GitHub, vérifie chacun et les garde sur cet ordinateur.",
+      "kept": "Ils partent avec le plugin si tu le désinstalles.",
+      "later": "Pas maintenant",
+      "accept": "Télécharger {{size}}"
     },
     "tabs": {
       "installed": "Installées",

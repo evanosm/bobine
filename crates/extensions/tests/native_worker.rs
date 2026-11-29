@@ -3,6 +3,7 @@
 //! `worker_main`). Sans réseau, sans fichier hors d'un dossier temporaire.
 
 use editor_extensions::native::{NativeError, WORK_DIR_ENV, WORKER_ARG, codes};
+use editor_extensions::resources::{DATA_ENV, RESOURCES_ENV};
 use editor_extensions::worker::{LogSink, WorkerProcess};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -17,7 +18,11 @@ fn main() {
         worker_main();
         return;
     }
-    let tests: [(&str, fn()); 9] = [
+    let tests: [(&str, fn()); 10] = [
+        (
+            "a_worker_receives_its_resources_and_data_folders",
+            a_worker_receives_its_resources_and_data_folders,
+        ),
         ("a_worker_answers_a_request", a_worker_answers_a_request),
         (
             "a_worker_receives_a_clean_environment_and_its_work_dir",
@@ -82,6 +87,8 @@ fn worker_main() {
                 json!({ "id": id, "result": {
                     "vars": vars,
                     "work_dir": std::env::var(WORK_DIR_ENV).ok(),
+                    "resources": std::env::var(RESOURCES_ENV).ok(),
+                    "data": std::env::var(DATA_ENV).ok(),
                     "cwd": cwd.ok(),
                 }})
             }
@@ -138,7 +145,13 @@ fn quiet() -> LogSink {
 
 fn spawn(name: &str, log: LogSink) -> WorkerProcess {
     let exe = std::env::current_exe().expect("binaire du test");
-    WorkerProcess::spawn(&exe, &work_dir(name), log).expect("worker lancé")
+    let dir = work_dir(name);
+    let (resources, data) = (dir.join("resources"), dir.join("data"));
+    let dirs = [
+        (RESOURCES_ENV, resources.as_path()),
+        (DATA_ENV, data.as_path()),
+    ];
+    WorkerProcess::spawn(&exe, &dir, &dirs, log).expect("worker lancé")
 }
 
 fn call(
@@ -195,6 +208,20 @@ fn a_worker_receives_a_clean_environment_and_its_work_dir() {
     );
     let cwd = PathBuf::from(result["cwd"].as_str().expect("dossier courant"));
     assert_eq!(cwd.canonicalize().ok(), expected.canonicalize().ok());
+}
+
+fn a_worker_receives_its_resources_and_data_folders() {
+    let mut worker = spawn("dirs", quiet());
+    let result = call(&mut worker, "env", Value::Null, LONG).expect("réponse");
+    let dir = work_dir("dirs");
+    assert_eq!(
+        result["resources"].as_str().map(PathBuf::from),
+        Some(dir.join("resources"))
+    );
+    assert_eq!(
+        result["data"].as_str().map(PathBuf::from),
+        Some(dir.join("data"))
+    );
 }
 
 fn progress_reaches_the_caller_before_the_result() {

@@ -11,6 +11,8 @@
 //!   plantage : le worker est tué, l'appel échoue (`timeout`, `worker_crashed`), il repart au suivant.
 //! - Dossier de travail `<données>/extensions/.work/<id>/` : créé au premier usage de la session,
 //!   vidé à l'arrêt. Les images de `media.frames` y sont écrites (`plugin_frames.rs`).
+//! - En plus (0.6.6-R, `plugin_resources.rs`) : `BOBINE_RESOURCES_DIR` (ressources téléchargées,
+//!   à lire seulement) et `BOBINE_DATA_DIR` (données gardées entre sessions, 1 Go au plus).
 
 use crate::extensions::{Extensions, MARKETPLACE_KEYS, app_version, with_registry};
 use editor_extensions::native::{NativeError, codes, current_platform};
@@ -123,6 +125,7 @@ impl NativeWorkers {
 pub fn stop(app: &AppHandle, id: &str) {
     // Désactivation, mise à jour, désinstallation, fermeture : le rendu en cours est annulé.
     crate::plugin_encode::cancel(app, id);
+    crate::plugin_resources::cancel(app, id);
     let workers = app.state::<NativeWorkers>();
     let Some(slot) = lock(&workers.slots).remove(id) else {
         return;
@@ -334,7 +337,10 @@ fn call(
         if launch.signed_source {
             verify_signature(&launch.dir)?;
         }
-        let process = WorkerProcess::spawn(&launch.program, &slot.work_dir, log_sink(id))?;
+        // Ressources (lecture seule de fait) et données durables, à côté du dossier de travail.
+        let dirs = crate::plugin_resources::worker_dirs(app, id)?;
+        let env: Vec<(&str, &Path)> = dirs.iter().map(|(k, d)| (*k, d.as_path())).collect();
+        let process = WorkerProcess::spawn(&launch.program, &slot.work_dir, &env, log_sink(id))?;
         tracing::info!(extension = %id, program = %launch.program.display(), "worker natif lancé");
         *guard = Some(process);
     }
@@ -366,6 +372,7 @@ fn call(
         *guard = None;
     }
     *lock(&slot.last_used) = Instant::now();
+    crate::plugin_resources::trim_data(app, id);
     let ms = started.elapsed().as_millis() as u64;
     match &result {
         Ok(_) => tracing::info!(extension = %id, call = number, %method, ms, "appel natif terminé"),

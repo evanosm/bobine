@@ -7,7 +7,7 @@ describe("tâches natives des plugins", () => {
   it("montre un calcul du début à la fin, avec sa progression bornée", () => {
     const end = beginPluginTask("genez.demo", "Démo");
     expect(pluginTasksStore.get()).toEqual([
-      { extension: "genez.demo", plugin: "Démo", progress: 0 },
+      { extension: "genez.demo", plugin: "Démo", kind: "native", progress: 0 },
     ]);
     setPluginTaskProgress("genez.demo", 0.4);
     expect(pluginTasksStore.get()[0]?.progress).toBe(0.4);
@@ -20,5 +20,22 @@ describe("tâches natives des plugins", () => {
   it("ignore la progression d'un calcul qui n'est plus affiché", () => {
     setPluginTaskProgress("genez.autre", 0.5);
     expect(pluginTasksStore.get()).toEqual([]);
+  });
+
+  it("garde un téléchargement de ressources à côté d'un calcul du même plugin, avec Annuler", () => {
+    let cancelled = false;
+    const endNative = beginPluginTask("genez.trackine", "Trackine");
+    const endDownload = beginPluginTask("genez.trackine", "Trackine", "resources", () => {
+      cancelled = true;
+    });
+    setPluginTaskProgress("genez.trackine", 0.5, "resources");
+    const [native, download] = pluginTasksStore.get();
+    expect(native?.progress).toBe(0);
+    expect(download?.progress).toBe(0.5);
+    download?.cancel?.();
+    expect(cancelled).toBe(true);
+    endDownload();
+    expect(pluginTasksStore.get().map((t) => t.kind)).toEqual(["native"]);
+    endNative();
   });
 });

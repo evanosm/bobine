@@ -38,6 +38,7 @@ mod playback_quality;
 mod player;
 mod plugin_encode;
 mod plugin_frames;
+mod plugin_resources;
 mod project;
 mod quit;
 mod recovery;
@@ -236,6 +237,11 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plugin_encode::extension_encode_append,
             plugin_encode::extension_encode_finish,
             plugin_encode::extension_encode_cancel,
+            plugin_resources::extension_resources_status,
+            plugin_resources::extension_resources_consent,
+            plugin_resources::extension_resources_fetch,
+            plugin_resources::extension_resources_cancel,
+            plugin_resources::extension_resources_remove,
         ])
         .events(tauri_specta::collect_events![
             project::ProjectChanged,
@@ -257,7 +263,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             native::NativeMenuAction,
             browser::BrowserPlacesChanged,
             extensions::ExtensionsChanged,
-            native_worker::ExtensionNativeProgress
+            native_worker::ExtensionNativeProgress,
+            plugin_resources::ExtensionResourcesProgress
         ])
         // Les `Flicks` sont des i64 ; en TS ce sont des `number`, exacts jusqu'à 2^53 flicks
         // (environ 147 jours), largement au-delà de toute timeline.
@@ -319,6 +326,7 @@ pub fn run() {
         .manage(quit::Work::default())
         .manage(extensions::Extensions::new())
         .manage(native_worker::NativeWorkers::default())
+        .manage(plugin_resources::PluginResources::default())
         .manage(plugin_encode::PluginEncodes::default())
         .manage(project::SourceMonitor::default())
         .manage(library::ThumbnailCache::new())
@@ -363,6 +371,9 @@ pub fn run() {
             account::init(app.handle());
             browser::init(app.handle());
             recovery::init(app.handle());
+            // Ressources et données de plugins désinstallés (désinstallation coupée) : hors du démarrage.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || plugin_resources::remove_orphans(&handle));
 
             let window = app
                 .get_webview_window("main")

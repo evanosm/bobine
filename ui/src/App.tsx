@@ -39,6 +39,7 @@ import { hideSplash } from "./components/home/splash";
 import { Notices } from "./components/Notices";
 import { CommandPalette } from "./components/palette/CommandPalette";
 import { PluginsDialog } from "./components/plugins/PluginsDialog";
+import { ResourcesConsentDialog } from "./components/plugins/ResourcesConsentDialog";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsWindow } from "./components/settings/SettingsWindow";
 import { TopBar } from "./components/TopBar";
@@ -218,6 +219,7 @@ export function App() {
             <SettingsWindow />
             <HelpDialogs />
             <PluginsDialog />
+            <ResourcesConsentDialog />
             <AccountDialog />
             <BuyCreditsDialog />
             <FeedbackDialog />

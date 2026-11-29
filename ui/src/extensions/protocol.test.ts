@@ -42,6 +42,9 @@ describe("protocole des plugins", () => {
     );
     expect(() => checkPermission("fs.read", [])).toThrow(/unknown method/);
     expect(checkPermission("ui.notify", [])).toBe("ui.notify");
+    // 0.6.6 : annuler ou refaire depuis un panneau demande de pouvoir modifier le projet.
+    expect(() => checkPermission("history.undo", [{ type: "project_read" }])).toThrow(CallError);
+    expect(checkPermission("history.redo", [{ type: "project_write" }])).toBe("history.redo");
   });
 
   it("refuse l'import de fichiers et de polices, comme pour Bob", () => {

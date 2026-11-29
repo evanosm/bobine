@@ -41,11 +41,13 @@ pub struct WorkerProcess {
 }
 
 impl WorkerProcess {
-    /// Lance `program --bobine-worker 1` dans `work_dir`, environnement vidé sauf `BOBINE_WORK_DIR`
+    /// Lance `program --bobine-worker 1` dans `work_dir`, environnement vidé sauf `BOBINE_WORK_DIR`,
+    /// les dossiers donnés par l'app dans `dirs` (`BOBINE_RESOURCES_DIR`, `BOBINE_DATA_DIR`)
     /// (et `SystemRoot` sous Windows, sans lequel beaucoup de programmes ne démarrent pas).
     pub fn spawn(
         program: &Path,
         work_dir: &Path,
+        dirs: &[(&str, &Path)],
         log: LogSink,
     ) -> Result<WorkerProcess, NativeError> {
         ensure_executable(program)?;
@@ -56,6 +58,7 @@ impl WorkerProcess {
             .current_dir(work_dir)
             .env_clear()
             .env(WORK_DIR_ENV, work_dir)
+            .envs(dirs.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

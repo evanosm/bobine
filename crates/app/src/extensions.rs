@@ -255,6 +255,8 @@ pub(crate) fn install_package(
     // (sous Windows, un exécutable lancé ne peut pas être supprimé).
     crate::native_worker::stop(app, &package.manifest.id);
     let installed = with_registry(app, state, |registry| registry.install(package, source))?;
+    // Ressources gardées entre les versions, sauf celles que la nouvelle ne déclare plus.
+    crate::plugin_resources::prune(app, &installed.id, &package.manifest.resources);
     tracing::info!(id = %installed.id, version = %installed.version, kind = ?installed.kind, source = ?installed.source, "extension installée");
     changed(app);
     Ok(ExtensionView {

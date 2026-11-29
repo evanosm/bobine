@@ -23,7 +23,17 @@
     "fileType": "Bobine extension",
     "task": {
       "progress": "{{plugin}} {{percent}}%",
-      "label": "{{plugin}} is working"
+      "label": "{{plugin}} is working",
+      "download": "{{plugin}} files {{percent}}%",
+      "downloadLabel": "Downloading files for {{plugin}}",
+      "cancel": "Cancel download"
+    },
+    "resources": {
+      "title": "Download files for {{plugin}}?",
+      "body": "{{plugin}} needs {{size}} of extra files. Bobine downloads them from GitHub, checks each one and keeps them on this computer.",
+      "kept": "They are removed if you uninstall the plugin.",
+      "later": "Not now",
+      "accept": "Download {{size}}"
     },
     "tabs": {
       "installed": "Installed",

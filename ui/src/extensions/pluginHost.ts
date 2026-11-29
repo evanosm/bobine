@@ -4,8 +4,9 @@ import { commands, type ExtensionView, events } from "../bindings";
 import { showProposal } from "../components/ai/agent";
 import i18n from "../i18n";
 import { layoutStore, setLibraryOpen, showLibraryTab } from "../layout/store";
+import { reportIpcError } from "../lib/ipc";
 import { notify } from "../lib/notifications";
-import { run } from "../project/dispatch";
+import { redo, run, undo } from "../project/dispatch";
 import { createNullCommands } from "../project/parenting";
 import { playheadStore } from "../project/playhead";
 import { projectStore } from "../project/useProject";
@@ -13,7 +14,7 @@ import { selectionStore } from "../state/selection";
 import { resolvedThemeStore, themeVersionStore } from "../styles/theme";
 import { FLICKS_PER_SECOND } from "../time";
 import { extensionsStore, localizedName } from "./extensions";
-import { beginPluginTask, setPluginTaskProgress } from "./pluginTasks";
+import { beginPluginTask, pluginTasksStore, setPluginTaskProgress } from "./pluginTasks";
 import {
   actionId,
   asCall,
@@ -37,6 +38,7 @@ import {
   rateLimiter,
   reply,
 } from "./protocol";
+import { askConsent, checkResourceIds, fetchResources } from "./resources";
 import { effectiveSettings, settingsVersion } from "./settings";
 import {
   closeStage,
@@ -94,6 +96,13 @@ export function startPluginHost(): void {
   void events.extensionNativeProgress.listen((e) => {
     setPluginTaskProgress(e.payload.extension, e.payload.value);
     sendAll(e.payload.extension, event("progress", { value: e.payload.value }));
+  });
+  // Téléchargement de ressources (0.6.6-R) : barre des tâches de fond ET événement `resources`.
+  void events.extensionResourcesProgress.listen((e) => {
+    const { extension, resource, downloaded, total } = e.payload;
+    const value = total > 0 ? downloaded / total : 0;
+    setPluginTaskProgress(extension, value, "resources");
+    sendAll(extension, event("resources", { resource, downloaded, total, value }));
   });
   sync();
 }
@@ -315,6 +324,17 @@ async function handle(
       else if (layoutStore.get().library.tab === panel.tab) setLibraryOpen(false);
       return null;
     }
+    // 0.6.6 : Ctrl/Cmd+Z frappé dans un panneau (une touche de l'iframe n'arrive jamais à Bobine).
+    // Panneaux seulement : la logique, sans geste de l'utilisateur, ne remonte pas l'historique.
+    case "history.undo":
+    case "history.redo": {
+      if (![...plugin.panels].some((frame) => frame.contentWindow === source)) {
+        throw new CallError("not_allowed", "history is only available to panels");
+      }
+      if (method === "history.undo") await undo();
+      else await redo();
+      return null;
+    }
     case "settings.get":
       return effectiveSettings(view.extension.id, view.contributes.settings ?? []);
     case "theme.get":
@@ -408,6 +428,58 @@ async function handle(
         end();
       }
     }
+    // 0.6.6-R : ressources déclarées, téléchargées par Bobine (jamais par le plugin).
+    case "resources.status":
+      return (
+        await commands
+          .extensionResourcesStatus(view.extension.id, checkResourceIds(params))
+          .catch((error: unknown) => {
+            throw asCallError(error);
+          })
+      ).items;
+    case "resources.fetch": {
+      const ids = checkResourceIds(params);
+      const id = view.extension.id;
+      let end: () => void = () => undefined;
+      try {
+        return await fetchResources(
+          {
+            status: commands.extensionResourcesStatus,
+            consent: commands.extensionResourcesConsent,
+            fetch: (extension, wanted) => {
+              // Déjà en cours (autre iframe du plugin) : `busy`, sans retirer la tâche affichée.
+              const running = pluginTasksStore
+                .get()
+                .some((t) => t.extension === extension && t.kind === "resources");
+              if (running) {
+                return Promise.reject(new CallError("busy", "a download is already running"));
+              }
+              end = beginPluginTask(extension, name, "resources", () => {
+                void commands.extensionResourcesCancel(extension).catch(reportIpcError);
+              });
+              return commands.extensionResourcesFetch(extension, wanted);
+            },
+            ask: askConsent,
+            now: Date.now,
+          },
+          id,
+          name,
+          ids,
+        );
+      } catch (error) {
+        throw asCallError(error);
+      } finally {
+        end();
+      }
+    }
+    case "resources.remove":
+      return (
+        await commands
+          .extensionResourcesRemove(view.extension.id, checkResourceIds(params))
+          .catch((error: unknown) => {
+            throw asCallError(error);
+          })
+      ).items;
     case "media.encode.cancel": {
       const { session } = checkEncodeSession(params);
       renderNames.delete(session);
