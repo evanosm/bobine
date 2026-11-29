@@ -165,6 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             effects: Vec::new(),
             adjustment: false,
             mask: false,
+            blend: None,
         })
         .collect();
     let viewport = ViewportRect {

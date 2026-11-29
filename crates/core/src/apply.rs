@@ -148,7 +148,11 @@ fn apply_command(
         Command::PunchIn(c) => crate::effect_commands::punch_in(project, c),
         Command::SetSpeedCurve(c) => clip_commands::set_speed_curve(project, c),
         Command::SetSpeedSound(c) => clip_commands::set_speed_sound(project, c),
+        Command::SetRetime(c) => clip_commands::set_retime(project, c),
         Command::FreezeFrame(c) => clip_commands::freeze_frame(project, c),
+        Command::PinSpeedFrame(c) => clip_commands::pin_speed_frame(project, c),
+        Command::UnpinSpeedFrame(c) => clip_commands::unpin_speed_frame(project, c),
+        Command::StretchClip(c) => clip_commands::stretch_clip(project, c),
         Command::ReverseClip(c) => clip_commands::reverse_clip(project, c),
         Command::AddShape(c) => crate::shapes::add_shape(project, c),
         Command::SetShape(c) => crate::shapes::set_shape(project, c),
@@ -175,6 +179,7 @@ fn apply_command(
         Command::RemoveMask(c) => crate::masks::remove_mask(project, c),
         Command::SetMask(c) => crate::masks::set_mask(project, c),
         Command::SetMaskPath(c) => crate::masks::set_mask_path(project, c),
+        Command::PasteAttributes(c) => crate::paste_attributes::paste_attributes(project, c),
         Command::ImportFonts(c) => {
             for path in &c.paths {
                 if path.trim().is_empty() {
@@ -399,7 +404,13 @@ fn add_clip(project: &mut Project, c: &AddClip) -> Result<(), CommandError> {
         );
         insert_clip(seq, target, audio);
     }
-    let main = new_clip(c.id.clone(), &c.media, link, at, source_in, duration, 0);
+    let mut main = new_clip(c.id.clone(), &c.media, link, at, source_in, duration, 0);
+    // Hotfix 0.6.5 : un clip importé garde sa taille en pixels (ni agrandi ni réduit pour
+    // remplir le cadre). Le rendu ajuste au cadre à l'échelle 1 : on compense cet ajustement.
+    if info.has_video() && !vector {
+        let fit = sequences::fit_scale((seq.width, seq.height), (info.width, info.height));
+        main.props.transform.scale = Animatable::Static(1.0 / fit);
+    }
     insert_clip(seq, track_index, main);
     Ok(())
 }
@@ -600,6 +611,11 @@ fn trim(project: &mut Project, c: &TrimClip, to_media_edge: bool) -> Result<(), 
                 }
                 (Edge::End, _) => {
                     let duration = clip.duration + delta;
+                    if delta < Flicks::ZERO {
+                        // La courbe est coupée avec le clip (0.6.5) : plus de points cachés
+                        // après la fin, chaque image reste en place.
+                        clip.props.speed = clip.props.speed.split_at(duration).0;
+                    }
                     clip.duration = duration;
                 }
             }

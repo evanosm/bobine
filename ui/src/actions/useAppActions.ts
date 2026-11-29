@@ -15,7 +15,9 @@ import { duckUnderVoice } from "../components/sound/ducking";
 import { addShape, addText, importFonts } from "../components/text/textActions";
 import { openSpeedMenu } from "../components/timeline/ContextBar";
 import { fitView } from "../components/timeline/geometry";
-import { timelineMode, toggleTimelineMode } from "../components/timeline/timelineMode";
+import { openPasteAttributes } from "../components/timeline/PasteAttributesDialog";
+import { speedRampStore } from "../components/timeline/speedRamp";
+import { settleMode, timelineMode, toggleTimelineMode } from "../components/timeline/timelineMode";
 import {
   animateView,
   setTool,
@@ -112,6 +114,28 @@ function sequence() {
 
 function hasClips(): boolean {
   return selectionStore.get().clips.length > 0;
+}
+
+/** Premier clip média choisi qui a une vitesse à régler (pas un arrêt sur image). */
+function speedRampClip(): string | null {
+  const seq = sequence();
+  if (!seq) return null;
+  for (const id of selectionStore.get().clips) {
+    const clip = findClip(seq, id);
+    if (clip?.source.type === "media" && clip.props.speed?.type !== "freeze") return clip.id;
+  }
+  return null;
+}
+
+/** Courbe de vitesse sur le clip (UX-2) : ouverte en mode Pistes, refermée si déjà ouverte. */
+function toggleSpeedRamp(): void {
+  const id = speedRampClip();
+  if (!id || speedRampStore.get() === id) {
+    speedRampStore.set(null);
+    return;
+  }
+  if (timelineMode() === "band") settleMode("tracks");
+  speedRampStore.set(id);
 }
 
 /** Objet nul (0.5) à la tête de lecture, puis sélectionné : ses poignées apparaissent au viewer. */
@@ -448,6 +472,13 @@ export function useAppActions(): void {
       enabled: () => clipboardStore.get().length > 0 || keyframes.keyframeClipboard.get() != null,
     },
     {
+      id: "edit.pasteAttributes",
+      labelKey: "actions.edit.pasteAttributes",
+      group: "edit",
+      run: openPasteAttributes,
+      enabled: () => clipboardStore.get().length > 0 && hasClips(),
+    },
+    {
       id: "edit.selectAll",
       labelKey: "actions.edit.selectAll",
       group: "edit",
@@ -666,6 +697,13 @@ export function useAppActions(): void {
       group: "timeline",
       run: openSpeedMenu,
       enabled: hasClips,
+    },
+    {
+      id: "timeline.speedCurve",
+      labelKey: "actions.timeline.speedCurve",
+      group: "timeline",
+      run: toggleSpeedRamp,
+      enabled: () => speedRampClip() !== null,
     },
     // Scène (0.6.1) : réglages de la sélection ouverts depuis la mini-barre du viewer.
     {

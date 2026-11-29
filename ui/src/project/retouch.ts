@@ -6,6 +6,7 @@ import {
   commands,
   type FadeCurve,
   type Keyframe,
+  type RetimeMode,
   type Sequence,
   type SpeedPreset,
   type SpeedSound,
@@ -232,35 +233,48 @@ export function setSpeed(clipIds: string[], rate: number, ripple: boolean): void
   });
 }
 
+/**
+ * Courbe de vitesse à durée gardée (0.6.5, par défaut) : le clip garde sa longueur, c'est la
+ * matière lue qui change. Sinon, la durée suit la courbe (et `ripple` décale la suite).
+ */
+export const keepDurationStore = createStore(true);
+
+/** Aperçu dans le viewer de commandes de vitesse (rien dans l'historique), `[]` pour l'arrêter. */
+function showSpeed(list: Command_Deserialize[]): void {
+  void commands
+    .showInViewer(list.length > 0 ? { label: "", origin: "user", commands: list } : null)
+    .catch(reportIpcError);
+}
+
+function speedCurveCommand(
+  clipIds: string[],
+  curve: { preset: SpeedPreset } | { keyframes: Keyframe<number>[] },
+  ripple: boolean,
+): Command_Deserialize {
+  return {
+    type: "SetSpeedCurve",
+    clips: clipIds,
+    preset: "preset" in curve ? curve.preset : null,
+    keyframes: "keyframes" in curve ? curve.keyframes : null,
+    sound: null,
+    ripple,
+    keep_duration: keepDurationStore.get(),
+  };
+}
+
 /** Aperçu dans le viewer d'une courbe de vitesse (rien dans l'historique), `null` pour l'arrêter. */
 export function previewSpeedCurve(
   clipIds: string[],
   curve: { preset: SpeedPreset } | { keyframes: Keyframe<number>[] } | null,
   ripple: boolean,
 ): void {
-  const list: Command_Deserialize[] = curve
-    ? [
-        {
-          type: "SetSpeedCurve",
-          clips: clipIds,
-          preset: "preset" in curve ? curve.preset : null,
-          keyframes: "keyframes" in curve ? curve.keyframes : null,
-          sound: null,
-          ripple,
-        },
-      ]
-    : [];
-  void commands
-    .showInViewer(list.length > 0 ? { label: "", origin: "user", commands: list } : null)
-    .catch(reportIpcError);
+  showSpeed(curve ? [speedCurveCommand(clipIds, curve, ripple)] : []);
 }
 
-/** Courbe de vitesse (E1) posée d'un préréglage : la durée des clips suit la courbe. */
+/** Courbe de vitesse (E1) posée d'un préréglage. */
 export function setSpeedPreset(clipIds: string[], preset: SpeedPreset, ripple: boolean): void {
   if (clipIds.length === 0) return;
-  void run("history.speedCurve", [
-    { type: "SetSpeedCurve", clips: clipIds, preset, keyframes: null, sound: null, ripple },
-  ]);
+  void run("history.speedCurve", [speedCurveCommand(clipIds, { preset }, ripple)]);
 }
 
 /** Courbe de vitesse modifiée dans l'éditeur (points, poignées) : une transaction. */
@@ -270,15 +284,37 @@ export function setSpeedKeyframes(
   ripple: boolean,
 ): Promise<boolean> {
   if (clipIds.length === 0) return Promise.resolve(false);
-  return run("history.speedCurve", [
-    { type: "SetSpeedCurve", clips: clipIds, preset: null, keyframes, sound: null, ripple },
-  ]);
+  return run("history.speedCurve", [speedCurveCommand(clipIds, { keyframes }, ripple)]);
+}
+
+/**
+ * Cale une image (0.6.5) : celle montrée à `frameAt` (temps de séquence) s'affichera à `to`, la
+ * courbe se refait autour, la durée du clip reste. Une image déjà calée à `frameAt` se déplace.
+ */
+export function pinSpeedFrame(clip: string, frameAt: number, to: number): Promise<boolean> {
+  return run("history.speedPin", [{ type: "PinSpeedFrame", clip, frame_at: frameAt, to }]);
+}
+
+/** Aperçu dans le viewer d'une image calée ailleurs, `null` pour l'arrêter. */
+export function previewSpeedPin(clip: string, pin: { frameAt: number; to: number } | null): void {
+  showSpeed(pin ? [{ type: "PinSpeedFrame", clip, frame_at: pin.frameAt, to: pin.to }] : []);
+}
+
+/** Libère une image calée (son point reste sur la courbe). */
+export function unpinSpeedFrame(clip: string, at: number): void {
+  void run("history.speedUnpin", [{ type: "UnpinSpeedFrame", clip, at }]);
 }
 
 /** Son pendant la vitesse : suivi ou coupé. */
 export function setSpeedSound(clipIds: string[], sound: SpeedSound): void {
   if (clipIds.length === 0) return;
   void run("history.speedSound", [{ type: "SetSpeedSound", clips: clipIds, sound }]);
+}
+
+/** Traitement du ralenti (0.6.5) : images répétées ou mélangées. */
+export function setRetime(clipIds: string[], mode: RetimeMode): void {
+  if (clipIds.length === 0) return;
+  void run("history.retime", [{ type: "SetRetime", clips: clipIds, mode }]);
 }
 
 /** Lecture inverse (ou à l'endroit) des clips. */

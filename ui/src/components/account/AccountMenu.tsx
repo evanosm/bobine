@@ -17,7 +17,6 @@ import {
   signOut,
   usageStore,
 } from "./account";
-import { trialDaysLeft } from "./conversion";
 import { creditsLeftOf, creditsStage, formatCredits } from "./credits";
 import { Balance, MonthMeter, renewDate } from "./Usage";
 
@@ -47,8 +46,6 @@ export function AccountMenu() {
   const name = firstNameOf(account);
   const plan = planOf(account);
   const planName = tk(`account.plans.${plan}`);
-  const trial = usage.state === "ready" ? usage.usage.trial : null;
-  const trialDays = trial ? trialDaysLeft(trial.ends_at, Date.now()) : 0;
   const graceDays =
     account.access.status === "grace"
       ? Math.max(1, Math.ceil(account.access.seconds_left / 86400))
@@ -61,10 +58,8 @@ export function AccountMenu() {
   const badge =
     stage && left !== null
       ? t("account.credits.balance", { count: left, n: formatCredits(left) })
-      : trial
-        ? t("account.menu.trialBadge", { count: trialDays })
-        : planName;
-  const tone = trial ? "trial" : plan === "free" ? "free" : "paid";
+      : planName;
+  const tone = plan === "free" ? "free" : "paid";
   const initial = initialOf(name ?? account.email);
 
   return (
@@ -110,13 +105,10 @@ export function AccountMenu() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="plan-chip" data-tone={tone === "free" ? "free" : "paid"}>
+            <span className="plan-chip" data-tone={tone}>
               {tone !== "free" && <span className="live-dot" aria-hidden />}
               {t("account.plan", { plan: planName })}
             </span>
-            {trial && (
-              <span className="plan-chip">{t("account.trial.title", { count: trialDays })}</span>
-            )}
             {grace && (
               <span className="plan-chip text-warning!">
                 {t("account.grace", { days: graceDays })}
@@ -146,7 +138,7 @@ export function AccountMenu() {
             <MenuItem onSelect={() => void openPricing("account_menu")}>
               <span className="flex items-center gap-2">
                 <BobIcon size={16} className="text-fg-muted" aria-hidden />
-                {plan === "free" || trial ? t("account.seePlans") : t("account.menu.changePlan")}
+                {plan === "free" ? t("account.seePlans") : t("account.menu.changePlan")}
               </span>
             </MenuItem>
             <MenuItem onSelect={() => openBuyCredits("account_menu")}>

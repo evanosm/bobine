@@ -337,6 +337,55 @@ fn the_first_video_clip_sets_the_sequence_settings() {
 }
 
 #[test]
+fn an_imported_clip_keeps_its_pixel_size_in_a_frame_of_another_size() {
+    let mut e = editor();
+    let fps25 = editor_core::Rational::new_unchecked(25, 1);
+    let info = |width, height| MediaInfo {
+        kind: MediaKind::Video,
+        duration: s(10),
+        width,
+        height,
+        fps: fps25,
+        audio_streams: 0,
+    };
+    e.dispatch(&tx(vec![
+        Command::SetSequenceSettings(SetSequenceSettings {
+            width: Some(1920),
+            height: Some(1080),
+            fps: None,
+            auto_settings: None,
+            conform: None,
+            micro_fades: None,
+        }),
+        Command::SetMediaInfo(SetMediaInfo {
+            media: MediaId::new(INTERVIEW),
+            info: info(3840, 2160),
+        }),
+    ]))
+    .unwrap();
+    e.dispatch(&tx(vec![add_clip("big", INTERVIEW, VIDEO_TRACK, s(0))]))
+        .unwrap();
+    // Rendu ajusté au cadre à l'échelle 1 (×0,5 pour du 4K en 1080p) : 2 = taille d'origine.
+    assert_eq!(
+        clip(&e, "big").props.transform.scale,
+        Animatable::Static(2.0)
+    );
+
+    e.dispatch(&tx(vec![Command::SetMediaInfo(SetMediaInfo {
+        media: MediaId::new(INTERVIEW),
+        info: info(1280, 720),
+    })]))
+    .unwrap();
+    e.dispatch(&tx(vec![add_clip("small", INTERVIEW, VIDEO_TRACK, s(20))]))
+        .unwrap();
+    // Pas agrandi : 720p reste 720p dans le cadre 1080p.
+    assert_eq!(
+        clip(&e, "small").props.transform.scale,
+        Animatable::Static(1280.0 / 1920.0)
+    );
+}
+
+#[test]
 fn manual_sequence_settings_disable_the_automatic_ones() {
     let mut e = editor();
     e.dispatch(&tx(vec![Command::SetSequenceSettings(

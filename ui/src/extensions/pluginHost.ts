@@ -3,6 +3,7 @@ import { IS_WINDOWS } from "../actions/shortcuts";
 import { commands, type ExtensionView, events } from "../bindings";
 import { showProposal } from "../components/ai/agent";
 import i18n from "../i18n";
+import { layoutStore, setLibraryOpen, showLibraryTab } from "../layout/store";
 import { notify } from "../lib/notifications";
 import { run } from "../project/dispatch";
 import { createNullCommands } from "../project/parenting";
@@ -37,12 +38,24 @@ import {
   reply,
 } from "./protocol";
 import { effectiveSettings, settingsVersion } from "./settings";
+import {
+  closeStage,
+  openPanels,
+  openStage,
+  ownPanel,
+  type PanelKey,
+  panelChanges,
+  sameKey,
+  stagePanel,
+  stageStore,
+} from "./stage";
 
 /**
  * Hôte des plugins (lot P2). Un plugin activé a :
  * - une iframe CACHÉE de logique (`sandbox="allow-scripts"`, origine opaque, servie par
  *   `bobine-ext://` avec une CSP stricte) qui charge son script `main`, s'il en a un ;
- * - une iframe VISIBLE par panneau ouvert dans la bibliothèque (`PluginPanelView`), même isolation.
+ * - une iframe VISIBLE par panneau ouvert dans la bibliothèque ou sur la scène (`PluginPanelView`,
+ *   `PluginStage`), même isolation.
  * Le pont reçoit leurs appels, vérifie la permission de chacun (`protocol.ts`), répond à l'iframe
  * qui a appelé et envoie les événements à toutes. Les commandes deviennent des actions (palette,
  * menu Plugins). Tout ce qu'un plugin change passe par `run` ou `showProposal` : annulable, nommé.
@@ -70,6 +83,8 @@ export function startPluginHost(): void {
   started = true;
   window.addEventListener("message", onMessage);
   extensionsStore.subscribe(sync);
+  stageStore.subscribe(onPanelsChanged);
+  layoutStore.subscribe(onPanelsChanged);
   projectStore.subscribe(onProjectChanged);
   selectionStore.subscribe(onSelectionChanged);
   playheadStore.subscribe(onSelectionChanged);
@@ -98,6 +113,25 @@ function sync(): void {
       plugin.view = view; // permissions ou réglages mis à jour
     else start(view);
   }
+  // Plugin désactivé, désinstallé ou panneau retiré par une mise à jour : la scène revient.
+  if (!stagePanel(extensionsStore.get(), stageStore.get())) closeStage();
+  onPanelsChanged();
+}
+
+/** Panneaux de plugin affichés au dernier passage (scène et onglet de la bibliothèque). */
+let shownPanels: PanelKey[] = [];
+
+/** Un panneau s'ouvre ou se ferme : événement `panel` à toutes les iframes de son plugin. */
+function onPanelsChanged(): void {
+  const now = openPanels(stageStore.get(), layoutStore.get().library, extensionsStore.get());
+  const changes = panelChanges(shownPanels, now);
+  shownPanels = now;
+  for (const change of changes)
+    sendAll(change.extension, event("panel", { id: change.panel, open: change.open }));
+}
+
+function closeStageOf(panel: PanelKey): void {
+  if (sameKey(stageStore.get(), panel)) closeStage();
 }
 
 function start(view: ExtensionView): void {
@@ -268,6 +302,19 @@ async function handle(
       notify(n.kind, `${name} : ${n.text}`);
       return null;
     }
+    // 0.6.5 : sans permission, et seulement ses propres panneaux (`ownPanel`).
+    case "ui.panel.open": {
+      const panel = ownPanel(view, params);
+      if (panel.place === "stage") openStage({ extension: panel.extension, panel: panel.panel });
+      else showLibraryTab(panel.tab);
+      return null;
+    }
+    case "ui.panel.close": {
+      const panel = ownPanel(view, params);
+      if (panel.place === "stage") closeStageOf(panel);
+      else if (layoutStore.get().library.tab === panel.tab) setLibraryOpen(false);
+      return null;
+    }
     case "settings.get":
       return effectiveSettings(view.extension.id, view.contributes.settings ?? []);
     case "theme.get":
@@ -284,9 +331,9 @@ async function handle(
       return null;
     case "media.thumbnail": {
       const t = checkThumbnail(params);
-      // Les vignettes de l'app (cache partagé), sans tâche de fond : une image est rapide.
+      // Image exacte du fichier d'origine (0.6.5), hors du cache des vignettes de l'app.
       const thumbnail = await commands
-        .getThumbnail(t.media, Math.round(t.time * FLICKS_PER_SECOND), t.height)
+        .getPluginFrame(t.media, Math.round(t.time * FLICKS_PER_SECOND), t.height)
         .catch((error: unknown) => {
           throw asCallError(error);
         });

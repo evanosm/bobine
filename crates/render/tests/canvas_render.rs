@@ -22,6 +22,7 @@ fn red_layer(scale: f32) -> LayerDraw {
         effects: vec![],
         adjustment: false,
         mask: false,
+        blend: None,
     }
 }
 

@@ -348,9 +348,13 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// ailleurs ou relever le plafond après mesure.
 /// 0.6.3 (2026-11-28) : 8 350 avec les 4 commandes des sous-titres (`AddCaptions`, `SplitCaption`, `MergeCaptions`,
 /// `ShiftCaptions`, ~107 tokens de catalogue) : plafond relevé à 8 400 (~50 tokens de marge).
+/// 0.6.5 (2026-11-29) : +~120 avec `PinSpeedFrame`, `UnpinSpeedFrame`, `StretchClip` et `keep_duration` (100 tokens de
+/// catalogue mesurés, ~20 de prompt) : ~8 470, plafond relevé à 8 500.
+/// 0.6.5, fusion (2026-11-29) : 8 834 avec les skills `genez.*` 1.1.0 (instructions de `genez.gaming` réécrites, ~+320
+/// tokens, payés seulement quand l'utilisateur coche ce skill ; la demande type de ce test le coche) : plafond 8 850.
 /// Un dépassement veut dire qu'un outil, le prompt ou l'état de l'éditeur a grossi : le
 /// mesurer (`report_the_size_of_a_new_gaming_request`) avant de relever le plafond.
-const BASE_REQUEST_CEILING: usize = 8_400;
+const BASE_REQUEST_CEILING: usize = 8_850;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

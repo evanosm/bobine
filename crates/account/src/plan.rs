@@ -33,15 +33,15 @@ pub const REFERRAL_CREDITS: u32 = 250;
 
 impl Plan {
     /// Crédits du mois d'un compte (d'un siège pour `Team`), quand le jeton n'en dit rien
-    /// (docs/compte/credits.md, tranché le 2026-11-27). 1 crédit = 1 centime de dollar de coût
-    /// réel ; le serveur reste seul juge du solde.
+    /// (docs/compte/credits.md, tranché le 2026-11-27, Gratuit à 50 le 2026-11-28). 1 crédit =
+    /// 1 centime de dollar de coût réel ; le serveur reste seul juge du solde.
     pub fn default_credits(self) -> u32 {
         match self {
-            Plan::Free => 15,
+            Plan::Free => 50,
             Plan::Starter => 400,
             Plan::Pro => 1_500,
             Plan::Team => 2_500,
-            Plan::Founder => 1_000,
+            Plan::Founder => 600,
         }
     }
 
@@ -115,11 +115,11 @@ mod tests {
 
     #[test]
     fn monthly_credits_follow_the_offers_decided_on_2026_11_27() {
-        assert_eq!(Plan::Free.default_credits(), 15);
+        assert_eq!(Plan::Free.default_credits(), 50);
         assert_eq!(Plan::Starter.default_credits(), 400);
         assert_eq!(Plan::Pro.default_credits(), 1_500);
         assert_eq!(Plan::Team.default_credits(), 2_500);
-        assert_eq!(Plan::Founder.default_credits(), 1_000);
+        assert_eq!(Plan::Founder.default_credits(), 600);
     }
 
     #[test]

@@ -208,6 +208,8 @@ pub enum AccountErrorCode {
     Timeout,
     /// L'utilisateur a arrêté l'attente (`cancel_sign_in`).
     Cancelled,
+    /// Achat fermé côté serveur (`409 offer_unavailable`, ventes pas ouvertes).
+    Unavailable,
     Server,
 }
 
@@ -259,6 +261,10 @@ pub(crate) fn send(request: &ApiRequest) -> Result<Value, AccountFailure> {
     let body: Value = response.body_mut().read_json().unwrap_or(Value::Null);
     match status {
         200..=299 => Ok(body),
+        409 if auth::api_error_code(&body) == Some("offer_unavailable") => Err(failure(
+            AccountErrorCode::Unavailable,
+            auth::error_message(&body),
+        )),
         400..=499 => Err(failure(
             AccountErrorCode::Refused,
             auth::error_message(&body),
@@ -664,13 +670,21 @@ pub enum PricingTarget {
     Account,
     /// Parrainage (`/compte#parrainage`).
     Referral,
+    /// Conditions générales de vente (`genez.app/cgv`, à la racine du domaine).
+    Terms,
+    /// Politique de confidentialité (`genez.app/confidentialite`, à la racine du domaine).
+    Privacy,
 }
 
 /// Adresse du site pour une cible ; `None` sans adresse de site.
 fn site_target_url(target: PricingTarget) -> Option<String> {
     let site = setting(option_env!("BOBINE_SITE_URL"), "BOBINE_SITE_URL")?;
     let site = site.trim_end_matches('/');
+    // Les pages légales sont à la racine de genez.app, pas sous `/bobine`.
+    let root = site.strip_suffix("/bobine").unwrap_or(site);
     Some(match target {
+        PricingTarget::Terms => format!("{root}/cgv"),
+        PricingTarget::Privacy => format!("{root}/confidentialite"),
         PricingTarget::Plans => format!("{site}/tarifs"),
         PricingTarget::Account => format!("{site}/compte"),
         PricingTarget::Referral => format!("{site}/compte#parrainage"),

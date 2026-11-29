@@ -401,6 +401,7 @@ export function useTimelineGestures(ctx: GestureContext) {
         clip: hit.clip,
         edge: hit.zone,
         ripple: e.ctrlKey || e.metaKey,
+        stretch: false,
         startX: x,
         delta: 0,
         moved: false,
@@ -784,6 +785,17 @@ export function useTimelineGestures(ctx: GestureContext) {
         break;
       }
       case "trim":
+        if (d.moved && d.stretch && Math.abs(d.delta) > 1e-6) {
+          void run("history.stretch", [
+            {
+              type: "StretchClip",
+              clip: d.clip.id,
+              duration: d.clip.duration + toFlicks(d.delta),
+              ripple: d.ripple,
+            },
+          ]);
+          break;
+        }
         if (d.moved && Math.abs(d.delta) > 1e-6) {
           void run(d.ripple ? "history.rippleTrim" : "history.trim", [
             {

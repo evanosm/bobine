@@ -1,4 +1,4 @@
-//! T4 : images de référence du rendu. Dix-neuf montages types sont rendus hors écran par le chemin
+//! T4 : images de référence du rendu. Vingt montages types sont rendus hors écran par le chemin
 //! de l'EXPORT (`ExportFrames`, images décodées copiées sur le CPU) puis comparés :
 //! 1. aux autres chemins qui doivent donner la même image : export en zéro-copie (macOS),
 //!    lecteur (`VideoPool` comme dans l'app, zéro-copie sous macOS), cache du lecteur (image
@@ -24,14 +24,14 @@
 //!
 //! Une image entièrement noire (ou nulle, piège de `render.md`) échoue toujours.
 //! Régénérer les références après un changement VOULU du rendu :
-//! `BOBINE_UPDATE_REFERENCES=1 cargo test -p editor-app reference_render`, puis regarder les PNG.
+//! `BOBINE_UPDATE_REFERENCES=1 cargo test -p bobine reference_render`, puis regarder les PNG.
 //! Sans GPU, les tests le disent et s'arrêtent sans échouer.
 #![allow(clippy::unwrap_used)] // code de test
 
 use crate::export::{ExportFrames, yuv_color};
 use crate::graphics_layers::{GraphicLayers, LayerSize, Upload};
 use crate::media_tasks::ProxySource;
-use crate::player::{adjustment_draw, layer_draw};
+use crate::player::{adjustment_draw, blends_frames, layer_draw, retime_blend};
 use crate::timeline::Timeline;
 use crate::video_pool::{ClipFrame, VideoPool, zero_copy_enabled};
 use editor_core::command::*;
@@ -42,11 +42,12 @@ use editor_core::model::{
     Animatable, Easing, Keyframe, Project, PropPath, PropValue, TrackKind, Vec2,
 };
 use editor_core::playback::{video_layers_at, video_layers_measured};
+use editor_core::speed::RetimeMode;
 use editor_core::text_animators::{SelectorShape, TextAnimator};
 use editor_core::transitions::TransitionKind;
 use editor_core::{Command, Editor, Flicks, Origin, Rational, Transaction};
 use editor_media::{PixelLayout, VideoFrame};
-use editor_render::{Compositor, LayerDraw, OffscreenRenderer, YuvFrame};
+use editor_render::{Compositor, LayerDraw, OffscreenRenderer, YuvFrame, next_layer_key};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -1097,6 +1098,32 @@ fn curved_motion_path() -> Option<Case> {
     case("16-curved-motion-path", &montage, 0.5)
 }
 
+/// Ralenti à 25 % d'une vidéo 30 i/s, réglé sur `blend` ou `repeat` : à 0,5 s, le média est à
+/// 1,125 s, aux trois quarts entre ses images 33 et 34 (l'image suivante pèse 0,75).
+fn slow_motion(name: &'static str, mode: RetimeMode) -> Option<Case> {
+    let path = fixture("camera-1080p-h264-aac.mp4")?;
+    let mut montage = Montage::new();
+    montage
+        .import("m", &path)
+        .clip("v", "m", "s.v1", 0.0, 1.0)
+        .run(vec![
+            Command::SetClipSpeed(SetClipSpeed {
+                clips: vec![ClipId::new("v")],
+                rate: 0.25,
+                ripple: false,
+            }),
+            Command::SetRetime(SetRetime {
+                clips: vec![ClipId::new("v")],
+                mode,
+            }),
+        ]);
+    case(name, &montage, 0.5)
+}
+
+fn frame_blend() -> Option<Case> {
+    slow_motion("20-frame-blend", RetimeMode::Blend)
+}
+
 // ---------------------------------------------------------------------------------------------
 // Chemins de rendu
 
@@ -1236,6 +1263,28 @@ fn viewer_frame(
         "{} : images manquantes",
         case.name
     );
+    // Mélange d'images (0.6.5) : comme `RenderLoop::blend_next_frame`, l'image suivante que le
+    // pool garde (pas encore due) part sous `next_layer_key`, avec le poids de `retime_blend`.
+    let mut blends: HashMap<String, f32> = HashMap::new();
+    for layer in wanted.iter().filter(|l| blends_frames(l)) {
+        let started = Instant::now();
+        let pair = loop {
+            // Une image due arrive encore (seek servi par le cache) : c'est l'image affichée.
+            if let Some(frame) = pool.pull(&layer.clip, case.time).frame {
+                upload_clip_frame(renderer.compositor(), &layer.clip.0, &frame);
+            }
+            match pool.blend_pair(&layer.clip) {
+                Some(pair) => break Some(pair),
+                None if started.elapsed() > Duration::from_secs(20) => break None,
+                None => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        let (shown, next) = pair.expect("image suivante du mélange manquante");
+        if let Some(weight) = retime_blend(layer, shown, next.pts) {
+            upload_video(renderer.compositor(), &next_layer_key(&layer.clip.0), &next);
+            blends.insert(layer.clip.0.clone(), weight);
+        }
+    }
     let mut draws = Vec::new();
     for layer in &layers {
         if layer.is_adjustment() {
@@ -1250,7 +1299,10 @@ fn viewer_frame(
             let info = &timeline.source(layer.media().unwrap()).unwrap().info;
             LayerSize::Source(info.width, info.height)
         };
-        draws.push(layer_draw(layer, size));
+        draws.push(LayerDraw {
+            blend: blends.get(&layer.clip.0).copied(),
+            ..layer_draw(layer, size)
+        });
     }
     let canvas = (timeline.sequence.width, timeline.sequence.height);
     graphics.prepare_masks(
@@ -1284,7 +1336,7 @@ fn proxy_frame(case: &Case, codec: editor_media::ProxyCodec) -> Vec<u8> {
     let media = MediaId::new("m");
     let original = &case.timeline.source(&media).unwrap().path;
     let path = std::env::temp_dir().join(format!(
-        "editor-app-reference-{}.{}",
+        "bobine-reference-{}.{}",
         case.name,
         codec.file_suffix()
     ));
@@ -1410,7 +1462,7 @@ fn check_reference(case: &str, exported: &[u8]) -> String {
     if !path.exists() {
         return format!(
             "{case} : référence absente ({}). La créer avec \
-             `BOBINE_UPDATE_REFERENCES=1 cargo test -p editor-app reference_render`, \
+             `BOBINE_UPDATE_REFERENCES=1 cargo test -p bobine reference_render`, \
              puis vérifier l'image à l'œil avant de la commiter.\n",
             path.display()
         );
@@ -1487,7 +1539,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
     if renderer().is_none() {
         return;
     }
-    let cases: [(BuildCase, bool); 19] = [
+    let cases: [(BuildCase, bool); 20] = [
         (video_1080p, true),
         (vertical_in_horizontal, false),
         (hdr_hlg, false),
@@ -1507,6 +1559,7 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
         (masks, false),
         (nested_clip, false),
         (caption_karaoke, false),
+        (frame_blend, false),
     ];
     let mut failures = String::new();
     for (build, with_proxy) in cases {
@@ -1514,5 +1567,50 @@ fn typical_montages_render_like_their_reference_images_on_every_path() {
             failures += &check(&case, with_proxy);
         }
     }
+    assert!(failures.is_empty(), "\n{failures}");
+}
+
+#[test]
+fn a_blended_slow_motion_mixes_two_frames_and_the_player_shows_what_the_export_shows() {
+    let _gpu = crate::GPU_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+    if renderer().is_none() {
+        return;
+    }
+    let (Some(blended), Some(repeated)) = (
+        frame_blend(),
+        slow_motion("20-frame-repeat", RetimeMode::Repeat),
+    ) else {
+        return;
+    };
+    let mixed = export_frame(&blended, false);
+    let held = export_frame(&repeated, false);
+    // L'image mélangée n'est pas l'image répétée : deux images de la mire bougent entre elles.
+    let (mean, _) = difference(&mixed, &held);
+    assert!(
+        mean > 0.05,
+        "mélange invisible à l'export (écart moyen {mean})"
+    );
+    // Le lecteur (pool, image suivante gardée par le décodeur) donne la même image que l'export.
+    let mut pool = new_pool();
+    let mut viewer = renderer().unwrap();
+    let played = viewer_frame(&mut pool, &mut viewer, &blended, false);
+    let failures = compare(
+        blended.name,
+        "lecteur contre export",
+        &played,
+        &mixed,
+        PATH_TOLERANCE,
+    );
+    assert!(failures.is_empty(), "\n{failures}");
+    // Images répétées : rien ne change au lecteur.
+    let mut pool = new_pool();
+    let played = viewer_frame(&mut pool, &mut viewer, &repeated, false);
+    let failures = compare(
+        repeated.name,
+        "lecteur contre export",
+        &played,
+        &held,
+        PATH_TOLERANCE,
+    );
     assert!(failures.is_empty(), "\n{failures}");
 }

@@ -12,7 +12,6 @@ import {
   loadConsent,
   loadUsage,
   openBuyCredits,
-  openPricing,
   refreshCredits,
   rememberForSplash,
   usageStore,
@@ -77,7 +76,6 @@ export function startAccountSync(): void {
 }
 
 function showNotice(notice: ConversionNotice): void {
-  const plans = { label: tk("account.seePlans"), run: () => void openPricing("notice") };
   const buy = (source: string) => ({
     label: tk("account.credits.buy"),
     run: () => openBuyCredits(source),
@@ -95,18 +93,12 @@ function showNotice(notice: ConversionNotice): void {
       track("paywall_shown", { source: "credits_zero" });
       notify("info", tk("account.notices.creditsZero"), buy("credits_zero"));
       return;
-    case "trialStart":
-      notify("info", tk("account.notices.trialStart"));
-      return;
-    case "trialEnd":
-      notify("info", tk("account.notices.trialEnd"), plans);
-      return;
   }
 }
 
 /** Compteurs lus ou relus : les messages dus s'affichent, une seule fois chacun. */
 function announceFrom(usage: Usage): void {
-  const result = conversionNotices(usage, loadSeen(), Date.now());
+  const result = conversionNotices(usage, loadSeen());
   for (const notice of result.notices) showNotice(notice);
   saveSeen(result.seen);
 }

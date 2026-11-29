@@ -30,6 +30,7 @@ mod markers;
 pub mod masks;
 pub mod model;
 pub mod parenting;
+mod paste_attributes;
 pub mod path;
 pub mod persist;
 pub mod playback;

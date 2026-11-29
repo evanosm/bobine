@@ -1,4 +1,20 @@
 {
+  "pasteAttributes": {
+    "title": "Paste attributes",
+    "from_one": "From “{{clip}}” onto the selected clip",
+    "from_other": "From “{{clip}}” onto the {{count}} selected clips",
+    "apply": "Paste",
+    "history_one": "Paste attributes onto a clip",
+    "history_other": "Paste attributes onto {{count}} clips",
+    "noSource": "First copy the video clip to reuse, then select the clips that receive it.",
+    "noTarget": "Select the video clips that receive the attributes.",
+    "parts": {
+      "effects": "Effects ({{count}})",
+      "transform": "Frame",
+      "speed": "Speed",
+      "masks": "Masks ({{count}})"
+    }
+  },
   "extensions": {
     "title": "My extensions",
     "empty": "No extension installed.",
@@ -51,6 +67,10 @@
     "installed": "{{name}} is installed.",
     "themeUnreadable": "Theme not applied: unreadable text.",
     "importRender": "{{plugin}}: import the render “{{name}}”",
+    "stage": {
+      "label": "{{plugin}} on the stage",
+      "back": "Back to editing"
+    },
     "permissions": {
       "project_read": "Reads your project",
       "project_write": "Changes your project (undoable)",
@@ -470,6 +490,8 @@
     "hintNoSnap": "Shift: no snapping",
     "hintRipple": "{{key}}: the rest follows · Shift: no snapping",
     "hintRippleOn": "The rest follows · Shift: no snapping",
+    "stretchTip": "Stretch to {{duration}} · {{percent}} %",
+    "hintStretch": "The speed follows the new length · release Alt to trim",
     "hintRoll": "Shift: no snapping",
     "newTrack": {
       "video": "New video track",
@@ -681,6 +703,9 @@
     "move": "Move",
     "trim": "Trim",
     "rippleTrim": "Ripple trim",
+    "stretch": "Stretch the clip",
+    "speedPin": "Pin a frame",
+    "speedUnpin": "Release a frame",
     "roll": "Roll",
     "slip": "Slip",
     "slide": "Slide",
@@ -736,6 +761,7 @@
     "speed": "Speed: {{percent}}%",
     "speedCurve": "Speed curve",
     "speedSound": "Sound during speed changes",
+    "retime": "Slow motion frames",
     "reverse": "Reverse",
     "forward": "Play forwards",
     "freeze": "Freeze frame",
@@ -880,6 +906,7 @@
       "redo": "Redo",
       "copy": "Copy",
       "paste": "Paste",
+      "pasteAttributes": "Paste attributes…",
       "selectAll": "Select all",
       "deselect": "Deselect all",
       "delete": "Delete",
@@ -937,6 +964,7 @@
       "previousMarker": "Previous marker",
       "extendEdit": "Nearest edge to playhead",
       "speed": "Clip speed",
+      "speedCurve": "Speed curve on the clip",
       "decomposeSvg": "Split into layers",
       "toggleMode": "Strip or tracks"
     },
@@ -1564,9 +1592,14 @@
     "UnreverseClip": "Play {{clips}} forwards again",
     "FreezeFrame": "Freeze the frame of {{clip}} at {{at}}",
     "SetSpeedCurve": "Set the speed ramp of {{clips}}",
+    "PinSpeedFrame": "Pin a frame of {{clip}} at {{at}}",
+    "UnpinSpeedFrame": "Release a pinned frame of {{clip}}",
+    "StretchClip": "Stretch {{clip}} to {{duration}}",
     "PasteClips": "Paste clips at {{at}}",
     "SetMaskPath": "Redraw the mask of {{clip}}",
     "SetSvgLayer": "Pick the layer shown for {{clip}}",
+    "SetRetime": "Set the slow motion frames of {{clips}}",
+    "PasteAttributes": "Paste the attributes of {{clip}} onto {{clips}}",
     "SetKeyframeTangents": "Smooth some keyframes",
     "media": "Change the project media",
     "groups": {
@@ -2114,6 +2147,12 @@
   "speed": {
     "speed": "Speed",
     "ripple": "Shift what follows",
+    "keepDuration": "Keep the length",
+    "pin": "Pin the frame",
+    "pinHint": "Pins the frame under the playhead: then drag its mark onto a beat",
+    "pinPoint": "Frame pinned at {{time}} s",
+    "pinPointHint": "Drag to put the frame on a beat, Delete to release it",
+    "normal": "Normal speed",
     "presets": "Speed curves",
     "tiles": {
       "ramp_up": "Ramp up",
@@ -2135,6 +2174,10 @@
     "sound": "Sound",
     "soundFollow": "Follow",
     "soundMute": "Cut",
+    "retime": "Slow-mo",
+    "retimeRepeat": "Repeat frames",
+    "retimeBlend": "Frame blend",
+    "retimeHint": "Frame blend: each frame fades into the next, so slow motion stutters less.",
     "reverse": "Reverse",
     "frozen": "Frozen frame",
     "pill": {
@@ -2181,7 +2224,13 @@
       "perSecond": "{{value}}/s",
       "outHandle": "Outgoing influence",
       "inHandle": "Incoming influence",
-      "influenceHint": "Length: influence · height: speed · Shift: keep the speed · Alt: unlink a smoothed keyframe",
+      "influenceHint": "Length: influence · height: speed · Shift: keep the speed · Alt: unlink a smoothed keyframe · double-click: type numbers",
+      "numbers": "Speed and influence of {{prop}}",
+      "openLane": "{{prop}} curve on the timeline",
+      "laneLabel": "{{prop}} curve",
+      "speedField": "Speed (per second)",
+      "influenceField": "Influence (%)",
+      "apply": "Apply",
       "smooth": "Smooth",
       "smoothHint": "Same speed on both sides of the chosen keyframes: no more jolt in the motion. Double-click a keyframe in the graph: same.",
       "keyMark": "Keyframe at {{time}} s"
@@ -2334,7 +2383,8 @@
     "body": "If you accept, Bobine sends a random installation ID (linked to your account if you are signed in), the version, the system, your plan and usage steps (import, export, errors). Never a path, a file name, a text or any media. Data is hosted by PostHog in the European Union. Nothing is sent without your consent.",
     "details": "Learn more",
     "accept": "Share",
-    "decline": "Don't share"
+    "decline": "Don't share",
+    "privacy": "Privacy policy"
   },
   "account": {
     "title": "Account",
@@ -2354,7 +2404,7 @@
       "starter": "Starter",
       "pro": "Pro",
       "team": "Enterprise",
-      "founder": "Founder"
+      "founder": "Pre-sale Pack"
     },
     "telemetry": {
       "title": "Usage data",
@@ -2381,12 +2431,6 @@
       "rewarded_one": "{{count}} friend has paid",
       "rewarded_other": "{{count}} friends have paid"
     },
-    "trial": {
-      "title_one": "Pro trial: {{count}} day left",
-      "title_other": "Pro trial: {{count}} days left",
-      "included_one": "Trial: {{n}} credit.",
-      "included_other": "Trial: {{n}} credits."
-    },
     "pastDue": {
       "title": "Payment declined",
       "text": "Payment declined: update your card.",
@@ -2394,8 +2438,6 @@
       "dismiss": "Close"
     },
     "notices": {
-      "trialStart": "7-day Pro trial started: 200 credits.",
-      "trialEnd": "Trial over. Pick a plan to keep Bob.",
       "creditsLow_one": "You have {{n}} credit left this month.",
       "creditsLow_other": "You have {{n}} credits left this month.",
       "creditsZero": "No credits left for Bob this month."
@@ -2424,8 +2466,6 @@
     "menu": {
       "signIn": "Sign in",
       "trigger": "Account {{email}}, {{plan}}",
-      "trialBadge_one": "Trial: {{count}} day",
-      "trialBadge_other": "Trial: {{count}} days",
       "changePlan": "Change plan",
       "billing": "Subscription and invoices",
       "referral": "Invite a friend",
@@ -2996,7 +3036,18 @@
       "label": "Effect categories",
       "effects": "Effects"
     },
-    "presetsLabel": "Presets"
+    "presetsLabel": "Presets",
+    "search": "Search effects",
+    "noResult": "No effect matches “{{query}}”",
+    "searchWords": {
+      "punch_in": "zoom impact crop",
+      "shake": "camera handheld",
+      "flash": "white strobe transition",
+      "gaussian_blur": "blur",
+      "vignette": "dark edges",
+      "color": "grading brightness contrast saturation temperature exposure",
+      "filter": "look lut grade"
+    }
   },
   "behaviors": {
     "kinds": {

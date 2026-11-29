@@ -126,6 +126,21 @@ export function meanRate(clip: Clip): number {
 }
 
 /**
+ * Durées (secondes) entre lesquelles un clip peut s'étirer (0.6.5, `StretchClip`) : ses
+ * vitesses, multipliées par ancienne / nouvelle durée, restent entre 10 % et 1 000 %.
+ */
+export function stretchBounds(clip: Clip): [number, number] {
+  const duration = clip.duration / FLICKS;
+  const speed = clip.props.speed ?? NORMAL;
+  if (speed.type === "freeze") return [0, Number.POSITIVE_INFINITY];
+  const rates =
+    speed.type === "constant" ? [speed.rate ?? 1] : speed.keyframes.map((k) => k.value ?? 1);
+  const fastest = Math.max(...rates);
+  const slowest = Math.min(...rates);
+  return [(duration * fastest) / MAX_RATE, (duration * slowest) / MIN_RATE];
+}
+
+/**
  * Matière disponible (secondes de timeline) avant le début et après la fin du clip, pour
  * borner un trim, à la vitesse de ses bords et dans son sens. `Infinity` : sans limite (image
  * fixe, texte, arrêt sur image).

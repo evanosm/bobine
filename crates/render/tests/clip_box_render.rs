@@ -51,6 +51,7 @@ fn a_clip_box_masks_a_turned_child_with_rounded_corners() {
         effects: vec![],
         adjustment: false,
         mask: false,
+        blend: None,
     };
     let out = r.render((W, H), [1.0, 1.0], &[child]).unwrap().to_vec();
     let (cx, cy) = (W / 2 + 10, H / 2);
@@ -105,6 +106,7 @@ fn two_nested_clip_boxes_keep_only_their_intersection() {
         effects: vec![],
         adjustment: false,
         mask: false,
+        blend: None,
     };
     let out = r.render((W, H), [1.0, 1.0], &[child]).unwrap().to_vec();
     let (cx, cy) = (W / 2, H / 2);

@@ -58,6 +58,7 @@ fn layer(frame: &VideoFrame) -> LayerDraw {
         effects: Vec::new(),
         adjustment: false,
         mask: false,
+        blend: None,
     }
 }
 

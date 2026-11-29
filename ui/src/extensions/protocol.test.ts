@@ -90,14 +90,14 @@ describe("protocole des plugins", () => {
     expect(checkPermission("media.frames", [{ type: "media_frames" }])).toBe("media.frames");
   });
 
-  it("donne la vignette d'un média avec media:frames, hauteur bornée à celle de l'app", () => {
+  it("donne l'image d'un média avec media:frames, hauteur bornée à 1440 px (espace de suivi plein écran)", () => {
     expect(() => checkPermission("media.thumbnail", [{ type: "project_read" }])).toThrow(
       /media_frames/,
     );
-    expect(checkThumbnail({ media: "m1", time: 1.5, height: 900 })).toEqual({
+    expect(checkThumbnail({ media: "m1", time: 1.5, height: 4000 })).toEqual({
       media: "m1",
       time: 1.5,
-      height: 256,
+      height: 1440,
     });
     expect(checkThumbnail({ media: "m1", time: 0, height: 4 }).height).toBe(16);
     for (const bad of [

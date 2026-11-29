@@ -5,6 +5,7 @@ import { closeExport, openExport } from "../components/export/exportSession";
 import { exportQueueStore } from "../components/export/exportStore";
 import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
 import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
+import i18n from "../i18n";
 import {
   drawerStore,
   openPanel,
@@ -18,7 +19,7 @@ import { sequenceEnd } from "../project/placement";
 import { activeSequence, projectStore } from "../project/useProject";
 import { mediaDragStore } from "../state/mediaDrag";
 import { whenMediaReady } from "../state/osDrop";
-import { selectClips, selectMarker } from "../state/selection";
+import { selectClips, selectionStore, selectMarker } from "../state/selection";
 import { flicksToSeconds } from "../time";
 
 /**
@@ -45,7 +46,7 @@ export async function captureSetup(list: string): Promise<void> {
   if (first) selectClips([first.id]);
   // `VITE_CAPTURE_OPEN` : palette, panneau (`drawer:media`, onglet de la bibliothèque), agent
   // (conversation flottante), layout (`workspace:editing`), export sur la scène (`export`, `export:render`), « Mes extensions » (`plugins`), onglet
-  // de plugin (`tab:plugin:<id>:<panneau>`). Plusieurs directives : séparées par des virgules.
+  // de plugin (`tab:plugin:<id>:<panneau>`), panneau sur la scène (`stage:<id>:<panneau>`). Plusieurs directives : séparées par des virgules.
   for (const open of (import.meta.env.VITE_CAPTURE_OPEN ?? "").split(",")) await captureOpen(open);
 }
 
@@ -78,6 +79,12 @@ export async function captureOpen(open: string): Promise<void> {
     paletteOpen.set(true);
   }
   if (open.startsWith("tab:")) showLibraryTab(open.slice(4));
+  // `stage:<id>:<panneau>` : panneau `stage` d’un plugin installé posé sur la scène (0.6.5).
+  if (open.startsWith("stage:")) {
+    const [extension = "", panel = ""] = open.slice(6).split(":");
+    const { openStage } = await import("../extensions/stage");
+    openStage({ extension, panel });
+  }
   // `install:<id>@<version>` : télécharge, vérifie et installe depuis la marketplace (essai sans clic).
   if (open.startsWith("install:")) {
     const [id = "", version = ""] = open.slice(8).split("@");
@@ -109,6 +116,95 @@ export async function captureOpen(open: string): Promise<void> {
     runAction(open.slice(4));
   }
   if (open.startsWith("drawer:")) openPanel(open.slice(7));
+  // `speed:ramp` : courbe « Impact » sur le premier clip choisi, puis la courbe sur le clip (UX-2).
+  if (open === "speed:ramp") {
+    const { setSpeedPreset } = await import("../project/retouch");
+    const id = selectionStore.get().clips[0];
+    if (id) setSpeedPreset([id], "impact", true);
+    await nextFrames(30);
+    runAction("timeline.speedCurve");
+  }
+  // `paste:attributes` (au moins deux médias vidéo) : flou et vignette sur le premier clip, copié,
+  // puis tous les clips vidéo choisis et « Coller les attributs… » ouvert (UX-3).
+  if (open === "paste:attributes") {
+    const { run } = await import("../project/dispatch");
+    const { copySelection } = await import("../project/editing");
+    const id = selectionStore.get().clips[0];
+    if (id) {
+      await run("effects.history.add", [
+        {
+          type: "AddEffect",
+          clips: [id],
+          effect: "cap-fx1",
+          kind: "gaussian_blur",
+          preset: null,
+          index: null,
+        },
+        {
+          type: "AddEffect",
+          clips: [id],
+          effect: "cap-fx2",
+          kind: "vignette",
+          preset: null,
+          index: null,
+        },
+      ]);
+      await nextFrames(10);
+      copySelection();
+    }
+    const seq = activeSequence(projectStore.get().project);
+    const video = seq?.tracks.filter((t) => t.kind === "video").flatMap((t) => t.clips) ?? [];
+    selectClips(video.map((c) => c.id));
+    await nextFrames(10);
+    runAction("edit.pasteAttributes");
+  }
+  // `lane:curve` (avec `tracks`) : zoom adouci de 1 s à 4 s sur le premier clip, lignes de keyframes
+  // dépliées, courbe de l'échelle ouverte contre sa ligne, vue Vitesse (UX-4).
+  if (open === "lane:curve") {
+    const { run } = await import("../project/dispatch");
+    const { laneCurveStore } = await import("../components/timeline/laneCurve");
+    const id = selectionStore.get().clips[0];
+    if (id) {
+      const second = 705_600_000;
+      await run("history.editKeyframe", [
+        {
+          type: "SetKeyframe",
+          clip: id,
+          prop: "scale",
+          time: second,
+          value: 1,
+          easing: { type: "ease_in_out" },
+        },
+        {
+          type: "SetKeyframe",
+          clip: id,
+          prop: "scale",
+          time: 4 * second,
+          value: 1.4,
+          easing: { type: "ease_in_out" },
+        },
+      ]);
+      await nextFrames(20);
+      runAction("keyframes.toggleLanes");
+      await nextFrames(20);
+      laneCurveStore.set({ clip: id, prop: "scale", mode: "speed" });
+    }
+  }
+  // `effects:search:<texte>` : le panneau Effets ouvert, la recherche tapée dans la page.
+  if (open.startsWith("effects:search:")) {
+    openPanel("effects");
+    await nextFrames(30);
+    const field = document.querySelector<HTMLInputElement>(
+      `input[aria-label="${i18n.t("effects.search")}"]`,
+    );
+    if (field) {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        field,
+        open.slice("effects:search:".length),
+      );
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
   if (open === "agent") setAgentCollapsed(false);
   // `agent:skills` : la conversation et le menu des skills ouverts (Entrée sur le bouton, dans la page).
   if (open === "agent:skills") {

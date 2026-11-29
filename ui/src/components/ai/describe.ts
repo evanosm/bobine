@@ -336,6 +336,12 @@ export function describeCommands(
         });
       case "FreezeFrame":
         return tk("agentSummary.FreezeFrame", { clip: clip(c.clip), at: time(c.at) });
+      case "PinSpeedFrame":
+        return tk("agentSummary.PinSpeedFrame", { clip: clip(c.clip), at: time(c.to) });
+      case "UnpinSpeedFrame":
+        return tk("agentSummary.UnpinSpeedFrame", { clip: clip(c.clip) });
+      case "StretchClip":
+        return tk("agentSummary.StretchClip", { clip: clip(c.clip), duration: time(c.duration) });
       case "SetSpeedCurve":
       case "SetSpeedSound":
         return tk("agentSummary.SetSpeedCurve", { clips: clipList(c.clips) });
@@ -346,6 +352,13 @@ export function describeCommands(
       case "SetMaskPath":
       case "RemoveMask":
         return tk(`agentSummary.${c.type}`, { clip: clip(c.clip) });
+      case "PasteAttributes":
+        return tk("agentSummary.PasteAttributes", {
+          clip: clip(c.source),
+          clips: clipList(c.clips),
+        });
+      case "SetRetime":
+        return tk("agentSummary.SetRetime", { clips: clipList(c.clips) });
       case "SetSvgLayer":
         return tk("agentSummary.SetSvgLayer", { clip: clip(c.clip) });
       case "ImportMedia":

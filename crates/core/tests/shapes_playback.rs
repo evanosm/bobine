@@ -1,6 +1,6 @@
 //! Lot 0.6-B : ce que le rendu reçoit d'une forme et des comportements (`video_layers_at`).
 //! Le dessin lui-même est testé dans `editor-graphics` et l'image de référence
-//! `13-shapes-and-behaviors` de `editor-app`.
+//! `13-shapes-and-behaviors` de `bobine`.
 #![allow(clippy::unwrap_used)] // code de test : un unwrap qui échoue fait échouer le test, c'est voulu
 
 mod common;

@@ -31,6 +31,7 @@ describe("panneaux de plugin", () => {
         panel: "list",
         title: "Markers",
         icon: "assets/icon.svg",
+        place: "library",
         ui: "dist/panel.html",
       },
     ]);

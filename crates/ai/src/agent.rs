@@ -650,6 +650,8 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::RemoveMask(_)
                 | Command::SetMask(_)
                 | Command::SetMaskPath(_)
+                | Command::PasteAttributes(_)
+                | Command::SetRetime(_)
         )
     }) {
         return Err(format!("command not allowed for the assistant: {c:?}"));
@@ -854,7 +856,8 @@ moves earlier); it only fails with `not_enough_material` if a clip is too short.
 (2.0 = twice as fast, 0.1 to 10). Speed ramp: ONE `SetSpeedCurve` with a `preset` \
 (`impact` = fast, slow, fast on a hit; `slow_middle` = slow motion on the key moment; `ramp_up`, \
 `ramp_down`; the sound is cut for the fast-edit ones, set `sound` to change it) or `keyframes` \
-(speeds 0.1 to 10, same easings as other keyframes). Freeze frame: `FreezeFrame` at an instant \
+(speeds 0.1 to 10, same easings as other keyframes). A frame on a beat: `PinSpeedFrame` \
+(length kept). Freeze frame: `FreezeFrame` at an instant \
 (default 3 s). Backwards: `ReverseClip`. Crop and rounded \
 corners: `SetCrop`, then \
 `SetClipProp` for `scale` and `position`. A noisy voice (hiss, hum, fan): `SetCleanVoice` on its \

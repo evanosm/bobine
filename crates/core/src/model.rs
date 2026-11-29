@@ -12,7 +12,7 @@ use crate::crop::Crop;
 use crate::fades::Fade;
 use crate::graphics::TextSource;
 use crate::ids::{ClipId, LinkId, MarkerId, MediaId, ProjectId, RangeId, SequenceId, TrackId};
-use crate::speed::{Speed, SpeedSound};
+use crate::speed::{RetimeMode, Speed, SpeedSound};
 use crate::time::{Flicks, Rational};
 use crate::transitions::Transition;
 use imbl::Vector;
@@ -412,6 +412,11 @@ pub struct ClipProps {
     /// The sound while the speed is not 100 % (E1): follows the speed, or cut.
     #[serde(default, skip_serializing_if = "SpeedSound::is_follow")]
     pub speed_sound: SpeedSound,
+    /// How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
+    /// or blended. Media clips only, app only.
+    // Omis du JSON en `repeat` : un projet 8 se charge et s'écrit comme avant (pas de migration).
+    #[serde(default, skip_serializing_if = "RetimeMode::is_repeat")]
+    pub retime: RetimeMode,
     /// Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
     /// 1 (strongest). Audio clips only.
     #[serde(default)]
@@ -459,6 +464,7 @@ impl Default for ClipProps {
             speed: Speed::default(),
             reversed: false,
             speed_sound: SpeedSound::Follow,
+            retime: RetimeMode::Repeat,
             clean_voice: 0.0,
             parent: None,
             effects: Vec::new(),

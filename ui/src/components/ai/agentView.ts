@@ -179,7 +179,7 @@ export function buildView(): AgentView {
     stage: usage.state === "ready" ? creditsStage(usage.usage) : null,
     resetsAt: usage.state === "ready" ? (usage.usage.period_end ?? null) : null,
     estimate: shownEstimate(estimate),
-    blocked: exceedsBalance(estimate, credits),
+    blocked: exceedsBalance(estimate, credits, usage.state === "ready" ? usage.usage.plan : null),
     barShown: proposalBarStore.get() > 0,
     canUndo: projectStore.get().status?.can_undo === true,
     mcpClient: mcpStatusStore.get().client ?? null,

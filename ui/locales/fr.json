@@ -1,4 +1,20 @@
 {
+  "pasteAttributes": {
+    "title": "Coller les attributs",
+    "from_one": "De « {{clip}} » sur le clip choisi",
+    "from_other": "De « {{clip}} » sur les {{count}} clips choisis",
+    "apply": "Coller",
+    "history_one": "Coller les attributs sur un clip",
+    "history_other": "Coller les attributs sur {{count}} clips",
+    "noSource": "Copiez d'abord le clip vidéo à recopier, puis choisissez les clips qui le reçoivent.",
+    "noTarget": "Choisissez les clips vidéo qui reçoivent les attributs.",
+    "parts": {
+      "effects": "Effets ({{count}})",
+      "transform": "Cadre",
+      "speed": "Vitesse",
+      "masks": "Masques ({{count}})"
+    }
+  },
   "extensions": {
     "title": "Mes extensions",
     "empty": "Aucune extension installée.",
@@ -51,6 +67,10 @@
     "installed": "{{name}} est installé.",
     "themeUnreadable": "Thème non appliqué : texte illisible.",
     "importRender": "{{plugin}} : importer le rendu « {{name}} »",
+    "stage": {
+      "label": "{{plugin}} sur la scène",
+      "back": "Revenir au montage"
+    },
     "permissions": {
       "project_read": "Lit ton projet",
       "project_write": "Modifie ton projet (annulable)",
@@ -470,6 +490,8 @@
     "hintNoSnap": "Maj : sans aimant",
     "hintRipple": "{{key}} : la suite suit · Maj : sans aimant",
     "hintRippleOn": "La suite suit · Maj : sans aimant",
+    "stretchTip": "Étirer à {{duration}} · {{percent}} %",
+    "hintStretch": "La vitesse suit la nouvelle durée · relâcher Alt pour rogner",
     "hintRoll": "Maj : sans aimant",
     "newTrack": {
       "video": "Nouvelle piste vidéo",
@@ -681,6 +703,9 @@
     "move": "Déplacer",
     "trim": "Ajuster",
     "rippleTrim": "Ajuster en décalant la suite",
+    "stretch": "Étirer le clip",
+    "speedPin": "Caler une image",
+    "speedUnpin": "Libérer une image",
     "roll": "Rouler la coupe",
     "slip": "Glisser le contenu",
     "slide": "Glisser le plan",
@@ -736,6 +761,7 @@
     "speed": "Vitesse : {{percent}} %",
     "speedCurve": "Courbe de vitesse",
     "speedSound": "Son pendant la vitesse",
+    "retime": "Traitement du ralenti",
     "reverse": "Lecture inverse",
     "forward": "Lecture à l'endroit",
     "freeze": "Arrêt sur image",
@@ -880,6 +906,7 @@
       "redo": "Rétablir",
       "copy": "Copier",
       "paste": "Coller",
+      "pasteAttributes": "Coller les attributs…",
       "selectAll": "Tout sélectionner",
       "deselect": "Tout désélectionner",
       "delete": "Supprimer",
@@ -937,6 +964,7 @@
       "previousMarker": "Marqueur précédent",
       "extendEdit": "Bord le plus proche à la tête",
       "speed": "Vitesse du clip",
+      "speedCurve": "Courbe de vitesse sur le clip",
       "decomposeSvg": "Décomposer en calques",
       "toggleMode": "Bande ou pistes"
     },
@@ -1564,9 +1592,14 @@
     "UnreverseClip": "Remettre {{clips}} à l'endroit",
     "FreezeFrame": "Figer l'image de {{clip}} à {{at}}",
     "SetSpeedCurve": "Régler la rampe de vitesse de {{clips}}",
+    "PinSpeedFrame": "Caler une image de {{clip}} à {{at}}",
+    "UnpinSpeedFrame": "Libérer une image calée de {{clip}}",
+    "StretchClip": "Étirer {{clip}} sur {{duration}}",
     "PasteClips": "Coller des clips à {{at}}",
     "SetMaskPath": "Redessiner un masque de {{clip}}",
     "SetSvgLayer": "Choisir le calque affiché de {{clip}}",
+    "SetRetime": "Régler les images du ralenti de {{clips}}",
+    "PasteAttributes": "Coller les attributs de {{clip}} sur {{clips}}",
     "SetKeyframeTangents": "Lisser des images clés",
     "media": "Modifier les médias du projet",
     "groups": {
@@ -2115,6 +2148,12 @@
   "speed": {
     "speed": "Vitesse",
     "ripple": "Décaler la suite",
+    "keepDuration": "Garder la durée",
+    "pin": "Caler l'image",
+    "pinHint": "Cale l'image de la tête de lecture : glisser ensuite son repère sur un temps fort",
+    "pinPoint": "Image calée à {{time}} s",
+    "pinPointHint": "Glisser pour poser l'image sur un temps fort, Suppr pour la libérer",
+    "normal": "Vitesse normale",
     "presets": "Courbes de vitesse",
     "tiles": {
       "ramp_up": "Montée",
@@ -2136,6 +2175,10 @@
     "sound": "Son",
     "soundFollow": "Suivre",
     "soundMute": "Couper",
+    "retime": "Ralenti",
+    "retimeRepeat": "Images répétées",
+    "retimeBlend": "Mélange d'images",
+    "retimeHint": "Mélange d'images : chaque image se fond dans la suivante, le ralenti saccade moins.",
     "reverse": "Lecture inverse",
     "frozen": "Image figée",
     "pill": {
@@ -2182,7 +2225,13 @@
       "perSecond": "{{value}}/s",
       "outHandle": "Influence en sortie",
       "inHandle": "Influence en entrée",
-      "influenceHint": "Longueur : influence · hauteur : vitesse · Maj : garde la vitesse · Alt : délie une keyframe lissée",
+      "influenceHint": "Longueur : influence · hauteur : vitesse · Maj : garde la vitesse · Alt : délie une keyframe lissée · double-clic : en chiffres",
+      "numbers": "Vitesse et influence de {{prop}}",
+      "openLane": "Courbe de {{prop}} sur la timeline",
+      "laneLabel": "Courbe de {{prop}}",
+      "speedField": "Vitesse (par seconde)",
+      "influenceField": "Influence (%)",
+      "apply": "Appliquer",
       "smooth": "Lisser",
       "smoothHint": "Même vitesse de part et d'autre des keyframes choisies : le mouvement ne marque plus d'à-coup. Double-clic sur une keyframe du graphe : pareil.",
       "keyMark": "Keyframe à {{time}} s"
@@ -2335,7 +2384,8 @@
     "body": "Si tu acceptes, Bobine envoie un identifiant d'installation aléatoire (relié à ton compte si tu es connecté), la version, le système, ton offre et les étapes d'usage (import, export, erreurs). Jamais de chemin, de nom de fichier, de texte ni de média. Données hébergées chez PostHog, dans l'Union européenne. Rien ne part sans ton accord.",
     "details": "En savoir plus",
     "accept": "Partager",
-    "decline": "Ne pas partager"
+    "decline": "Ne pas partager",
+    "privacy": "Confidentialité"
   },
   "account": {
     "title": "Compte",
@@ -2355,7 +2405,7 @@
       "starter": "Starter",
       "pro": "Pro",
       "team": "Entreprise",
-      "founder": "Fondateur"
+      "founder": "Pack Préventes"
     },
     "telemetry": {
       "title": "Mesure d'usage",
@@ -2382,12 +2432,6 @@
       "rewarded_one": "{{count}} ami a déjà payé",
       "rewarded_other": "{{count}} amis ont déjà payé"
     },
-    "trial": {
-      "title_one": "Essai Pro : {{count}} jour restant",
-      "title_other": "Essai Pro : {{count}} jours restants",
-      "included_one": "Essai : {{n}} crédit.",
-      "included_other": "Essai : {{n}} crédits."
-    },
     "pastDue": {
       "title": "Paiement refusé",
       "text": "Paiement refusé : mets ta carte à jour.",
@@ -2395,8 +2439,6 @@
       "dismiss": "Fermer"
     },
     "notices": {
-      "trialStart": "Essai Pro de 7 jours lancé : 200 crédits.",
-      "trialEnd": "Essai terminé. Choisis une offre pour garder Bob.",
       "creditsLow_one": "Il te reste {{n}} crédit ce mois-ci.",
       "creditsLow_other": "Il te reste {{n}} crédits ce mois-ci.",
       "creditsZero": "Plus de crédits pour Bob ce mois-ci."
@@ -2425,8 +2467,6 @@
     "menu": {
       "signIn": "Se connecter",
       "trigger": "Compte {{email}}, {{plan}}",
-      "trialBadge_one": "Essai : {{count}} jour",
-      "trialBadge_other": "Essai : {{count}} jours",
       "changePlan": "Changer d'offre",
       "billing": "Abonnement et factures",
       "referral": "Inviter un ami",
@@ -2997,7 +3037,18 @@
       "label": "Catégories d'effets",
       "effects": "Effets"
     },
-    "presetsLabel": "Préréglages"
+    "presetsLabel": "Préréglages",
+    "search": "Rechercher un effet",
+    "noResult": "Aucun effet ne répond à « {{query}} »",
+    "searchWords": {
+      "punch_in": "zoom impact recadrage",
+      "shake": "secousse caméra à main",
+      "flash": "éclair blanc transition",
+      "gaussian_blur": "flou",
+      "vignette": "vignettage bords sombres",
+      "color": "étalonnage luminosité contraste saturation température exposition",
+      "filter": "filtre look ambiance"
+    }
   },
   "behaviors": {
     "kinds": {

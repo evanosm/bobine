@@ -38,6 +38,7 @@ import {
   VolumeOffIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
+import { Tooltip } from "../ui/Tooltip";
 import { setFolderOpen } from "./folders";
 import {
   LANE_HEIGHT,
@@ -47,6 +48,7 @@ import {
   RULER_HEIGHT,
   TALL_TRACK_HEIGHT,
 } from "./geometry";
+import { laneClip, toggleLaneCurve } from "./laneCurve";
 import { setTrackRole, TRACK_ROLES, TrackDuckingControls, TrackVolume } from "./TrackVolume";
 import { trackCodes } from "./timelineModel";
 import { timelineStore, useTimelineView } from "./viewState";
@@ -60,6 +62,7 @@ import { timelineStore, useTimelineView } from "./viewState";
 // `memo` : le panneau se re-rend à chaque geste (zoom, sélection) ; les en-têtes, eux,
 // ne changent que si les pistes changent.
 export const TrackHeaders = memo(function TrackHeaders({ rows }: { rows: Row[] }) {
+  const { t } = useTranslation();
   const { view, target } = useTimelineView();
   const tracks = useSequence()?.tracks;
   const codes = useMemo(() => trackCodes(tracks ?? []), [tracks]);
@@ -74,13 +77,25 @@ export const TrackHeaders = memo(function TrackHeaders({ rows }: { rows: Row[] }
               code={codes.get(row.track.id) ?? row.track.name}
             />
             {/* Lignes des propriétés animées (V5) : leur nom, aligné sur la ligne du canvas. */}
+            {/* Un clic ouvre la courbe de la propriété contre la ligne (UX-4, `laneCurve.ts`). */}
             {row.lanes.map((prop) => (
               <div
                 key={propKey(prop)}
-                className="flex items-center justify-end border-b border-bg bg-surface px-2 text-2xs text-fg-muted"
+                className="flex items-center justify-end border-b border-bg bg-surface px-1"
                 style={{ height: LANE_HEIGHT }}
               >
-                {propLabel(prop)}
+                <Tooltip label={t("keyframes.graph.openLane", { prop: propLabel(prop) })}>
+                  <button
+                    type="button"
+                    className="press h-5 truncate rounded-sm px-1 text-2xs text-fg-muted hover:bg-hover hover:text-fg"
+                    onClick={() => {
+                      const clip = laneClip(row.track.clips, prop, selectionStore.get().clips);
+                      if (clip) toggleLaneCurve(clip.id, prop);
+                    }}
+                  >
+                    {propLabel(prop)}
+                  </button>
+                </Tooltip>
               </div>
             ))}
           </Fragment>

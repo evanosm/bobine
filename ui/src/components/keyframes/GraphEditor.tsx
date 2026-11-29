@@ -143,7 +143,7 @@ export function GraphEditor({ only }: { only?: PropPath } = {}) {
         </div>
       </div>
       {mode === "value" ? (
-        <Graph clip={clip} prop={prop} fps={sequence.fps} />
+        <ValueGraph clip={clip} prop={prop} fps={sequence.fps} />
       ) : (
         <SpeedGraph clip={clip} prop={prop} />
       )}
@@ -151,14 +151,21 @@ export function GraphEditor({ only }: { only?: PropPath } = {}) {
   );
 }
 
-function Graph({
+/** Plage de temps imposée (relative au clip) : la courbe sur la timeline couvre tout le clip. */
+export type GraphSpan = { t0: number; t1: number };
+
+export function ValueGraph({
   clip,
   prop,
   fps,
+  height = HEIGHT,
+  span,
 }: {
   clip: Clip;
   prop: PropPath;
   fps: { num: number; den: number };
+  height?: number;
+  span?: GraphSpan;
 }) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
@@ -171,7 +178,8 @@ function Graph({
   const channelsKey = JSON.stringify(channels);
   // biome-ignore lint/correctness/useExhaustiveDependencies: le projet à jour remplace l'attente
   useEffect(() => setSettling(null), [channelsKey]);
-  const target = boundsOf(channels, clip.duration, FLICKS_PER_SECOND);
+  const fitted = boundsOf(channels, clip.duration, FLICKS_PER_SECOND);
+  const target = span ? { ...fitted, ...span } : fitted;
   const bounds = useSmoothBounds(target, drag !== null);
   const seconds = usePlayheadSelector((s) => quantizedSeconds(s, 30));
   const playhead = secondsToFlicks(seconds) - clip.timeline_start;
@@ -183,7 +191,7 @@ function Graph({
   const refAt = (time: number): KeyframeRef => ({ clip: clip.id, prop, time });
 
   const innerW = width - PAD.left - PAD.right;
-  const innerH = HEIGHT - PAD.top - PAD.bottom;
+  const innerH = height - PAD.top - PAD.bottom;
   const tSpan = Math.max(1, bounds.t1 - bounds.t0);
   const vSpan = bounds.v1 - bounds.v0 || 1;
   const x = (time: number) => PAD.left + ((time - bounds.t0) / tSpan) * innerW;
@@ -399,7 +407,7 @@ function Graph({
     <div ref={box} className="relative w-full">
       <svg
         width={width}
-        height={HEIGHT}
+        height={height}
         role="img"
         aria-label={t("keyframes.graph.label", { prop: label })}
         className="block rounded-md bg-bg"
@@ -411,15 +419,15 @@ function Graph({
         <text x={PAD.left + 2} y={PAD.top + 8} className="fill-fg-subtle text-[10px]">
           {fmt(bounds.v1)}
         </text>
-        <text x={PAD.left + 2} y={HEIGHT - PAD.bottom - 2} className="fill-fg-subtle text-[10px]">
+        <text x={PAD.left + 2} y={height - PAD.bottom - 2} className="fill-fg-subtle text-[10px]">
           {fmt(bounds.v0)}
         </text>
-        <text x={PAD.left} y={HEIGHT - 4} className="fill-fg-subtle text-[10px]">
+        <text x={PAD.left} y={height - 4} className="fill-fg-subtle text-[10px]">
           {flicksToSeconds(bounds.t0).toFixed(2)} s
         </text>
         <text
           x={width - PAD.right}
-          y={HEIGHT - 4}
+          y={height - 4}
           textAnchor="end"
           className="fill-fg-subtle text-[10px]"
         >
@@ -430,7 +438,7 @@ function Graph({
             x1={x(playhead)}
             x2={x(playhead)}
             y1={PAD.top}
-            y2={HEIGHT - PAD.bottom}
+            y2={height - PAD.bottom}
             className="stroke-accent opacity-50"
           />
         )}

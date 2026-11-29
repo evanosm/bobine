@@ -93,6 +93,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             library::expand_media_paths,
             library::get_media_file_dates,
             library::get_thumbnail,
+            library::get_plugin_frame,
             library::get_offline_media,
             feedback::feedback_context,
             feedback::submit_feedback,

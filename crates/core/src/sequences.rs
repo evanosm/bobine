@@ -95,7 +95,7 @@ fn frame_factor(old: (u32, u32), new: (u32, u32), strategy: ConformStrategy) -> 
 /// Échelle « ajustée au cadre » d'une source (même règle que le rendu, `layer_matrix`) : à
 /// l'échelle 1, un clip est ajusté au cadre. Changer la taille du cadre change donc cette
 /// base, et il faut la compenser.
-fn fit_scale(frame: (u32, u32), source: (u32, u32)) -> f32 {
+pub(crate) fn fit_scale(frame: (u32, u32), source: (u32, u32)) -> f32 {
     let (cw, ch) = (frame.0.max(1) as f32, frame.1.max(1) as f32);
     let (sw, sh) = (source.0.max(1) as f32, source.1.max(1) as f32);
     (cw / sw).min(ch / sh)

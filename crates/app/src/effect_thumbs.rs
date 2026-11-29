@@ -541,7 +541,7 @@ mod tests {
     }
 
     /// Coût d'une planche du panneau (bench/RESULTS.md) :
-    /// `cargo test -p editor-app --release --lib -- --ignored --nocapture effect_thumbs_cost`.
+    /// `cargo test -p bobine --release --lib -- --ignored --nocapture effect_thumbs_cost`.
     #[test]
     #[ignore = "mesure, à lancer à la main en release"]
     fn effect_thumbs_cost_on_this_machine() {

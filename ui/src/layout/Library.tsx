@@ -18,6 +18,7 @@ import {
 import { Tooltip } from "../components/ui/Tooltip";
 import { extensionsStore } from "../extensions/extensions";
 import { pluginPanels } from "../extensions/panels";
+import { closeStage, openStage, type PanelKey, sameKey, stageStore } from "../extensions/stage";
 import { tk } from "../i18n";
 import { useStore } from "../lib/store";
 import { PanelContent } from "../panels/PanelContent";
@@ -41,6 +42,8 @@ type LibraryTab = {
   icon: Icon;
   /** Panneau de plugin : son icône de manifeste remplace `icon`. */
   plugin?: { extension: string; icon: string | null };
+  /** Panneau `stage` (0.6.5) : le bouton ouvre ou ferme la scène du plugin, pas le tiroir. */
+  stage?: PanelKey;
 };
 
 /** Un onglet par panneau de `LIBRARY_PANELS`, dans le même ordre. */
@@ -79,13 +82,15 @@ export function Library() {
   const motion = useDrawerMotion();
   // Panneaux des plugins activés : des onglets de plus, après ceux de Bobine.
   const panels = pluginPanels(useStore(extensionsStore));
-  const plugin = panels.find((p) => p.tab === tab) ?? null;
+  const stage = useStore(stageStore);
+  const plugin = panels.find((p) => p.place !== "stage" && p.tab === tab) ?? null;
   const pluginTabs: LibraryTab[] = panels.map((p) => ({
     panel: p.tab,
     labelKey: "",
     label: p.title,
     icon: PluginIcon,
     plugin: { extension: p.extension, icon: p.icon },
+    ...(p.place === "stage" ? { stage: { extension: p.extension, panel: p.panel } } : {}),
   }));
   const tabs: LibraryTab[] = [...LIBRARY_TABS, ...pluginTabs];
   const title = def ? panelTitle(def) : (plugin?.title ?? "");
@@ -124,9 +129,11 @@ export function Library() {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     e.preventDefault();
-    const index = tabs.findIndex((entry) => entry.panel === tab);
+    // Les flèches passent d’un onglet du tiroir à l’autre ; un bouton de scène se prend par Tab.
+    const drawer = tabs.filter((entry) => !entry.stage);
+    const index = drawer.findIndex((entry) => entry.panel === tab);
     const step = e.key === "ArrowDown" ? 1 : -1;
-    const next = tabs[(index + step + tabs.length) % tabs.length];
+    const next = drawer[(index + step + drawer.length) % drawer.length];
     if (!next) return;
     showLibraryTab(next.panel);
     requestAnimationFrame(() =>
@@ -136,6 +143,12 @@ export function Library() {
 
   // Recliquer l'onglet ouvert referme le tiroir ; un autre onglet l'ouvre ou le remplace.
   const choose = (panel: string) => {
+    const entry = tabs.find((x) => x.panel === panel);
+    if (entry?.stage) {
+      if (sameKey(stage, entry.stage)) closeStage();
+      else openStage(entry.stage);
+      return;
+    }
     if (open && panel === tab) setLibraryOpen(false);
     else showLibraryTab(panel);
   };
@@ -168,8 +181,8 @@ export function Library() {
               )}
               <TabButton
                 entry={entry}
-                selected={open && entry.panel === tab}
-                focusable={entry.panel === tab}
+                selected={entry.stage ? sameKey(stage, entry.stage) : open && entry.panel === tab}
+                focusable={entry.stage !== undefined || entry.panel === tab}
                 listId={listId}
                 onChoose={choose}
               />
@@ -270,7 +283,7 @@ function TabButton({
         role="tab"
         aria-label={label}
         aria-selected={selected}
-        aria-controls={selected ? `${listId}-panel` : undefined}
+        aria-controls={selected && !entry.stage ? `${listId}-panel` : undefined}
         tabIndex={focusable ? 0 : -1}
         onClick={() => onChoose(entry.panel)}
         className={`press flex h-15 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors duration-(--dur-fast) ease-(--ease-out) ${

@@ -9,7 +9,7 @@
 //!   fenêtre GTK et la dernière à présenter gagne (trou transparent, ou UI effacée en lecture).
 //!   L'image est alors composée hors écran, à la taille de la partie VISIBLE du cadre, relue sur
 //!   le CPU et dessinée par la webview (`take_webview_image`). Forcé ailleurs par
-//!   `BOBINE_VIEWER_WEBVIEW=1` (choix dans `editor-app`).
+//!   `BOBINE_VIEWER_WEBVIEW=1` (choix dans `bobine`).
 
 use crate::compositor::{Compositor, Frame, LayerDraw, YuvColor, YuvFrame};
 use crate::gpu::{RenderError, request_gpu};
@@ -407,6 +407,11 @@ impl Viewer {
 
     pub fn retain_layers(&mut self, keep: impl Fn(&str) -> bool) {
         self.compositor.retain_layers(keep);
+    }
+
+    /// Libère l'image d'un seul calque (voir `Compositor::remove_layer`).
+    pub fn remove_layer(&mut self, key: &str) {
+        self.compositor.remove_layer(key);
     }
 
     /// Plus rien à afficher : le viewer redevient noir.
@@ -864,6 +869,7 @@ mod tests {
             effects: Vec::new(),
             adjustment: false,
             mask: false,
+            blend: None,
         }]
     }
 

@@ -47,6 +47,7 @@ const MOVED = new Set([
   "SlipClip",
   "SlideClip",
   "SetClipSpeed",
+  "StretchClip",
 ]);
 const TEXTS = new Set(["SetTextContent", "SetTextStyle", "SetTextAnimators", "SetTextPath"]);
 const EFFECTS = new Set([
@@ -64,6 +65,8 @@ const EFFECTS = new Set([
   "AddMask",
   "SetMask",
   "SetMaskPath",
+  "PasteAttributes",
+  "SetRetime",
   "RemoveMask",
   "AddTransition",
   "RemoveTransition",
@@ -124,6 +127,8 @@ function classify(c: Command_Deserialize): { group: Group; weight: number } {
     case "SetBehavior":
     case "RemoveBehavior":
     case "SetSpeedCurve":
+    case "PinSpeedFrame":
+    case "UnpinSpeedFrame":
       return { group: "animations", weight: 1 };
     default:
       break;

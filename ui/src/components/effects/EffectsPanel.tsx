@@ -27,8 +27,10 @@ import { Button } from "../ui/Button";
 import { DrawerTile } from "../ui/DrawerTile";
 import { PlusIcon } from "../ui/icons";
 import { PlanThumb } from "../ui/PlanThumb";
+import { SearchField } from "../ui/SearchField";
 import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
+import { type Searchable, searchTiles } from "./effectSearch";
 
 /**
  * Panneau Effets (0.5, lot E2), dans la bibliothèque à côté de Transitions et sur son modèle :
@@ -49,7 +51,13 @@ export function EffectsPanel() {
   // Vignettes tenues à jour tant que le panneau est ouvert ; pas pendant un aperçu au survol (il
   // déplace la tête de lecture, puis la remet).
   useEffect(() => startEffectThumbs([...EFFECT_TILES, ...LOOK_TILES], () => preview !== null), []);
-  const tiles = category === "effects" ? EFFECT_TILES : LOOK_TILES;
+  const query = useStore(queryStore);
+  // Une recherche couvre effets ET looks : on cherche un nom, pas une catégorie.
+  const tiles = query.trim()
+    ? searchTiles(query, searchEntries())
+    : category === "effects"
+      ? EFFECT_TILES
+      : LOOK_TILES;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-panel pb-3">
@@ -74,17 +82,51 @@ export function EffectsPanel() {
           </Button>
         </Tooltip>
       </div>
-      <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
-        {tiles.map((tile) => (
-          <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
-        ))}
+      <div className="shrink-0 px-panel pb-3">
+        <SearchField
+          className="w-full"
+          label={t("effects.search")}
+          value={query}
+          onChange={(value) => queryStore.set(value)}
+          onEnter={() => {
+            const first = tiles[0];
+            if (first && !disabled) applyTileToSelection(first);
+          }}
+        />
       </div>
+      {tiles.length === 0 ? (
+        <p className="px-panel pt-2 text-sm text-fg-muted">
+          {t("effects.noResult", { query: query.trim() })}
+        </p>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
+          {tiles.map((tile) => (
+            <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
 /** Catégorie affichée, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
 const categoryStore = createStore<"effects" | "looks">("effects");
+/** Recherche en cours, gardée comme la catégorie. */
+const queryStore = createStore("");
+
+/** Nom affiché, nom anglais et mots voisins de chaque vignette (la langue peut changer). */
+function searchEntries(): Searchable<EffectTile>[] {
+  const english = i18n.getFixedT("en") as unknown as (key: string) => string;
+  return [...EFFECT_TILES, ...LOOK_TILES].map((tile) => {
+    const key = tileLabelKey(tile);
+    const words = `effects.searchWords.${tile.kind}`;
+    return {
+      item: tile,
+      label: tk(key),
+      extra: `${english(key)} ${tk(words)} ${english(words)} ${tile.preset ?? tile.kind}`,
+    };
+  });
+}
 
 /** Clips visés par un clic : les clips sélectionnés des pistes vidéo. */
 function targets() {
@@ -165,26 +207,27 @@ export function endEffectPreview(): void {
   if (current.restore != null) seekTo(current.restore);
 }
 
+/** Clic, Entrée sur une vignette ou dans la recherche : sur les clips sélectionnés. */
+function applyTileToSelection(tile: EffectTile): void {
+  endEffectPreview();
+  // L'Inspector montre une piste (0.6-F) : l'effet va sur toute la piste.
+  const sequence = activeSequence(projectStore.get().project);
+  const track = sequence?.tracks.find((t) => t.id === selectionStore.get().track);
+  if (track) {
+    void run("effects.history.addTrack", trackTileCommands(tile, track));
+    return;
+  }
+  const found = targets();
+  if (!found || found.clips.length === 0) {
+    notify("info", i18n.t("effects.noClip"));
+    return;
+  }
+  void applyTile(tile, found.clips, found.sequence, playheadStore.get().seconds);
+}
+
 function EffectTileButton({ tile, disabled }: { tile: EffectTile; disabled: boolean }) {
   const label = tk(tileLabelKey(tile));
-
-  /** Clic ou Entrée : sur les clips sélectionnés. */
-  const applyToSelection = () => {
-    endEffectPreview();
-    // L'Inspector montre une piste (0.6-F) : l'effet va sur toute la piste.
-    const sequence = activeSequence(projectStore.get().project);
-    const track = sequence?.tracks.find((t) => t.id === selectionStore.get().track);
-    if (track) {
-      void run("effects.history.addTrack", trackTileCommands(tile, track));
-      return;
-    }
-    const found = targets();
-    if (!found || found.clips.length === 0) {
-      notify("info", i18n.t("effects.noClip"));
-      return;
-    }
-    void applyTile(tile, found.clips, found.sequence, playheadStore.get().seconds);
-  };
+  const applyToSelection = () => applyTileToSelection(tile);
 
   // Glisser vers la timeline : la position est publiée dans `effectDragStore`, la timeline
   // allume le clip visé et pose l'effet au relâchement.

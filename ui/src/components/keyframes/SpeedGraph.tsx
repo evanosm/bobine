@@ -9,6 +9,7 @@ import { propLabel, sameProp } from "../../project/props";
 import { flicksToSeconds, secondsToFlicks } from "../../time";
 import { Button } from "../ui/Button";
 import { Tooltip } from "../ui/Tooltip";
+import type { GraphSpan } from "./GraphEditor";
 import { useSmoothBounds, useWidth } from "./graphFrame";
 import {
   aroundKey,
@@ -49,7 +50,18 @@ type Drag = {
   linked: { index: number; which: Side } | null;
 };
 
-export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
+export function SpeedGraph({
+  clip,
+  prop,
+  height = HEIGHT,
+  span,
+}: {
+  clip: Clip;
+  prop: PropPath;
+  height?: number;
+  /** Plage de temps imposée (la courbe sur la timeline couvre tout le clip). */
+  span?: GraphSpan;
+}) {
   const { t } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
   const width = useWidth(box);
@@ -60,12 +72,15 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
   const segmentsKey = JSON.stringify(segments);
   // biome-ignore lint/correctness/useExhaustiveDependencies: le projet à jour remplace l'attente
   useEffect(() => setSettling(null), [segmentsKey]);
-  const bounds = useSmoothBounds(speedBounds(segments, clip.duration), drag !== null);
+  const fitted = speedBounds(segments, clip.duration);
+  const bounds = useSmoothBounds(span ? { ...fitted, ...span } : fitted, drag !== null);
+  /** Poignée dont on tape la vitesse et l'influence (double-clic, comme Ctrl+Maj+K d'After Effects). */
+  const [numeric, setNumeric] = useState<{ index: number; which: Side } | null>(null);
   const seconds = usePlayheadSelector((s) => quantizedSeconds(s, 30));
   const playhead = secondsToFlicks(seconds) - clip.timeline_start;
 
   const innerW = width - PAD.left - PAD.right;
-  const innerH = HEIGHT - PAD.top - PAD.bottom;
+  const innerH = height - PAD.top - PAD.bottom;
   const tSpan = Math.max(1, bounds.t1 - bounds.t0);
   const vSpan = bounds.v1 - bounds.v0 || 1;
   const x = (time: number) => PAD.left + ((time - bounds.t0) / tSpan) * innerW;
@@ -223,7 +238,7 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
     <div ref={box} className="relative w-full">
       <svg
         width={width}
-        height={HEIGHT}
+        height={height}
         role="img"
         aria-label={t("keyframes.graph.speedLabel", { prop: label })}
         className="block rounded-md bg-bg"
@@ -234,15 +249,15 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
         <text x={PAD.left + 2} y={PAD.top + 8} className="fill-fg-subtle text-[10px]">
           {t("keyframes.graph.perSecond", { value: fmt(bounds.v1) })}
         </text>
-        <text x={PAD.left + 2} y={HEIGHT - PAD.bottom - 2} className="fill-fg-subtle text-[10px]">
+        <text x={PAD.left + 2} y={height - PAD.bottom - 2} className="fill-fg-subtle text-[10px]">
           {t("keyframes.graph.perSecond", { value: fmt(bounds.v0) })}
         </text>
-        <text x={PAD.left} y={HEIGHT - 4} className="fill-fg-subtle text-[10px]">
+        <text x={PAD.left} y={height - 4} className="fill-fg-subtle text-[10px]">
           {flicksToSeconds(bounds.t0).toFixed(2)} s
         </text>
         <text
           x={width - PAD.right}
-          y={HEIGHT - 4}
+          y={height - 4}
           textAnchor="end"
           className="fill-fg-subtle text-[10px]"
         >
@@ -263,7 +278,7 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
             x1={x(time)}
             x2={x(time)}
             y1={PAD.top}
-            y2={HEIGHT - PAD.bottom}
+            y2={height - PAD.bottom}
             className="stroke-border"
           />
         ))}
@@ -272,7 +287,7 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
             x1={x(playhead)}
             x2={x(playhead)}
             y1={PAD.top}
-            y2={HEIGHT - PAD.bottom}
+            y2={height - PAD.bottom}
             className="stroke-accent opacity-50"
           />
         )}
@@ -330,6 +345,7 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
                       className="cursor-grab fill-transparent outline-none focus-visible:stroke-accent active:cursor-grabbing"
                       onPointerDown={start(index, which, end)}
                       onKeyDown={onKey(index, which, end)}
+                      onDoubleClick={() => setNumeric({ index, which })}
                     >
                       <title>{t("keyframes.graph.influenceHint")}</title>
                     </circle>
@@ -342,7 +358,7 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
         {/* Marques des keyframes, au pied du graphe : clic choisit (Maj : en plus), double-clic lisse. */}
         {keyTimes.map((time) => {
           const cx = x(time);
-          const cy = HEIGHT - PAD.bottom;
+          const cy = height - PAD.bottom;
           const chosen = selectedTimes.includes(time);
           return (
             <g key={`k${time}`}>
@@ -379,6 +395,38 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
           );
         })}
       </svg>
+      {numeric &&
+        (() => {
+          const seg = segments[numeric.index];
+          const h = seg ? speedHandles(seg) : null;
+          if (!seg || !h) return null;
+          const end = numeric.which === "out" ? h.out : h.in;
+          const length = seg.b - seg.a;
+          const reach = numeric.which === "out" ? end[0] - seg.a : seg.b - end[0];
+          return (
+            <HandleNumbers
+              left={Math.min(Math.max(0, x(end[0]) - 80), Math.max(0, width - 160))}
+              top={Math.min(y(end[1]) + 12, height - 8)}
+              speed={end[1]}
+              influence={(reach / Math.max(1, length)) * 100}
+              unit={label}
+              onClose={() => setNumeric(null)}
+              onApply={(speed, influence) => {
+                const share = Math.min(100, Math.max(0.1, influence)) / 100;
+                const time =
+                  numeric.which === "out" ? seg.a + share * length : seg.b - share * length;
+                commit({
+                  index: numeric.index,
+                  which: numeric.which,
+                  time,
+                  speed,
+                  linked: linkedTo(numeric.index, numeric.which),
+                });
+                setNumeric(null);
+              }}
+            />
+          );
+        })()}
       <div className="flex justify-end pt-1">
         <Tooltip label={t("keyframes.graph.smoothHint")}>
           <Button variant="ghost" disabled={!canSmooth} onClick={() => smooth(selectedTimes)}>
@@ -387,5 +435,87 @@ export function SpeedGraph({ clip, prop }: { clip: Clip; prop: PropPath }) {
         </Tooltip>
       </div>
     </div>
+  );
+}
+
+/**
+ * Vitesse et influence d'une poignée en chiffres (0.6.4, UX-4) : la vitesse dans l'unité de la
+ * propriété par seconde, l'influence en % du segment. Entrée applique (une transaction), Échap
+ * ou un clic ailleurs referme sans rien changer.
+ */
+function HandleNumbers({
+  left,
+  top,
+  speed,
+  influence,
+  unit,
+  onApply,
+  onClose,
+}: {
+  left: number;
+  top: number;
+  speed: number;
+  influence: number;
+  unit: string;
+  onApply: (speed: number, influence: number) => void;
+  onClose: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const round = (v: number, digits: number) => Number(v.toFixed(digits));
+  const [speedText, setSpeedText] = useState(String(round(speed, 2)));
+  const [influenceText, setInfluenceText] = useState(String(round(influence, 1)));
+  const parse = (text: string) => Number(text.replace(",", ".").trim());
+  const submit = () => {
+    const s = parse(speedText);
+    const i = parse(influenceText);
+    if (Number.isFinite(s) && Number.isFinite(i)) onApply(s, i);
+    else onClose();
+  };
+  const field = "h-7 w-full field px-2 text-sm text-fg tabular outline-none";
+  return (
+    <form
+      aria-label={t("keyframes.graph.numbers", { prop: unit })}
+      lang={i18n.language}
+      className="float-in absolute z-10 flex w-40 flex-col gap-1.5 rounded-md bg-surface-raised p-2 shadow-[var(--shadow-float)]"
+      style={{ left, top }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        submit();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          onClose();
+        }
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) onClose();
+      }}
+    >
+      <label className="flex flex-col gap-0.5 text-2xs text-fg-muted">
+        {t("keyframes.graph.speedField")}
+        <input
+          // biome-ignore lint/a11y/noAutofocus: le champ s'ouvre sur le double-clic de l'utilisateur
+          autoFocus
+          inputMode="decimal"
+          className={field}
+          value={speedText}
+          onChange={(e) => setSpeedText(e.target.value)}
+        />
+      </label>
+      <label className="flex flex-col gap-0.5 text-2xs text-fg-muted">
+        {t("keyframes.graph.influenceField")}
+        <input
+          inputMode="decimal"
+          className={field}
+          value={influenceText}
+          onChange={(e) => setInfluenceText(e.target.value)}
+        />
+      </label>
+      <button type="submit" className="sr-only">
+        {t("keyframes.graph.apply")}
+      </button>
+    </form>
   );
 }

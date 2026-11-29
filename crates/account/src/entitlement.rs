@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(access.credits(), 400);
         assert_eq!(
             super::access(None, keys.public_key().as_ref(), NOW).credits(),
-            15
+            50
         );
     }
 

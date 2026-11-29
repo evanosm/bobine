@@ -38,10 +38,12 @@ import {
   useOpenFolders,
 } from "./folders";
 import { clipEnd, HEADER_WIDTH, layoutRows, RULER_HEIGHT, rowsHeight, timeToX } from "./geometry";
+import { LaneCurveOverlay } from "./LaneCurveOverlay";
 import { LANDED_MS, landedStore } from "./landed";
 import { ProposalFloat } from "./ProposalFloat";
 import { plannedFromCommands } from "./proposalPreview";
 import { Scrollbar, VerticalScrollbar } from "./Scrollbars";
+import { SpeedRampOverlay } from "./SpeedRampOverlay";
 import {
   anyClipMoved,
   GLIDE_MS,
@@ -640,6 +642,8 @@ function TracksView() {
               )}
               {/* Rendu en cours (export sur la scène, 0.6.1) : en Pistes, sur la règle et les pistes. */}
               <RenderProgress width={size.width} />
+              <SpeedRampOverlay rows={rows} view={view} height={size.height} fps={fps} />
+              <LaneCurveOverlay rows={rows} view={view} height={size.height} fps={fps} />
               <Scrollbar width={size.width} duration={duration} controls={canvasId} />
               <VerticalScrollbar
                 height={size.height}

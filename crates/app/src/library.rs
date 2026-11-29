@@ -310,7 +310,41 @@ pub async fn get_thumbnail(
     height: u32,
     app: AppHandle,
 ) -> Result<Option<Thumbnail>, MediaError> {
-    let height = height.clamp(16, 256);
+    decode_thumbnail(media, time, height, false, app).await
+}
+
+/// Plus grande image demandée par un plugin (`media.thumbnail`, 0.6.5) : un espace de suivi
+/// plein écran. 1440 px de haut en RGBA pèsent ~11 Mo, ~15 Mo en base64 sur l'IPC.
+pub const PLUGIN_FRAME_MAX_HEIGHT: u32 = 1440;
+
+/// Image d'un média pour un plugin (0.6.5) : l'image EXACTE à `time` (pas arrondie au dixième
+/// de seconde), jusqu'à `PLUGIN_FRAME_MAX_HEIGHT` px, lue dans le fichier d'origine (le proxy
+/// est trop petit pour poser un point au pixel), jamais gardée dans le cache des vignettes.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_plugin_frame(
+    media: MediaId,
+    time: Flicks,
+    height: u32,
+    app: AppHandle,
+) -> Result<Option<Thumbnail>, MediaError> {
+    decode_thumbnail(media, time, height, true, app).await
+}
+
+/// `exact` : image d'un plugin (voir `get_plugin_frame`) ; sinon vignette de l'app (256 px au
+/// plus, instant arrondi au dixième de seconde, proxy si présent, cache partagé).
+async fn decode_thumbnail(
+    media: MediaId,
+    time: Flicks,
+    height: u32,
+    exact: bool,
+    app: AppHandle,
+) -> Result<Option<Thumbnail>, MediaError> {
+    let height = if exact {
+        height.clamp(16, PLUGIN_FRAME_MAX_HEIGHT)
+    } else {
+        height.clamp(16, 256)
+    };
     let project = project::current_project(&app);
     let Some(asset) = project.asset(&media) else {
         return Ok(None);
@@ -325,21 +359,26 @@ pub async fn get_thumbnail(
     // Une vignette par frame entière de 1/10 s : les demandes voisines partagent le cache.
     let time = if is_still {
         Flicks::ZERO
+    } else if exact {
+        time
     } else {
         Flicks((time.0 / (FLICKS_PER_SECOND / 10)) * (FLICKS_PER_SECOND / 10))
     };
     let key = format!("{}:{}:{height}", media.0, time.0);
     let cache = app.state::<ThumbnailCache>();
-    if let Some(found) = cache.get(&key) {
+    if !exact && let Some(found) = cache.get(&key) {
         return Ok(Some(found));
     }
 
-    let path = app
-        .state::<MediaTasks>()
-        .proxies()
-        .get(&media)
-        .map(|p| p.path.clone())
-        .unwrap_or_else(|| PathBuf::from(&asset.path));
+    let proxy = if exact {
+        None
+    } else {
+        app.state::<MediaTasks>()
+            .proxies()
+            .get(&media)
+            .map(|p| p.path.clone())
+    };
+    let path = proxy.unwrap_or_else(|| PathBuf::from(&asset.path));
     let app_for_thread = app.clone();
     let image = tauri::async_runtime::spawn_blocking(move || {
         let cache = app_for_thread.state::<ThumbnailCache>();
@@ -356,7 +395,9 @@ pub async fn get_thumbnail(
         height: image.height,
         rgba_base64: base64(&image.data),
     };
-    cache.put(key, thumb.clone());
+    if !exact {
+        cache.put(key, thumb.clone());
+    }
     Ok(Some(thumb))
 }
 

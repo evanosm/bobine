@@ -80,6 +80,25 @@ pub struct LayerDraw {
     /// Masques (0.6) : l'image d'alpha envoyée par `upload_mask` sous la même `key` multiplie le
     /// calque (avant ses effets), ou dose le mélange d'un calque d'effets. `false` : aucun.
     pub mask: bool,
+    /// Mélange d'images (0.6.5, ralenti) : poids (0 à 1) de l'image SUIVANTE, envoyée sous
+    /// `next_layer_key(key)`, mêlée à l'image du calque avant recadrage, masque, effets et
+    /// opacité. Sans effet si l'une des deux images manque ou n'est pas une vidéo YUV de même
+    /// taille. `None` : image seule.
+    pub blend: Option<f32>,
+}
+
+/// Clé de l'image suivante d'un calque (mélange d'images, 0.6.5). Gardée et libérée avec le
+/// calque par `retain_layers`.
+pub fn next_layer_key(key: &str) -> String {
+    format!("{key}{NEXT_SUFFIX}")
+}
+
+/// Séparateur d'unités ASCII : aucun id de clip n'en contient.
+const NEXT_SUFFIX: &str = "\u{1f}next";
+
+/// Clé du calque dont `key` est l'image suivante (ou `key` lui-même).
+fn base_layer_key(key: &str) -> &str {
+    key.strip_suffix(NEXT_SUFFIX).unwrap_or(key)
 }
 
 /// Apparence d'un calque ajoutée en V4. Les couleurs sont en sRGB « droit » (0 à 1),
@@ -341,6 +360,9 @@ pub struct Compositor {
     /// Texture blanche 1 × 1 : un calque sans masque.
     no_mask: wgpu::BindGroup,
     masks: HashMap<String, MaskTexture>,
+    /// Mélange d'images (0.6.5) : groupes (calque, aplati) des calques qui mélangent, par clé,
+    /// refaits à chaque `draw`.
+    blend_groups: HashMap<String, (wgpu::BindGroup, wgpu::BindGroup)>,
     /// Le GPU sait échantillonner des textures 16 bits normalisées (affichage du P010).
     supports_16bit: bool,
     /// Zéro-copie (0.3) : cache de textures Metal, créé à la première image VideoToolbox.
@@ -396,6 +418,9 @@ impl Compositor {
                 texture_entry(1),
                 sampler_entry,
                 uniform_entry,
+                // Mélange d'images (0.6.5) : plans de l'image suivante.
+                texture_entry(5),
+                texture_entry(6),
             ],
         });
         let rgba_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -543,6 +568,7 @@ impl Compositor {
             mask_layout,
             mask_sampler,
             masks: HashMap::new(),
+            blend_groups: HashMap::new(),
             supports_16bit,
             #[cfg(target_os = "macos")]
             metal_cache: None,
@@ -639,8 +665,8 @@ impl Compositor {
                 LayerTextures {
                     width,
                     height,
-                    bind_group: self.bind_yuv(&y_view, &uv_view, &old.uniform),
-                    flat_bind_group: self.bind_yuv(&y_view, &uv_view, &old.flat_uniform),
+                    bind_group: self.bind_yuv((&y_view, &uv_view), None, &old.uniform),
+                    flat_bind_group: self.bind_yuv((&y_view, &uv_view), None, &old.flat_uniform),
                     planes: Planes::Yuv {
                         ten_bit,
                         imported: true,
@@ -759,10 +785,16 @@ impl Compositor {
         self.layers.contains_key(key)
     }
 
-    /// Libère les calques qui ne servent plus (clips sortis de la plage de lecture).
+    /// Libère les calques qui ne servent plus (clips sortis de la plage de lecture). L'image
+    /// suivante d'un calque (mélange d'images) suit son calque.
     pub fn retain_layers(&mut self, keep: impl Fn(&str) -> bool) {
-        self.layers.retain(|key, _| keep(key));
+        self.layers.retain(|key, _| keep(base_layer_key(key)));
         self.masks.retain(|key, _| keep(key));
+    }
+
+    /// Libère l'image d'un seul calque (l'image suivante d'un calque qui ne mélange plus).
+    pub fn remove_layer(&mut self, key: &str) {
+        self.layers.remove(key);
     }
 
     pub fn clear_layers(&mut self) {
@@ -785,6 +817,8 @@ impl Compositor {
                 plans.push(None);
                 continue;
             };
+            // Mélange d'images (0.6.5) : poids de l'image suivante, 0 = image seule.
+            let blend = self.blend_weight(draw).unwrap_or(0.0);
             let placed = match draw.pixel_size {
                 Some(size) => layer_matrix_pixels(frame.canvas, size, &draw.placement),
                 None => layer_matrix(frame.canvas, draw.source_size, &draw.placement),
@@ -858,7 +892,7 @@ impl Compositor {
                         transfer,
                         layer.rotation_quarters as f32,
                         f32::from(u8::from(layer.premultiplied)),
-                        0.0,
+                        blend,
                         0.0,
                     ]);
                     floats.extend(look.crop);
@@ -1003,7 +1037,8 @@ impl Compositor {
                     Planes::Yuv { .. } => &self.yuv_pipeline,
                     Planes::Rgba(_) => &self.rgba_pipeline,
                 });
-                pass.set_bind_group(0, &layer.flat_bind_group, &[]);
+                let flat = self.blend_groups.get(&draw.key).map(|g| &g.1);
+                pass.set_bind_group(0, flat.unwrap_or(&layer.flat_bind_group), &[]);
                 // Masques (0.6) appliqués à l'aplatissement : avant les effets, comme un calque
                 // masqué puis flouté. Le placement qui suit n'en a plus.
                 pass.set_bind_group(1, self.mask_of(draw), &[]);
@@ -1191,7 +1226,8 @@ impl Compositor {
                 pass.set_bind_group(1, &self.no_mask, &[]);
             } else {
                 pass.set_pipeline(pipeline);
-                pass.set_bind_group(0, &layer.bind_group, &[]);
+                let blended = self.blend_groups.get(&draw.key).map(|g| &g.0);
+                pass.set_bind_group(0, blended.unwrap_or(&layer.bind_group), &[]);
                 pass.set_bind_group(1, self.mask_of(draw), &[]);
             }
             pass.draw(0..4, 0..1);
@@ -1213,6 +1249,7 @@ impl Compositor {
                 .entered();
         let visible = !frame.viewport.is_empty() && frame.compose.0 > 0 && frame.compose.1 > 0;
         let plans = self.write_layer_uniforms(frame, layers, visible);
+        self.blend_groups = self.make_blend_groups(layers);
         if visible
             && self
                 .composed
@@ -1390,13 +1427,15 @@ impl Compositor {
         self.yuv_layer_with(width, height, ten_bit, false, y, uv)
     }
 
-    /// Groupe de liaison d'un calque YUV : ses deux plans et un jeu de paramètres.
+    /// Groupe de liaison d'un calque YUV : ses deux plans, ceux de l'image suivante (mélange
+    /// d'images ; sans elle, les mêmes plans, que le shader ne lit pas) et un jeu de paramètres.
     fn bind_yuv(
         &self,
-        y_view: &wgpu::TextureView,
-        uv_view: &wgpu::TextureView,
+        (y_view, uv_view): (&wgpu::TextureView, &wgpu::TextureView),
+        next: Option<(&wgpu::TextureView, &wgpu::TextureView)>,
         uniform: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
+        let (next_y, next_uv) = next.unwrap_or((y_view, uv_view));
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("yuv"),
             layout: &self.yuv_layout,
@@ -1417,8 +1456,60 @@ impl Compositor {
                     binding: 3,
                     resource: uniform.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(next_y),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(next_uv),
+                },
             ],
         })
+    }
+
+    /// Plans Y et UV d'un calque vidéo (`None` pour une image RGBA).
+    fn yuv_views(&self, key: &str) -> Option<(wgpu::TextureView, wgpu::TextureView, (u32, u32))> {
+        match &self.layers.get(key)?.planes {
+            Planes::Yuv { y, uv, .. } => Some((view_of(y), view_of(uv), (y.width(), y.height()))),
+            Planes::Rgba(_) => None,
+        }
+    }
+
+    /// Mélange d'images (0.6.5) : poids de l'image suivante si le calque et son image suivante
+    /// sont deux vidéos YUV de même taille, sinon `None` (l'image seule est dessinée).
+    fn blend_weight(&self, draw: &LayerDraw) -> Option<f32> {
+        let weight = draw.blend?.clamp(0.0, 1.0);
+        let (_, _, size) = self.yuv_views(&draw.key)?;
+        let (_, _, next_size) = self.yuv_views(&next_layer_key(&draw.key))?;
+        (weight > 0.0 && size == next_size).then_some(weight)
+    }
+
+    /// Groupes de liaison (calque, aplati) qui lisent l'image du calque ET son image suivante,
+    /// refaits à chaque image : les textures d'une image importée (zéro-copie) changent à chaque
+    /// envoi.
+    fn make_blend_groups(
+        &self,
+        layers: &[LayerDraw],
+    ) -> HashMap<String, (wgpu::BindGroup, wgpu::BindGroup)> {
+        let mut groups = HashMap::new();
+        for draw in layers {
+            if draw.adjustment || self.blend_weight(draw).is_none() {
+                continue;
+            }
+            let (Some(layer), Some((y, uv, _)), Some((next_y, next_uv, _))) = (
+                self.layers.get(&draw.key),
+                self.yuv_views(&draw.key),
+                self.yuv_views(&next_layer_key(&draw.key)),
+            ) else {
+                continue;
+            };
+            let next = Some((&next_y, &next_uv));
+            let bind_group = self.bind_yuv((&y, &uv), next, &layer.uniform);
+            let flat_bind_group = self.bind_yuv((&y, &uv), next, &layer.flat_uniform);
+            groups.insert(draw.key.clone(), (bind_group, flat_bind_group));
+        }
+        groups
     }
 
     fn yuv_layer_with(
@@ -1433,9 +1524,9 @@ impl Compositor {
         let (y_view, uv_view) = (view_of(&y), view_of(&uv));
         // Deux jeux de paramètres (calque, aplati) sur les mêmes textures.
         let uniform = self.make_uniform();
-        let bind_group = self.bind_yuv(&y_view, &uv_view, &uniform);
+        let bind_group = self.bind_yuv((&y_view, &uv_view), None, &uniform);
         let flat_uniform = self.make_uniform();
-        let flat_bind_group = self.bind_yuv(&y_view, &uv_view, &flat_uniform);
+        let flat_bind_group = self.bind_yuv((&y_view, &uv_view), None, &flat_uniform);
         LayerTextures {
             width,
             height,

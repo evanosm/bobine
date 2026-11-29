@@ -1442,6 +1442,10 @@
             }
           ]
         },
+        "retime": {
+          "description": "How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated\nor blended. Media clips only, app only.",
+          "$ref": "#/$defs/RetimeMode"
+        },
         "reversed": {
           "description": "Played backwards (E1). `source_in` is then the END of the media used: the frame shown\nat the clip start. Media clips only.",
           "type": "boolean"
@@ -2596,6 +2600,19 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "SetRetime"
+            }
+          },
+          "$ref": "#/$defs/SetRetime",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "FreezeFrame"
             }
           },
@@ -2613,6 +2630,45 @@
             }
           },
           "$ref": "#/$defs/ReverseClip",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "PinSpeedFrame"
+            }
+          },
+          "$ref": "#/$defs/PinSpeedFrame",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "UnpinSpeedFrame"
+            }
+          },
+          "$ref": "#/$defs/UnpinSpeedFrame",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "StretchClip"
+            }
+          },
+          "$ref": "#/$defs/StretchClip",
           "required": [
             "type"
           ]
@@ -2938,6 +2994,19 @@
             }
           },
           "$ref": "#/$defs/SetMaskPath",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "PasteAttributes"
+            }
+          },
+          "$ref": "#/$defs/PasteAttributes",
           "required": [
             "type"
           ]
@@ -4434,6 +4503,37 @@
         }
       ]
     },
+    "PasteAttributes": {
+      "description": "Copy attributes of `source` onto `clips` (the app's \"Paste attributes\"). Each chosen part\nREPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,\nopacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the\nanimation is cut at its end. Video tracks only. App only.",
+      "type": "object",
+      "properties": {
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClipId"
+          }
+        },
+        "effects": {
+          "type": "boolean"
+        },
+        "masks": {
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "transform": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source",
+        "clips",
+        "effects",
+        "transform",
+        "masks"
+      ]
+    },
     "PasteClips": {
       "description": "Paste clips from a snapshot taken when they were copied, even if the originals were deleted\nsince (cut and paste). One group of linked clips per command: the first clip is placed at\n`at`, the others keep their offset. Copies get ids `<new_id>`, `<new_id>.2`, `<new_id>.3`…",
       "type": "object",
@@ -4539,6 +4639,26 @@
       },
       "required": [
         "position"
+      ]
+    },
+    "PinSpeedFrame": {
+      "description": "Pin a frame on a beat (speed ramp, 0.6.5): the frame shown at `frame_at` (sequence time,\ninside the media `clip`) is shown at `to` instead (sequence time, inside the clip). The\nspeed curve is rebuilt around it: nothing moves before the previous pin nor after the next\none (or the clip end), and the clip keeps its length. When `frame_at` is an existing pin,\nthat pin moves. Refused when it would need a speed outside 10 % to 1000 %. Example, the\nimpact shown at 3 s lands on the beat at 2.5 s: `{clip: \"c1\", frame_at: 2116800000,\nto: 1764000000}`.",
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "frame_at": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "to": {
+          "$ref": "#/$defs/Flicks"
+        }
+      },
+      "required": [
+        "clip",
+        "frame_at",
+        "to"
       ]
     },
     "Presence": {
@@ -5109,6 +5229,21 @@
         "clip",
         "media",
         "source_in"
+      ]
+    },
+    "RetimeMode": {
+      "description": "How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the\n\"retime process\" of an editing app). Media clips only, app only.",
+      "oneOf": [
+        {
+          "description": "Each source frame is repeated as long as it is due.",
+          "type": "string",
+          "const": "repeat"
+        },
+        {
+          "description": "Frame blending: the current source frame is mixed with the next one, weighted by the\nposition of the instant between them.",
+          "type": "string",
+          "const": "blend"
+        }
       ]
     },
     "RevealEffect": {
@@ -5915,6 +6050,25 @@
         "parent"
       ]
     },
+    "SetRetime": {
+      "description": "How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`\n(each frame held) or `blend` (frame blending). App only. Example:\n`{clips: [\"c1\"], mode: \"blend\"}`.",
+      "type": "object",
+      "properties": {
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClipId"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/RetimeMode"
+        }
+      },
+      "required": [
+        "clips",
+        "mode"
+      ]
+    },
     "SetSequenceSettings": {
       "description": "Change the active sequence settings at any time, in ONE undo step. Omitted fields are left\nunchanged. Setting any value turns off the automatic settings from the first clip.\n\nExisting clips are conformed:\n- new size or ratio: every video clip is rescaled and its position moved according to\n  `conform` (default `fit`);\n- new frame rate: every cut keeps its position in time, then snaps to the nearest frame of\n  the new rate (clip starts and ends, markers). Content is kept: `source_in` follows the\n  start.\n\nExample, switch to a square 1080x1080 format keeping the picture whole:\n`{width: 1080, height: 1080, conform: \"fit\"}`.",
       "type": "object",
@@ -6027,7 +6181,7 @@
       ]
     },
     "SetSpeedCurve": {
-      "description": "Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own\n`keyframes` (times relative to the clip start, in flicks; speed from 0.1 to 10; same easings\nas other keyframes; 2 to 64 keyframes). The clip keeps the same media, so its duration\nbecomes the time it takes to read it along the curve (to the nearest frame). `sound`:\n`follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;\nomitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),\nor unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:\n`SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: [\"c1\"], preset: \"impact\",\nripple: true}`.",
+      "description": "Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own\n`keyframes` (times relative to the clip start, in flicks; speed from 0.1 to 10; same easings\nas other keyframes; 2 to 64 keyframes). The clip keeps the same media, so its duration\nbecomes the time it takes to read it along the curve (to the nearest frame). `sound`:\n`follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;\nomitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),\nor unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:\n`SetClipSpeed`. With `keep_duration`, the clip keeps its length and reads the media the\ncurve asks for instead (refused if that goes past the end of the media); `ripple` is then\nignored. Pins of the previous curve stay where a keyframe still sits at their time.\nExample, a fast-slow-fast hit: `{clips: [\"c1\"], preset: \"impact\", ripple: true}`.",
       "type": "object",
       "properties": {
         "clips": {
@@ -6035,6 +6189,10 @@
           "items": {
             "$ref": "#/$defs/ClipId"
           }
+        },
+        "keep_duration": {
+          "type": "boolean",
+          "default": false
         },
         "keyframes": {
           "type": [
@@ -6769,6 +6927,13 @@
                 "$ref": "#/$defs/Keyframe"
               }
             },
+            "pins": {
+              "description": "Pinned keyframes (0.6.5): times of keyframes whose frame stays at that instant when\nanother frame is pinned (`PinSpeedFrame`). Each one is the time of a keyframe.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Flicks"
+              }
+            },
             "type": {
               "type": "string",
               "const": "curve"
@@ -6895,6 +7060,26 @@
       "required": [
         "clips",
         "step"
+      ]
+    },
+    "StretchClip": {
+      "description": "Stretch a media clip (and its linked clips) to `duration` (0.6.5, rate stretch): it keeps\nthe same media and its speed curve keeps its shape, so its speed changes (refused outside\n10 % to 1000 %). The start stays in place. With `ripple`, what follows on every unlocked\ntrack moves; without, a longer clip stops at the next clip. Example, a clip made 2 s long:\n`{clip: \"c1\", duration: 1411200000, ripple: true}`.",
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "duration": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "ripple": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "clip",
+        "duration",
+        "ripple"
       ]
     },
     "StrokeStyle": {
@@ -7656,6 +7841,22 @@
       },
       "required": [
         "clips"
+      ]
+    },
+    "UnpinSpeedFrame": {
+      "description": "Remove a pin of a speed curve (0.6.5) at `at` (sequence time): its keyframe stays, it can\nmove again when other frames are pinned. Example: `{clip: \"c1\", at: 1764000000}`.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "$ref": "#/$defs/Flicks"
+        },
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        }
+      },
+      "required": [
+        "clip",
+        "at"
       ]
     },
     "UpdateMarker": {

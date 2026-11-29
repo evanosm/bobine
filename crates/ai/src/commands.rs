@@ -25,7 +25,9 @@ pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 /// `SetKeyframeTangents` (0.6) : poignées du chemin de mouvement, geste du viewer seulement.
 /// Masques (0.6) : dessinés dans le viewer ; la requête de base de Bob n'a plus la place de leurs
 /// quatre lignes de catalogue (plafond de `request_size.rs`).
-pub const FORBIDDEN: [&str; 11] = [
+/// `PasteAttributes` (0.6.4) : « Coller les attributs », geste de l'app, même plafond.
+/// `SetRetime` (0.6.5) : traitement du ralenti, réglage de l'Inspector, même plafond.
+pub const FORBIDDEN: [&str; 13] = [
     "SetCaptionStyle",
     "ImportMedia",
     "SetMediaInfo",
@@ -37,6 +39,8 @@ pub const FORBIDDEN: [&str; 11] = [
     "RemoveMask",
     "SetMask",
     "SetMaskPath",
+    "PasteAttributes",
+    "SetRetime",
 ];
 
 /// Longueur maximale du résumé d'une commande dans le catalogue, en caractères.

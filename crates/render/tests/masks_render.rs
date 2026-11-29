@@ -30,6 +30,7 @@ fn clip(key: &str, effects: Vec<EffectDraw>, mask: bool) -> LayerDraw {
         effects,
         adjustment: false,
         mask,
+        blend: None,
     }
 }
 

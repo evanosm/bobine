@@ -24,8 +24,9 @@ use crate::model::{
     Clip, Easing, Keyframe, Marker, MarkerColor, MediaInfo, MediaRangeKind, PropPath, PropValue,
     Tangents, TrackKind, TrackRole, Vec2,
 };
+pub use crate::paste_attributes::PasteAttributes;
 pub use crate::shapes::{AddShape, SetShape, SetShapePath};
-use crate::speed::{SpeedPreset, SpeedSound};
+use crate::speed::{RetimeMode, SpeedPreset, SpeedSound};
 pub use crate::svg::{SetMediaVector, SetSvgLayer};
 use crate::text_animators::{TextAnimator, TextPath};
 use crate::time::{Flicks, Rational};
@@ -135,8 +136,13 @@ pub enum Command {
     PunchIn(PunchIn),
     SetSpeedCurve(SetSpeedCurve),
     SetSpeedSound(SetSpeedSound),
+    SetRetime(SetRetime),
     FreezeFrame(FreezeFrame),
     ReverseClip(ReverseClip),
+    // 0.6.5 : épingles de la courbe de vitesse, étirer un clip.
+    PinSpeedFrame(PinSpeedFrame),
+    UnpinSpeedFrame(UnpinSpeedFrame),
+    StretchClip(StretchClip),
     // 0.6 (lot 0.6-0) : formes, comportements, caméra, calques d'effets, effets de piste, SVG.
     // Chaque domaine définit ses commandes dans son module (ré-exportées plus bas).
     AddShape(AddShape),
@@ -166,6 +172,8 @@ pub enum Command {
     RemoveMask(RemoveMask),
     SetMask(SetMask),
     SetMaskPath(SetMaskPath),
+    // Coller les attributs (0.6.4, `paste_attributes.rs`) : réservée à l'app.
+    PasteAttributes(PasteAttributes),
 }
 
 /// Register files in the project. Probe, proxy and waveform then run in the background;
@@ -1028,14 +1036,52 @@ pub struct PunchIn {
 /// `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
 /// omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
 /// or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
-/// `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
-/// ripple: true}`.
+/// `SetClipSpeed`. With `keep_duration`, the clip keeps its length and reads the media the
+/// curve asks for instead (refused if that goes past the end of the media); `ripple` is then
+/// ignored. Pins of the previous curve stay where a keyframe still sits at their time.
+/// Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact", ripple: true}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetSpeedCurve {
     pub clips: Vec<ClipId>,
     pub preset: Option<SpeedPreset>,
     pub keyframes: Option<Vec<Keyframe<f32>>>,
     pub sound: Option<SpeedSound>,
+    pub ripple: bool,
+    #[serde(default)]
+    pub keep_duration: bool,
+}
+
+/// Pin a frame on a beat (speed ramp, 0.6.5): the frame shown at `frame_at` (sequence time,
+/// inside the media `clip`) is shown at `to` instead (sequence time, inside the clip). The
+/// speed curve is rebuilt around it: nothing moves before the previous pin nor after the next
+/// one (or the clip end), and the clip keeps its length. When `frame_at` is an existing pin,
+/// that pin moves. Refused when it would need a speed outside 10 % to 1000 %. Example, the
+/// impact shown at 3 s lands on the beat at 2.5 s: `{clip: "c1", frame_at: 2116800000,
+/// to: 1764000000}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct PinSpeedFrame {
+    pub clip: ClipId,
+    pub frame_at: Flicks,
+    pub to: Flicks,
+}
+
+/// Remove a pin of a speed curve (0.6.5) at `at` (sequence time): its keyframe stays, it can
+/// move again when other frames are pinned. Example: `{clip: "c1", at: 1764000000}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct UnpinSpeedFrame {
+    pub clip: ClipId,
+    pub at: Flicks,
+}
+
+/// Stretch a media clip (and its linked clips) to `duration` (0.6.5, rate stretch): it keeps
+/// the same media and its speed curve keeps its shape, so its speed changes (refused outside
+/// 10 % to 1000 %). The start stays in place. With `ripple`, what follows on every unlocked
+/// track moves; without, a longer clip stops at the next clip. Example, a clip made 2 s long:
+/// `{clip: "c1", duration: 1411200000, ripple: true}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct StretchClip {
+    pub clip: ClipId,
+    pub duration: Flicks,
     pub ripple: bool,
 }
 
@@ -1045,6 +1091,15 @@ pub struct SetSpeedCurve {
 pub struct SetSpeedSound {
     pub clips: Vec<ClipId>,
     pub sound: SpeedSound,
+}
+
+/// How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`
+/// (each frame held) or `blend` (frame blending). App only. Example:
+/// `{clips: ["c1"], mode: "blend"}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SetRetime {
+    pub clips: Vec<ClipId>,
+    pub mode: RetimeMode,
 }
 
 /// Freeze frame: insert a still of the frame shown at `at` (sequence time, inside the video

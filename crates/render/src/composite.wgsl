@@ -13,6 +13,7 @@ struct Layer {
     params: vec4<f32>,
     // x = rotation d'affichage en quarts de tour horaires (0 à 3),
     // y = 1 si l'image RGBA est déjà prémultipliée (texte, V3).
+    // z = poids de l'image suivante (mélange d'images, 0.6.5), 0 = image seule.
     extra: vec4<f32>,
     // V4 : recadrage (gauche, haut, droite, bas), fractions de l'image affichée.
     crop: vec4<f32>,
@@ -35,6 +36,9 @@ struct Layer {
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> layer: Layer;
 @group(0) @binding(4) var tex_rgba: texture_2d<f32>;
+// Mélange d'images (0.6.5) : plans de l'image suivante du calque vidéo.
+@group(0) @binding(5) var tex_y_next: texture_2d<f32>;
+@group(0) @binding(6) var tex_uv_next: texture_2d<f32>;
 
 // Masques (0.6) : alpha du calque dans son repère (0 à 1 sur l'image entière), une texture
 // blanche 1 × 1 sans masque. Échantillonnée au niveau 0 (pas de dérivées : appel hors flux
@@ -220,20 +224,29 @@ fn hdr_to_linear_sdr(signal: vec3<f32>, transfer: u32) -> vec3<f32> {
     return clamp(rgb709, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Plans YUV échantillonnés en `uv` → lumière linéaire (droite, pas encore prémultipliée).
+fn yuv_linear(y_tex: texture_2d<f32>, uv_tex: texture_2d<f32>, uv: vec2<f32>) -> vec3<f32> {
+    // En P010 (textures 16 bits), les valeurs 10 bits occupent les bits de poids fort :
+    // une fois normalisées, elles s'interprètent exactement comme du 8 bits.
+    let luma = textureSample(y_tex, samp, uv).r;
+    let chroma = textureSample(uv_tex, samp, uv).rg;
+    let signal = clamp(yuv_to_rgb(luma, chroma), vec3<f32>(0.0), vec3<f32>(1.0));
+    let transfer = u32(layer.params.w + 0.5);
+    if (transfer == 0u) {
+        return srgb_to_linear(signal);
+    }
+    return hdr_to_linear_sdr(signal, transfer);
+}
+
 // Calque vidéo (NV12 ou P010) → lumière linéaire prémultipliée.
 @fragment
 fn fs_yuv(in: VsOut) -> @location(0) vec4<f32> {
-    // En P010 (textures 16 bits), les valeurs 10 bits occupent les bits de poids fort :
-    // une fois normalisées, elles s'interprètent exactement comme du 8 bits.
-    let luma = textureSample(tex_y, samp, in.uv).r;
-    let chroma = textureSample(tex_uv, samp, in.uv).rg;
-    let signal = clamp(yuv_to_rgb(luma, chroma), vec3<f32>(0.0), vec3<f32>(1.0));
-    let transfer = u32(layer.params.w + 0.5);
-    var linear: vec3<f32>;
-    if (transfer == 0u) {
-        linear = srgb_to_linear(signal);
-    } else {
-        linear = hdr_to_linear_sdr(signal, transfer);
+    var linear = yuv_linear(tex_y, tex_uv, in.uv);
+    // Mélange d'images (0.6.5, ralenti) : l'image suivante pèse `extra.z`, en lumière linéaire,
+    // avant recadrage, masque et opacité. Valeur uniforme : la branche reste en flot uniforme.
+    let blend = layer.extra.z;
+    if (blend > 0.0) {
+        linear = mix(linear, yuv_linear(tex_y_next, tex_uv_next, in.uv), blend);
     }
     let a = layer.params.x;
     return finish(vec4<f32>(linear * a, a), in.local); // alpha prémultiplié

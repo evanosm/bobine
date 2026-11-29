@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { PluginStage } from "../components/plugins/PluginStage";
 import { BAND_HEIGHT, liveHeightStore, useTimelineMode } from "../components/timeline/timelineMode";
 import { AttachIcon, CloseIcon } from "../components/ui/icons";
 import { createStore, useStore } from "../lib/store";
@@ -116,7 +117,11 @@ const Node = memo(function Node({ node }: { node: LayoutNode }) {
       // `relative` : le tiroir d'ajout se pose au-dessus de la scène, contre les boutons d'ajout.
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <Library />
-        <TabGroup node={node} />
+        {/* Un panneau de plugin `stage` (0.6.5) se pose sur la zone de l'image, viewer monté dessous. */}
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <TabGroup node={node} />
+          <PluginStage />
+        </div>
         <ContextualInspector />
       </div>
     );

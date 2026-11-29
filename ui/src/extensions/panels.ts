@@ -1,4 +1,4 @@
-import type { ExtensionView } from "../bindings";
+import type { ExtensionView, PanelPlace } from "../bindings";
 import { localizedName } from "./extensions";
 import { actionId } from "./protocol";
 
@@ -6,6 +6,7 @@ import { actionId } from "./protocol";
  * Panneaux de plugin (lot P2) : chaque panneau déclaré (`contributes.panels`) d'un plugin activé
  * qui a une page d'interface (`ui`) devient un onglet de la bibliothèque, `plugin:<id>:<panneau>`.
  * Un panneau prévu pour l'Inspector s'affiche aussi dans la bibliothèque pour l'instant.
+ * Un panneau `stage` (0.6.5) n'entre pas dans le tiroir : il prend la scène (`extensions/stage.ts`).
  */
 export const PLUGIN_TAB_PREFIX = "plugin:";
 
@@ -17,6 +18,8 @@ export type PluginPanel = {
   title: string;
   /** Icône du manifeste (chemin dans le paquet), `null` = icône générique. */
   icon: string | null;
+  /** `stage` (0.6.5) : prend toute la scène, hors de la bibliothèque (`extensions/stage.ts`). */
+  place: PanelPlace;
   /** Page d'interface du plugin (chemin dans son paquet). */
   ui: string;
 };
@@ -32,6 +35,7 @@ export function pluginPanels(list: ExtensionView[]): PluginPanel[] {
       panel: p.id,
       title: localizedName(p.title) || localizedName(e.name),
       icon: view.icon ?? null,
+      place: p.where,
       ui,
     }));
   });

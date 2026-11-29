@@ -12,7 +12,7 @@ use crate::export_settings::{
 };
 use crate::graphics_layers::{GraphicLayers, LayerSize, Upload};
 use crate::mixer::{BLOCK_FRAMES, SequenceMix};
-use crate::player::{adjustment_draw, layer_draw};
+use crate::player::{adjustment_draw, layer_draw, retime_blend};
 use crate::project;
 use crate::timeline::Timeline;
 use crate::video_pool::{FRAME_TOLERANCE, REVERSE_CHUNK, decode_chunk};
@@ -369,6 +369,8 @@ struct ClipSource {
     /// Instant de l'image déjà envoyée au compositing : la même image demandée de nouveau
     /// (vignettes Effets, plusieurs rendus du même instant) n'est pas renvoyée au GPU.
     uploaded: Option<Flicks>,
+    /// Mélange d'images (0.6.5) : horodatage de l'image suivante déjà envoyée.
+    uploaded_next: Option<Flicks>,
 }
 
 impl ClipSource {
@@ -389,6 +391,7 @@ impl ClipSource {
                 reversed: false,
                 chunk: Vec::new(),
                 uploaded: None,
+                uploaded_next: None,
             });
         }
         let mut decoder = VideoDecoder::open(
@@ -411,6 +414,7 @@ impl ClipSource {
             reversed,
             chunk: Vec::new(),
             uploaded: None,
+            uploaded_next: None,
         })
     }
 
@@ -457,6 +461,15 @@ impl ClipSource {
             }
         }
         Ok(self.current.as_ref())
+    }
+
+    /// Mélange d'images (0.6.5) : l'image qui suit `current`, déjà lue par `frame_at` (vers
+    /// l'avant seulement, comme au lecteur).
+    fn next_frame(&self) -> Option<&VideoFrame> {
+        if self.reversed {
+            return None;
+        }
+        self.upcoming.as_ref()
     }
 }
 
@@ -634,8 +647,25 @@ impl ExportFrames {
                 }
                 clip.uploaded = sent.or(uploaded);
             }
+            // Mélange d'images (0.6.5) : l'image suivante, déjà décodée par `frame_at`, et son
+            // poids, par le même calcul que le lecteur.
+            let mut blend = None;
+            let next_key = editor_render::next_layer_key(&key);
+            let pair = clip.uploaded.zip(clip.next_frame());
+            if let Some((shown, next)) = pair
+                && let Some(weight) = retime_blend(layer, shown, next.pts)
+            {
+                if clip.uploaded_next != Some(next.pts) || !compositor.has_layer(&next_key) {
+                    upload_video_frame(compositor, &next_key, next)?;
+                }
+                clip.uploaded_next = Some(next.pts);
+                blend = Some(weight);
+            }
             let size = LayerSize::Source(source.info.width, source.info.height);
-            draws.push(layer_draw(layer, size));
+            draws.push(LayerDraw {
+                blend,
+                ..layer_draw(layer, size)
+            });
         }
         // Masques (0.6) : le même code que le lecteur.
         let canvas = (sequence.width, sequence.height);
@@ -1346,7 +1376,7 @@ mod end_to_end {
     }
 
     /// Critère de knowledge/05 : 1 min en 1080p plus vite que le temps réel avec un encodeur
-    /// matériel. Long (une minute de vidéo) : lancé à la main, `cargo test -p editor-app
+    /// matériel. Long (une minute de vidéo) : lancé à la main, `cargo test -p bobine
     /// --release export_speed -- --ignored --nocapture`.
     #[test]
     #[ignore]
@@ -1449,7 +1479,7 @@ mod end_to_end {
 
     /// Étapes d'un export 4K sans l'encodage : décodage + envoi au GPU (`draws`), puis compositing
     /// et relecture (`render`), par image, zéro-copie ou non (`BOBINE_ZERO_COPY=0`) :
-    /// `cargo test -p editor-app --release export_stages_4k -- --ignored --nocapture`.
+    /// `cargo test -p bobine --release export_stages_4k -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn export_stages_4k() {
@@ -1493,7 +1523,7 @@ mod end_to_end {
     }
 
     /// Vitesse d'un export 4K de source 4K, zéro-copie ou non (`BOBINE_ZERO_COPY=0`) :
-    /// `cargo test -p editor-app --release export_speed_4k -- --ignored --nocapture`.
+    /// `cargo test -p bobine --release export_speed_4k -- --ignored --nocapture`.
     #[test]
     #[ignore]
     fn export_speed_4k() {
@@ -1914,6 +1944,7 @@ mod v4_render_tests {
                     keyframes: None,
                     sound: None,
                     ripple: true,
+                    keep_duration: false,
                 }),
             ],
         );

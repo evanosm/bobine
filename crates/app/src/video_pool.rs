@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Frames décodées d'avance par clip. Petit pour la RAM : une frame 4K NV12 ≈ 12 Mo,
 /// et plusieurs clips peuvent être actifs en même temps.
@@ -54,6 +54,10 @@ const WARM_AROUND: Flicks = Flicks(FLICKS_PER_SECOND);
 
 /// Une frame en cache plus ancienne que ça n'est pas montrée comme « frame la plus proche ».
 const NEAREST_MAX_GAP: Flicks = Flicks(FLICKS_PER_SECOND / 2);
+
+/// Mélange d'images (0.6.5) : à l'arrêt, le lecteur repasse tant que l'image suivante n'est pas
+/// arrivée, au plus ce temps après l'image affichée (en fin de clip, il n'y en a pas).
+const NEXT_FRAME_WAIT: Duration = Duration::from_millis(250);
 
 /// Saut vers l'avant rattrapé en décodant, sans seek (moins cher qu'un retour à la keyframe).
 const FORWARD_SKIP: Flicks = Flicks(2 * FLICKS_PER_SECOND);
@@ -172,10 +176,13 @@ struct ClipWorker {
     /// Numéro de la demande en cours : les frames d'une demande plus ancienne sont jetées.
     generation: u64,
     frames: Receiver<(u64, ClipFrame)>,
-    /// Prochaine frame reçue, pas encore due.
+    /// Prochaine frame reçue, pas encore due (aussi l'image suivante du mélange d'images).
     pending: Option<ClipFrame>,
     /// Au moins une frame reçue pour la demande en cours.
     received: bool,
+    /// Horodatage (temps du média) et moment de réception de la dernière frame vidéo rendue :
+    /// le mélange d'images (0.6.5) la mêle à `pending`.
+    shown: Option<(Flicks, Instant)>,
     /// Le thread a terminé (erreur, image envoyée) : plus rien à attendre.
     finished: bool,
 }
@@ -336,6 +343,7 @@ impl VideoPool {
             if let Some(frame) = cached {
                 let shown_from = frame.pts - FRAME_TOLERANCE;
                 let time = start.max(clip.timeline_start + clip.local_at_source(shown_from));
+                worker.shown = Some((frame.pts, Instant::now()));
                 provisional.push((id.clone(), ClipFrame::Video { time, frame }));
             }
             if paused && worker.file.is_proxy {
@@ -406,7 +414,32 @@ impl VideoPool {
                 }
             }
         }
+        if let Some(ClipFrame::Video { frame, .. }) = &result.frame {
+            worker.shown = Some((frame.pts, Instant::now()));
+        }
         result
+    }
+
+    /// Mélange d'images (0.6.5) : horodatage (temps du média) de la dernière image vidéo rendue
+    /// pour `clip` et l'image qui la suit, déjà décodée mais pas encore due. `None` tant que la
+    /// suivante n'est pas arrivée (ou en fin de clip).
+    pub fn blend_pair(&self, clip: &ClipId) -> Option<(Flicks, Arc<VideoFrame>)> {
+        let worker = self.workers.get(clip)?;
+        let (shown, _) = worker.shown?;
+        match &worker.pending {
+            Some(ClipFrame::Video { frame, .. }) => Some((shown, Arc::clone(frame))),
+            _ => None,
+        }
+    }
+
+    /// Mélange d'images : l'image suivante de `clip` peut encore arriver (le lecteur repasse).
+    pub fn awaiting_next_frame(&self, clip: &ClipId) -> bool {
+        self.workers.get(clip).is_some_and(|w| {
+            w.pending.is_none()
+                && !w.finished
+                && w.shown
+                    .is_some_and(|(_, at)| at.elapsed() < NEXT_FRAME_WAIT)
+        })
     }
 
     fn spawn(
@@ -475,6 +508,7 @@ impl VideoPool {
             frames: rx,
             pending: None,
             received: false,
+            shown: None,
             finished: false,
         }
     }

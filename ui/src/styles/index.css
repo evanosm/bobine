@@ -986,10 +986,6 @@ input[type="number"]::-webkit-outer-spin-button {
     background-color: var(--color-accent-subtle);
     color: var(--color-accent);
   }
-  .plan-chip[data-tone="trial"] {
-    background-color: color-mix(in oklab, var(--color-warning) 16%, transparent);
-    color: var(--color-warning);
-  }
   .ticket .plan-chip {
     background-color: rgb(255 255 255 / 0.08);
     color: var(--ticket-muted);

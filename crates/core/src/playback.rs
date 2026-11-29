@@ -32,6 +32,10 @@ pub enum LayerContent {
         svg_layer: Option<u32>,
         /// Instant à afficher dans le fichier source.
         source_time: Flicks,
+        /// Mélange d'images (0.6.5, `Clip::blends_frames`) : fin de la matière du clip (temps du
+        /// média, exclue). Le rendu mêle l'image courante et la suivante si celle-ci est avant
+        /// cette fin (`player::retime_blend`), au lecteur comme à l'export. `None` : image seule.
+        blend_until: Option<Flicks>,
     },
     /// Texte, avec sa révélation (0 à 1) évaluée à l'instant demandé.
     Text {
@@ -242,6 +246,7 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
             svg_layer: clip.props.svg_layer,
             // Vitesse constante (V4).
             source_time: clip.source_time_at(local),
+            blend_until: clip.blends_frames().then(|| clip.material_range().1),
         },
         ClipSource::Text(text) => LayerContent::Text {
             reveal: text.reveal.value_at(local).clamp(0.0, 1.0),

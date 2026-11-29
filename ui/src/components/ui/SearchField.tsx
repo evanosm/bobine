@@ -5,12 +5,15 @@ export function SearchField({
   label,
   value,
   onChange,
+  onEnter,
   className = "",
 }: {
   /** Texte d'exemple, repris comme nom accessible. */
   label: string;
   value: string;
   onChange: (value: string) => void;
+  /** Entrée dans le champ (le panneau Effets pose le premier résultat). */
+  onEnter?: () => void;
   className?: string;
 }) {
   return (
@@ -22,6 +25,12 @@ export function SearchField({
         aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onEnter) {
+            e.preventDefault();
+            onEnter();
+          }
+        }}
       />
     </label>
   );

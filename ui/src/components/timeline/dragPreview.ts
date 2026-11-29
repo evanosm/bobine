@@ -3,7 +3,7 @@ import { IS_MAC } from "../../actions/shortcuts";
 import type { Clip, KeyframeRef, Rational } from "../../bindings";
 import i18n from "../../i18n";
 import { isGraphic, mediaOf } from "../../project/clipSource";
-import { fadeSeconds, material } from "../../project/clipTiming";
+import { fadeSeconds, material, meanRate, stretchBounds } from "../../project/clipTiming";
 import { refKey, selectKeyframes } from "../../project/keyframes";
 import { seekTo } from "../../project/playhead";
 import { projectStore } from "../../project/useProject";
@@ -196,6 +196,36 @@ export function previewDrag(
       const asset = projectStore.get().project?.media.find((m) => m.id === mediaOf(clip));
       // Image fixe, texte ou forme (V3) : s'étire à volonté.
       const still = asset?.info?.kind === "image" || isGraphic(clip);
+      // Alt sur le bord droit d'une vidéo ou d'un son (0.6.5) : étirer, la vitesse suit.
+      d.stretch = e.altKey && edge === "end" && !still && asset !== undefined;
+      if (d.stretch) {
+        const [shortest, longest] = stretchBounds(clip);
+        let delta = dt;
+        const s = snap([end + delta], new Set(groupOf(clip.id)));
+        if (s) delta += s.offset;
+        delta = Math.min(Math.max(delta, shortest - (end - start)), longest - (end - start));
+        delta = Math.max(delta, -(end - start - oneFrame));
+        if (!d.ripple && seq) delta = clampTrimToNeighbors(seq, groupOf(clip.id), edge, delta);
+        d.delta = delta;
+        const length = end - start + delta;
+        overlay.current = {
+          ...EMPTY_OVERLAY,
+          ghosts: groupOf(clip.id).flatMap((id) => {
+            const found = findClip(id);
+            if (!found) return [];
+            const [c, row] = found;
+            return [ghost(c, row, clipStart(c), clipEnd(c) + delta, flicksToSeconds(c.source_in))];
+          }),
+          dimmed: new Set(groupOf(clip.id)),
+          snapAt: s?.target ?? null,
+          label: i18n.t("timeline.stretchTip", {
+            duration: formatTimecode(length, seq?.fps ?? fps),
+            percent: Math.round((meanRate(clip) * (end - start) * 100) / length),
+          }),
+          hint: i18n.t("timeline.hintStretch"),
+        };
+        break;
+      }
       const mediaEnd = asset?.info
         ? flicksToSeconds(asset.info.duration)
         : Number.POSITIVE_INFINITY;

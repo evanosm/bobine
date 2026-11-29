@@ -614,7 +614,7 @@ impl ClipReader {
         // en cours de route, assez d'étages pour la plus lente.
         let speed = &clip.props.speed;
         let tempo = match speed {
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, .. } => {
                 let slowest = keyframes
                     .iter()
                     .map(|k| f64::from(k.value))
@@ -1200,6 +1200,7 @@ mod v4_tests {
             keyframes: Some(keyframes),
             sound,
             ripple: true,
+            keep_duration: false,
         })
     }
 
@@ -1809,7 +1810,7 @@ mod v4_tests {
         assert!(mix.clean_voice_bypassed());
     }
 
-    /// Mesure sur la carte son de la machine (ignoré par défaut : `cargo test -p editor-app --release
+    /// Mesure sur la carte son de la machine (ignoré par défaut : `cargo test -p bobine --release
     /// -- --ignored --nocapture edit_latency`) : délai entre une modification de la timeline pendant
     /// la lecture et le moment où le son modifié s'entend, et sous-alimentations de la carte.
     #[test]

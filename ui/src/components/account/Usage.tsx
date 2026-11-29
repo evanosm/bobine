@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 import type { MonthlyUsage_Serialize as Usage } from "../../bindings";
 import { Tooltip } from "../ui/Tooltip";
 import { usedShare } from "./account";
-import { trialDaysLeft } from "./conversion";
 import { creditsLeftOf, formatCredits, monthCredits, packCreditsLeft } from "./credits";
 
 export function Meter({ label, value, share }: { label: string; value: string; share: number }) {
@@ -76,18 +75,6 @@ export function UsageView({ usage }: { usage: Usage }) {
   const renews = renewDate(usage.period_end, i18n.language);
   return (
     <div className="flex flex-col gap-3 border-t border-border pt-3">
-      {usage.trial && (
-        <div className="flex flex-col gap-0.5">
-          <p className="text-sm font-medium text-fg">
-            {t("account.trial.title", { count: trialDaysLeft(usage.trial.ends_at, Date.now()) })}
-          </p>
-          {month && (
-            <p className="tabular text-2xs text-fg-muted">
-              {t("account.trial.included", { count: month.limit, n: formatCredits(month.limit) })}
-            </p>
-          )}
-        </div>
-      )}
       {month ? (
         <>
           <div className="flex items-baseline justify-between gap-2">

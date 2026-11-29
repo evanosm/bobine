@@ -3,8 +3,15 @@ import { useTranslation } from "react-i18next";
 import type { Clip, Keyframe } from "../../bindings";
 import { rateLabel } from "../../project/clipTiming";
 import { quantizedSeconds, usePlayheadSelector } from "../../project/playhead";
-import { previewSpeedCurve, setSpeedKeyframes } from "../../project/retouch";
+import {
+  pinSpeedFrame,
+  previewSpeedCurve,
+  previewSpeedPin,
+  setSpeedKeyframes,
+  unpinSpeedFrame,
+} from "../../project/retouch";
 import { sampleSpeed, speedFromHeight, speedHeight } from "../../project/speedCurves";
+import { useSequence } from "../../project/useProject";
 import { FLICKS_PER_SECOND, secondsToFlicks } from "../../time";
 import { clampKeyTime, easingFromHandle, type GraphKey, handlesOf } from "../keyframes/graphModel";
 
@@ -12,14 +19,17 @@ import { clampKeyTime, easingFromHandle, type GraphKey, handlesOf } from "../key
  * Courbe de vitesse d'un clip (E1), comme l'éditeur de courbes des keyframes : la vitesse le
  * long du clip (échelle logarithmique, 100 % au milieu), des points déplaçables (Maj garde
  * l'instant), les poignées d'un segment adouci, double-clic pour ajouter un point, Suppr pour
- * l'enlever. Aperçu dans le viewer pendant le geste, UNE transaction au relâchement : la durée
- * du clip suit alors la courbe.
+ * l'enlever. Aperçu dans le viewer pendant le geste, UNE transaction au relâchement (durée
+ * gardée ou non selon `keepDurationStore`). 0.6.5 : points aimantés à la tête de lecture et aux
+ * repères ; une image calée (épingle) ne se déplace qu'en temps, par `PinSpeedFrame`.
  */
 
 const HEIGHT = 132;
 const PAD = { left: 8, right: 8, top: 10, bottom: 10 };
 const MIN_KEYS = 2;
 const MAX_KEYS = 64;
+/** Distance (px) à laquelle un point s'aimante à la tête de lecture ou à un repère. */
+const SNAP_PX = 6;
 
 type Drag =
   | { kind: "key"; index: number; time: number; value: number }
@@ -39,10 +49,21 @@ function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   return width;
 }
 
-function keysOf(clip: Clip): GraphKey[] {
-  const speed = clip.props.speed;
-  if (speed?.type !== "curve") return [];
-  return speed.keyframes.map((k) => ({ time: k.time, value: k.value ?? 1, easing: k.easing }));
+/**
+ * Points de la courbe. Une vitesse constante se montre en ligne plate (deux points adoucis) :
+ * le premier geste la change en courbe, comme une rampe tirée sur le clip dans Resolve.
+ */
+export function keysOf(clip: Clip): GraphKey[] {
+  const speed = clip.props.speed ?? { type: "constant" as const, rate: 1 };
+  if (speed.type === "curve")
+    return speed.keyframes.map((k) => ({ time: k.time, value: k.value ?? 1, easing: k.easing }));
+  if (speed.type === "freeze") return [];
+  const value = speed.rate ?? 1;
+  const easing = { type: "ease_in_out" as const };
+  return [
+    { time: 0, value, easing },
+    { time: clip.duration, value, easing },
+  ];
 }
 
 export function SpeedCurveEditor({
@@ -50,12 +71,18 @@ export function SpeedCurveEditor({
   clipIds,
   ripple,
   fps,
+  height = HEIGHT,
+  pointLabels = false,
 }: {
   clip: Clip;
   /** Clips modifiés ensemble (la sélection). */
   clipIds: string[];
   ripple: boolean;
   fps: { num: number; den: number };
+  /** Hauteur du graphe (132 dans l'Inspector, moins sur la timeline). */
+  height?: number;
+  /** Pourcentage écrit au-dessus de chaque point (sur la timeline, comme Resolve). */
+  pointLabels?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const box = useRef<HTMLDivElement>(null);
@@ -70,10 +97,25 @@ export function SpeedCurveEditor({
   const frame = Math.round((FLICKS_PER_SECOND * fps.den) / fps.num);
   const seconds = usePlayheadSelector((s) => quantizedSeconds(s, 30));
   const playhead = secondsToFlicks(seconds) - clip.timeline_start;
+  const sequence = useSequence();
+  const pins = clip.props.speed?.type === "curve" ? (clip.props.speed.pins ?? []) : [];
+  const [pinDrag, setPinDrag] = useState<{ from: number; to: number } | null>(null);
 
-  const span = Math.max(clip.duration, keys[keys.length - 1]?.time ?? 0, 1);
+  // Le graphe fait toujours la largeur du clip (0.6.5) : un point au-delà de la fin est hors champ.
+  const span = Math.max(clip.duration, 1);
+  // Repères de la séquence sur le clip : on y pose les points et les images calées.
+  const marks = (sequence?.markers ?? [])
+    .map((m) => m.time - clip.timeline_start)
+    .filter((time) => time > 0 && time < span);
+  const snapTime = (time: number) => {
+    const reach = (SNAP_PX / Math.max(1, width - PAD.left - PAD.right)) * span;
+    const near = [playhead, ...marks]
+      .filter((target) => Math.abs(target - time) <= reach)
+      .sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0];
+    return near ?? time;
+  };
   const innerW = width - PAD.left - PAD.right;
-  const innerH = HEIGHT - PAD.top - PAD.bottom;
+  const innerH = height - PAD.top - PAD.bottom;
   const x = (time: number) => PAD.left + (time / span) * innerW;
   const y = (value: number) => PAD.top + (1 - speedHeight(value)) * innerH;
   const toData = (clientX: number, clientY: number): [number, number] => {
@@ -124,10 +166,22 @@ export function SpeedCurveEditor({
     });
   };
 
+  const isPin = (time: number) => pins.includes(time);
+  /** Une image calée ne quitte pas l'intervalle entre ses voisines calées (ni le clip). */
+  const pinRoom = (from: number): [number, number] => {
+    const before = pins.filter((p) => p < from);
+    const after = pins.filter((p) => p > from);
+    return [(before[before.length - 1] ?? 0) + frame, (after[0] ?? span) - frame];
+  };
+
   const startKey = (index: number) => (e: PointerEvent<SVGElement>) => {
     const key = shown[index];
     if (!key || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    if (isPin(key.time)) {
+      setPinDrag({ from: key.time, to: key.time });
+      return;
+    }
     setDrag({ kind: "key", index, time: key.time, value: key.value });
   };
   const startHandle =
@@ -137,6 +191,21 @@ export function SpeedCurveEditor({
       setDrag({ kind: "handle", index, which, time: at[0], value: at[1] });
     };
   const onMove = (e: PointerEvent<SVGElement>) => {
+    if (pinDrag) {
+      const [time] = toData(e.clientX, e.clientY);
+      const [low, high] = pinRoom(pinDrag.from);
+      const to = Math.round(Math.min(high, Math.max(low, snapTime(time))));
+      if (to === pinDrag.to) return;
+      setPinDrag({ ...pinDrag, to });
+      cancelAnimationFrame(previewFrame.current);
+      previewFrame.current = requestAnimationFrame(() =>
+        previewSpeedPin(clip.id, {
+          frameAt: clip.timeline_start + pinDrag.from,
+          to: clip.timeline_start + to,
+        }),
+      );
+      return;
+    }
     if (!drag) return;
     const [time, value] = toData(e.clientX, e.clientY);
     const next: Drag =
@@ -146,7 +215,7 @@ export function SpeedCurveEditor({
             // Maj : la vitesse seulement (l'instant ne bouge pas).
             time: e.shiftKey
               ? (keys[drag.index]?.time ?? drag.time)
-              : clampKeyTime(keys, drag.index, time, frame, span),
+              : clampKeyTime(keys, drag.index, snapTime(time), frame, span),
             value,
           }
         : { ...drag, time, value };
@@ -154,6 +223,18 @@ export function SpeedCurveEditor({
     preview(withDrag(next));
   };
   const onUp = () => {
+    if (pinDrag) {
+      cancelAnimationFrame(previewFrame.current);
+      previewSpeedPin(clip.id, null);
+      if (pinDrag.to !== pinDrag.from)
+        void pinSpeedFrame(
+          clip.id,
+          clip.timeline_start + pinDrag.from,
+          clip.timeline_start + pinDrag.to,
+        );
+      setPinDrag(null);
+      return;
+    }
     if (drag) commit(withDrag(drag));
     setDrag(null);
   };
@@ -179,6 +260,23 @@ export function SpeedCurveEditor({
   const onKey = (index: number) => (e: KeyboardEvent<SVGElement>) => {
     const key = keys[index];
     if (!key) return;
+    if (isPin(key.time)) {
+      // Image calée : Suppr la libère, ←/→ la déplacent d'une image.
+      const dir = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
+      const [low, high] = pinRoom(key.time);
+      if (e.key === "Delete" || e.key === "Backspace") {
+        unpinSpeedFrame(clip.id, clip.timeline_start + key.time);
+      } else if (dir !== 0 && key.time + dir * frame >= low && key.time + dir * frame <= high) {
+        void pinSpeedFrame(
+          clip.id,
+          clip.timeline_start + key.time,
+          clip.timeline_start + key.time + dir * frame,
+        );
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     let list: GraphKey[] | null = null;
     if ((e.key === "Delete" || e.key === "Backspace") && keys.length > MIN_KEYS) {
       list = keys.filter((_, i) => i !== index);
@@ -206,7 +304,7 @@ export function SpeedCurveEditor({
     <div ref={box} className="relative w-full">
       <svg
         width={width}
-        height={HEIGHT}
+        height={height}
         role="img"
         aria-label={t("speed.curve")}
         className="block rounded-md bg-bg"
@@ -224,18 +322,32 @@ export function SpeedCurveEditor({
           strokeDasharray="3 3"
           className="stroke-border"
         />
-        <text x={PAD.left + 2} y={y(1) - 3} className="fill-fg-subtle text-[10px]">
-          {label(1)}
-        </text>
+        {/* Avec un pourcentage sur chaque point, le repère écrit chevaucherait le premier. */}
+        {!pointLabels && (
+          <text x={PAD.left + 2} y={y(1) - 3} className="fill-fg-subtle text-[10px]">
+            {label(1)}
+          </text>
+        )}
         {playhead >= 0 && playhead <= span && (
           <line
             x1={x(playhead)}
             x2={x(playhead)}
             y1={PAD.top}
-            y2={HEIGHT - PAD.bottom}
+            y2={height - PAD.bottom}
             className="stroke-accent opacity-50"
           />
         )}
+        {marks.map((time) => (
+          <line
+            key={`m${time}`}
+            x1={x(time)}
+            x2={x(time)}
+            y1={PAD.top}
+            y2={HEIGHT - PAD.bottom}
+            strokeDasharray="2 3"
+            className="stroke-fg-subtle"
+          />
+        ))}
         <path d={path} fill="none" className="stroke-accent" strokeWidth={1.5} />
         {shown.slice(0, -1).map((a, index) => {
           const b = shown[index + 1];
@@ -277,20 +389,43 @@ export function SpeedCurveEditor({
           );
         })}
         {shown.map((k, index) => {
-          const active = drag?.kind === "key" && drag.index === index;
+          const pinned = isPin(k.time);
+          const moving = pinned && pinDrag?.from === k.time;
+          const active = moving || (drag?.kind === "key" && drag.index === index);
+          const kx = x(moving && pinDrag ? pinDrag.to : k.time);
+          const seconds = (k.time / FLICKS_PER_SECOND).toFixed(2);
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: le point garde son rang pendant un geste (capture du pointeur)
             <g key={index}>
+              {pinned && (
+                <line
+                  x1={kx}
+                  x2={kx}
+                  y1={PAD.top}
+                  y2={HEIGHT - PAD.bottom}
+                  className="pointer-events-none stroke-accent"
+                />
+              )}
               <rect
-                x={x(k.time) - 4}
+                x={kx - 4}
                 y={y(k.value) - 4}
                 width={8}
                 height={8}
-                transform={`rotate(45 ${x(k.time)} ${y(k.value)})`}
-                className={`pointer-events-none ${active ? "fill-accent" : "fill-fg"}`}
+                transform={`rotate(45 ${kx} ${y(k.value)})`}
+                className={`pointer-events-none ${active || pinned ? "fill-accent" : "fill-fg"}`}
               />
+              {pointLabels && !active && (
+                <text
+                  x={Math.min(Math.max(x(k.time), PAD.left + 14), width - PAD.right - 14)}
+                  y={y(k.value) < PAD.top + 14 ? y(k.value) + 16 : y(k.value) - 8}
+                  textAnchor="middle"
+                  className="pointer-events-none fill-fg-muted text-[10px] tabular"
+                >
+                  {label(k.value)}
+                </text>
+              )}
               <circle
-                cx={x(k.time)}
+                cx={kx}
                 cy={y(k.value)}
                 r={11}
                 tabIndex={0}
@@ -299,15 +434,16 @@ export function SpeedCurveEditor({
                 aria-valuetext={label(k.value)}
                 aria-valuemin={0.1}
                 aria-valuemax={10}
-                aria-label={t("speed.point", {
-                  time: (k.time / FLICKS_PER_SECOND).toFixed(2),
-                  value: label(k.value),
-                })}
-                className="cursor-grab fill-transparent outline-none focus-visible:stroke-accent active:cursor-grabbing"
+                aria-label={
+                  pinned
+                    ? t("speed.pinPoint", { time: seconds })
+                    : t("speed.point", { time: seconds, value: label(k.value) })
+                }
+                className={`fill-transparent outline-none focus-visible:stroke-accent ${pinned ? "cursor-ew-resize" : "cursor-grab active:cursor-grabbing"}`}
                 onPointerDown={startKey(index)}
                 onKeyDown={onKey(index)}
               >
-                <title>{t("speed.pointHint")}</title>
+                <title>{pinned ? t("speed.pinPointHint") : t("speed.pointHint")}</title>
               </circle>
             </g>
           );

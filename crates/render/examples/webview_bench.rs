@@ -58,6 +58,7 @@ fn measure(sequence: (u32, u32), shown_width: f32, scale: f32) {
         effects: Vec::new(),
         adjustment: false,
         mask: false,
+        blend: None,
     }];
     let mut times = Vec::with_capacity(FRAMES);
     let mut waits = Vec::with_capacity(FRAMES);

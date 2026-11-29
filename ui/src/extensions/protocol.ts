@@ -10,7 +10,7 @@ import type { NullRequest } from "../project/parenting";
  * Message reçu d'un plugin : `{ bobine: 1, kind: "call", id, method, params }`.
  * Réponse : `{ bobine: 1, kind: "result", id, ok, value | error }`.
  * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`,
- * `settings`, `theme`, `message`, `progress`).
+ * `settings`, `theme`, `message`, `progress`, `panel`).
  */
 export const PROTOCOL = 1;
 
@@ -32,6 +32,9 @@ export const METHODS = {
   // 0.5-H (Trackine) : un objet nul animé et ses enfants, proposés comme `project.propose`.
   "project.null.create": ["project_write"],
   "ui.notify": [],
+  // 0.6.5 : ouvrir ou fermer un panneau DU plugin (bibliothèque, ou la scène pour `where: "stage"`).
+  "ui.panel.open": [],
+  "ui.panel.close": [],
   "settings.get": [],
   "theme.get": [],
   "native.call": ["native_worker"],
@@ -390,9 +393,9 @@ export function checkEncodeAppend(params: unknown): { session: string; raw: stri
   return { session, raw };
 }
 
-/** `media.thumbnail` : hauteur d'une vignette (celle des vignettes de l'app, mises en cache). */
+/** `media.thumbnail` : hauteur de l'image (0.6.5 : image exacte jusqu'à 1440 px, `PLUGIN_FRAME_MAX_HEIGHT` côté Rust). */
 export const THUMBNAIL_MIN_HEIGHT = 16;
-export const THUMBNAIL_MAX_HEIGHT = 256;
+export const THUMBNAIL_MAX_HEIGHT = 1440;
 
 /** `media.thumbnail` : un média, un instant du média (secondes), une hauteur bornée. */
 export function checkThumbnail(params: unknown): { media: string; time: number; height: number } {

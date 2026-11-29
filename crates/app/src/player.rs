@@ -24,10 +24,12 @@ use editor_core::playback::video_layers_measured;
 use editor_media::PixelLayout;
 use editor_render::{
     LayerDraw, LayerLook, Placement, SurfaceMaker, Viewer, ViewerSurface, ViewportRect, YuvFrame,
+    next_layer_key,
 };
 use serde::Serialize;
 use specta::Type;
 // `Arc` = pointeur partagé entre threads ; `Mutex` = verrou pour modifier la donnée à plusieurs.
+use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -598,6 +600,9 @@ struct RenderLoop {
     webview_skipped: u32,
     /// Chemin webview : calques de la dernière image publiée (rien de changé, rien à envoyer).
     last_draws: Vec<LayerDraw>,
+    /// Mélange d'images (0.6.5), par clip : horodatage de l'image suivante envoyée au viewer et
+    /// dernier poids dessiné (un poids qui change à l'arrêt demande une nouvelle image).
+    blended: HashMap<String, (Flicks, f32)>,
 }
 
 /// Au-delà de cette vitesse avant, la navette saute d'image en image au lieu de tout décoder.
@@ -658,6 +663,7 @@ impl RenderLoop {
             webview: None,
             webview_skipped: 0,
             last_draws: Vec::new(),
+            blended: HashMap::new(),
         }
     }
 
@@ -1057,6 +1063,8 @@ impl RenderLoop {
         let (pool, graphics) = (&self.pool, &self.graphics);
         self.viewer
             .retain_layers(|key| pool.has_clip(key) || graphics.has(key));
+        self.blended
+            .retain(|key, _| layers.iter().any(|l| &l.clip.0 == key));
 
         let (mut decoded, mut dropped, mut presented, mut late) = (0, 0, 0, 0);
         let mut av_offset = Flicks::ZERO;
@@ -1110,12 +1118,16 @@ impl RenderLoop {
                 presented += 1;
                 self.dirty = true;
             }
+            let blend = self.blend_next_frame(layer);
             let Some(source) = layer.media().and_then(|m| timeline.source(m)) else {
                 continue;
             };
             if self.viewer.has_layer(&layer.clip.0) {
                 let size = LayerSize::Source(source.info.width, source.info.height);
-                draws.push(layer_draw(layer, size));
+                draws.push(LayerDraw {
+                    blend,
+                    ..layer_draw(layer, size)
+                });
             }
         }
         // Masques (0.6) : le même code qu'à l'export.
@@ -1170,6 +1182,45 @@ impl RenderLoop {
             stats.audio_underruns = output.underruns() as u32;
         }
         draws
+    }
+
+    /// Mélange d'images (0.6.5) : envoie au viewer l'image suivante du clip (celle que le pool
+    /// garde, pas encore due) et renvoie son poids, calculé par `retime_blend` comme à l'export.
+    /// `None` : pas de mélange (réglage, fin de clip, image suivante pas encore décodée).
+    fn blend_next_frame(&mut self, layer: &editor_core::playback::VideoLayer) -> Option<f32> {
+        let key = &layer.clip.0;
+        let next_key = next_layer_key(key);
+        let wanted = blends_frames(layer);
+        let pair = if wanted {
+            self.pool.blend_pair(&layer.clip)
+        } else {
+            None
+        };
+        let blended = pair.and_then(|(shown, next)| {
+            retime_blend(layer, shown, next.pts).map(|weight| (next, weight))
+        });
+        let Some((next, weight)) = blended else {
+            if self.blended.remove(key).is_some() {
+                self.viewer.remove_layer(&next_key);
+                self.dirty = true;
+            }
+            // À l'arrêt, l'image suivante arrive juste après l'image due : on repasse la prendre.
+            self.waiting |= wanted && self.pool.awaiting_next_frame(&layer.clip);
+            return None;
+        };
+        let previous = self.blended.get(key).copied();
+        if previous.map(|(pts, _)| pts) != Some(next.pts) || !self.viewer.has_layer(&next_key) {
+            let frame = ClipFrame::Video {
+                time: Flicks::ZERO,
+                frame: next.clone(),
+            };
+            self.upload(&next_key, &frame);
+        }
+        if previous != Some((next.pts, weight)) {
+            self.dirty = true;
+        }
+        self.blended.insert(key.clone(), (next.pts, weight));
+        Some(weight)
     }
 
     fn upload(&mut self, key: &str, frame: &ClipFrame) {
@@ -1336,6 +1387,45 @@ pub fn adjustment_draw(layer: &editor_core::playback::VideoLayer) -> LayerDraw {
     }
 }
 
+/// Mélange d'images (0.6.5) réglé sur ce calque (`Clip::blends_frames`).
+pub fn blends_frames(layer: &editor_core::playback::VideoLayer) -> bool {
+    matches!(
+        layer.content,
+        editor_core::playback::LayerContent::Media {
+            blend_until: Some(_),
+            ..
+        }
+    )
+}
+
+/// Mélange d'images (0.6.5) : poids (0 à 1) de l'image suivante, horodatée `next_pts`, quand
+/// l'image affichée est à `shown_pts` (temps du média). Le poids est la place de l'instant
+/// montré (`source_time` du calque) entre les deux images ; à vitesse constante, c'est aussi sa
+/// place en temps de timeline. Une image suivante hors de la matière du clip (`blend_until`) ne
+/// compte pas : le lecteur ne la décode pas. Le MÊME calcul au lecteur, à l'export et dans
+/// `reference_render` : aperçu = export. `None` : pas de mélange.
+pub fn retime_blend(
+    layer: &editor_core::playback::VideoLayer,
+    shown_pts: Flicks,
+    next_pts: Flicks,
+) -> Option<f32> {
+    let editor_core::playback::LayerContent::Media {
+        source_time,
+        blend_until: Some(until),
+        ..
+    } = layer.content
+    else {
+        return None;
+    };
+    let gap = next_pts - shown_pts;
+    if gap <= Flicks::ZERO || next_pts >= until {
+        return None;
+    }
+    let into = (source_time - shown_pts).clamp(Flicks::ZERO, gap);
+    // Un poids, pas un temps : le flottant ne sert qu'au dosage du mélange.
+    Some((into.0 as f64 / gap.0 as f64) as f32)
+}
+
 /// Calque à composer : même calcul au viewer et à l'export (`export.rs` l'appelle aussi).
 pub fn layer_draw(layer: &editor_core::playback::VideoLayer, size: LayerSize) -> LayerDraw {
     let (source_size, pixel_size) = match size {
@@ -1366,6 +1456,8 @@ pub fn layer_draw(layer: &editor_core::playback::VideoLayer, size: LayerSize) ->
         adjustment: false,
         // Posé par `GraphicLayers::prepare_masks` une fois l'image des masques envoyée.
         mask: false,
+        // Posé par le lecteur ou l'export avec l'image suivante (`retime_blend`).
+        blend: None,
     }
 }
 
@@ -1511,6 +1603,61 @@ mod tests {
         assert_eq!(layers.len(), 1);
         let draw = layer_draw(&layers[0], LayerSize::Pixels([200.0, 100.0]));
         assert_eq!(draw.placement.parent.offset, [300.0, -50.0]);
+    }
+
+    /// Calque média qui montre `source_time` (secondes / 100), mélange jusqu'à `until`.
+    fn media_layer(source_time: i64, until: Option<i64>) -> editor_core::playback::VideoLayer {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../core/tests/fixtures/projet-v4-complet.json");
+        let project = editor_core::persist::load_project(&path).unwrap();
+        let mut layer = editor_core::playback::video_layers_at(
+            project.active().unwrap(),
+            Flicks::from_seconds(5),
+        )
+        .remove(0);
+        layer.content = editor_core::playback::LayerContent::Media {
+            media: editor_core::ids::MediaId::new("m"),
+            svg_layer: None,
+            source_time: cs(source_time),
+            blend_until: until.map(cs),
+        };
+        layer
+    }
+
+    fn cs(n: i64) -> Flicks {
+        Flicks(n * editor_core::time::FLICKS_PER_SECOND / 100)
+    }
+
+    #[test]
+    fn halfway_between_two_frames_the_next_frame_weighs_half() {
+        let layer = media_layer(150, Some(1000));
+        assert_eq!(retime_blend(&layer, cs(100), cs(200)), Some(0.5));
+    }
+
+    #[test]
+    fn on_the_shown_frame_the_next_frame_weighs_nothing() {
+        let layer = media_layer(100, Some(1000));
+        assert_eq!(retime_blend(&layer, cs(100), cs(200)), Some(0.0));
+        // Un instant au-delà de l'image suivante (arrondi) ne dépasse jamais 1.
+        let late = media_layer(250, Some(1000));
+        assert_eq!(retime_blend(&late, cs(100), cs(200)), Some(1.0));
+    }
+
+    #[test]
+    fn repeated_frames_never_blend() {
+        let layer = media_layer(150, None);
+        assert_eq!(retime_blend(&layer, cs(100), cs(200)), None);
+        assert!(!blends_frames(&layer));
+        let draw = layer_draw(&layer, LayerSize::Source(1920, 1080));
+        assert_eq!(draw.blend, None);
+    }
+
+    #[test]
+    fn a_next_frame_past_the_clip_material_is_not_blended() {
+        // Le lecteur ne décode rien au-delà de la matière du clip : l'export ne la mêle pas non plus.
+        let layer = media_layer(150, Some(200));
+        assert_eq!(retime_blend(&layer, cs(100), cs(200)), None);
+        assert_eq!(retime_blend(&layer, cs(200), cs(100)), None, "désordre");
     }
 
     #[test]

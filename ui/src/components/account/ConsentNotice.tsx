@@ -4,7 +4,7 @@ import { homeStore } from "../../project/files";
 import { exportStatusStore, isExporting } from "../export/exportStore";
 import { Button } from "../ui/Button";
 import { updateNoticeShown, updateStore } from "../updates/updates";
-import { consentStore, openAccount, setConsent } from "./account";
+import { consentStore, openAccount, openSitePage, setConsent } from "./account";
 
 /**
  * Question sur la mesure d'usage (V8, knowledge/13 §9), posée une fois, SUR L'ACCUEIL seulement
@@ -26,14 +26,23 @@ export function ConsentNotice() {
     >
       <h2 className="font-medium text-fg">{t("consent.title")}</h2>
       <p className="text-2xs text-fg-muted">{t("consent.body")}</p>
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          className="text-2xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
-          onClick={openAccount}
-        >
-          {t("consent.details")}
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-3">
+          <button
+            type="button"
+            className="text-2xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+            onClick={openAccount}
+          >
+            {t("consent.details")}
+          </button>
+          <button
+            type="button"
+            className="text-2xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+            onClick={() => void openSitePage("privacy")}
+          >
+            {t("consent.privacy")}
+          </button>
+        </div>
         <div className="flex gap-1">
           <Button onClick={() => void setConsent(false)}>{t("consent.decline")}</Button>
           <Button onClick={() => void setConsent(true)}>{t("consent.accept")}</Button>

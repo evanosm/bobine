@@ -43,6 +43,8 @@ export type Drag =
       clip: Clip;
       edge: "start" | "end";
       ripple: boolean;
+      /** Alt sur le bord droit (0.6.5) : étirer (la vitesse suit) au lieu de rogner. */
+      stretch: boolean;
       startX: number;
       delta: number;
       moved: boolean;

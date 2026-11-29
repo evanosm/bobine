@@ -1,15 +1,17 @@
 //! Mesure le chemin du lecteur, décodage + affichage, image par image : décodage (VideoToolbox
 //! sous macOS), envoi au GPU, compositing et attente de la fin du rendu.
 //!
-//!   cargo run -p editor-render --release --example video_path_bench -- <fichier> [--cpu] [--layers N] [--frames N]
+//!   cargo run -p editor-render --release --example video_path_bench -- <fichier> [--cpu] [--layers N] [--frames N] [--blend]
 //!
 //! `--cpu` : ancien chemin (copie GPU → CPU des plans, puis `upload_yuv`). Sans lui, sous
 //! macOS : zéro-copie (`set_gpu_frames`, `upload_pixel_buffer`). `--layers N` : N pistes
 //! empilées, chacune avec son décodeur (même fichier).
+//! `--blend` : mélange d'images (0.6.5), chaque image envoyée aussi comme image suivante, poids 0,5.
 
 use editor_media::{DecoderOptions, PixelLayout, VideoDecoder, VideoFrame};
 use editor_render::{
     LayerDraw, LayerLook, Matrix, OffscreenRenderer, Placement, TransferFn, YuvColor, YuvFrame,
+    next_layer_key,
 };
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -82,6 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .ok_or("usage : video_path_bench <fichier> [--cpu]")?,
     );
     let cpu = args.iter().any(|a| a == "--cpu");
+    let blend = args.iter().any(|a| a == "--blend");
     let value = |flag: &str, default: usize| {
         args.iter()
             .position(|a| a == flag)
@@ -131,6 +134,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let key = format!("clip{i}");
             let t = Instant::now();
             upload(&mut renderer, &key, &frame);
+            if blend {
+                upload(&mut renderer, &next_layer_key(&key), &frame);
+            }
             upload_time += t.elapsed();
             size = (frame.width, frame.height);
             draws.push(LayerDraw {
@@ -144,6 +150,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 effects: Vec::new(),
                 adjustment: false,
                 mask: false,
+                blend: blend.then_some(0.5),
             });
         }
         let t = Instant::now();

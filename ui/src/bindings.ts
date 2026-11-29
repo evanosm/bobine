@@ -79,6 +79,12 @@ export const commands = {
 	 *  Lue dans le proxy quand il existe (une frame MJPEG se décode seule, sans GOP).
 	 */
 	getThumbnail: (media: MediaId, time: Flicks, height: number, options?: InvokeOptions) => __TAURI_INVOKE<Thumbnail | null>("get_thumbnail", { media, time, height }, options),
+	/**
+	 *  Image d'un média pour un plugin (0.6.5) : l'image EXACTE à `time` (pas arrondie au dixième
+	 *  de seconde), jusqu'à `PLUGIN_FRAME_MAX_HEIGHT` px, lue dans le fichier d'origine (le proxy
+	 *  est trop petit pour poser un point au pixel), jamais gardée dans le cache des vignettes.
+	 */
+	getPluginFrame: (media: MediaId, time: Flicks, height: number, options?: InvokeOptions) => __TAURI_INVOKE<Thumbnail | null>("get_plugin_frame", { media, time, height }, options),
 	/**  Médias dont le fichier local n'existe plus à son chemin (badge « Hors ligne » du panneau Médias). */
 	getOfflineMedia: (options?: InvokeOptions) => __TAURI_INVOKE<MediaId[]>("get_offline_media", undefined, options),
 	feedbackContext: (options?: InvokeOptions) => __TAURI_INVOKE<FeedbackContext>("feedback_context", undefined, options),
@@ -519,7 +525,9 @@ export type AccountErrorCode =
 /**  Le navigateur n'est pas revenu à temps. */
 "timeout" | 
 /**  L'utilisateur a arrêté l'attente (`cancel_sign_in`). */
-"cancelled" | "server";
+"cancelled" | 
+/**  Achat fermé côté serveur (`409 offer_unavailable`, ventes pas ouvertes). */
+"unavailable" | "server";
 
 export type AccountFailure = {
 	code: AccountErrorCode,
@@ -2105,6 +2113,11 @@ export type ClipProps_Deserialize = {
 	/**  The sound while the speed is not 100 % (E1): follows the speed, or cut. */
 	speed_sound?: SpeedSound,
 	/**
+	 *  How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
+	 *  or blended. Media clips only, app only.
+	 */
+	retime?: RetimeMode,
+	/**
 	 *  Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
 	 *  1 (strongest). Audio clips only.
 	 */
@@ -2167,6 +2180,11 @@ export type ClipProps_Serialize = {
 	reversed?: boolean,
 	/**  The sound while the speed is not 100 % (E1): follows the speed, or cut. */
 	speed_sound?: SpeedSound,
+	/**
+	 *  How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
+	 *  or blended. Media clips only, app only.
+	 */
+	retime?: RetimeMode,
 	/**
 	 *  Voice cleaning (see `SetCleanVoice`): noise reduction made for speech, from 0 (off) to
 	 *  1 (strongest). Audio clips only.
@@ -2555,10 +2573,18 @@ export type Command_Deserialize = {
 } & SetSpeedCurve_Deserialize | {
 	type: "SetSpeedSound",
 } & SetSpeedSound | {
+	type: "SetRetime",
+} & SetRetime | {
 	type: "FreezeFrame",
 } & FreezeFrame_Deserialize | {
 	type: "ReverseClip",
 } & ReverseClip | {
+	type: "PinSpeedFrame",
+} & PinSpeedFrame | {
+	type: "UnpinSpeedFrame",
+} & UnpinSpeedFrame | {
+	type: "StretchClip",
+} & StretchClip | {
 	type: "AddShape",
 } & AddShape_Deserialize | {
 	type: "SetShape",
@@ -2608,7 +2634,9 @@ export type Command_Deserialize = {
 	type: "SetMask",
 } & SetMask_Deserialize | {
 	type: "SetMaskPath",
-} & SetMaskPath_Deserialize;
+} & SetMaskPath_Deserialize | {
+	type: "PasteAttributes",
+} & PasteAttributes;
 
 /**  One editing command. `type` selects the command. */
 export type Command_Serialize = {
@@ -2762,10 +2790,18 @@ export type Command_Serialize = {
 } & SetSpeedCurve_Serialize | {
 	type: "SetSpeedSound",
 } & SetSpeedSound | {
+	type: "SetRetime",
+} & SetRetime | {
 	type: "FreezeFrame",
 } & FreezeFrame_Serialize | {
 	type: "ReverseClip",
 } & ReverseClip | {
+	type: "PinSpeedFrame",
+} & PinSpeedFrame | {
+	type: "UnpinSpeedFrame",
+} & UnpinSpeedFrame | {
+	type: "StretchClip",
+} & StretchClip | {
 	type: "AddShape",
 } & AddShape_Serialize | {
 	type: "SetShape",
@@ -2815,7 +2851,9 @@ export type Command_Serialize = {
 	type: "SetMask",
 } & SetMask_Serialize | {
 	type: "SetMaskPath",
-} & SetMaskPath_Serialize;
+} & SetMaskPath_Serialize | {
+	type: "PasteAttributes",
+} & PasteAttributes;
 
 /**  How existing clips adapt when the sequence size or ratio changes. */
 export type ConformStrategy = 
@@ -4652,8 +4690,6 @@ export type MonthlyUsage_Deserialize = {
 	credits?: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status?: string | null,
-	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
-	trial?: Trial | null,
 	offers?: Offers_Deserialize,
 	/**  Récapitulatif de la période précédente, `None` s'il n'y en a pas. */
 	previous?: PreviousPeriod | null,
@@ -4676,8 +4712,6 @@ export type MonthlyUsage_Serialize = {
 	credits: CreditUsage | null,
 	/**  `trialing`, `active`, `past_due`, `paused`, `canceled` ; `None` sans abonnement. */
 	subscription_status: string | null,
-	/**  Essai Pro de 7 jours (30 demandes, 1 h de rushes), `None` hors essai. */
-	trial: Trial | null,
 	offers: Offers_Serialize,
 	/**  Récapitulatif de la période précédente, `None` s'il n'y en a pas. */
 	previous: PreviousPeriod | null,
@@ -4891,7 +4925,9 @@ export type PanelContribution = {
 	where: PanelPlace,
 };
 
-export type PanelPlace = "library" | "inspector";
+export type PanelPlace = "library" | "inspector" | 
+/**  Prend toute la zone de l'image tant qu'il est ouvert (0.6.5) ; un seul par plugin. */
+"stage";
 
 /**  Unit of a parameter, for the UI and the agent. */
 export type ParamUnit = 
@@ -4907,6 +4943,20 @@ export type ParamUnit =
 "ev" | 
 /**  Frames of the sequence. */
 "frames";
+
+/**
+ *  Copy attributes of `source` onto `clips` (the app's "Paste attributes"). Each chosen part
+ *  REPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,
+ *  opacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the
+ *  animation is cut at its end. Video tracks only. App only.
+ */
+export type PasteAttributes = {
+	source: ClipId,
+	clips: ClipId[],
+	effects: boolean,
+	transform: boolean,
+	masks: boolean,
+};
 
 /**
  *  Paste clips from a snapshot taken when they were copied, even if the originals were deleted
@@ -5011,6 +5061,21 @@ export type Permission =
 { type: "network"; domain: string } | 
 /**  Lancer son programme natif hors processus (plugins maison signés en v1). */
 { type: "native_worker" };
+
+/**
+ *  Pin a frame on a beat (speed ramp, 0.6.5): the frame shown at `frame_at` (sequence time,
+ *  inside the media `clip`) is shown at `to` instead (sequence time, inside the clip). The
+ *  speed curve is rebuilt around it: nothing moves before the previous pin nor after the next
+ *  one (or the clip end), and the clip keeps its length. When `frame_at` is an existing pin,
+ *  that pin moves. Refused when it would need a speed outside 10 % to 1000 %. Example, the
+ *  impact shown at 3 s lands on the beat at 2.5 s: `{clip: "c1", frame_at: 2116800000,
+ *  to: 1764000000}`.
+ */
+export type PinSpeedFrame = {
+	clip: ClipId,
+	frame_at: Flicks,
+	to: Flicks,
+};
 
 /**  Un emplacement de la colonne de gauche. */
 export type Place = Place_Serialize | Place_Deserialize;
@@ -5293,7 +5358,11 @@ export type PricingTarget = "plans" |
 /**  Page du compte (`/compte`) : carte bancaire, abonnement. */
 "account" | 
 /**  Parrainage (`/compte#parrainage`). */
-"referral";
+"referral" | 
+/**  Conditions générales de vente (`genez.app/cgv`, à la racine du domaine). */
+"terms" | 
+/**  Politique de confidentialité (`genez.app/confidentialite`, à la racine du domaine). */
+"privacy";
 
 /**
  *  Résultat brut du probe d'un fichier. Converti en `editor_core::model::MediaInfo`
@@ -5813,6 +5882,19 @@ export type Resolved_Serialize = {
 	/**  Champs changés pour l'encodeur Auto (`video.b_frames`…), voir `adapt_to_auto_encoder`. */
 	adapted: string[],
 };
+
+/**
+ *  How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the
+ *  "retime process" of an editing app). Media clips only, app only.
+ */
+export type RetimeMode = 
+/**  Each source frame is repeated as long as it is due. */
+"repeat" | 
+/**
+ *  Frame blending: the current source frame is mixed with the next one, weighted by the
+ *  position of the instant between them.
+ */
+"blend";
 
 export type RevealEffect = 
 /**  Shows up at once (typewriter). */
@@ -6501,6 +6583,16 @@ export type SetParent_Serialize = {
 };
 
 /**
+ *  How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`
+ *  (each frame held) or `blend` (frame blending). App only. Example:
+ *  `{clips: ["c1"], mode: "blend"}`.
+ */
+export type SetRetime = {
+	clips: ClipId[],
+	mode: RetimeMode,
+};
+
+/**
  *  Change the active sequence settings at any time, in ONE undo step. Omitted fields are left
  *  unchanged. Setting any value turns off the automatic settings from the first clip.
  * 
@@ -6640,8 +6732,10 @@ export type SetShape_Serialize = {
  *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
  *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
  *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
- *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
- *  ripple: true}`.
+ *  `SetClipSpeed`. With `keep_duration`, the clip keeps its length and reads the media the
+ *  curve asks for instead (refused if that goes past the end of the media); `ripple` is then
+ *  ignored. Pins of the previous curve stay where a keyframe still sits at their time.
+ *  Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact", ripple: true}`.
  */
 export type SetSpeedCurve = SetSpeedCurve_Serialize | SetSpeedCurve_Deserialize;
 
@@ -6653,8 +6747,10 @@ export type SetSpeedCurve = SetSpeedCurve_Serialize | SetSpeedCurve_Deserialize;
  *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
  *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
  *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
- *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
- *  ripple: true}`.
+ *  `SetClipSpeed`. With `keep_duration`, the clip keeps its length and reads the media the
+ *  curve asks for instead (refused if that goes past the end of the media); `ripple` is then
+ *  ignored. Pins of the previous curve stay where a keyframe still sits at their time.
+ *  Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact", ripple: true}`.
  */
 export type SetSpeedCurve_Deserialize = {
 	clips: ClipId[],
@@ -6662,6 +6758,7 @@ export type SetSpeedCurve_Deserialize = {
 	keyframes?: (Keyframe_Deserialize<number | null>)[] | null,
 	sound?: SpeedSound | null,
 	ripple: boolean,
+	keep_duration?: boolean,
 };
 
 /**
@@ -6672,8 +6769,10 @@ export type SetSpeedCurve_Deserialize = {
  *  `follow` keeps the sound at the speed, `mute` cuts it wherever the speed is not 100 %;
  *  omitted = the preset's (`mute` for ramp_up, ramp_down, impact; `follow` for slow_middle),
  *  or unchanged with `keyframes`. `ripple` as in `SetClipSpeed`. Back to a constant speed:
- *  `SetClipSpeed`. Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact",
- *  ripple: true}`.
+ *  `SetClipSpeed`. With `keep_duration`, the clip keeps its length and reads the media the
+ *  curve asks for instead (refused if that goes past the end of the media); `ripple` is then
+ *  ignored. Pins of the previous curve stay where a keyframe still sits at their time.
+ *  Example, a fast-slow-fast hit: `{clips: ["c1"], preset: "impact", ripple: true}`.
  */
 export type SetSpeedCurve_Serialize = {
 	clips: ClipId[],
@@ -6681,6 +6780,7 @@ export type SetSpeedCurve_Serialize = {
 	keyframes: (Keyframe_Serialize<number | null>)[] | null,
 	sound: SpeedSound | null,
 	ripple: boolean,
+	keep_duration: boolean,
 };
 
 /**
@@ -7248,7 +7348,12 @@ export type Speed_Deserialize =
  *  one the last value. The clip duration is the time it takes to read its media along the
  *  curve. Frames are repeated in slow parts.
  */
-{ type: "curve"; keyframes: (Keyframe_Deserialize<number | null>)[] } | 
+{ type: "curve"; keyframes: (Keyframe_Deserialize<number | null>)[]; 
+/**
+ *  Pinned keyframes (0.6.5): times of keyframes whose frame stays at that instant when
+ *  another frame is pinned (`PinSpeedFrame`). Each one is the time of a keyframe.
+ */
+pins?: Flicks[] } | 
 /**  Freeze frame: the frame at `source_in` for the whole clip, without sound. */
 { type: "freeze" };
 
@@ -7266,7 +7371,12 @@ export type Speed_Serialize =
  *  one the last value. The clip duration is the time it takes to read its media along the
  *  curve. Frames are repeated in slow parts.
  */
-{ type: "curve"; keyframes: (Keyframe_Serialize<number | null>)[] } | 
+{ type: "curve"; keyframes: (Keyframe_Serialize<number | null>)[]; 
+/**
+ *  Pinned keyframes (0.6.5): times of keyframes whose frame stays at that instant when
+ *  another frame is pinned (`PinSpeedFrame`). Each one is the time of a keyframe.
+ */
+pins?: Flicks[] } | 
 /**  Freeze frame: the frame at `source_in` for the whole clip, without sound. */
 { type: "freeze" };
 
@@ -7302,6 +7412,19 @@ export type StaggerKeyframes = {
 };
 
 export type StandardFolder = "desktop" | "downloads" | "music" | "videos";
+
+/**
+ *  Stretch a media clip (and its linked clips) to `duration` (0.6.5, rate stretch): it keeps
+ *  the same media and its speed curve keeps its shape, so its speed changes (refused outside
+ *  10 % to 1000 %). The start stays in place. With `ripple`, what follows on every unlocked
+ *  track moves; without, a longer clip stops at the next clip. Example, a clip made 2 s long:
+ *  `{clip: "c1", duration: 1411200000, ripple: true}`.
+ */
+export type StretchClip = {
+	clip: ClipId,
+	duration: Flicks,
+	ripple: boolean,
+};
 
 export type StrokeStyle = {
 	enabled: boolean,
@@ -8040,12 +8163,6 @@ export type TransitionKind =
 /**  The previous clip blurs out while the next one blurs in (V6, Gaussian blur). */
 "blur";
 
-/**  Dates de l'essai (ISO 8601). */
-export type Trial = {
-	started_at: string,
-	ends_at: string,
-};
-
 /**
  *  Move the start or end edge of a clip (and of its linked clips) by `delta`.
  *  Positive delta moves the edge to the right: Start+ shortens the clip, End+ lengthens it.
@@ -8134,6 +8251,15 @@ export type Ungroup_Serialize = {
 /**  Unlink clips so they can be edited separately. */
 export type UnlinkClips = {
 	clips: ClipId[],
+};
+
+/**
+ *  Remove a pin of a speed curve (0.6.5) at `at` (sequence time): its keyframe stays, it can
+ *  move again when other frames are pinned. Example: `{clip: "c1", at: 1764000000}`.
+ */
+export type UnpinSpeedFrame = {
+	clip: ClipId,
+	at: Flicks,
 };
 
 /**  Change a marker. Omitted fields are left unchanged. */

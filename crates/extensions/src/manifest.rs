@@ -97,6 +97,8 @@ pub struct CommandContribution {
 pub enum PanelPlace {
     Library,
     Inspector,
+    /// Prend toute la zone de l'image tant qu'il est ouvert (0.6.5) ; un seul par plugin.
+    Stage,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -331,6 +333,13 @@ impl Manifest {
         for panel in &c.panels {
             check_local_id("contributes.panels", &panel.id, &mut ids)?;
             check_localized("contributes.panels.title", &panel.title, 40)?;
+        }
+        let stages = c.panels.iter().filter(|p| p.place == PanelPlace::Stage);
+        if stages.count() > 1 {
+            return Err(ExtError::invalid(
+                "contributes.panels",
+                "a plugin declares at most one `stage` panel",
+            ));
         }
         let commands: BTreeSet<&str> = c.commands.iter().map(|x| x.id.as_str()).collect();
         for (menu, entries) in &c.menus {
@@ -644,5 +653,24 @@ mod tests {
         json["api"] = serde_json::json!("2");
         let m = parse(&json, &["dist/main.js", "bin/worker"]).unwrap();
         assert!(!m.supports("9.0.0"));
+    }
+
+    #[test]
+    fn a_stage_panel_is_accepted_but_only_one_per_plugin() {
+        let mut json = plugin_json();
+        json["contributes"]["panels"] = serde_json::json!([
+            {"id": "scaline", "title": {"en": "Scaline"}, "where": "library"},
+            {"id": "atelier", "title": {"en": "Workshop"}, "where": "stage"}
+        ]);
+        let m = parse(&json, &["dist/main.js", "bin/worker"]).unwrap();
+        assert_eq!(m.contributes.panels[1].place, PanelPlace::Stage);
+
+        json["contributes"]["panels"][0]["where"] = serde_json::json!("stage");
+        assert_eq!(
+            parse(&json, &["dist/main.js", "bin/worker"])
+                .unwrap_err()
+                .field(),
+            Some("contributes.panels")
+        );
     }
 }

@@ -477,6 +477,131 @@ fn retime(
     Ok(())
 }
 
+/// Pose une vitesse en gardant la durée du clip et de ses clips liés (0.6.5) : c'est la
+/// matière lue qui change. Refusé si elle sort du média.
+fn set_speed_keeping_duration(
+    project: &mut Project,
+    id: &ClipId,
+    speed: Speed,
+) -> Result<(), CommandError> {
+    let original = moving_clip(active_mut(project)?, id)?;
+    let room = media_room(project, &original);
+    speed
+        .validate()
+        .map_err(|d| CommandError::out_of_range("speed", d))?;
+    if room.is_some_and(|room| speed.offset(original.duration) > room) {
+        return Err(CommandError::out_of_range(
+            "speed",
+            "at this speed the clip reads past the end of its media: shorten it or slow it down",
+        ));
+    }
+    let seq = active_mut(project)?;
+    for member in link_group(seq, id)? {
+        update_clip(seq, &member, |clip| clip.props.speed = speed.clone())?;
+    }
+    Ok(())
+}
+
+/// Épingle une image sur un instant (0.6.5) : la courbe se refait autour, durée gardée.
+pub(crate) fn pin_speed_frame(
+    project: &mut Project,
+    c: &PinSpeedFrame,
+) -> Result<(), CommandError> {
+    let original = moving_clip(active_mut(project)?, &c.clip)?;
+    let inside = |t: Flicks| t >= Flicks::ZERO && t < original.duration;
+    let (from, to) = (
+        c.frame_at - original.timeline_start,
+        c.to - original.timeline_start,
+    );
+    if !inside(from) {
+        return Err(CommandError::out_of_range("frame_at", "inside the clip"));
+    }
+    if !inside(to) {
+        return Err(CommandError::out_of_range("to", "inside the clip"));
+    }
+    let speed = &original.props.speed;
+    let moving = speed.pins().contains(&from).then_some(from);
+    let pinned = speed
+        .pinned(original.duration, speed.offset(from), to, moving)
+        .map_err(|d| CommandError::out_of_range("to", d))?;
+    set_speed_keeping_duration(project, &c.clip, pinned)
+}
+
+/// Retire une épingle (0.6.5) : son point reste sur la courbe.
+pub(crate) fn unpin_speed_frame(
+    project: &mut Project,
+    c: &UnpinSpeedFrame,
+) -> Result<(), CommandError> {
+    let original = moving_clip(active_mut(project)?, &c.clip)?;
+    let at = c.at - original.timeline_start;
+    let Speed::Curve { keyframes, pins } = &original.props.speed else {
+        return Err(CommandError::out_of_range("at", "no pin at this instant"));
+    };
+    if !pins.contains(&at) {
+        return Err(CommandError::out_of_range("at", "no pin at this instant"));
+    }
+    let speed = Speed::Curve {
+        keyframes: keyframes.clone(),
+        pins: pins.iter().copied().filter(|&p| p != at).collect(),
+    };
+    set_speed_keeping_duration(project, &c.clip, speed)
+}
+
+/// Étire un clip (0.6.5, « rate stretch ») : même matière, même forme de courbe, la vitesse
+/// suit la nouvelle durée. Le début reste en place.
+pub(crate) fn stretch_clip(project: &mut Project, c: &StretchClip) -> Result<(), CommandError> {
+    let original = media_clip(active_mut(project)?, &c.clip)?;
+    let room = media_room(project, &original);
+    let seq = active_mut(project)?;
+    if c.duration < Flicks::from_frame(1, seq.fps) {
+        return Err(CommandError::out_of_range("duration", "at least one frame"));
+    }
+    let group = link_group(seq, &c.clip)?;
+    let mut duration = c.duration;
+    if !c.ripple && duration > original.duration {
+        // Sans ripple, le clip s'arrête au clip suivant de chacune de ses pistes.
+        for member in &group {
+            let (t, i) = locate(seq, member)?;
+            if let Some(next) = seq.tracks[t].clips.get(i + 1) {
+                duration = duration.min(next.timeline_start - original.timeline_start);
+            }
+        }
+    }
+    let mut speed = original.props.speed.stretched(original.duration, duration);
+    // Les vitesses arrondies au millionième peuvent lire quelques flicks de trop : on ralentit
+    // d'autant, sans jamais sortir du média.
+    for _ in 0..8 {
+        let read = speed.offset(duration);
+        match room {
+            Some(room) if read > room && read > Flicks::ZERO => {
+                speed = speed.rates_scaled(room.0 as f64 / read.0 as f64 * (1.0 - 1e-7));
+            }
+            _ => break,
+        }
+    }
+    speed.validate().map_err(|_| {
+        CommandError::out_of_range("duration", "the speed would leave 10 % to 1000 %")
+    })?;
+    if room.is_some_and(|room| speed.offset(duration) > room) {
+        return Err(CommandError::out_of_range(
+            "duration",
+            "past the end of the media",
+        ));
+    }
+    for member in &group {
+        update_clip(seq, member, |clip| {
+            clip.props.speed = speed.clone();
+            clip.duration = duration;
+            clamp_fades(clip);
+        })?;
+    }
+    if c.ripple && duration != original.duration {
+        shift_clips_from(seq, original.end(), duration - original.duration, &group);
+    }
+    sort_tracks(seq);
+    Ok(())
+}
+
 /// Un clip de fichier qui bouge : un arrêt sur image n'a ni vitesse ni sens à changer.
 fn moving_clip(seq: &Sequence, id: &ClipId) -> Result<Clip, CommandError> {
     let found = media_clip(seq, id)?;
@@ -506,6 +631,7 @@ pub(crate) fn set_speed_curve(
     if let Some(keyframes) = &c.keyframes {
         Speed::Curve {
             keyframes: keyframes.clone(),
+            pins: Vec::new(),
         }
         .validate()
         .map_err(|d| CommandError::out_of_range("keyframes", d))?;
@@ -514,13 +640,33 @@ pub(crate) fn set_speed_curve(
     for id in &c.clips {
         let original = moving_clip(active_mut(project)?, id)?;
         let speed = match (c.preset, &c.keyframes) {
+            (Some(preset), _) if c.keep_duration => {
+                // La forme du préréglage étirée sur la durée du clip : même matière, même durée.
+                let span = original.source_span();
+                let curve = preset.curve(span);
+                let natural = curve.local_for_offset(span);
+                curve.stretched(natural, original.duration)
+            }
             (Some(preset), _) => preset.curve(original.source_span()),
             (None, Some(keyframes)) => Speed::Curve {
+                // Une épingle reste tant qu'un point est encore à son instant.
+                pins: original
+                    .props
+                    .speed
+                    .pins()
+                    .iter()
+                    .copied()
+                    .filter(|p| keyframes.iter().any(|k| k.time == *p))
+                    .collect(),
                 keyframes: keyframes.clone(),
             },
             (None, None) => continue, // refusé plus haut
         };
-        retime(project, id, c.ripple, speed)?;
+        if c.keep_duration {
+            set_speed_keeping_duration(project, id, speed)?;
+        } else {
+            retime(project, id, c.ripple, speed)?;
+        }
         if let Some(sound) = sound {
             set_sound(active_mut(project)?, id, sound)?;
         }
@@ -539,6 +685,20 @@ pub(crate) fn set_speed_sound(
     for id in &c.clips {
         media_clip(seq, id)?;
         set_sound(seq, id, c.sound)?;
+    }
+    Ok(())
+}
+
+/// Traitement du ralenti (0.6.5) : images répétées ou mélangées, sur chaque clip média visé
+/// (le son n'en a pas l'usage : pas de propagation aux clips liés).
+pub(crate) fn set_retime(project: &mut Project, c: &SetRetime) -> Result<(), CommandError> {
+    if c.clips.is_empty() {
+        return Err(CommandError::out_of_range("clips", "at least one clip"));
+    }
+    let seq = active_mut(project)?;
+    for id in &c.clips {
+        media_clip(seq, id)?;
+        update_clip(seq, id, |clip| clip.props.retime = c.mode)?;
     }
     Ok(())
 }

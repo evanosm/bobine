@@ -1,7 +1,7 @@
 //! Calculs de placement, sans GPU : testables partout.
 
 /// Rectangle en pixels physiques de la fenêtre (origine en haut à gauche).
-/// La conversion depuis les pixels CSS de l'UI se fait dans `editor-app`.
+/// La conversion depuis les pixels CSS de l'UI se fait dans `bobine`.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ViewportRect {
     pub x: f32,

@@ -244,6 +244,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             effects,
             adjustment: false,
             mask: false,
+            blend: None,
         }];
         for (i, effects) in layers.into_iter().enumerate() {
             draws.push(LayerDraw {

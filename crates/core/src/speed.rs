@@ -42,7 +42,13 @@ pub enum Speed {
     /// sorted by time. Before the first keyframe the speed is the first value, after the last
     /// one the last value. The clip duration is the time it takes to read its media along the
     /// curve. Frames are repeated in slow parts.
-    Curve { keyframes: Vec<Keyframe<f32>> },
+    Curve {
+        keyframes: Vec<Keyframe<f32>>,
+        /// Pinned keyframes (0.6.5): times of keyframes whose frame stays at that instant when
+        /// another frame is pinned (`PinSpeedFrame`). Each one is the time of a keyframe.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pins: Vec<Flicks>,
+    },
     /// Freeze frame: the frame at `source_in` for the whole clip, without sound.
     Freeze,
 }
@@ -68,6 +74,25 @@ pub enum SpeedSound {
 impl SpeedSound {
     pub fn is_follow(&self) -> bool {
         *self == SpeedSound::Follow
+    }
+}
+
+/// How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the
+/// "retime process" of an editing app). Media clips only, app only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RetimeMode {
+    /// Each source frame is repeated as long as it is due.
+    #[default]
+    Repeat,
+    /// Frame blending: the current source frame is mixed with the next one, weighted by the
+    /// position of the instant between them.
+    Blend,
+}
+
+impl RetimeMode {
+    pub fn is_repeat(&self) -> bool {
+        *self == RetimeMode::Repeat
     }
 }
 
@@ -138,6 +163,7 @@ impl SpeedPreset {
         // donne la vitesse moyenne, donc la longueur qui lit exactement `span`.
         let span_i = i128::from(span.0.max(1));
         let trial = Speed::Curve {
+            pins: Vec::new(),
             keyframes: keys_over(span_i),
         };
         let read = i128::from(trial.offset(span).0.max(1));
@@ -149,7 +175,10 @@ impl SpeedPreset {
                 rate: (mean as f32).clamp(MIN_RATE, MAX_RATE),
             };
         }
-        Speed::Curve { keyframes }
+        Speed::Curve {
+            keyframes,
+            pins: Vec::new(),
+        }
     }
 }
 
@@ -327,7 +356,7 @@ impl Speed {
     pub fn rate_at(&self, local: Flicks) -> f64 {
         match self {
             Speed::Constant { .. } => self.numerator() as f64 / RATE_DENOMINATOR as f64,
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, .. } => {
                 let value = crate::model::Animatable::Keyframed(keyframes.clone()).value_at(local);
                 f64::from(value.clamp(MIN_RATE, MAX_RATE))
             }
@@ -347,7 +376,7 @@ impl Speed {
             Speed::Constant { .. } => {
                 Flicks(div_round(local.0 as i128 * self.numerator(), RATE_DENOMINATOR) as i64)
             }
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, .. } => {
                 let curve = Curve::new(keyframes);
                 let area = curve.area2(i128::from(local.0)) - curve.area2(0);
                 Flicks(div_round(area, 2 * RATE_DENOMINATOR) as i64)
@@ -364,7 +393,7 @@ impl Speed {
             Speed::Constant { .. } => {
                 Flicks(div_round(offset.0 as i128 * RATE_DENOMINATOR, self.numerator()) as i64)
             }
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, .. } => {
                 let curve = Curve::new(keyframes);
                 let goal = curve.area2(0) + 2 * RATE_DENOMINATOR * i128::from(offset.0);
                 Flicks(curve.time_for(goal) as i64)
@@ -381,7 +410,7 @@ impl Speed {
             Speed::Constant { .. } => {
                 Flicks((offset.0 as i128 * RATE_DENOMINATOR).div_euclid(self.numerator()) as i64)
             }
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, .. } => {
                 let curve = Curve::new(keyframes);
                 let goal = curve.area2(0) + 2 * RATE_DENOMINATOR * i128::from(offset.0);
                 Flicks((curve.time_for(goal + 1) - 1) as i64)
@@ -390,10 +419,10 @@ impl Speed {
         }
     }
 
-    /// Décale les keyframes d'une courbe (le début du clip a été rogné), comme les autres.
+    /// Décale les keyframes et les épingles d'une courbe (le début du clip a été rogné).
     pub fn shifted(&self, delta: Flicks) -> Speed {
         match self {
-            Speed::Curve { keyframes } => Speed::Curve {
+            Speed::Curve { keyframes, pins } => Speed::Curve {
                 keyframes: keyframes
                     .iter()
                     .map(|k| Keyframe {
@@ -401,18 +430,161 @@ impl Speed {
                         ..k.clone()
                     })
                     .collect(),
+                pins: pins.iter().map(|&p| p + delta).collect(),
             },
             other => other.clone(),
         }
+    }
+
+    /// Les épingles d'une courbe (aucune pour une vitesse constante).
+    pub fn pins(&self) -> &[Flicks] {
+        match self {
+            Speed::Curve { pins, .. } => pins,
+            _ => &[],
+        }
+    }
+
+    /// La même vitesse étirée d'une durée `from` à `to` (0.6.5, « étirer » un clip) : temps des
+    /// keyframes × to/from, vitesses × from/to. Même matière lue, même forme de rampe.
+    pub fn stretched(&self, from: Flicks, to: Flicks) -> Speed {
+        let (from_i, to_i) = (i128::from(from.0.max(1)), i128::from(to.0.max(1)));
+        let time = |t: Flicks| Flicks(div_round(i128::from(t.0) * to_i, from_i) as i64);
+        let moved = match self {
+            Speed::Curve { keyframes, pins } => Speed::Curve {
+                keyframes: keyframes
+                    .iter()
+                    .map(|k| Keyframe {
+                        time: time(k.time),
+                        ..k.clone()
+                    })
+                    .collect(),
+                pins: pins.iter().map(|&p| time(p)).collect(),
+            },
+            other => other.clone(),
+        };
+        moved.rates_scaled(from_i as f64 / to_i as f64)
+    }
+
+    /// Toutes les vitesses multipliées par `factor` (les temps ne bougent pas).
+    pub fn rates_scaled(&self, factor: f64) -> Speed {
+        let rate = |r: f32| (f64::from(r) * factor) as f32;
+        match self {
+            Speed::Constant { rate: r } => Speed::Constant { rate: rate(*r) },
+            Speed::Curve { keyframes, pins } => Speed::Curve {
+                keyframes: keyframes
+                    .iter()
+                    .map(|k| Keyframe {
+                        value: rate(k.value),
+                        ..k.clone()
+                    })
+                    .collect(),
+                pins: pins.clone(),
+            },
+            Speed::Freeze => Speed::Freeze,
+        }
+    }
+
+    /// Épingle (0.6.5) : la courbe qui montre à `at` (instant du clip) l'image lue à `offset`
+    /// depuis le début du clip. Rien ne bouge avant l'épingle précédente, ni après la suivante
+    /// (à défaut : la fin du clip, `duration`, garde son image). Les vitesses entre l'épingle
+    /// précédente et `at` sont multipliées par un même facteur, celles entre `at` et la
+    /// suivante par un autre. `moving` : l'épingle déplacée (son point part avec elle).
+    pub fn pinned(
+        &self,
+        duration: Flicks,
+        offset: Flicks,
+        at: Flicks,
+        moving: Option<Flicks>,
+    ) -> Result<Speed, String> {
+        let flat = |rate: f32, time: Flicks| Keyframe {
+            tangents: None,
+            time,
+            value: rate,
+            easing: Easing::EaseInOut,
+        };
+        let (mut keys, mut pins) = match self {
+            Speed::Constant { rate } => (
+                vec![flat(*rate, Flicks::ZERO), flat(*rate, duration)],
+                Vec::new(),
+            ),
+            Speed::Curve { keyframes, pins } => (keyframes.clone(), pins.clone()),
+            Speed::Freeze => return Err("a freeze frame has no speed to pin".into()),
+        };
+        if at <= Flicks::ZERO || at >= duration {
+            return Err("a pin must be inside the clip".into());
+        }
+        if let Some(old) = moving {
+            pins.retain(|&p| p != old);
+        }
+        pins.retain(|&p| p != at);
+        let previous = pins.iter().copied().filter(|&p| p < at).max();
+        let next = pins.iter().copied().filter(|&p| p > at).min();
+        let end = next.unwrap_or(duration);
+        if let Some(old) = moving {
+            if previous.is_some_and(|p| old <= p) || old >= end {
+                return Err("a pin cannot pass another pin".into());
+            }
+            // Le point de l'ancienne épingle part avec elle : la rampe se refait autour de `at`.
+            if old != at && keys.len() > 2 {
+                keys.retain(|k| k.time != old);
+            }
+        }
+        // Les images à garder se lisent sur la courbe d'ORIGINE (avant tout changement).
+        let low = previous.map_or(Flicks::ZERO, |p| self.offset(p));
+        let end_offset = self.offset(end);
+        if offset <= low || offset >= end_offset {
+            return Err("the pinned frame must stay between its neighbours".into());
+        }
+        // Vitesse à l'épingle : entre la vitesse moyenne qu'il faut avant et celle d'après.
+        let start = previous.unwrap_or(Flicks::ZERO);
+        let mean = |media: Flicks, time: Flicks| media.0 as f64 / time.0.max(1) as f64;
+        let before = mean(offset - low, at - start);
+        let after = mean(end_offset - offset, end - at);
+        let pin_rate = ((before * after).sqrt() as f32).clamp(MIN_RATE, MAX_RATE);
+        insert_key(&mut keys, at);
+        if let Some(key) = keys.iter_mut().find(|k| k.time == at) {
+            key.value = pin_rate;
+        }
+        // De chaque côté, au moins un point libre (au milieu s'il n'y en a pas).
+        let in_left = |t: Flicks| t < at && previous.is_none_or(|p| t > p);
+        let in_right = |t: Flicks| t > at && next.is_none_or(|q| t < q);
+        if !keys.iter().any(|k| in_left(k.time)) {
+            insert_key(&mut keys, Flicks((start.0 + at.0) / 2));
+        }
+        if !keys.iter().any(|k| in_right(k.time)) {
+            insert_key(&mut keys, Flicks((at.0 + end.0) / 2));
+        }
+        let left: Vec<usize> = (0..keys.len()).filter(|&i| in_left(keys[i].time)).collect();
+        let right: Vec<usize> = (0..keys.len())
+            .filter(|&i| in_right(keys[i].time))
+            .collect();
+        // Une épingle montre au moins son image (jamais celle d'avant) ; la fin du clip ne lit
+        // jamais plus de matière qu'avant (elle ne sort pas du média).
+        let keys = scaled_to(keys, &left, at, offset, true)?;
+        let keys = scaled_to(keys, &right, end, end_offset, next.is_some())?;
+        pins.push(at);
+        pins.sort();
+        let speed = Speed::Curve {
+            keyframes: keys,
+            pins,
+        };
+        speed.validate()?;
+        Ok(speed)
     }
 
     /// Coupe une courbe à `local` sans en changer la forme : chaque moitié garde les keyframes
     /// qui la touchent (le segment coupé est gardé entier des deux côtés, même s'il dépasse),
     /// la droite repart de 0. Une moitié qui n'a plus qu'une keyframe devient constante.
     pub fn split_at(&self, local: Flicks) -> (Speed, Speed) {
-        let Speed::Curve { keyframes } = self else {
+        let Speed::Curve { keyframes, pins } = self else {
             return (self.clone(), self.clone());
         };
+        let left_pins = pins.iter().copied().filter(|&p| p < local).collect();
+        let right_pins = pins
+            .iter()
+            .filter(|&&p| p >= local)
+            .map(|&p| p - local)
+            .collect();
         let after = keyframes.iter().position(|k| k.time >= local);
         let left_end = after.map_or(keyframes.len(), |i| i + 1);
         let left = keyframes[..left_end].to_vec();
@@ -425,16 +597,16 @@ impl Speed {
             })
             .collect();
         (
-            Speed::curve_or_constant(left),
-            Speed::curve_or_constant(right),
+            Speed::curve_or_constant(left, left_pins),
+            Speed::curve_or_constant(right, right_pins),
         )
     }
 
     /// Une courbe, ou la vitesse constante de son unique keyframe.
-    fn curve_or_constant(keyframes: Vec<Keyframe<f32>>) -> Speed {
+    fn curve_or_constant(keyframes: Vec<Keyframe<f32>>, pins: Vec<Flicks>) -> Speed {
         match keyframes.as_slice() {
             [only] => Speed::Constant { rate: only.value },
-            _ => Speed::Curve { keyframes },
+            _ => Speed::Curve { keyframes, pins },
         }
     }
 
@@ -445,7 +617,12 @@ impl Speed {
             Speed::Constant { rate } if rate_ok(*rate) => Ok(()),
             Speed::Constant { .. } => Err("speed must be between 0.1 and 10".into()),
             Speed::Freeze => Ok(()),
-            Speed::Curve { keyframes } => {
+            Speed::Curve { keyframes, pins } => {
+                if !pins.windows(2).all(|w| w[0] < w[1])
+                    || !pins.iter().all(|p| keyframes.iter().any(|k| k.time == *p))
+                {
+                    return Err("speed pins must be sorted times of keyframes".into());
+                }
                 if !(2..=MAX_CURVE_KEYFRAMES).contains(&keyframes.len()) {
                     return Err("a speed curve needs 2 to 64 keyframes".into());
                 }
@@ -513,6 +690,16 @@ impl Clip {
     /// Vrai si la vitesse ou le sens changent la lecture (sinon, lecture 1:1 classique).
     pub fn is_retimed(&self) -> bool {
         self.props.reversed || !self.props.speed.is_normal()
+    }
+
+    /// Mélange d'images (0.6.5) : réglé sur `Blend`, vitesse autre que 100 % et ni arrêt sur
+    /// image ni lecture inverse (le mélange prend l'image suivante dans le sens du média ; à
+    /// l'envers, ce serait la précédente, que ni le lecteur ni l'export ne gardent).
+    pub fn blends_frames(&self) -> bool {
+        self.props.retime == RetimeMode::Blend
+            && !self.props.reversed
+            && !self.props.speed.is_normal()
+            && !matches!(self.props.speed, Speed::Freeze)
     }
 
     /// Média lisible depuis le début du clip, dans son sens de lecture, dans un média de durée
@@ -611,6 +798,84 @@ pub(crate) fn source_in_after_head_trim(clip: &Clip, delta: Flicks) -> Flicks {
     }
 }
 
+/// Ajoute un point à `time` sur la courbe telle qu'elle est (valeur interpolée, easing du
+/// segment coupé), sauf s'il y en a déjà un.
+fn insert_key(keys: &mut Vec<Keyframe<f32>>, time: Flicks) {
+    if keys.iter().any(|k| k.time == time) {
+        return;
+    }
+    let value = crate::model::Animatable::Keyframed(keys.clone()).value_at(time);
+    let at = keys
+        .iter()
+        .position(|k| k.time > time)
+        .unwrap_or(keys.len());
+    let easing = at
+        .checked_sub(1)
+        .map_or(Easing::EaseInOut, |before| keys[before].easing);
+    keys.insert(
+        at,
+        Keyframe {
+            tangents: None,
+            time,
+            value,
+            easing,
+        },
+    );
+}
+
+/// Multiplie les vitesses des points `indices` par le facteur qui fait lire `goal` de média
+/// à l'instant `time` : le plus petit qui l'atteint (`at_least`) ou le plus grand qui ne le
+/// dépasse pas. La matière lue croît avec le facteur : recherche par dichotomie.
+fn scaled_to(
+    keys: Vec<Keyframe<f32>>,
+    indices: &[usize],
+    time: Flicks,
+    goal: Flicks,
+    at_least: bool,
+) -> Result<Vec<Keyframe<f32>>, String> {
+    let with = |factor: f64| -> Vec<Keyframe<f32>> {
+        let mut out = keys.clone();
+        for &i in indices {
+            let value = (f64::from(keys[i].value) * factor) as f32;
+            out[i].value = value.clamp(MIN_RATE, MAX_RATE);
+        }
+        out
+    };
+    let read = |factor: f64| {
+        Speed::Curve {
+            keyframes: with(factor),
+            pins: Vec::new(),
+        }
+        .offset(time)
+    };
+    let values = indices
+        .iter()
+        .map(|&i| f64::from(keys[i].value.max(MIN_RATE)));
+    let slowest = values.clone().fold(f64::INFINITY, f64::min);
+    let fastest = values.fold(0.0, f64::max);
+    let (mut low, mut high) = (f64::from(MIN_RATE) / slowest, f64::from(MAX_RATE) / fastest);
+    if read(high) < goal {
+        return Err("the pin would need a speed above 1000 %".into());
+    }
+    if read(low) > goal {
+        return Err("the pin would need a speed below 10 %".into());
+    }
+    for _ in 0..64 {
+        let mid = (low + high) / 2.0;
+        let enough = if at_least {
+            read(mid) >= goal
+        } else {
+            read(mid) > goal
+        };
+        if enough {
+            high = mid;
+        } else {
+            low = mid;
+        }
+    }
+    Ok(with(if at_least { high } else { low }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -662,6 +927,7 @@ mod tests {
     fn a_linear_curve_reads_exactly_the_area_under_it() {
         // 1× → 3× sur 2 s : moyenne 2×, donc exactement 4 s de média, puis 3× constant.
         let speed = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![key(0.0, 1.0, Easing::Linear), key(2.0, 3.0, Easing::Linear)],
         };
         assert_eq!(speed.offset(seconds(2.0)), seconds(4.0));
@@ -674,6 +940,7 @@ mod tests {
     #[test]
     fn a_held_curve_is_a_staircase_of_constant_speeds() {
         let speed = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![key(0.0, 0.5, Easing::Hold), key(2.0, 2.0, Easing::Hold)],
         };
         assert_eq!(speed.offset(seconds(2.0)), seconds(1.0));
@@ -684,6 +951,7 @@ mod tests {
     fn an_eased_curve_is_symmetric_and_its_inverse_comes_back() {
         // 1× → 3× en douceur sur 2 s : la courbe est symétrique, la moyenne reste 2×.
         let speed = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![
                 key(0.0, 1.0, Easing::EaseInOut),
                 key(2.0, 3.0, Easing::Linear),
@@ -701,6 +969,7 @@ mod tests {
     #[test]
     fn the_floor_inverse_never_reads_more_than_asked() {
         let speed = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![
                 key(0.0, 0.3, Easing::EaseOut),
                 key(1.0, 2.7, Easing::Linear),
@@ -716,6 +985,7 @@ mod tests {
     #[test]
     fn splitting_a_curve_keeps_the_media_read_on_each_side() {
         let speed = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![
                 key(0.0, 0.5, Easing::EaseInOut),
                 key(4.0, 2.5, Easing::Linear),
@@ -737,7 +1007,7 @@ mod tests {
             assert!(curve.validate().is_ok(), "{preset:?}");
             let duration = curve.local_for_offset(span);
             // La dernière keyframe tombe à moins d'une image de la fin.
-            let Speed::Curve { keyframes } = &curve else {
+            let Speed::Curve { keyframes, .. } = &curve else {
                 panic!("{preset:?}");
             };
             let last = keyframes.last().map(|k| k.time).unwrap_or_default();
@@ -761,18 +1031,22 @@ mod tests {
     #[test]
     fn hostile_curves_are_refused() {
         let zero = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![key(0.0, 0.0, Easing::Linear), key(1.0, 1.0, Easing::Linear)],
         };
         assert!(zero.validate().is_err());
         let unsorted = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![key(1.0, 1.0, Easing::Linear), key(0.0, 1.0, Easing::Linear)],
         };
         assert!(unsorted.validate().is_err());
         let single = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![key(0.0, 1.0, Easing::Linear)],
         };
         assert!(single.validate().is_err());
         let nan = Speed::Curve {
+            pins: Vec::new(),
             keyframes: vec![
                 key(0.0, f32::NAN, Easing::Linear),
                 key(1.0, 1.0, Easing::Linear),
@@ -780,6 +1054,7 @@ mod tests {
         };
         assert!(nan.validate().is_err());
         let too_many = Speed::Curve {
+            pins: Vec::new(),
             keyframes: (0..65)
                 .map(|i| key(f64::from(i), 1.0, Easing::Linear))
                 .collect(),

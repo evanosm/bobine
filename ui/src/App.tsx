@@ -42,6 +42,7 @@ import { PluginsDialog } from "./components/plugins/PluginsDialog";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsWindow } from "./components/settings/SettingsWindow";
 import { TopBar } from "./components/TopBar";
+import { PasteAttributesDialog } from "./components/timeline/PasteAttributesDialog";
 import { TooltipProvider } from "./components/ui/Tooltip";
 import { UpdateNotice } from "./components/updates/UpdateNotice";
 import { startUpdateSync } from "./components/updates/updates";
@@ -209,6 +210,7 @@ export function App() {
             <CommandPalette />
             <ExportCelebration />
             <SilenceDialog />
+            <PasteAttributesDialog />
             <NewProjectDialog />
             <CompositionDialog />
             <ModelDialog />

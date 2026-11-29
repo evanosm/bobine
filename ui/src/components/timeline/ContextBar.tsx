@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { actionLabel, actionsVersion, getAction, isEnabled } from "../../actions/registry";
+import {
+  actionLabel,
+  actionsVersion,
+  getAction,
+  isEnabled,
+  runAction,
+} from "../../actions/registry";
 import type { Clip, SpeedPreset } from "../../bindings";
 import { tk } from "../../i18n";
 import { focusInspectorSection, openInspectorAt } from "../../layout/inspectorFocus";
@@ -382,6 +388,9 @@ export function SpeedMenu({ clips }: { clips: Clip[] }) {
           {t("speed.reverse")}
         </MenuItem>
         <MenuSeparator />
+        <MenuItem onSelect={() => runAction("timeline.speedCurve")}>
+          {t("actions.timeline.speedCurve")}
+        </MenuItem>
         <MenuItem onSelect={() => openInspectorAt("speed")}>{t("contextBar.speedMore")}</MenuItem>
       </MenuContent>
     </Menu>

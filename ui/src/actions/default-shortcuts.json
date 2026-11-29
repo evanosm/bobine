@@ -9,6 +9,7 @@
   "edit.copy": ["mod+c"],
   "edit.cut": ["mod+x"],
   "edit.paste": ["mod+v"],
+  "edit.pasteAttributes": ["mod+alt+code:keyv"],
   "edit.selectAll": ["mod+a"],
   "group.autoLayout": ["shift+a"],
   "shape.pen": ["p"],

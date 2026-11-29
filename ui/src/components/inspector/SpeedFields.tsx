@@ -1,13 +1,16 @@
 import { useTranslation } from "react-i18next";
-import type { Clip, SpeedPreset, SpeedSound } from "../../bindings";
+import type { Clip, RetimeMode, SpeedPreset, SpeedSound } from "../../bindings";
 import { tk } from "../../i18n";
 import { createStore, useStore } from "../../lib/store";
 import { meanRate } from "../../project/clipTiming";
-import { playheadStore } from "../../project/playhead";
+import { playheadStore, quantizedSeconds, usePlayheadSelector } from "../../project/playhead";
 import {
   freezeFrame,
+  keepDurationStore,
+  pinSpeedFrame,
   previewSpeedCurve,
   reverseClips,
+  setRetime,
   setSpeed,
   setSpeedKeyframes,
   setSpeedPreset,
@@ -22,11 +25,14 @@ import {
 } from "../../project/speedCurves";
 import { useSequence } from "../../project/useProject";
 import { secondsToFlicks } from "../../time";
+import { Button } from "../ui/Button";
+import { CrosshairIcon } from "../ui/icons";
 import { NumberField } from "../ui/NumberField";
 import { PresetGrid } from "../ui/PresetGrid";
 import { Segmented } from "../ui/Segmented";
 import { Tiles } from "../ui/Tiles";
 import { Toggle } from "../ui/Toggle";
+import { Tooltip } from "../ui/Tooltip";
 import { SpeedCurveEditor } from "./SpeedCurveEditor";
 
 /** Mode ripple du changement de vitesse : la suite suit (par défaut) ou non. */
@@ -56,6 +62,32 @@ function CurveThumb({ d }: { d: string }) {
 }
 
 /**
+ * « Caler l'image » (0.6.5) : l'image de la tête de lecture devient un repère de la courbe, à
+ * glisser ensuite sur un temps fort. Visible quand la tête est sur le clip.
+ */
+function PinButton({ clip }: { clip: Clip }) {
+  const { t } = useTranslation();
+  const at = usePlayheadSelector((s) => secondsToFlicks(quantizedSeconds(s, 30)));
+  const local = at - clip.timeline_start;
+  if (local <= 0 || local >= clip.duration) return null;
+  return (
+    <Tooltip label={t("speed.pinHint")}>
+      <Button
+        variant="ghost"
+        icon={CrosshairIcon}
+        className="self-start"
+        onClick={() => {
+          const playhead = secondsToFlicks(playheadStore.get().seconds);
+          void pinSpeedFrame(clip.id, playhead, playhead);
+        }}
+      >
+        {t("speed.pin")}
+      </Button>
+    </Tooltip>
+  );
+}
+
+/**
  * Vitesse (V4, E1), dépliée depuis sa ligne de la pile : préréglages de courbe posés d'un clic
  * (aperçu au survol dans le viewer), la courbe éditable, la vitesse constante, le son pendant
  * la vitesse, la lecture inverse et le mode ripple.
@@ -63,6 +95,7 @@ function CurveThumb({ d }: { d: string }) {
 export function SpeedFields({ clips }: { clips: Clip[] }) {
   const { t } = useTranslation();
   const ripple = useStore(rippleStore);
+  const keep = useStore(keepDurationStore);
   const sequence = useSequence();
   const media = clips.filter((c) => c.source.type === "media");
   const first = media[0];
@@ -79,6 +112,9 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
   const sound: SpeedSound = first.props.speed_sound ?? "follow";
   const reversed = !!first.props.reversed;
   const rate = speed.type === "constant" ? (speed.rate ?? 1) : 1;
+  const retime: RetimeMode = first.props.retime ?? "repeat";
+  // Le mélange d'images ne sert qu'à une vitesse autre que 100 %, lue vers l'avant : sinon masqué.
+  const retimed = !reversed && (speed.type !== "constant" || rate !== 1);
 
   const tiles: { id: Tile; d: string }[] = [
     ...SPEED_PRESETS.map((p) => ({
@@ -148,6 +184,10 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
       {speed.type === "curve" && (
         <SpeedCurveEditor clip={first} clipIds={ids} ripple={ripple} fps={sequence.fps} />
       )}
+      <PinButton clip={first} />
+      <div className="pl-1">
+        <Toggle label={t("speed.keepDuration")} checked={keep} onChange={keepDurationStore.set} />
+      </div>
       <NumberField
         label={t("speed.speed")}
         value={percent}
@@ -182,6 +222,23 @@ export function SpeedFields({ clips }: { clips: Clip[] }) {
           ]}
         />
       </div>
+      {retimed && (
+        <div className="flex items-center gap-2 pl-1">
+          <Tooltip label={t("speed.retimeHint")} side="left">
+            <span className="w-14 shrink-0 text-sm text-fg-muted">{t("speed.retime")}</span>
+          </Tooltip>
+          <Segmented
+            size="sm"
+            label={t("speed.retime")}
+            value={retime}
+            onChange={(value) => setRetime(ids, value)}
+            options={[
+              { value: "repeat", label: t("speed.retimeRepeat") },
+              { value: "blend", label: t("speed.retimeBlend") },
+            ]}
+          />
+        </div>
+      )}
       <div className="flex flex-col gap-1 pl-1">
         <Toggle
           label={t("speed.reverse")}
