@@ -196,6 +196,8 @@ pub fn history(app: &AppHandle) -> Vec<HistoryEntry> {
 /// (proxy, waveform, loudness) sont programmées.
 fn publish(app: &AppHandle, project: &Project) {
     app.state::<MediaTasks>().ensure(project);
+    // LUT des effets (FX-3) : lues et inscrites avant que le lecteur ne dessine.
+    crate::luts::sync(project);
     crate::recovery::request(app);
     if let Some(timeline) = player_timeline(app, project) {
         app.state::<Player>().set_timeline(timeline);

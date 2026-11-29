@@ -246,7 +246,7 @@
       ]
     },
     "AddEffect": {
-      "description": "Add an effect to the stack of video clips (images, videos, texts), with a preset. Without\n`preset`, the effect comes with the one a drag would give (it looks right at once).\n`index`: place in the stack (0 = applied first), default at the end. The same `effect` id\nis used on every clip (ids are unique within a clip). At most 16 effects per clip.\nKinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,\n`black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,\n`tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:\n`warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;\nparams `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in\nsource pixels, perspective warp; non-convex corners draw nothing).\nExample: `{clips: [\"c1\"], effect: \"fx1\", kind: \"shake\", preset: \"impact\", index: null}`.",
+      "description": "Add an effect to the stack of video clips (images, videos, texts), with a preset. Without\n`preset`, the effect comes with the one a drag would give (it looks right at once).\n`index`: place in the stack (0 = applied first), default at the end. The same `effect` id\nis used on every clip (ids are unique within a clip). At most 16 effects per clip.\nKinds and presets: shake (`handheld`, `impact`, `earthquake`), flash (`white`, `soft`,\n`black`), gaussian_blur (`light`, `medium`, `strong`), vignette (`subtle`, `cinema`,\n`tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:\n`warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;\nparams `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in\nsource pixels, perspective warp; non-convex corners draw nothing), punch_in (`light`,\n`strong`, `beat`), transform (`none`), directional_blur (`horizontal`, `vertical`),\nradial_blur (`zoom`, `swirl`), sharpen (`light`, `crisp`), glow (`soft`, `neon`),\nchromatic_aberration (`light`, `strong`), grain (`film`, `vhs`), glitch (`micro`, `strong`),\ncurves (`neutral`, `contrast`, `faded`), lut (`none`; its `.cube` file is chosen by the user),\nchroma_key (`green`, `blue`), drop_shadow (`soft_shadow`, `outline`), mosaic (`medium`, `strong`).\nMotion effects (shake, punch_in, transform) move the\npicture on top of the clip frame: they never change the clip transform or its keyframes.\nExample: `{clips: [\"c1\"], effect: \"fx1\", kind: \"shake\", preset: \"impact\", index: null}`.",
       "type": "object",
       "properties": {
         "clips": {
@@ -2574,6 +2574,19 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "SetEffectLut"
+            }
+          },
+          "$ref": "#/$defs/SetEffectLut",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "SetSpeedCurve"
             }
           },
@@ -3502,7 +3515,7 @@
           "const": "flash"
         },
         {
-          "description": "Gaussian blur: `radius` (px). Presets: `light`, `medium`, `strong`.",
+          "description": "Gaussian blur: `radius` (px). Option `edge`: `extend` (the picture edges stay solid) or\n`transparent` (they fade out). Presets: `light`, `medium`, `strong`.",
           "type": "string",
           "const": "gaussian_blur"
         },
@@ -3525,6 +3538,76 @@
           "description": "Corner pin (perspective): the image is warped so its four corners move by `tl_x`/`tl_y`\n(top left), `tr_x`/`tr_y` (top right), `br_x`/`br_y` (bottom right), `bl_x`/`bl_y` (bottom\nleft). Offsets are in pixels of the SOURCE, before the clip transform (-16384 to 16384,\n0 = unchanged). Outside the warped image it is transparent; a non-convex or flat\nquadrilateral draws nothing. Preset: `none`.",
           "type": "string",
           "const": "corner_pin"
+        },
+        {
+          "description": "Punch-in (impact zoom), added ON TOP of the clip frame (its scale and keyframes are never\ntouched): `amount` (% of zoom at the peak), `frames` (frames to reach the peak), `release`\n(frames to come back, 0 = stays zoomed), `offset` (frames after the clip start), `repeat`\n(frames between two punches, 0 = once), `center_x`/`center_y` (zoom center, sequence\npixels from the clip anchor point, its center by default). Option `curve`: `smooth` or `sharp`. Presets: `light`,\n`strong`, `beat`.",
+          "type": "string",
+          "const": "punch_in"
+        },
+        {
+          "description": "Extra transform ON TOP of the clip frame (the clip position, scale, rotation, opacity and\ntheir keyframes are never touched): `position_x`/`position_y` (px), `scale` (%),\n`rotation` (degrees), `opacity` (0 to 1), `anchor_x`/`anchor_y` (pivot of the scale and\nrotation, px from the clip anchor point), `motion_blur` (0 to 1, seen when animated). Preset: `none`.",
+          "type": "string",
+          "const": "transform"
+        },
+        {
+          "description": "Directional blur: `angle` (degrees, 0 = horizontal), `length` (px). Presets: `horizontal`,\n`vertical`.",
+          "type": "string",
+          "const": "directional_blur"
+        },
+        {
+          "description": "Radial blur: `amount` (%; zoom: share of the distance to the center, spin: 100 % = 90°),\n`center_x`/`center_y` (px from the clip center). Option `mode`: `zoom` or `spin`. Presets:\n`zoom`, `swirl`.",
+          "type": "string",
+          "const": "radial_blur"
+        },
+        {
+          "description": "Sharpen (unsharp mask): `amount` (%), `radius` (px). Presets: `light`, `crisp`.",
+          "type": "string",
+          "const": "sharpen"
+        },
+        {
+          "description": "Glow: `threshold` (0 to 1, brightness that starts to glow), `radius` (px), `strength`\n(%). Option `color` (\"#RRGGBB\" tint). Presets: `soft`, `neon`.",
+          "type": "string",
+          "const": "glow"
+        },
+        {
+          "description": "Chromatic aberration: `offset` (px), `angle` (degrees, uniform mode). Option `mode`:\n`edges` (none at the center) or `uniform`. Presets: `light`, `strong`.",
+          "type": "string",
+          "const": "chromatic_aberration"
+        },
+        {
+          "description": "Film grain, new every frame: `amount` (0 to 1), `size` (px). Option `grain`: `mono` or\n`color`. Random from `seed`. Presets: `film`, `vhs`.",
+          "type": "string",
+          "const": "grain"
+        },
+        {
+          "description": "Glitch: `amount` (0 to 1), `block` (band height, px), `frequency` (Hz), `rgb` (color\nsplit, px). Random from `seed`. Presets: `micro`, `strong`.",
+          "type": "string",
+          "const": "glitch"
+        },
+        {
+          "description": "Curves on the sRGB-encoded picture: master `m0`..`m4`, red `r0`..`r4`, green `g0`..`g4`,\nblue `b0`..`b4` = output (0 to 1) at the inputs 0, 0.25, 0.5, 0.75, 1 (smooth curve\nthrough them). Presets: `neutral`, `contrast` (S curve), `faded`.",
+          "type": "string",
+          "const": "curves"
+        },
+        {
+          "description": "LUT `.cube` file: `amount` (0 to 1). The file (option `file`) is chosen in the app only;\nwithout a file the effect does nothing. Preset: `none`.",
+          "type": "string",
+          "const": "lut"
+        },
+        {
+          "description": "Chroma key (green or blue screen): option `color` (\"#RRGGBB\" key), `tolerance` (0 to 1),\n`softness` (0 to 1, soft edge), `spill` (0 to 1, removes the key color reflected on the\nsubject). Presets: `green`, `blue`.",
+          "type": "string",
+          "const": "chroma_key"
+        },
+        {
+          "description": "Drop shadow and outline, read from the alpha (titles, shapes, images with transparency):\n`distance` (px), `angle` (degrees, 90 = down), `softness` (blur, px), `opacity` (0 to 1),\n`stroke_size` (outline, px, 0 = none). Options `color` (shadow) and `stroke_color`.\nPresets: `soft_shadow`, `outline`.",
+          "type": "string",
+          "const": "drop_shadow"
+        },
+        {
+          "description": "Mosaic (pixelate): `size` (block, px). Presets: `medium`, `strong`.",
+          "type": "string",
+          "const": "mosaic"
         }
       ]
     },
@@ -4147,6 +4230,10 @@
           "description": "Keeps the outside instead of the inside.",
           "type": "boolean"
         },
+        "locked": {
+          "description": "Locked: its path can't be edited in the viewer (the app checks it, the model doesn't).",
+          "type": "boolean"
+        },
         "mode": {
           "$ref": "#/$defs/MaskMode",
           "default": "add"
@@ -4186,6 +4273,26 @@
           "description": "Keeps only where it overlaps what is visible.",
           "type": "string",
           "const": "intersect"
+        },
+        {
+          "description": "Like add, but where it overlaps what is visible the higher value wins (no build-up).",
+          "type": "string",
+          "const": "lighten"
+        },
+        {
+          "description": "Like intersect, but the lower value wins where both overlap.",
+          "type": "string",
+          "const": "darken"
+        },
+        {
+          "description": "Keeps what is visible OR inside the mask, but not both (overlap cut out).",
+          "type": "string",
+          "const": "difference"
+        },
+        {
+          "description": "Has no effect on what is visible (a path kept for later, like After Effects' None).",
+          "type": "string",
+          "const": "none"
         }
       ]
     },
@@ -4914,7 +5021,7 @@
       ]
     },
     "PunchIn": {
-      "description": "Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`\n(relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`\nframes (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).\nKeyframes already inside that span are replaced. Example: `{clip: \"c1\", at: 705600000,\namount: null, frames: null, release: null}`.",
+      "description": "Punch-in (impact zoom): adds a `punch_in` effect to the clip stack, drawn on top of the\nclip frame (the clip scale and its keyframes are never touched). From `at` (relative to the\nclip start) the clip zooms in by `amount` % (default 4) in `frames` frames (default 6), then\ncomes back in `release` frames (default 12; 0 = stays zoomed). `effect`: id of the new\neffect (default `punch`, `punch2`…). On a null or a camera it writes scale keyframes\ninstead. Example: `{clip: \"c1\", at: 705600000, amount: null, frames: null, release: null}`.",
       "type": "object",
       "properties": {
         "amount": {
@@ -4929,6 +5036,17 @@
         },
         "clip": {
           "$ref": "#/$defs/ClipId"
+        },
+        "effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EffectId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "frames": {
           "type": [
@@ -5693,7 +5811,7 @@
       ]
     },
     "SetEffect": {
-      "description": "Change an effect: parameters (a static value replaces any keyframes of that parameter;\nanimate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`\n\"#RRGGBB\" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields\nare left unchanged. Example: `{clips: [\"c1\"], effect: \"fx1\", params: {radius: 20},\noptions: {}, enabled: null, seed: null}`.",
+      "description": "Change an effect: parameters (a static value replaces any keyframes of that parameter;\nanimate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`\n\"#RRGGBB\" of a flash or glow, `look` of a filter, choices like `mode`), on/off, random seed\n(shake, grain, glitch). Omitted fields\nare left unchanged. Example: `{clips: [\"c1\"], effect: \"fx1\", params: {radius: 20},\noptions: {}, enabled: null, seed: null}`.",
       "type": "object",
       "properties": {
         "clips": {
@@ -5738,6 +5856,42 @@
       "required": [
         "clips",
         "effect"
+      ]
+    },
+    "SetEffectLut": {
+      "description": "Choose the `.cube` file of a `lut` effect, on a clip (`clip`) or a track (`track`), one of\nthe two. `path`: absolute path of a local `.cube` file, empty = no file. Reserved to the app\n(the user picks the file): an agent never sends a path.",
+      "type": "object",
+      "properties": {
+        "clip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "effect": {
+          "$ref": "#/$defs/EffectId"
+        },
+        "path": {
+          "type": "string"
+        },
+        "track": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TrackId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "effect",
+        "path"
       ]
     },
     "SetGroupBackground": {
@@ -5866,7 +6020,7 @@
       ]
     },
     "SetMask": {
-      "description": "Change a mask: mode, inverted, on/off, place in the list. Omitted fields are left\nunchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).\nApp only.",
+      "description": "Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left\nunchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).\nApp only.",
       "type": "object",
       "properties": {
         "clip": {
@@ -5888,6 +6042,12 @@
           "minimum": 0
         },
         "inverted": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "locked": {
           "type": [
             "boolean",
             "null"

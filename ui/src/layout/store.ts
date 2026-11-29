@@ -62,6 +62,8 @@ export const LIBRARY_PANELS: readonly string[] = [
   // Phrases (2026-11-24) : la recherche dans les transcripts n'est plus réservée au layout Dérush.
   "search",
   "text",
+  // Formes séparées des textes (2026-11-29, demande de l'utilisateur).
+  "shapes",
   "transcript",
   "transitions",
   "effects",

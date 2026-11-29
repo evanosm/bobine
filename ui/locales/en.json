@@ -206,7 +206,8 @@
     "curve": "Curve",
     "files": "Files",
     "extensions": "Extensions",
-    "effects": "Effects"
+    "effects": "Effects",
+    "shapes": "Shapes"
   },
   "window": {
     "toggle": "{{panel}} panel",
@@ -288,7 +289,20 @@
     "cameraFrame": "Drag: frame · Shift: one axis",
     "cameraZoom": "Zoom (outward: closer)",
     "cameraRoll": "Roll the camera (Shift: 15° steps)",
-    "cornerPin": "Drag: move this corner"
+    "cornerPin": "Drag: move this corner",
+    "tools": {
+      "title": "Drawing tools",
+      "select": "Selection",
+      "rectangle": "Rectangle",
+      "ellipse": "Ellipse",
+      "polygon": "Polygon",
+      "star": "Star",
+      "pen": "Pen",
+      "shapeHint": "Drag on the selected layer for a mask, elsewhere for a shape. Shift: equal sides, Alt: from the center",
+      "centerHint": "Drag from the center, on the selected layer for a mask, elsewhere for a shape",
+      "penHint": "On the selected layer: a mask; otherwise a free shape",
+      "maskOutlines": "Mask outlines"
+    }
   },
   "stats": {
     "displayFps": "Display",
@@ -1107,6 +1121,15 @@
       "fade": "Selection fades",
       "frame": "Selection frame",
       "effects": "Selection effects"
+    },
+    "tool": {
+      "select": "Selection tool",
+      "rectangle": "Rectangle tool",
+      "ellipse": "Ellipse tool",
+      "polygon": "Polygon tool",
+      "star": "Star tool",
+      "nextShape": "Next shape tool",
+      "pen": "Pen tool"
     }
   },
   "errors": {
@@ -1792,7 +1815,8 @@
     "files": "Files",
     "extensions": "Extensions",
     "phrases": "Phrases",
-    "transcript": "Transcript"
+    "transcript": "Transcript",
+    "shapes": "Shapes"
   },
   "workspaces": {
     "editing": "Editing"
@@ -2099,8 +2123,7 @@
       "label": "Text categories",
       "titles": "Titles",
       "subtitles": "Subtitles",
-      "animated": "Animated",
-      "shapes": "Shapes"
+      "animated": "Animated"
     },
     "looks": {
       "heading": "Style",
@@ -2971,7 +2994,20 @@
       "vignette": "Vignette",
       "color": "Color",
       "filter": "Filter",
-      "corner_pin": "Corner pin"
+      "corner_pin": "Corner pin",
+      "transform": "Transform",
+      "directional_blur": "Directional blur",
+      "radial_blur": "Radial blur",
+      "sharpen": "Sharpen",
+      "glow": "Glow",
+      "chromatic_aberration": "Chromatic aberration",
+      "grain": "Grain",
+      "glitch": "Glitch",
+      "curves": "Curves",
+      "lut": "LUT",
+      "chroma_key": "Chroma key",
+      "drop_shadow": "Shadow and outline",
+      "mosaic": "Mosaic"
     },
     "looks": {
       "warm": "Warm",
@@ -3000,7 +3036,23 @@
       "punchy": "Punchy",
       "bright": "Bright",
       "neutral": "Neutral",
-      "none": "None"
+      "none": "None",
+      "beat": "Beat",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical",
+      "zoom": "Zoom",
+      "swirl": "Swirl",
+      "crisp": "Crisp",
+      "neon": "Neon",
+      "film": "Film",
+      "vhs": "VHS",
+      "micro": "Micro",
+      "contrast": "S contrast",
+      "faded": "Faded",
+      "green": "Green",
+      "blue": "Blue",
+      "soft_shadow": "Soft shadow",
+      "outline": "White outline"
     },
     "params": {
       "amplitude": "Amplitude",
@@ -3033,7 +3085,53 @@
       "br_x": "Bottom right, X",
       "br_y": "Bottom right, Y",
       "bl_x": "Bottom left, X",
-      "bl_y": "Bottom left, Y"
+      "bl_y": "Bottom left, Y",
+      "release": "Release",
+      "repeat": "Repeat every",
+      "center_x": "Center X",
+      "center_y": "Center Y",
+      "position_x": "Position X",
+      "position_y": "Position Y",
+      "scale": "Scale",
+      "opacity": "Opacity",
+      "anchor_x": "Pivot X",
+      "anchor_y": "Pivot Y",
+      "curve": "Curve",
+      "angle": "Angle",
+      "length": "Length",
+      "edge": "Edges",
+      "mode": "Mode",
+      "threshold": "Threshold",
+      "size": "Size",
+      "block": "Band height",
+      "rgb": "RGB split",
+      "grain": "Grain",
+      "m0": "Master 0%",
+      "m1": "Master 25%",
+      "m2": "Master 50%",
+      "m3": "Master 75%",
+      "m4": "Master 100%",
+      "r0": "Red 0%",
+      "r1": "Red 25%",
+      "r2": "Red 50%",
+      "r3": "Red 75%",
+      "r4": "Red 100%",
+      "g0": "Green 0%",
+      "g1": "Green 25%",
+      "g2": "Green 50%",
+      "g3": "Green 75%",
+      "g4": "Green 100%",
+      "b0": "Blue 0%",
+      "b1": "Blue 25%",
+      "b2": "Blue 50%",
+      "b3": "Blue 75%",
+      "b4": "Blue 100%",
+      "file": "File",
+      "tolerance": "Tolerance",
+      "spill": "Spill removal",
+      "distance": "Distance",
+      "stroke_size": "Outline",
+      "stroke_color": "Outline color"
     },
     "history": {
       "add": "Add effect",
@@ -3044,7 +3142,8 @@
       "duplicate": "Duplicate effect",
       "preset": "Apply effect preset",
       "set": "Change effect",
-      "addTrack": "Add an effect to the track"
+      "addTrack": "Add an effect to the track",
+      "lut": "Choose a LUT file"
     },
     "trackLocked": "Locked track: its effects are frozen.",
     "trackScope": "On every clip of the track",
@@ -3067,8 +3166,49 @@
       "gaussian_blur": "blur",
       "vignette": "dark edges",
       "color": "grading brightness contrast saturation temperature exposure",
-      "filter": "look lut grade"
-    }
+      "filter": "look lut grade",
+      "transform": "position scale rotation opacity move rotate",
+      "corner_pin": "corners perspective screen replace",
+      "directional_blur": "motion blur speed streak",
+      "radial_blur": "zoom spin swirl blur",
+      "sharpen": "unsharp mask detail crisp",
+      "glow": "glow halo light bloom neon",
+      "chromatic_aberration": "chromatic aberration rgb split lens",
+      "grain": "grain film noise",
+      "glitch": "glitch digital distortion datamosh",
+      "curves": "curves contrast tone grading",
+      "lut": "lut cube grading look file",
+      "chroma_key": "green screen key blue keying",
+      "drop_shadow": "drop shadow outline stroke border",
+      "mosaic": "mosaic pixelate censor blur face"
+    },
+    "choices": {
+      "smooth": "Smooth",
+      "sharp": "Sharp",
+      "extend": "Solid",
+      "transparent": "Transparent",
+      "zoom": "Zoom",
+      "spin": "Spin",
+      "edges": "Edges",
+      "uniform": "Uniform",
+      "mono": "Mono",
+      "color": "Color"
+    },
+    "curves": {
+      "channel": "Curve",
+      "m": "Master",
+      "r": "Red",
+      "g": "Green",
+      "b": "Blue"
+    },
+    "lut": {
+      "filter": "LUT .cube",
+      "none": "No file",
+      "choose": "Choose"
+    },
+    "pick": "Pick the color from the image",
+    "pickHint": "Click the image to pick the color, Esc to cancel",
+    "pickRetry": "Image not ready yet, click again"
   },
   "behaviors": {
     "kinds": {
@@ -3269,7 +3409,8 @@
   "pen": {
     "hint": "Pen: click for a corner, drag for a curve, Shift for 45°, click the first point to close, Enter or Esc to finish",
     "handle": "Handle: drag, Alt to break it from the other",
-    "point": "Point: drag to move, double-click for a curve or a corner"
+    "point": "Point: drag to move, Alt-click or double-click for a curve or a corner, ⌘ or Ctrl-click to remove",
+    "segment": "Segment: click to add a point"
   },
   "masks": {
     "title": "Masks",
@@ -3283,7 +3424,11 @@
     "modes": {
       "add": "Add",
       "subtract": "Subtract",
-      "intersect": "Intersect"
+      "intersect": "Intersect",
+      "none": "None",
+      "lighten": "Lighten",
+      "darken": "Darken",
+      "difference": "Difference"
     },
     "mode": "Mode",
     "inverted": "Invert",
@@ -3298,7 +3443,11 @@
       "feather": "Feather",
       "opacity": "Opacity",
       "expansion": "Expansion"
-    }
+    },
+    "polygon": "Polygon",
+    "star": "Star",
+    "lock": "Lock the path",
+    "locked": "Locked path"
   },
   "miniBar": {
     "title": "Selection actions",

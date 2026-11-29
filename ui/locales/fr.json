@@ -206,7 +206,8 @@
     "curve": "Courbe",
     "files": "Fichiers",
     "extensions": "Extensions",
-    "effects": "Effets"
+    "effects": "Effets",
+    "shapes": "Formes"
   },
   "window": {
     "toggle": "Panneau {{panel}}",
@@ -288,7 +289,20 @@
     "cameraFrame": "Glisser : cadrer · Maj : sur un axe",
     "cameraZoom": "Zoomer (vers l'extérieur : plus près)",
     "cameraRoll": "Tourner la caméra (Maj : par 15°)",
-    "cornerPin": "Glisser : déplacer ce coin"
+    "cornerPin": "Glisser : déplacer ce coin",
+    "tools": {
+      "title": "Outils de dessin",
+      "select": "Sélection",
+      "rectangle": "Rectangle",
+      "ellipse": "Ellipse",
+      "polygon": "Polygone",
+      "star": "Étoile",
+      "pen": "Plume",
+      "shapeHint": "Glisser sur le calque choisi pour un masque, ailleurs pour une forme. Maj : côtés égaux, Alt : depuis le centre",
+      "centerHint": "Glisser depuis le centre, sur le calque choisi pour un masque, ailleurs pour une forme",
+      "penHint": "Sur le calque choisi : un masque ; sinon une forme libre",
+      "maskOutlines": "Contours des masques"
+    }
   },
   "stats": {
     "displayFps": "Affichage",
@@ -1107,6 +1121,15 @@
       "fade": "Fondus de la sélection",
       "frame": "Cadre de la sélection",
       "effects": "Effets de la sélection"
+    },
+    "tool": {
+      "select": "Outil Sélection",
+      "rectangle": "Outil Rectangle",
+      "ellipse": "Outil Ellipse",
+      "polygon": "Outil Polygone",
+      "star": "Outil Étoile",
+      "nextShape": "Outil de forme suivant",
+      "pen": "Outil Plume"
     }
   },
   "errors": {
@@ -1793,7 +1816,8 @@
     "files": "Fichiers",
     "extensions": "Extensions",
     "phrases": "Phrases",
-    "transcript": "Transcription"
+    "transcript": "Transcription",
+    "shapes": "Formes"
   },
   "workspaces": {
     "editing": "Montage"
@@ -2100,8 +2124,7 @@
       "label": "Catégories de texte",
       "titles": "Titres",
       "subtitles": "Sous-titres",
-      "animated": "Animés",
-      "shapes": "Formes"
+      "animated": "Animés"
     },
     "looks": {
       "heading": "Style",
@@ -2972,7 +2995,20 @@
       "vignette": "Vignette",
       "color": "Couleur",
       "filter": "Filtre",
-      "corner_pin": "Coins"
+      "corner_pin": "Coins",
+      "transform": "Transformer",
+      "directional_blur": "Flou directionnel",
+      "radial_blur": "Flou radial",
+      "sharpen": "Netteté",
+      "glow": "Lueur",
+      "chromatic_aberration": "Aberration chromatique",
+      "grain": "Grain",
+      "glitch": "Glitch",
+      "curves": "Courbes",
+      "lut": "LUT",
+      "chroma_key": "Clé chroma",
+      "drop_shadow": "Ombre et contour",
+      "mosaic": "Mosaïque"
     },
     "looks": {
       "warm": "Chaud",
@@ -3001,7 +3037,23 @@
       "punchy": "Contrasté",
       "bright": "Lumineux",
       "neutral": "Neutre",
-      "none": "Aucun"
+      "none": "Aucun",
+      "beat": "Battement",
+      "horizontal": "Horizontal",
+      "vertical": "Vertical",
+      "zoom": "Zoom",
+      "swirl": "Tourbillon",
+      "crisp": "Nette",
+      "neon": "Néon",
+      "film": "Pellicule",
+      "vhs": "VHS",
+      "micro": "Micro",
+      "contrast": "Contraste en S",
+      "faded": "Délavé",
+      "green": "Vert",
+      "blue": "Bleu",
+      "soft_shadow": "Ombre douce",
+      "outline": "Contour blanc"
     },
     "params": {
       "amplitude": "Amplitude",
@@ -3034,7 +3086,53 @@
       "br_x": "Bas droite, X",
       "br_y": "Bas droite, Y",
       "bl_x": "Bas gauche, X",
-      "bl_y": "Bas gauche, Y"
+      "bl_y": "Bas gauche, Y",
+      "release": "Retour",
+      "repeat": "Répéter toutes les",
+      "center_x": "Centre, X",
+      "center_y": "Centre, Y",
+      "position_x": "Position, X",
+      "position_y": "Position, Y",
+      "scale": "Échelle",
+      "opacity": "Opacité",
+      "anchor_x": "Pivot, X",
+      "anchor_y": "Pivot, Y",
+      "curve": "Courbe",
+      "angle": "Angle",
+      "length": "Longueur",
+      "edge": "Bords",
+      "mode": "Mode",
+      "threshold": "Seuil",
+      "size": "Taille",
+      "block": "Hauteur des bandes",
+      "rgb": "Décalage RVB",
+      "grain": "Grain",
+      "m0": "Maître, 0 %",
+      "m1": "Maître, 25 %",
+      "m2": "Maître, 50 %",
+      "m3": "Maître, 75 %",
+      "m4": "Maître, 100 %",
+      "r0": "Rouge, 0 %",
+      "r1": "Rouge, 25 %",
+      "r2": "Rouge, 50 %",
+      "r3": "Rouge, 75 %",
+      "r4": "Rouge, 100 %",
+      "g0": "Vert, 0 %",
+      "g1": "Vert, 25 %",
+      "g2": "Vert, 50 %",
+      "g3": "Vert, 75 %",
+      "g4": "Vert, 100 %",
+      "b0": "Bleu, 0 %",
+      "b1": "Bleu, 25 %",
+      "b2": "Bleu, 50 %",
+      "b3": "Bleu, 75 %",
+      "b4": "Bleu, 100 %",
+      "file": "Fichier",
+      "tolerance": "Tolérance",
+      "spill": "Reflet retiré",
+      "distance": "Distance",
+      "stroke_size": "Contour",
+      "stroke_color": "Couleur du contour"
     },
     "history": {
       "add": "Ajouter un effet",
@@ -3045,7 +3143,8 @@
       "duplicate": "Dupliquer un effet",
       "preset": "Appliquer un préréglage d'effet",
       "set": "Régler un effet",
-      "addTrack": "Ajouter un effet à la piste"
+      "addTrack": "Ajouter un effet à la piste",
+      "lut": "Choisir le fichier d'une LUT"
     },
     "trackLocked": "Piste verrouillée : ses effets sont figés.",
     "trackScope": "Sur chaque clip de la piste",
@@ -3068,8 +3167,49 @@
       "gaussian_blur": "flou",
       "vignette": "vignettage bords sombres",
       "color": "étalonnage luminosité contraste saturation température exposition",
-      "filter": "filtre look ambiance"
-    }
+      "filter": "filtre look ambiance",
+      "transform": "position échelle rotation opacité déplacer tourner",
+      "corner_pin": "coins perspective écran incrustation",
+      "directional_blur": "flou mouvement vitesse traînée filé",
+      "radial_blur": "flou zoom rotation tourbillon vitesse",
+      "sharpen": "netteté accentuer piqué détails",
+      "glow": "lueur halo lumière brillance néon bloom",
+      "chromatic_aberration": "aberration chromatique rvb décalage couleurs objectif",
+      "grain": "grain pellicule bruit film argentique",
+      "glitch": "glitch bug parasites numérique décalage",
+      "curves": "courbes contraste tonalité étalonnage",
+      "lut": "lut cube étalonnage look fichier",
+      "chroma_key": "fond vert incrustation détourage clé bleu",
+      "drop_shadow": "ombre portée contour bordure relief",
+      "mosaic": "mosaïque pixeliser flouter visage anonymiser"
+    },
+    "choices": {
+      "smooth": "Douce",
+      "sharp": "Sèche",
+      "extend": "Pleins",
+      "transparent": "Transparents",
+      "zoom": "Zoom",
+      "spin": "Rotation",
+      "edges": "Aux bords",
+      "uniform": "Partout",
+      "mono": "Noir et blanc",
+      "color": "Couleur"
+    },
+    "curves": {
+      "channel": "Courbe",
+      "m": "Maître",
+      "r": "Rouge",
+      "g": "Vert",
+      "b": "Bleu"
+    },
+    "lut": {
+      "filter": "LUT .cube",
+      "none": "Aucun fichier",
+      "choose": "Choisir"
+    },
+    "pick": "Prendre la couleur sur l'image",
+    "pickHint": "Clique sur l'image pour prendre la couleur, Échap pour annuler",
+    "pickRetry": "Image pas encore prête, clique de nouveau"
   },
   "behaviors": {
     "kinds": {
@@ -3270,7 +3410,8 @@
   "pen": {
     "hint": "Plume : clic pour un coin, glisser pour une courbe, Maj à 45°, clic sur le premier point pour fermer, Entrée ou Échap pour finir",
     "handle": "Tangente : glisser, Alt pour la séparer de l’autre",
-    "point": "Point : glisser pour le déplacer, double-clic pour une courbe ou un coin"
+    "point": "Point : glisser pour le déplacer, Alt+clic ou double-clic pour une courbe ou un coin, ⌘ ou Ctrl+clic pour le retirer",
+    "segment": "Segment : clic pour y ajouter un point"
   },
   "masks": {
     "title": "Masques",
@@ -3284,7 +3425,11 @@
     "modes": {
       "add": "Ajouter",
       "subtract": "Soustraire",
-      "intersect": "Intersection"
+      "intersect": "Intersection",
+      "none": "Aucun",
+      "lighten": "Éclaircir",
+      "darken": "Assombrir",
+      "difference": "Différence"
     },
     "mode": "Mode",
     "inverted": "Inverser",
@@ -3299,7 +3444,11 @@
       "feather": "Adoucir",
       "opacity": "Opacité",
       "expansion": "Expansion"
-    }
+    },
+    "polygon": "Polygone",
+    "star": "Étoile",
+    "lock": "Verrouiller le tracé",
+    "locked": "Tracé verrouillé"
   },
   "miniBar": {
     "title": "Actions de la sélection",

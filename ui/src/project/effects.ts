@@ -14,22 +14,34 @@ import { run } from "./dispatch";
 /**
  * Effets d'un clip (0.5, lot E2), côté UI : le catalogue (lu une fois dans Rust, jamais
  * recopié), les vignettes du panneau Effets et les commandes qu'elles envoient. Tout passe par
- * `AddEffect` / `PunchIn` (annulables, et Bob fait pareil).
+ * `AddEffect` / `PunchIn` (annulables, et Bob fait pareil). Depuis FX-0, le zoom d'impact est un
+ * effet de la pile comme les autres : aucun effet ne touche au cadre du clip.
  */
 
-/** Une vignette du panneau Effets : un effet de la pile, ou le zoom d'impact (des keyframes). */
-export type EffectTile =
-  | { id: string; kind: EffectKind; preset: string | null }
-  | { id: "punch_in"; kind: "punch_in"; preset: null };
+/** Une vignette du panneau Effets : un effet de la pile et son préréglage (`null` = celui du geste). */
+export type EffectTile = { id: string; kind: EffectKind; preset: string | null };
 
 /** Les effets, dans l'ordre du panneau. */
 export const EFFECT_TILES: EffectTile[] = [
   { id: "punch_in", kind: "punch_in", preset: null },
   { id: "shake", kind: "shake", preset: null },
+  { id: "transform", kind: "transform", preset: null },
   { id: "flash", kind: "flash", preset: null },
   { id: "gaussian_blur", kind: "gaussian_blur", preset: null },
+  { id: "directional_blur", kind: "directional_blur", preset: null },
+  { id: "radial_blur", kind: "radial_blur", preset: null },
+  { id: "sharpen", kind: "sharpen", preset: null },
+  { id: "glow", kind: "glow", preset: null },
+  { id: "chromatic_aberration", kind: "chromatic_aberration", preset: null },
+  { id: "grain", kind: "grain", preset: null },
+  { id: "glitch", kind: "glitch", preset: null },
   { id: "vignette", kind: "vignette", preset: null },
   { id: "color", kind: "color", preset: null },
+  { id: "curves", kind: "curves", preset: null },
+  { id: "lut", kind: "lut", preset: null },
+  { id: "chroma_key", kind: "chroma_key", preset: null },
+  { id: "drop_shadow", kind: "drop_shadow", preset: null },
+  { id: "mosaic", kind: "mosaic", preset: null },
   { id: "corner_pin", kind: "corner_pin", preset: null },
 ];
 
@@ -108,6 +120,7 @@ export function tileCommands(
       amount: null,
       frames: null,
       release: null,
+      effect: effectId,
     }));
   }
   // Un nul (0.5) n'a pas de pixels : il ne prend que le zoom d'impact.

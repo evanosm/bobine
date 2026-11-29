@@ -1,12 +1,13 @@
 //! Commandes de la pile d'effets (0.5, lot E2) : ajouter, retirer, régler, réordonner,
-//! dupliquer, préréglage, et le zoom d'impact (des keyframes d'échelle, comme à la main).
+//! dupliquer, préréglage, et le zoom d'impact (un effet de la pile depuis FX-0).
 //!
 //! Mêmes règles que `apply.rs` : fonctions PURES, appelées par `apply_command`. La validité
 //! d'une pile (bornes, nombre d'effets, ids) est revérifiée par les invariants.
 
 use crate::apply::{active_mut, clip, locate, update_clip, upsert_key};
 use crate::clip_effects::{
-    ClipEffect, MAX_EFFECTS_PER_CLIP, apply_preset, new_effect, option_problem, value_problem,
+    ClipEffect, EffectKind, MAX_EFFECTS_PER_CLIP, apply_preset, new_effect,
+    settable_option_problem, value_problem,
 };
 use crate::command::*;
 use crate::error::CommandError;
@@ -31,6 +32,23 @@ fn video_clip<'a>(seq: &'a Sequence, id: &ClipId) -> Result<&'a Clip, CommandErr
         });
     }
     clip(seq, id)
+}
+
+/// Premier id libre dans la pile du clip : `base`, puis `base2`, `base3`… (déterministe).
+fn free_effect_id(clip: &Clip, base: &str) -> EffectId {
+    let taken = |id: &str| clip.props.effects.iter().any(|e| e.id.0 == id);
+    let mut n = 1;
+    loop {
+        let id = if n == 1 {
+            base.to_owned()
+        } else {
+            format!("{base}{n}")
+        };
+        if !taken(&id) {
+            return EffectId::new(id);
+        }
+        n += 1;
+    }
 }
 
 fn effect_index(clip: &Clip, effect: &EffectId) -> Result<usize, CommandError> {
@@ -106,7 +124,7 @@ pub(crate) fn set_effect(project: &mut Project, c: &SetEffect) -> Result<(), Com
                 .insert(key.clone(), Animatable::Static(*value));
         }
         for (key, value) in &c.options {
-            if let Some(problem) = option_problem(effect.kind, key, value) {
+            if let Some(problem) = settable_option_problem(effect.kind, key, value) {
                 return Err(CommandError::out_of_range("options", problem));
             }
             effect.options.insert(key.clone(), value.clone());
@@ -175,8 +193,10 @@ pub(crate) fn apply_effect_preset(
     Ok(())
 }
 
-/// Zoom d'impact : trois keyframes d'échelle (départ, zoom, retour), écrits par-dessus
-/// l'animation existante, comme un monteur le ferait à la main.
+/// Zoom d'impact (FX-0) : un effet `PunchIn` dans la pile du clip, qui s'ajoute au rendu
+/// par-dessus son cadre. L'échelle du clip et ses keyframes ne bougent jamais. Un nul ou une
+/// caméra n'a pas de calque à zoomer : là, le zoom reste des keyframes d'échelle (la caméra
+/// zoome tout ce qu'elle cadre, le nul ses enfants).
 pub(crate) fn punch_in(project: &mut Project, c: &PunchIn) -> Result<(), CommandError> {
     let amount = c.amount.unwrap_or(4.0);
     let frames = c.frames.unwrap_or(6);
@@ -205,6 +225,38 @@ pub(crate) fn punch_in(project: &mut Project, c: &PunchIn) -> Result<(), Command
             "at",
             "the zoom must start and peak inside the clip",
         ));
+    }
+    if !(target.is_null() || matches!(target.source, ClipSource::Camera)) {
+        let id = match &c.effect {
+            Some(id) => id.clone(),
+            None => free_effect_id(target, "punch"),
+        };
+        if target.props.effects.iter().any(|e| e.id == id) {
+            return Err(CommandError::DuplicateId { id: id.0 });
+        }
+        if target.props.effects.len() >= MAX_EFFECTS_PER_CLIP {
+            return Err(CommandError::out_of_range(
+                "effects",
+                format!("at most {MAX_EFFECTS_PER_CLIP} effects on a clip"),
+            ));
+        }
+        let mut effect = new_effect(id, EffectKind::PunchIn, None, None)
+            .map_err(|problem| CommandError::out_of_range("preset", problem))?;
+        let offset = start.to_frame_nearest(fps) as f32;
+        for (key, value) in [
+            ("amount", amount),
+            ("frames", frames as f32),
+            ("release", release as f32),
+            ("offset", offset),
+        ] {
+            if let Some(problem) = value_problem(EffectKind::PunchIn, key, value) {
+                return Err(CommandError::out_of_range("at", problem));
+            }
+            effect
+                .params
+                .insert(key.to_owned(), Animatable::Static(value));
+        }
+        return update_clip(seq, &c.clip, |clip| clip.props.effects.push(effect));
     }
     let scale = &target.props.transform.scale;
     let base = scale.value_at(start);
@@ -242,4 +294,51 @@ pub(crate) fn punch_in(project: &mut Project, c: &PunchIn) -> Result<(), Command
             );
         }
     })
+}
+
+/// Fichier `.cube` d'un effet `lut` (FX-3), sur un clip ou une piste. Seule la forme du chemin
+/// est vérifiée ici (`lut::path_problem`) : l'app le lit plus tard par `persist::read_limited`.
+pub(crate) fn set_effect_lut(project: &mut Project, c: &SetEffectLut) -> Result<(), CommandError> {
+    if let Some(problem) = crate::lut::path_problem(&c.path) {
+        return Err(CommandError::out_of_range("path", problem));
+    }
+    let set = |effect: &mut ClipEffect| -> Result<(), CommandError> {
+        if effect.kind != EffectKind::Lut {
+            return Err(CommandError::out_of_range(
+                "effect",
+                format!("effect {} is not a LUT", effect.id),
+            ));
+        }
+        effect.options.insert("file".to_owned(), c.path.clone());
+        Ok(())
+    };
+    let seq = active_mut(project)?;
+    match (&c.clip, &c.track) {
+        (Some(id), None) => {
+            let target = clip(seq, id)?;
+            let index = effect_index(target, &c.effect)?;
+            let mut effect = target.props.effects[index].clone();
+            set(&mut effect)?;
+            update_clip(seq, id, |clip| clip.props.effects[index] = effect)
+        }
+        (None, Some(track)) => {
+            let index = crate::apply::track_index(seq, track)?;
+            let found = &mut seq.tracks[index];
+            let effect = found
+                .effects
+                .iter_mut()
+                .find(|e| e.id == c.effect)
+                .ok_or_else(|| {
+                    CommandError::out_of_range(
+                        "effect",
+                        format!("track {track} has no effect {}", c.effect),
+                    )
+                })?;
+            set(effect)
+        }
+        _ => Err(CommandError::out_of_range(
+            "clip / track",
+            "give a clip or a track, not both",
+        )),
+    }
 }

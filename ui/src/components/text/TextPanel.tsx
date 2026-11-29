@@ -16,6 +16,7 @@ import { Segmented } from "../ui/Segmented";
 import { useGraphicDrag } from "./graphicDrag";
 import { addGroupPreset, addShape, addText, importFonts } from "./textActions";
 import {
+  SHAPE_TILES,
   TEXT_CATEGORIES,
   TEXT_TILES,
   type TextCategory,
@@ -26,8 +27,35 @@ import {
 /** Catégorie affichée, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
 const categoryStore = createStore<TextCategory>("titles");
 
+/** Ouvre une catégorie du tiroir Texte (captures, `VITE_CAPTURE_OPEN=text:<catégorie>`). */
+export function showTextCategory(category: TextCategory): void {
+  categoryStore.set(category);
+}
+
 /**
- * Tiroir Texte (V3, Scène 0.6.1) : titres, sous-titres, titres animés et formes en vignettes
+ * Onglet Formes (séparé du tiroir Texte le 2026-11-29) : les formes en vignettes rendues par le
+ * moteur, mêmes gestes que les textes (clic à la tête de lecture, glissé où on lâche).
+ */
+export function ShapesPanel() {
+  const sequence = useSequence();
+  useEffect(
+    () =>
+      startPlanThumbs((project, seq) =>
+        textThumbPlan(SHAPE_TILES, project, seq, playheadStore.get().seconds),
+      ),
+    [],
+  );
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
+      {SHAPE_TILES.map((tile) => (
+        <TextTileButton key={tile.id} tile={tile} disabled={!sequence} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Tiroir Texte (V3, Scène 0.6.1) : titres, sous-titres et titres animés en vignettes
  * RENDUES PAR LE MOTEUR sur l'image sous la tête de lecture (`textThumbPlan`), le nom dessous.
  * Un clic pose à la tête de lecture, un glissé où on lâche (image ou timeline). Tout passe par
  * `dispatch` (annulable, et l'agent peut faire pareil avec `AddTextClip`).

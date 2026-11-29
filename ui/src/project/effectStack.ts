@@ -118,3 +118,14 @@ export function duplicateCommands(
     },
   ];
 }
+
+/** Fichier `.cube` d'un effet LUT (FX-3) : choisi par l'utilisateur, jamais par un agent. */
+export function lutFileCommand(
+  owner: StackOwner,
+  effect: string,
+  path: string,
+): Command_Deserialize {
+  return owner.type === "clip"
+    ? { type: "SetEffectLut", clip: owner.clip.id, track: null, effect, path }
+    : { type: "SetEffectLut", clip: null, track: owner.track.id, effect, path };
+}

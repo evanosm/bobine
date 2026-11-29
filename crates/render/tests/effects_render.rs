@@ -137,7 +137,10 @@ fn an_effect_blur_softens_a_hard_edge() {
         .render(
             (W, H),
             [1.0, 1.0],
-            &[layer(vec![EffectDraw::Blur { radius: 20.0 }])],
+            &[layer(vec![EffectDraw::Blur {
+                radius: 20.0,
+                transparent: false,
+            }])],
         )
         .unwrap()
         .to_vec();
@@ -230,4 +233,307 @@ fn a_pin_can_push_a_small_layer_beyond_its_own_edges() {
     draw.placement.scale = 0.5;
     let out = r.render((W, H), [1.0, 1.0], &[draw]).unwrap().to_vec();
     assert!(pixel(&out, 60, H / 2)[0] > 100, "l'image dépasse à gauche");
+}
+
+/// Rend une image avec un bord vertical (gauche noire, droite blanche) et ces effets.
+fn render_edge(r: &mut OffscreenRenderer, effects: Vec<EffectDraw>) -> Vec<u8> {
+    let edge: Vec<u8> = (0..W * H)
+        .flat_map(|i| {
+            let v = if i % W < W / 2 { 0u8 } else { 255 };
+            [v, v, v, 255]
+        })
+        .collect();
+    r.compositor().upload_rgba("clip", W, H, &edge);
+    r.render((W, H), [1.0, 1.0], &[layer(effects)])
+        .unwrap()
+        .to_vec()
+}
+
+#[test]
+fn a_directional_blur_smears_along_its_angle_only() {
+    let Some(mut r) = renderer() else { return };
+    // Traînée horizontale : le bord vertical s'adoucit.
+    let across = render_edge(
+        &mut r,
+        vec![EffectDraw::DirectionalBlur { dx: 40.0, dy: 0.0 }],
+    );
+    let just_left = pixel(&across, W / 2 - 4, H / 2)[0];
+    assert!(just_left > 20 && just_left < 230, "{just_left}");
+    // Traînée verticale : le bord vertical reste net.
+    let along = render_edge(
+        &mut r,
+        vec![EffectDraw::DirectionalBlur { dx: 0.0, dy: 40.0 }],
+    );
+    assert!(pixel(&along, W / 2 - 4, H / 2)[0] < 5);
+}
+
+#[test]
+fn a_zoom_blur_keeps_the_center_sharp_and_smears_the_far_edge() {
+    let Some(mut r) = renderer() else { return };
+    let zoom = |center: [f32; 2]| EffectDraw::RadialBlur {
+        spin: false,
+        center,
+        amount: 0.3,
+    };
+    // Centre du zoom sur le bord : les pixels voisins du centre bougent à peine.
+    let near = render_edge(&mut r, vec![zoom([0.0, 0.0])]);
+    assert!(pixel(&near, W / 2 - 2, H / 2)[0] < 40);
+    // Centre loin à gauche : le bord, loin du centre, est étalé.
+    let far = render_edge(&mut r, vec![zoom([-150.0, 0.0])]);
+    let v = pixel(&far, W / 2 + 4, H / 2)[0];
+    assert!(v > 20 && v < 235, "{v}");
+}
+
+#[test]
+fn sharpen_raises_the_contrast_next_to_an_edge_and_leaves_flat_areas() {
+    let Some(mut r) = renderer() else { return };
+    let grey: Vec<u8> = (0..W * H)
+        .flat_map(|i| {
+            let v = if i % W < W / 2 { 60u8 } else { 180 };
+            [v, v, v, 255]
+        })
+        .collect();
+    r.compositor().upload_rgba("clip", W, H, &grey);
+    let out = r
+        .render(
+            (W, H),
+            [1.0, 1.0],
+            &[layer(vec![EffectDraw::Sharpen {
+                amount: 1.5,
+                radius: 3.0,
+            }])],
+        )
+        .unwrap()
+        .to_vec();
+    // À gauche du bord, plus sombre qu'avant ; loin du bord, inchangé.
+    assert!(pixel(&out, W / 2 - 1, H / 2)[0] < 55);
+    assert!(pixel(&out, 20, H / 2)[0].abs_diff(60) <= 2);
+}
+
+#[test]
+fn a_blur_with_transparent_edges_fades_the_border_of_a_full_frame_picture() {
+    let Some(mut r) = renderer() else { return };
+    let blur = |transparent| EffectDraw::Blur {
+        radius: 30.0,
+        transparent,
+    };
+    let extended = render(&mut r, vec![blur(false)]);
+    let faded = render(&mut r, vec![blur(true)]);
+    assert!(pixel(&extended, 1, H / 2)[0].abs_diff(120) <= 2);
+    assert!(
+        pixel(&faded, 1, H / 2)[0] < 100,
+        "bord effacé sur le fond noir"
+    );
+}
+
+#[test]
+fn a_glow_lights_the_dark_side_next_to_a_bright_edge_and_leaves_far_pixels() {
+    let Some(mut r) = renderer() else { return };
+    let glow = EffectDraw::Glow {
+        threshold: 0.5,
+        radius: 20.0,
+        strength: 1.5,
+        tint: [1.0, 1.0, 1.0],
+    };
+    let out = render_edge(&mut r, vec![glow]);
+    assert!(pixel(&out, W / 2 - 3, H / 2)[0] > 30, "lueur près du bord");
+    assert!(pixel(&out, 5, H / 2)[0] < 3, "rien loin du bord");
+}
+
+#[test]
+fn a_uniform_chromatic_aberration_splits_red_and_blue_at_an_edge() {
+    let Some(mut r) = renderer() else { return };
+    let out = render_edge(
+        &mut r,
+        vec![EffectDraw::Chromatic {
+            dx: 6.0,
+            dy: 0.0,
+            edges: false,
+        }],
+    );
+    // Juste à gauche du bord : le rouge vient de la droite (blanche), le bleu de la gauche.
+    let [red, green, blue, _] = pixel(&out, W / 2 - 3, H / 2);
+    assert!(red > 200 && green < 10 && blue < 10, "{red} {green} {blue}");
+}
+
+#[test]
+fn grain_changes_with_the_frame_and_the_seed_but_not_between_two_renders() {
+    let Some(mut r) = renderer() else { return };
+    let grain = |seed, frame| EffectDraw::Grain {
+        amount: 0.5,
+        size: 1.0,
+        color: false,
+        seed,
+        frame,
+    };
+    let a = render(&mut r, vec![grain(1, 0)]);
+    assert_eq!(a, render(&mut r, vec![grain(1, 0)]));
+    assert_ne!(a, render(&mut r, vec![grain(1, 1)]));
+    assert_ne!(a, render(&mut r, vec![grain(2, 0)]));
+    // En moyenne, l'image garde sa luminosité.
+    let mean = |img: &[u8]| img.chunks(4).map(|p| f64::from(p[1])).sum::<f64>() / f64::from(W * H);
+    assert!((mean(&a) - 100.0).abs() < 4.0, "{}", mean(&a));
+}
+
+#[test]
+fn a_full_glitch_moves_some_bands_and_none_at_zero() {
+    let Some(mut r) = renderer() else { return };
+    let glitch = |amount| EffectDraw::Glitch {
+        amount,
+        block: 10.0,
+        rgb: 0.0,
+        seed: 3,
+        step: 0,
+    };
+    let plain = render_edge(&mut r, vec![]);
+    let off = render_edge(&mut r, vec![glitch(0.0)]);
+    assert_eq!(plain, off);
+    let on = render_edge(&mut r, vec![glitch(1.0)]);
+    assert_ne!(plain, on);
+}
+
+/// Points d'une courbe neutre (maître, rouge, vert, bleu).
+fn neutral_curves() -> [f32; 20] {
+    std::array::from_fn(|i| (i % 5) as f32 / 4.0)
+}
+
+#[test]
+fn neutral_curves_leave_the_picture_and_an_s_curve_darkens_the_shadows() {
+    let Some(mut r) = renderer() else { return };
+    let plain = render(&mut r, vec![]);
+    let neutral = render(
+        &mut r,
+        vec![EffectDraw::Curves {
+            points: neutral_curves(),
+        }],
+    );
+    let worst = plain
+        .iter()
+        .zip(&neutral)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert!(worst <= 2, "écart {worst}");
+    let mut s_curve = neutral_curves();
+    s_curve[1] = 0.1;
+    s_curve[3] = 0.9;
+    let out = render(&mut r, vec![EffectDraw::Curves { points: s_curve }]);
+    // Le bleu (80/255, une ombre) baisse ; le rouge (120/255, près du milieu) bouge peu.
+    assert!(pixel(&out, 50, 50)[2] < 75, "{:?}", pixel(&out, 50, 50));
+}
+
+#[test]
+fn an_inverting_lut_inverts_the_picture_and_an_unknown_one_changes_nothing() {
+    let Some(mut r) = renderer() else { return };
+    let n = 2u32;
+    let colors: Vec<[f32; 3]> = (0..n * n * n)
+        .map(|i| {
+            let (rr, g, b) = (i % n, (i / n) % n, i / (n * n));
+            [1.0 - rr as f32, 1.0 - g as f32, 1.0 - b as f32]
+        })
+        .collect();
+    let key = 0xfeed_u64;
+    editor_render::luts::register(
+        key,
+        editor_render::luts::LutTable::from_rgb(n, &colors).unwrap(),
+    );
+    let plain = render(&mut r, vec![]);
+    let unknown = render(
+        &mut r,
+        vec![EffectDraw::Lut {
+            key: 0xdead,
+            amount: 1.0,
+        }],
+    );
+    assert_eq!(plain, unknown);
+    let out = render(&mut r, vec![EffectDraw::Lut { key, amount: 1.0 }]);
+    let [red, green, blue, _] = pixel(&out, 50, 50);
+    // En sRGB, 120 devient 255 - 120 = 135 (à l'arrondi près).
+    assert!(red.abs_diff(135) <= 3 && green.abs_diff(155) <= 3 && blue.abs_diff(175) <= 3);
+    let half = render(&mut r, vec![EffectDraw::Lut { key, amount: 0.0 }]);
+    assert_eq!(plain, half);
+}
+
+#[test]
+fn a_green_key_clears_the_green_and_keeps_the_rest() {
+    let Some(mut r) = renderer() else { return };
+    // Moitié gauche verte (fond), moitié droite grise (sujet).
+    let screen: Vec<u8> = (0..W * H)
+        .flat_map(|i| {
+            if i % W < W / 2 {
+                [0u8, 177, 64, 255]
+            } else {
+                [120, 100, 80, 255]
+            }
+        })
+        .collect();
+    r.compositor().upload_rgba("clip", W, H, &screen);
+    let key = EffectDraw::ChromaKey {
+        color: [0.0, 177.0 / 255.0, 64.0 / 255.0],
+        tolerance: 0.12,
+        softness: 0.08,
+        spill: 0.6,
+    };
+    let out = r
+        .render((W, H), [1.0, 1.0], &[layer(vec![key])])
+        .unwrap()
+        .to_vec();
+    // Le fond noir de la séquence apparaît à la place du vert ; le gris reste.
+    assert!(
+        pixel(&out, 20, H / 2)[1] < 5,
+        "{:?}",
+        pixel(&out, 20, H / 2)
+    );
+    assert!(pixel(&out, W - 20, H / 2)[0].abs_diff(120) <= 3);
+}
+
+/// Un fond blanc plein cadre, puis un carré gris à mi-taille au centre avec ces effets.
+fn render_on_white(r: &mut OffscreenRenderer, effects: Vec<EffectDraw>) -> Vec<u8> {
+    let white: Vec<u8> = (0..W * H).flat_map(|_| [255u8, 255, 255, 255]).collect();
+    let grey: Vec<u8> = (0..W * H).flat_map(|_| [120u8, 100, 80, 255]).collect();
+    r.compositor().upload_rgba("bg", W, H, &white);
+    r.compositor().upload_rgba("clip", W, H, &grey);
+    let mut background = layer(vec![]);
+    background.key = "bg".into();
+    let mut top = layer(effects);
+    top.placement.scale = 0.5;
+    r.render((W, H), [1.0, 1.0], &[background, top])
+        .unwrap()
+        .to_vec()
+}
+
+#[test]
+fn a_drop_shadow_darkens_the_background_beside_the_layer_and_an_outline_rings_it() {
+    let Some(mut r) = renderer() else { return };
+    let shadow = |opacity, stroke| EffectDraw::Shadow {
+        dx: 12.0,
+        dy: 12.0,
+        softness: 4.0,
+        opacity,
+        color: [0.0; 3],
+        stroke,
+        stroke_color: [1.0, 0.0, 0.0],
+    };
+    // Le carré va de 80 à 240 en x, de 45 à 135 en y ; à mi-taille, le décalage de 12 px (réglé à
+    // la taille du calque) fait 6 px à l'écran : l'ombre déborde juste sous le carré.
+    let out = render_on_white(&mut r, vec![shadow(0.8, 0.0)]);
+    assert!(
+        pixel(&out, 200, 138)[0] < 150,
+        "ombre : {:?}",
+        pixel(&out, 200, 138)
+    );
+    assert!(pixel(&out, 70, 35)[0] > 250, "rien en haut à gauche");
+    let ring = render_on_white(&mut r, vec![shadow(0.0, 6.0)]);
+    let [red, green, _, _] = pixel(&ring, 77, 90);
+    assert!(red > 240 && green < 20, "contour rouge : {red} {green}");
+}
+
+#[test]
+fn a_mosaic_makes_flat_blocks() {
+    let Some(mut r) = renderer() else { return };
+    let out = render_edge(&mut r, vec![EffectDraw::Mosaic { size: 40.0 }]);
+    // Deux pixels du même bloc ont la même couleur.
+    assert_eq!(pixel(&out, 1, 1), pixel(&out, 38, 38));
+    // Le bord tombe entre deux blocs (160 = 4 × 40) : il reste net.
+    assert!(pixel(&out, W / 2 - 1, 20)[0] < 5 && pixel(&out, W / 2 + 1, 20)[0] > 250);
 }

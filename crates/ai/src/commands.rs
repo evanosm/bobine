@@ -27,7 +27,8 @@ pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 /// quatre lignes de catalogue (plafond de `request_size.rs`).
 /// `PasteAttributes` (0.6.4) : « Coller les attributs », geste de l'app, même plafond.
 /// `SetRetime` (0.6.5) : traitement du ralenti, réglage de l'Inspector, même plafond.
-pub const FORBIDDEN: [&str; 13] = [
+/// `SetEffectLut` (FX-3) : chemin d'un fichier `.cube` choisi par l'utilisateur, jamais venu d'un agent.
+pub const FORBIDDEN: [&str; 14] = [
     "SetCaptionStyle",
     "ImportMedia",
     "SetMediaInfo",
@@ -41,6 +42,7 @@ pub const FORBIDDEN: [&str; 13] = [
     "SetMaskPath",
     "PasteAttributes",
     "SetRetime",
+    "SetEffectLut",
 ];
 
 /// Longueur maximale du résumé d'une commande dans le catalogue, en caractères.

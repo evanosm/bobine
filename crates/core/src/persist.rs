@@ -675,6 +675,12 @@ fn migrate(project: &mut Project, from: u32) {
     if from < 8 {
         project.format_version = 8;
     }
+    // 8 → 9 (refonte des effets, docs/effets/refonte-v1.md) : nouveaux types d'effets, rien à
+    // transformer. Les zooms d'impact déjà posés restent des keyframes d'échelle (aucune
+    // migration) ; une app 0.6.7 refuse un projet 9 au lieu d'échouer sur un effet inconnu.
+    if from < 9 {
+        project.format_version = 9;
+    }
 }
 
 /// Une action de l'utilisateur ou de l'IA, telle qu'enregistrée dans le journal.

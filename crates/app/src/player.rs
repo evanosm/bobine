@@ -1467,7 +1467,93 @@ fn effect_draw(effect: &editor_core::clip_effects::ImageEffect) -> editor_render
     use editor_core::clip_effects::ImageEffect;
     use editor_render::{ColorValues, EffectDraw};
     match *effect {
-        ImageEffect::Blur { radius } => EffectDraw::Blur { radius },
+        ImageEffect::Blur {
+            radius,
+            transparent,
+        } => EffectDraw::Blur {
+            radius,
+            transparent,
+        },
+        ImageEffect::DirectionalBlur { dx, dy } => EffectDraw::DirectionalBlur { dx, dy },
+        ImageEffect::RadialBlur {
+            spin,
+            center,
+            amount,
+        } => EffectDraw::RadialBlur {
+            spin,
+            center,
+            amount,
+        },
+        ImageEffect::Sharpen { amount, radius } => EffectDraw::Sharpen { amount, radius },
+        ImageEffect::Glow {
+            threshold,
+            radius,
+            strength,
+            tint,
+        } => EffectDraw::Glow {
+            threshold,
+            radius,
+            strength,
+            tint,
+        },
+        ImageEffect::Chromatic { dx, dy, edges } => EffectDraw::Chromatic { dx, dy, edges },
+        ImageEffect::Grain {
+            amount,
+            size,
+            color,
+            seed,
+            frame,
+        } => EffectDraw::Grain {
+            amount,
+            size,
+            color,
+            seed,
+            frame,
+        },
+        ImageEffect::Curves { points } => EffectDraw::Curves { points },
+        ImageEffect::Lut { key, amount } => EffectDraw::Lut { key, amount },
+        ImageEffect::ChromaKey {
+            color,
+            tolerance,
+            softness,
+            spill,
+        } => EffectDraw::ChromaKey {
+            color,
+            tolerance,
+            softness,
+            spill,
+        },
+        ImageEffect::Shadow {
+            dx,
+            dy,
+            softness,
+            opacity,
+            color,
+            stroke,
+            stroke_color,
+        } => EffectDraw::Shadow {
+            dx,
+            dy,
+            softness,
+            opacity,
+            color,
+            stroke,
+            stroke_color,
+        },
+        ImageEffect::Mosaic { size } => EffectDraw::Mosaic { size },
+        ImageEffect::Glitch {
+            amount,
+            block,
+            rgb,
+            seed,
+            step,
+        } => EffectDraw::Glitch {
+            amount,
+            block,
+            rgb,
+            seed,
+            step,
+        },
         ImageEffect::MotionBlur { dx, dy } => EffectDraw::MotionBlur { dx, dy },
         ImageEffect::Color(g) => EffectDraw::Color(ColorValues {
             exposure: g.exposure,

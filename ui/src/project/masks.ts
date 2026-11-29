@@ -9,8 +9,10 @@ import type {
 } from "../bindings";
 import { newId } from "../lib/store";
 import { mediaOf } from "./clipSource";
+import { drawnPath } from "./maskTools";
 import type { Point } from "./motion";
-import { type EvaluatedPath, geometryPath, pathAt, shapeBounds, toBezierPath } from "./shapes";
+import { reshapeSteps } from "./pathEdit";
+import { type EvaluatedPath, pathAt, type ShapeKind, shapeBounds, toBezierPath } from "./shapes";
 
 export { toBezierPath };
 
@@ -21,11 +23,20 @@ export { toBezierPath };
  * commandes sont réservées à l'app (Bob ne les voit pas).
  */
 
-export const MASK_MODES: MaskMode[] = ["add", "subtract", "intersect"];
+/** Les modes d'After Effects, dans son ordre (`MaskMode` de `masks.rs`). */
+export const MASK_MODES: MaskMode[] = [
+  "none",
+  "add",
+  "subtract",
+  "intersect",
+  "lighten",
+  "darken",
+  "difference",
+];
 /** `MAX_MASKS_PER_CLIP` de `masks.rs`. */
 export const MAX_MASKS = 16;
 
-export type QuickMask = "rectangle" | "ellipse";
+export type QuickMask = ShapeKind;
 
 /** Sources qui acceptent des masques (`masks::source_takes_masks`). */
 export function takesMasks(clip: Clip): boolean {
@@ -33,18 +44,28 @@ export function takesMasks(clip: Clip): boolean {
   return type === "media" || type === "text" || type === "shape" || type === "adjustment";
 }
 
-/** Rectangle ou ellipse aux 3/5 de la taille du calque, centré. */
+/** Forme rapide aux 3/5 de la taille du calque (polygone, étoile : du petit côté), centrée. */
 export function quickMaskPath(kind: QuickMask, base: { width: number; height: number }) {
   const size = { x: Math.round(base.width * 0.6), y: Math.round(base.height * 0.6) };
-  const value = { type: "static" as const, value: size };
-  return toBezierPath(
-    geometryPath(
-      kind === "rectangle"
-        ? { kind, size: value, corner_radius: { type: "static", value: 0 } }
-        : { kind, size: value },
-      0,
-    ),
-  );
+  const radius = Math.min(size.x, size.y) / 2;
+  return toBezierPath(drawnPath({ kind, center: { x: 0, y: 0 }, size, radius }));
+}
+
+/**
+ * Ajouter ou retirer un sommet d'un masque : TOUTES ses keyframes changent ensemble (même nombre
+ * de points), en une transaction (`reshapeSteps`).
+ */
+export function reshapeMaskCommands(
+  clip: string,
+  mask: Mask,
+  edit: (path: EvaluatedPath) => EvaluatedPath,
+): Command_Deserialize[] {
+  return reshapeSteps(mask.path, edit).map((step) => ({
+    type: "SetMaskPath",
+    clip,
+    mask: mask.id,
+    ...step,
+  }));
 }
 
 export function addMaskCommand(
@@ -113,4 +134,18 @@ export function maskBase(
     return { width: info.width * fit, height: info.height * fit };
   }
   return graphics.get(clip.id) ?? null;
+}
+
+/**
+ * Le calque que les outils de dessin masquent : le premier clip choisi d'une piste vidéo qui
+ * prend des masques ; `null` (les outils posent alors une forme, comme After Effects sans calque
+ * choisi).
+ */
+export function maskTarget(sequence: Pick<Sequence, "tracks">, selected: readonly string[]) {
+  for (const track of sequence.tracks) {
+    if (track.kind !== "video") continue;
+    const found = track.clips.find((c) => selected.includes(c.id) && takesMasks(c));
+    if (found) return found;
+  }
+  return null;
 }

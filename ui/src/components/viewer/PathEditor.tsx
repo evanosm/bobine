@@ -2,6 +2,7 @@ import { type PointerEvent as ReactPointerEvent, useRef, useState } from "react"
 import { useTranslation } from "react-i18next";
 import type { Space } from "../../project/masks";
 import type { Point } from "../../project/motion";
+import { nearestOnPath, removePoint, splitSegment } from "../../project/pathEdit";
 import type { EvaluatedPath } from "../../project/shapes";
 import { constrain45, moveHandle, movePoint, screenPath, togglePoint } from "./pen";
 import { pastDragThreshold } from "./transformGesture";
@@ -18,19 +19,27 @@ type Drag = {
 /**
  * Points et tangentes d'un tracé (forme libre ou masque, 0.6) dans le viewer : glisser un point
  * le déplace (Maj : à 45° de son départ), glisser une tangente la tire (Alt sépare les deux
- * tangentes d'un point lisse), double-clic sur un point le rend lisse ou en coin. Le geste est
- * montré en direct et appliqué au relâchement en une transaction (`onCommit`).
+ * tangentes d'un point lisse), double-clic ou Alt+clic sur un point le rend lisse ou en coin. Le
+ * geste est montré en direct et appliqué au relâchement en une transaction (`onCommit`).
+ * Sommets, comme la plume d'After Effects : clic sur un segment = un point de plus, Cmd/Ctrl+clic
+ * sur un point = le retirer (`onReshape`, qui change toutes les keyframes du tracé ensemble).
  */
 export function PathEditor({
   path,
   space,
   hole,
   onCommit,
+  onReshape,
+  minPoints,
 }: {
   path: EvaluatedPath;
   space: Space;
   hole: React.RefObject<HTMLDivElement | null>;
   onCommit: (path: EvaluatedPath) => void;
+  /** Ajout ou retrait d'un sommet, appliqué à tout le tracé (animé ou non). */
+  onReshape: (edit: (path: EvaluatedPath) => EvaluatedPath) => void;
+  /** Points en dessous desquels on ne retire plus (3 pour un masque fermé). */
+  minPoints: number;
 }) {
   const { t } = useTranslation();
   const [live, setLive] = useState<EvaluatedPath | null>(null);
@@ -46,6 +55,14 @@ export function PathEditor({
   const down = (index: number, part: Drag["part"]) => (e: ReactPointerEvent<SVGElement>) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (part === "point" && (e.metaKey || e.ctrlKey)) {
+      if (path.points.length > minPoints) onReshape((p) => removePoint(p, index, minPoints));
+      return;
+    }
+    if (part === "point" && e.altKey) {
+      onCommit(togglePoint(path, index));
+      return;
+    }
     e.currentTarget.setPointerCapture(e.pointerId);
     const p = shown.points[index];
     if (!p) return;
@@ -98,6 +115,22 @@ export function PathEditor({
       className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
     >
       <path d={screenPath(shown, space)} fill="none" className="stroke-accent" strokeWidth={1} />
+      {/* Zone de clic du segment (plus large que le trait) : un point de plus, sans bouger le tracé. */}
+      <path
+        d={screenPath(shown, space)}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={10}
+        className="pointer-events-auto cursor-copy"
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.stopPropagation();
+          const hit = nearestOnPath(path, local(e), space.toScreen);
+          if (hit) onReshape((p) => splitSegment(p, hit.segment, hit.t));
+        }}
+      >
+        <title>{t("pen.segment")}</title>
+      </path>
       {shown.points.map((p, i) => {
         const s = space.toScreen(p.position);
         const ends = (["in", "out"] as const)

@@ -33,9 +33,15 @@ body,
   overscroll-behavior: none;
 }
 
-/* Tout conteneur qui défile garde son défilement pour lui (pas de chaînage vers la page). */
-* {
-  overscroll-behavior: contain;
+/* Un conteneur qui défile garde son défilement pour lui (pas de chaînage), sur SES axes seulement.
+  Jamais sur `*` (hotfix 2026-11-29) : un titre tronqué (`overflow: hidden`, texte qui dépasse) est
+  une zone de défilement horizontale ; contenu, il prenait la molette verticale et le panneau dessous
+  ne défilait plus. */
+:where(.overflow-auto, .overflow-scroll, .overflow-y-auto, .overflow-y-scroll) {
+  overscroll-behavior-y: contain;
+}
+:where(.overflow-auto, .overflow-scroll, .overflow-x-auto, .overflow-x-scroll) {
+  overscroll-behavior-x: contain;
 }
 
 body {

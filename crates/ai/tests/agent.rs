@@ -1877,3 +1877,23 @@ fn the_outline_tool_gives_the_summary_and_parts() {
         "{text}"
     );
 }
+
+#[test]
+fn agent_can_add_a_lut_effect_but_never_choose_its_file() {
+    let add = json!({"type": "AddTrackEffect", "track": "s.v1", "effect": "lut",
+        "kind": "lut", "preset": null, "index": null});
+    let proposal = |commands: Vec<Value>| json!({"label": "x", "commands": commands});
+    assert!(agent::validate_proposal(&project(), &proposal(vec![add.clone()])).is_ok());
+    let by_option = json!({"type": "SetTrackEffect", "track": "s.v1", "effect": "lut",
+        "preset": null, "params": {}, "options": {"file": "/Users/me/look.cube"},
+        "enabled": null, "seed": null});
+    assert!(agent::validate_proposal(&project(), &proposal(vec![add.clone(), by_option])).is_err());
+    let by_command = json!({"type": "SetEffectLut", "clip": null, "track": "s.v1",
+        "effect": "lut", "path": "/Users/me/look.cube"});
+    assert!(agent::validate_proposal(&project(), &proposal(vec![add, by_command])).is_err());
+    assert!(
+        !agent::proposal_schema()
+            .to_string()
+            .contains("SetEffectLut")
+    );
+}

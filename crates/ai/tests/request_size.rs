@@ -352,9 +352,11 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// catalogue mesurés, ~20 de prompt) : ~8 470, plafond relevé à 8 500.
 /// 0.6.5, fusion (2026-11-29) : 8 834 avec les skills `genez.*` 1.1.0 (instructions de `genez.gaming` réécrites, ~+320
 /// tokens, payés seulement quand l'utilisateur coche ce skill ; la demande type de ce test le coche) : plafond 8 850.
+/// Refonte des effets (2026-11-29, FX-0 à FX-4) : 8 886 avec les 13 nouveaux types d'effets nommés dans la règle
+/// « Effects » du prompt (~50 tokens ; `SetEffectLut` réservée à l'app, hors catalogue) : plafond relevé à 8 900.
 /// Un dépassement veut dire qu'un outil, le prompt ou l'état de l'éditeur a grossi : le
 /// mesurer (`report_the_size_of_a_new_gaming_request`) avant de relever le plafond.
-const BASE_REQUEST_CEILING: usize = 8_850;
+const BASE_REQUEST_CEILING: usize = 8_900;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

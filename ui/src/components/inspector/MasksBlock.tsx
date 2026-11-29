@@ -15,14 +15,21 @@ import {
   toBezierPath,
 } from "../../project/masks";
 import { maskProp } from "../../project/props";
+import { SHAPE_KINDS } from "../../project/shapes";
 import { useProject, useSequence } from "../../project/useProject";
 import { secondsToFlicks, snapToFrame } from "../../time";
-import { KeyframeIcon, KeyframeOutlineIcon, MoreIcon, PlusIcon } from "../ui/icons";
+import {
+  ChevronDownIcon,
+  KeyframeIcon,
+  KeyframeOutlineIcon,
+  LockIcon,
+  MoreIcon,
+  PlusIcon,
+} from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { Row } from "../ui/Row";
-import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Toggle";
-import { maskEditStore, penStore } from "../viewer/pen";
+import { maskEditStore, togglePenTool } from "../viewer/pen";
 import { BlockTitle } from "./FrameBlock";
 import { type PropContext, PropField, type Selected } from "./PropField";
 
@@ -78,15 +85,12 @@ export function MasksBlock({
         </button>
       </MenuTrigger>
       <MenuContent align="end">
-        <MenuItem disabled={!base} onSelect={() => addQuick("rectangle")}>
-          {t("masks.rectangle")}
-        </MenuItem>
-        <MenuItem disabled={!base} onSelect={() => addQuick("ellipse")}>
-          {t("masks.ellipse")}
-        </MenuItem>
-        <MenuItem onSelect={() => penStore.set({ kind: "mask", clip: clip.id })}>
-          {t("masks.pen")}
-        </MenuItem>
+        {SHAPE_KINDS.map((kind) => (
+          <MenuItem key={kind} disabled={!base} onSelect={() => addQuick(kind)}>
+            {tk(`masks.${kind}`)}
+          </MenuItem>
+        ))}
+        <MenuItem onSelect={() => togglePenTool(clip.id)}>{t("masks.pen")}</MenuItem>
       </MenuContent>
     </Menu>
   );
@@ -139,6 +143,7 @@ function MaskRow({
     mode?: MaskMode;
     inverted?: boolean;
     enabled?: boolean;
+    locked?: boolean;
     index?: number;
   }) =>
     void run("history.editMask", [
@@ -149,9 +154,15 @@ function MaskRow({
         mode: change.mode ?? null,
         inverted: change.inverted ?? null,
         enabled: change.enabled ?? null,
+        locked: change.locked ?? null,
         index: change.index ?? null,
       },
     ]);
+  const locked = mask.locked === true;
+  const toggleLock = () => {
+    if (!locked && active) maskEditStore.set(null);
+    set({ locked: !locked });
+  };
   const remove = () => {
     if (active) maskEditStore.set(null);
     void run("history.removeMask", [{ type: "RemoveMask", clip, mask: mask.id }]);
@@ -183,11 +194,13 @@ function MaskRow({
         <button
           type="button"
           aria-pressed={active}
-          title={t("masks.edit")}
+          disabled={locked}
+          title={locked ? t("masks.locked") : t("masks.edit")}
           onClick={() => maskEditStore.set(active ? null : { clip, mask: mask.id })}
-          className={`min-w-0 flex-1 truncate text-left text-sm ${active ? "text-accent" : "text-fg"}`}
+          className={`flex min-w-0 flex-1 items-center gap-1 text-left text-sm ${active ? "text-accent" : "text-fg"}`}
         >
-          {t("masks.name", { n: index + 1 })}
+          <span className="truncate">{t("masks.name", { n: index + 1 })}</span>
+          {locked && <LockIcon size={12} aria-hidden className="shrink-0 text-fg-muted" />}
         </button>
         <button
           type="button"
@@ -216,6 +229,9 @@ function MaskRow({
             <MenuItem disabled={index >= count - 1} onSelect={() => set({ index: index + 1 })}>
               {t("masks.moveDown")}
             </MenuItem>
+            <MenuItem checked={locked} toggle onSelect={toggleLock}>
+              {t("masks.lock")}
+            </MenuItem>
             <MenuSeparator />
             <MenuItem onSelect={remove}>{t("masks.remove")}</MenuItem>
           </MenuContent>
@@ -223,12 +239,30 @@ function MaskRow({
       </div>
       <div className="flex flex-col gap-1 pb-2">
         <Row label={t("masks.mode")}>
-          <Segmented<MaskMode>
-            size="sm"
-            value={mask.mode ?? "add"}
-            options={MASK_MODES.map((mode) => ({ value: mode, label: tk(`masks.modes.${mode}`) }))}
-            onChange={(mode) => set({ mode })}
-          />
+          {/* Sept modes (ceux d'After Effects) : un menu, trop nombreux pour des segments. */}
+          <Menu>
+            <MenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={t("masks.mode")}
+                className="flex h-field min-w-0 items-center gap-1 rounded-md px-1.5 text-sm text-fg hover:bg-hover"
+              >
+                <span className="truncate">{tk(`masks.modes.${mask.mode ?? "add"}`)}</span>
+                <ChevronDownIcon size={12} aria-hidden className="shrink-0 text-fg-muted" />
+              </button>
+            </MenuTrigger>
+            <MenuContent align="end">
+              {MASK_MODES.map((mode) => (
+                <MenuItem
+                  key={mode}
+                  checked={(mask.mode ?? "add") === mode}
+                  onSelect={() => set({ mode })}
+                >
+                  {tk(`masks.modes.${mode}`)}
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
         </Row>
         <Row label={t("masks.params.path")}>
           <PathKey target={target} mask={mask} context={context} />

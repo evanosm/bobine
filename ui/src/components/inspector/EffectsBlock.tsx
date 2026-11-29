@@ -1,13 +1,21 @@
 import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ClipEffect, EffectInfo, EffectParamInfo, ParamUnit } from "../../bindings";
+import type {
+  ClipEffect,
+  EffectInfo,
+  EffectOptionInfo,
+  EffectParamInfo,
+  ParamUnit,
+} from "../../bindings";
 import { tk } from "../../i18n";
 import { layoutStore, showLibraryTab } from "../../layout/store";
 import { useStore, useStoreSelector } from "../../lib/store";
+import { colorPickStore } from "../../project/colorPick";
 import { run } from "../../project/dispatch";
 import {
   duplicateCommands,
   type EffectChange,
+  lutFileCommand,
   moveEffectCommand,
   presetCommand,
   removeEffectCommand,
@@ -20,18 +28,21 @@ import { effectCatalogStore, loadEffectCatalog, matchingPreset } from "../../pro
 import { presetThumbId, presetThumbPlan, startPlanThumbs } from "../../project/effectThumbs";
 import { playheadStore } from "../../project/playhead";
 import { effectProp } from "../../project/props";
-import { Button } from "../ui/Button";
+import { Button, IconButton } from "../ui/Button";
 import { ColorInput } from "../ui/ColorInput";
-import { ChevronDownIcon, ChevronRightIcon, MoreIcon, PlusIcon } from "../ui/icons";
+import { ChevronDownIcon, ChevronRightIcon, EyedropperIcon, MoreIcon, PlusIcon } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui/Menu";
 import { NumberField } from "../ui/NumberField";
 import { PlanThumb } from "../ui/PlanThumb";
+import { Segmented } from "../ui/Segmented";
 import { Tiles } from "../ui/Tiles";
 import { Switch } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
 import { openEffectsStore } from "../viewer/cornerPin";
+import { CurvesEditor } from "./CurvesEditor";
 import { BlockTitle } from "./FrameBlock";
 import { sectionId } from "./inspectorSections";
+import { LutFileRow } from "./LutFileRow";
 import { type PropContext, PropField, type Selected } from "./PropField";
 
 /**
@@ -366,11 +377,85 @@ function EffectSettings({
 }) {
   const { t } = useTranslation();
   const [advanced, setAdvanced] = useState(false);
+  // Option dont la pipette attend un clic sur l'image (cet effet seulement).
+  const picking = useStoreSelector(colorPickStore, (p) =>
+    p && p.effect === effect.id ? p.option : null,
+  );
   const active = matchingPreset(effect, info);
   const simple = info.params.filter((p) => !p.advanced);
   const more = info.params.filter((p) => p.advanced);
-  const color = info.options.find((o) => o.choices.length === 0);
-  const hasMore = more.length > 0 || effect.kind === "shake" || color != null;
+  // Options affichées (couleur, courbe, mode) ; le look d'un filtre se choisit par ses préréglages.
+  const options = info.options.filter((o) => !(effect.kind === "filter" && o.key === "look"));
+  const simpleOptions = options.filter((o) => !o.advanced);
+  const moreOptions = options.filter((o) => o.advanced);
+  const hasMore = more.length > 0 || info.seeded || moreOptions.length > 0;
+  const optionRow = (option: EffectOptionInfo) => {
+    const value = effect.options?.[option.key] ?? option.default;
+    const label = tk(`effects.params.${option.key}`);
+    if (option.file) {
+      return (
+        <LutFileRow
+          key={option.key}
+          label={label}
+          path={value}
+          frozen={frozen}
+          onPick={(path) =>
+            void run("effects.history.lut", [lutFileCommand(owner, effect.id, path)])
+          }
+        />
+      );
+    }
+    if (option.choices.length === 0) {
+      return (
+        <label
+          key={option.key}
+          className="flex h-row items-center justify-between gap-2 text-sm text-fg-muted"
+        >
+          {label}
+          <span className="flex items-center gap-1">
+            {/* Pipette (2026-11-29) : la couleur prise d'un clic sur l'image du viewer. */}
+            <IconButton
+              icon={EyedropperIcon}
+              size="sm"
+              label={t("effects.pick")}
+              pressed={picking === option.key}
+              disabled={frozen}
+              onClick={() =>
+                colorPickStore.set(
+                  picking === option.key ? null : { owner, effect: effect.id, option: option.key },
+                )
+              }
+            />
+            <ColorInput
+              value={value}
+              onCommit={(hex) =>
+                void setEffect(owner, effect, { options: { [option.key]: hex.slice(0, 7) } })
+              }
+            />
+          </span>
+        </label>
+      );
+    }
+    return (
+      <div
+        key={option.key}
+        className="flex min-h-row items-center justify-between gap-2 text-sm text-fg-muted"
+      >
+        {label}
+        <Segmented
+          size="sm"
+          label={label}
+          value={value}
+          options={option.choices.map((choice) => ({
+            value: choice,
+            label: tk(`effects.choices.${choice}`),
+            disabled: frozen,
+          }))}
+          onChange={(next) => void setEffect(owner, effect, { options: { [option.key]: next } })}
+        />
+      </div>
+    );
+  };
   const field = (param: EffectParamInfo) => {
     const display = unitDisplay(param.unit);
     const bounds = {
@@ -436,7 +521,18 @@ function EffectSettings({
           />
         </fieldset>
       )}
-      <div className="flex flex-col">{simple.map(field)}</div>
+      <div className="flex flex-col">
+        {effect.kind === "curves" && (
+          <CurvesEditor
+            effect={effect}
+            params={info.params}
+            frozen={frozen}
+            onCommit={(params) => void setEffect(owner, effect, { params })}
+          />
+        )}
+        {simple.map(field)}
+        {simpleOptions.map(optionRow)}
+      </div>
       {hasMore && (
         <>
           <button
@@ -455,18 +551,8 @@ function EffectSettings({
           {advanced && (
             <div className="flex flex-col">
               {more.map(field)}
-              {color && (
-                <label className="col-span-2 flex h-row items-center justify-between gap-2 text-sm text-fg-muted">
-                  {t("effects.params.color")}
-                  <ColorInput
-                    value={effect.options?.[color.key] ?? color.default}
-                    onCommit={(hex) =>
-                      void setEffect(owner, effect, { options: { [color.key]: hex.slice(0, 7) } })
-                    }
-                  />
-                </label>
-              )}
-              {effect.kind === "shake" && (
+              {moreOptions.map(optionRow)}
+              {info.seeded && (
                 <NumberField
                   label={t("effects.params.seed")}
                   value={effect.seed}

@@ -146,6 +146,7 @@ fn apply_command(
         Command::DuplicateEffect(c) => crate::effect_commands::duplicate_effect(project, c),
         Command::ApplyEffectPreset(c) => crate::effect_commands::apply_effect_preset(project, c),
         Command::PunchIn(c) => crate::effect_commands::punch_in(project, c),
+        Command::SetEffectLut(c) => crate::effect_commands::set_effect_lut(project, c),
         Command::SetSpeedCurve(c) => clip_commands::set_speed_curve(project, c),
         Command::SetSpeedSound(c) => clip_commands::set_speed_sound(project, c),
         Command::SetRetime(c) => clip_commands::set_retime(project, c),

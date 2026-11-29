@@ -7,6 +7,7 @@ import { useStore } from "../../lib/store";
 import { rateLabel } from "../../project/clipTiming";
 import { graphicSizesStore } from "../../project/graphicSizes";
 import { importWithDialog } from "../../project/importFiles";
+import { maskOutlinesStore } from "../../project/maskTools";
 import { sequenceEnd } from "../../project/placement";
 import { playheadStore, renderScaleStore, usePlayhead, usePlaying } from "../../project/playhead";
 import { useShuttleRate } from "../../project/shuttle";
@@ -45,6 +46,7 @@ import {
   SkipForwardIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, SubMenu } from "../ui/Menu";
+import { DrawToolbar } from "./DrawToolbar";
 import {
   PLAYBACK_QUALITIES,
   reducedLabel,
@@ -328,6 +330,12 @@ export function ViewerPanel() {
               source={sourceAsset != null}
             />
           </div>
+          {/* Outils de dessin (masques, formes) : seulement sur la séquence qu'on modifie. */}
+          {hasContent && !sourceAsset && !detached && !exporting && (
+            <span className="flex @max-[38rem]:hidden">
+              <DrawToolbar />
+            </span>
+          )}
           <div className="pointer-events-none flex min-w-0 flex-1 justify-end @max-[30rem]:hidden">
             <BobPill />
           </div>
@@ -456,6 +464,7 @@ function ViewerMoreMenu({
   const { t } = useTranslation();
   const quality = usePlaybackQuality();
   const snap = useStore(viewerSnapStore);
+  const outlines = useStore(maskOutlinesStore);
   const zone = useStore(safeZoneStore);
   const view = useStore(viewerViewStore);
   const size = useAreaSize(hole);
@@ -503,6 +512,11 @@ function ViewerMoreMenu({
         {!source && canvas && (
           <MenuItem checked={snap} toggle onSelect={() => viewerSnapStore.set(!snap)}>
             {t("viewer.snappingShort")}
+          </MenuItem>
+        )}
+        {!source && canvas && (
+          <MenuItem checked={outlines} toggle onSelect={() => maskOutlinesStore.set(!outlines)}>
+            {t("viewer.tools.maskOutlines")}
           </MenuItem>
         )}
         {!source && (

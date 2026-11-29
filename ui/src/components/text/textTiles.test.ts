@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MAX_THUMB_FRAMES } from "../../project/effectThumbs";
 import { clip, project, track } from "../../project/fixtures.test-utils";
 import { activeSequence } from "../../project/useProject";
 import { frameToFlicks } from "../../time";
@@ -20,6 +21,12 @@ describe("tiroir Texte (Scène 0.6.1)", () => {
     expect(times[1]).toBe(frameToFlicks(60, fps));
     expect(times[2]).toBe(frameToFlicks(61, fps));
     expect(times).toHaveLength(37);
+  });
+
+  it("à 60 i/s, la bande d'un titre animé ne dépasse pas les images que le moteur rend", () => {
+    // Le moteur rendait 32 images quand l'UI en comptait 73 : bande étirée, jouée trop vite.
+    const times = animatedTimes(0, { fps: { num: 60, den: 1 } });
+    expect(times).toHaveLength(MAX_THUMB_FRAMES);
   });
 
   it("chaque vignette est rendue sur l'image sous la tête de lecture, avec les commandes d'un clic", () => {

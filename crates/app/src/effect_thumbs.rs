@@ -24,7 +24,9 @@ use tauri::AppHandle;
 
 /// Bornes d'une demande : la taille d'une image, le nombre d'images d'une boucle, de vignettes.
 const MAX_SIDE: u32 = 512;
-const MAX_FRAMES: usize = 32;
+// 64 images : une bande de 64 × 240 px reste sous la limite des textures de la webview (16 384 px).
+// Même plafond côté UI (`MAX_THUMB_FRAMES`, `effectThumbs.ts`) : la bande jouée a ce nombre d'images.
+const MAX_FRAMES: usize = 64;
 const MAX_VARIANTS: usize = 48;
 
 /// Une planche de vignettes à rendre.
@@ -426,6 +428,7 @@ mod tests {
                 amount: None,
                 frames: None,
                 release: None,
+                effect: None,
             })]),
             looped(vec![add_effect(EffectKind::Shake, None)]),
             looped(vec![add_effect(EffectKind::Flash, None)]),

@@ -652,6 +652,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::SetMaskPath(_)
                 | Command::PasteAttributes(_)
                 | Command::SetRetime(_)
+                | Command::SetEffectLut(_)
         )
     }) {
         return Err(format!("command not allowed for the assistant: {c:?}"));
@@ -865,9 +866,13 @@ audio clip (`amount` 0.8).
 - Effects (video clips and titles): `AddEffect` with a preset looks right at once: `shake` \
 (`handheld` camera feel, `impact` for a hit), `flash` (`white`, at the clip start), `gaussian_blur`, \
 `vignette`, `color` (`auto_soft`), `filter` (preset = look: `warm`, `cool`, `mono`, `faded`, `cinema`, \
-`vintage`, `vivid`, `night`), `corner_pin` (perspective: `tl_x`..`bl_y` move each corner, source px). Tune with `SetEffect`, animate with `SetKeyframe` and `prop: {{effect: \
-{{effect, param}}}}`, reorder with `MoveEffect`. A punch-in (impact zoom) is `PunchIn` (scale \
-keyframes), not an effect. Impact on a beat: `PunchIn` + shake `impact` + flash `white` on that clip.
+`vintage`, `vivid`, `night`), `corner_pin` (perspective: `tl_x`..`bl_y` move each corner, source px), \
+`transform`, `directional_blur`, `radial_blur`, `sharpen`, `glow`, `chromatic_aberration`, `grain`, `glitch`, \
+`curves`, `chroma_key`, `drop_shadow` (shadow, outline), `mosaic`, `lut` (the user picks its file). Tune with \
+`SetEffect`, animate with `SetKeyframe` and \
+`prop: {{effect: {{effect, param}}}}`, reorder with `MoveEffect`. A \
+punch-in (impact zoom) is `PunchIn`. Impact on a beat: `PunchIn` + shake `impact` + \
+flash `white` on that clip.
 - Animation: `SetKeyframe` (omit `easing` for the default ease in-out). Easings: `linear`, \
 `ease_in_out` (smooth), `ease_in` (starts slowly), `ease_out` (slows down), `hold`, `bezier` \
 (overshoot = 0.34, 1.56, 0.64, 1; anticipation = 0.36, 0, 0.66, -0.56; fast then stop = 0.16, 1, \

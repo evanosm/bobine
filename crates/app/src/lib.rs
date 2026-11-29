@@ -24,6 +24,7 @@ mod import;
 mod library;
 mod logging;
 mod look;
+mod luts;
 mod marketplace;
 mod mcp_server;
 mod media_tasks;

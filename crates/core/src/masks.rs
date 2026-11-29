@@ -7,7 +7,8 @@
 //! masque suit donc le calque quand il bouge, tourne ou change d'échelle.
 //!
 //! Chaque masque : un tracé `BezierPath` fermé animé en entier (`SetMaskPath`, même nombre de
-//! points à chaque keyframe), un mode (ajouter, soustraire, intersection), inversé ou non, et
+//! points à chaque keyframe), un mode (ajouter, soustraire, intersection, éclaircir, assombrir,
+//! différence, aucun : ceux d'After Effects), inversé ou non, verrouillé ou non, et
 //! trois réglages animables par `PropPath::Mask` : adoucissement (px), opacité (0 à 1),
 //! expansion (px, négative = rétrécir). Les masques se combinent dans l'ordre de la liste.
 //!
@@ -48,6 +49,14 @@ pub enum MaskMode {
     Subtract,
     /// Keeps only where it overlaps what is visible.
     Intersect,
+    /// Like add, but where it overlaps what is visible the higher value wins (no build-up).
+    Lighten,
+    /// Like intersect, but the lower value wins where both overlap.
+    Darken,
+    /// Keeps what is visible OR inside the mask, but not both (overlap cut out).
+    Difference,
+    /// Has no effect on what is visible (a path kept for later, like After Effects' None).
+    None,
 }
 
 /// An animatable setting of a mask (`PropPath::Mask`).
@@ -105,6 +114,9 @@ pub struct Mask {
     /// A disabled mask stays in the list but does nothing.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub enabled: bool,
+    /// Locked: its path can't be edited in the viewer (the app checks it, the model doesn't).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// Soft edge width, pixels.
     #[serde(default = "zero", skip_serializing_if = "is_zero")]
     pub feather: Animatable<f32>,
@@ -241,7 +253,8 @@ impl MaskFrame {
 pub fn active_masks(masks: &[Mask], local: Flicks) -> Vec<MaskFrame> {
     masks
         .iter()
-        .filter(|m| m.enabled)
+        // Mode « aucun » : le tracé reste, mais ne touche pas à ce qui est visible.
+        .filter(|m| m.enabled && m.mode != MaskMode::None)
         .map(|m| MaskFrame {
             path: m.path.value_at(local),
             mode: m.mode,
@@ -256,12 +269,14 @@ pub fn active_masks(masks: &[Mask], local: Flicks) -> Vec<MaskFrame> {
         .collect()
 }
 
-/// Valeur de départ de la combinaison : rien de visible si le premier masque ajoute, tout si
-/// le premier soustrait ou intersecte (un masque seul en soustraction troue le calque).
+/// Valeur de départ de la combinaison (comme After Effects) : rien de visible si le premier
+/// masque ajoute (ajouter, éclaircir, différence), tout s'il retire (soustraire, intersection,
+/// assombrir) : un masque seul en soustraction troue le calque.
 pub fn start_value(masks: &[MaskFrame]) -> f32 {
     match masks.first().map(|m| m.mode) {
-        Some(MaskMode::Add) | None => 0.0,
-        Some(MaskMode::Subtract | MaskMode::Intersect) => 1.0,
+        Some(MaskMode::Subtract | MaskMode::Intersect | MaskMode::Darken) => 1.0,
+        Some(MaskMode::Add | MaskMode::Lighten | MaskMode::Difference | MaskMode::None)
+        | Option::None => 0.0,
     }
 }
 
@@ -271,6 +286,11 @@ pub fn combine(acc: f32, value: f32, mode: MaskMode) -> f32 {
         MaskMode::Add => acc + value * (1.0 - acc),
         MaskMode::Subtract => acc * (1.0 - value),
         MaskMode::Intersect => acc * value,
+        MaskMode::Lighten => acc.max(value),
+        MaskMode::Darken => acc.min(value),
+        // « Ou exclusif » adouci : la réunion moins deux fois le recouvrement.
+        MaskMode::Difference => acc + value - 2.0 * acc * value,
+        MaskMode::None => acc,
     }
 }
 
@@ -296,7 +316,7 @@ pub struct RemoveMask {
     pub mask: MaskId,
 }
 
-/// Change a mask: mode, inverted, on/off, place in the list. Omitted fields are left
+/// Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
 /// unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
 /// App only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -306,6 +326,7 @@ pub struct SetMask {
     pub mode: Option<MaskMode>,
     pub inverted: Option<bool>,
     pub enabled: Option<bool>,
+    pub locked: Option<bool>,
     /// New place in the list (0 = first).
     pub index: Option<u32>,
 }
@@ -374,6 +395,7 @@ pub(crate) fn add_mask(project: &mut Project, c: &AddMask) -> Result<(), Command
         mode: c.mode.unwrap_or_default(),
         inverted: false,
         enabled: true,
+        locked: false,
         feather: zero(),
         opacity: one(),
         expansion: zero(),
@@ -412,6 +434,9 @@ pub(crate) fn set_mask(project: &mut Project, c: &SetMask) -> Result<(), Command
         }
         if let Some(enabled) = c.enabled {
             mask.enabled = enabled;
+        }
+        if let Some(locked) = c.locked {
+            mask.locked = locked;
         }
         let to = c.index.map_or(index, |i| i as usize);
         clip.props.masks.insert(to, mask);
@@ -564,6 +589,7 @@ mod tests {
             mode: MaskMode::Add,
             inverted: false,
             enabled: true,
+            locked: false,
             feather: zero(),
             opacity: one(),
             expansion: zero(),
@@ -585,6 +611,43 @@ mod tests {
         let frames = active_masks(&[m], Flicks::ZERO);
         assert_eq!(start_value(&frames), 1.0);
         assert_eq!(start_value(&[]), 0.0);
+    }
+
+    #[test]
+    fn lighten_darken_and_difference_combine_like_after_effects() {
+        // Éclaircir : la plus forte des deux valeurs, sans cumul.
+        assert_eq!(combine(0.5, 0.5, MaskMode::Lighten), 0.5);
+        assert_eq!(combine(0.25, 0.75, MaskMode::Lighten), 0.75);
+        // Assombrir : la plus faible.
+        assert_eq!(combine(0.25, 0.75, MaskMode::Darken), 0.25);
+        // Différence : le recouvrement est retiré, le reste gardé.
+        assert_eq!(combine(1.0, 1.0, MaskMode::Difference), 0.0);
+        assert_eq!(combine(1.0, 0.0, MaskMode::Difference), 1.0);
+        assert_eq!(combine(0.0, 1.0, MaskMode::Difference), 1.0);
+        assert_eq!(combine(0.4, 0.7, MaskMode::None), 0.4);
+    }
+
+    #[test]
+    fn a_first_darkening_mask_starts_visible_and_a_first_lightening_one_empty() {
+        let mut dark = mask("d");
+        dark.mode = MaskMode::Darken;
+        assert_eq!(start_value(&active_masks(&[dark], Flicks::ZERO)), 1.0);
+        let mut light = mask("l");
+        light.mode = MaskMode::Lighten;
+        assert_eq!(start_value(&active_masks(&[light], Flicks::ZERO)), 0.0);
+    }
+
+    #[test]
+    fn a_mask_in_none_mode_is_kept_but_not_evaluated() {
+        let mut off = mask("n");
+        off.mode = MaskMode::None;
+        let mut sub = mask("s");
+        sub.mode = MaskMode::Subtract;
+        // Le masque « aucun » ne compte pas, même pour la valeur de départ.
+        let frames = active_masks(&[off.clone(), sub], Flicks::ZERO);
+        assert_eq!(frames.len(), 1);
+        assert_eq!(start_value(&frames), 1.0);
+        assert!(active_masks(&[off], Flicks::ZERO).is_empty());
     }
 
     #[test]

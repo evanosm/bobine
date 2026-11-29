@@ -3,6 +3,7 @@ import { paletteOpen, paletteSeed } from "../actions/useAppActions";
 import { runAgentAction } from "../components/ai/agentView";
 import { closeExport, openExport } from "../components/export/exportSession";
 import { exportQueueStore } from "../components/export/exportStore";
+import type { TextCategory } from "../components/text/textTiles";
 import { attachViewer, detachViewer } from "../components/viewer/viewerWindow";
 import { confirmInstall, fetchFromMarketplace } from "../extensions/extensions";
 import i18n from "../i18n";
@@ -80,6 +81,12 @@ export async function captureOpen(open: string): Promise<void> {
     paletteOpen.set(true);
   }
   if (open.startsWith("tab:")) showLibraryTab(open.slice(4));
+  // `text:<catégorie>` : tiroir Texte ouvert sur une catégorie (titles, subtitles, animated, shapes).
+  if (open.startsWith("text:")) {
+    const { showTextCategory } = await import("../components/text/TextPanel");
+    showTextCategory(open.slice(5) as TextCategory);
+    showLibraryTab("text");
+  }
   // `safezone:<zone>` : repère de zone sûre affiché dans le viewer (tiktok, reels, shorts, title).
   if (open.startsWith("safezone:")) {
     const { safeZoneStore } = await import("../components/viewer/ViewerOverlay");

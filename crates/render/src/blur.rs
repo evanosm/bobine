@@ -30,7 +30,28 @@ pub(crate) enum PassSpec {
         half_taps: f32,
     },
     /// Effet « par pixel » de effects.wgsl (0.5) et ses valeurs.
-    Pixel { shader: PixelShader, v: [f32; 16] },
+    Pixel {
+        shader: PixelShader,
+        v: [f32; PIXEL_VALUES],
+    },
+    /// Garde l'image en cours dans la texture 2 (FX-1) : une passe suivante la relit par `keep`
+    /// (netteté, lueur, ombre : l'image d'origine à côté de sa version floutée).
+    Keep,
+    /// LUT `.cube` (FX-3) : la table inscrite sous `key` (`luts.rs`), mêlée à `amount`. Sautée
+    /// tant que la table n'est pas inscrite.
+    Lut { key: u64, amount: f32 },
+}
+
+/// Valeurs d'une passe « par pixel » : le tableau `v` du bloc `Params` de effects.wgsl (huit vec4).
+pub(crate) const PIXEL_VALUES: usize = 32;
+
+/// Une passe « par pixel » ; `values` est complété par des zéros.
+pub(crate) fn pixel(shader: PixelShader, values: &[f32]) -> PassSpec {
+    let mut v = [0.0; PIXEL_VALUES];
+    for (slot, value) in v.iter_mut().zip(values) {
+        *slot = *value;
+    }
+    PassSpec::Pixel { shader, v }
 }
 
 /// Point d'entrée d'un effet « par pixel » (effects.wgsl).
@@ -43,6 +64,26 @@ pub(crate) enum PixelShader {
     Transform,
     /// Effet « coins » : homographie inverse (0.6.4).
     CornerPin,
+    /// Flou radial et de zoom (FX-1).
+    RadialBlur,
+    /// Netteté : image gardée plus son écart à l'image floutée (FX-1).
+    Sharpen,
+    /// Lueur : ce qui dépasse le seuil, puis cette lumière floutée ajoutée (FX-2).
+    GlowBright,
+    GlowAdd,
+    /// Aberration chromatique, grain, glitch (FX-2).
+    Chromatic,
+    Grain,
+    Glitch,
+    /// Courbes et LUT (FX-3).
+    Curves,
+    Lut,
+    /// Clé chroma, contour, ombre portée (forme puis pose), mosaïque (FX-4).
+    ChromaKey,
+    Stroke,
+    ShadowShape,
+    OverShadow,
+    Mosaic,
 }
 
 impl PixelShader {
@@ -53,6 +94,20 @@ impl PixelShader {
             PixelShader::Flash => "fs_flash",
             PixelShader::Transform => "fs_transform",
             PixelShader::CornerPin => "fs_corner_pin",
+            PixelShader::RadialBlur => "fs_radial_blur",
+            PixelShader::Sharpen => "fs_sharpen",
+            PixelShader::GlowBright => "fs_glow_bright",
+            PixelShader::GlowAdd => "fs_glow_add",
+            PixelShader::Chromatic => "fs_chromatic",
+            PixelShader::Grain => "fs_grain",
+            PixelShader::Glitch => "fs_glitch",
+            PixelShader::Curves => "fs_curves",
+            PixelShader::Lut => "fs_lut",
+            PixelShader::ChromaKey => "fs_chroma_key",
+            PixelShader::Stroke => "fs_stroke",
+            PixelShader::ShadowShape => "fs_shadow_shape",
+            PixelShader::OverShadow => "fs_over_shadow",
+            PixelShader::Mosaic => "fs_mosaic",
         }
     }
 }
@@ -109,9 +164,9 @@ pub(crate) fn plan_directional(dx: f32, dy: f32, geo: &LayerGeo) -> Vec<PassSpec
     }]
 }
 
-/// Taille d'un tampon de paramètres : le bloc `Params` de effects.wgsl (un vec4 puis quatre
+/// Taille d'un tampon de paramètres : le bloc `Params` de effects.wgsl (un vec4 puis huit
 /// vec4), le plus grand ; blur.wgsl n'en lit que le début (un vec4 puis deux vec4).
-const PARAMS_SIZE: u64 = 80;
+const PARAMS_SIZE: u64 = 16 + 4 * PIXEL_VALUES as u64;
 /// Taille du bloc `Place` de blur_place.wgsl : mat4x4 + deux vec4.
 const PLACE_SIZE: u64 = 96;
 
@@ -175,6 +230,15 @@ struct Targets {
     place_uniform: wgpu::Buffer,
 }
 
+/// Une LUT sur le GPU : la table d'où elle vient (pour la renvoyer si elle change) et sa
+/// texture 3D `Rgba32Float`.
+struct GpuLut {
+    table: std::sync::Arc<crate::luts::LutTable>,
+    /// Gardée avec sa vue (la vue seule ne dit pas d'où elle vient).
+    _texture: wgpu::Texture,
+    view: wgpu::TextureView,
+}
+
 pub(crate) struct BlurEngine {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -185,6 +249,10 @@ pub(crate) struct BlurEngine {
     targets: HashMap<String, Targets>,
     /// Groupe 1 du placement : le masque du calque (0.6), celui du compositing.
     mask_layout: wgpu::BindGroupLayout,
+    /// Tables des LUT envoyées au GPU (FX-3), par clé, avec la table d'où elles viennent.
+    luts: HashMap<u64, GpuLut>,
+    /// LUT 1 × 1 × 1 liée quand une passe n'en a pas (la liaison 4 est toujours remplie).
+    no_lut: Option<GpuLut>,
 }
 
 fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
@@ -252,6 +320,8 @@ fn pass_params(geo: &LayerGeo, p: &PassSpec) -> Vec<u8> {
             0.0,
         ]),
         PassSpec::Pixel { v, .. } => floats.extend(v),
+        PassSpec::Keep => {}
+        PassSpec::Lut { amount, .. } => floats.push(*amount),
     }
     floats.resize(PARAMS_SIZE as usize / 4, 0.0);
     float_bytes(&floats)
@@ -279,6 +349,8 @@ impl BlurEngine {
             place: None,
             targets: HashMap::new(),
             mask_layout: mask_layout.clone(),
+            luts: HashMap::new(),
+            no_lut: None,
         }
     }
 
@@ -302,6 +374,19 @@ impl BlurEngine {
                     texture_entry(0),
                     sampler_entry(1),
                     uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+                    // Image gardée par `PassSpec::Keep` (effects.wgsl seulement).
+                    texture_entry(3),
+                    // Table d'une LUT (3D, lue sans filtre).
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 4,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D3,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
                 ],
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -435,10 +520,17 @@ impl BlurEngine {
                 },
             );
         }
+        self.ensure_textures(key, 2);
+    }
+
+    /// Le calque a au moins `count` textures de travail (la 2 garde une image, créée seulement
+    /// pour un effet qui en a besoin).
+    fn ensure_textures(&mut self, key: &str, count: usize) {
         let device = &self.device;
         let format = self.format;
         if let Some(targets) = self.targets.get_mut(key) {
-            while targets.textures.len() < 2 {
+            let size = targets.size;
+            while targets.textures.len() < count {
                 let texture = device.create_texture(&wgpu::TextureDescriptor {
                     label: Some("blur"),
                     size: wgpu::Extent3d {
@@ -450,10 +542,12 @@ impl BlurEngine {
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    // COPY_DST : un calque d'effets (0.6-F) y copie l'image composée.
+                    // COPY_DST : un calque d'effets (0.6-F) y copie l'image composée ; COPY_SRC :
+                    // `PassSpec::Keep` copie l'image en cours dans la texture 2.
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                         | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::COPY_DST,
+                        | wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::COPY_SRC,
                     view_formats: &[],
                 });
                 let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -472,6 +566,70 @@ impl BlurEngine {
         self.targets.get(key)?.textures.get(index).map(|t| &t.0)
     }
 
+    /// Envoie une table au GPU (texture 3D `Rgba32Float`, `size`³ texels).
+    fn upload_lut(&self, table: std::sync::Arc<crate::luts::LutTable>) -> GpuLut {
+        let size = wgpu::Extent3d {
+            width: table.size,
+            height: table.size,
+            depth_or_array_layers: table.size,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("lut"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            &float_bytes(&table.rgba),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(table.size * 16),
+                rows_per_image: Some(table.size),
+            },
+            size,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        GpuLut {
+            table,
+            _texture: texture,
+            view,
+        }
+    }
+
+    /// La table de la clé est sur le GPU (envoyée ou renvoyée si elle a changé) ; faux si elle
+    /// n'est pas inscrite (`luts::register`).
+    fn ensure_lut(&mut self, key: u64) -> bool {
+        let Some(table) = crate::luts::get(key) else {
+            self.luts.remove(&key);
+            return false;
+        };
+        let fresh = self
+            .luts
+            .get(&key)
+            .is_some_and(|gpu| std::sync::Arc::ptr_eq(&gpu.table, &table));
+        if !fresh {
+            let gpu = self.upload_lut(table);
+            self.luts.insert(key, gpu);
+        }
+        true
+    }
+
+    /// La LUT vide liée aux passes qui n'en lisent pas.
+    fn ensure_no_lut(&mut self) {
+        if self.no_lut.is_none() {
+            let table = std::sync::Arc::new(crate::luts::LutTable {
+                size: 1,
+                rgba: vec![0.0; 4],
+            });
+            self.no_lut = Some(self.upload_lut(table));
+        }
+    }
+
     /// Exécute les passes à la suite, à partir de la texture 0. Renvoie l'index de la texture
     /// qui contient le résultat.
     pub fn run_passes(
@@ -482,10 +640,27 @@ impl BlurEngine {
         passes: &[PassSpec],
     ) -> usize {
         self.shaders();
+        // Une LUT pas encore inscrite ne dessine rien : sa passe est retirée.
+        let mut ready = Vec::with_capacity(passes.len());
         for p in passes {
-            if let PassSpec::Pixel { shader, .. } = p {
-                self.ensure_pixel(*shader);
+            match p {
+                PassSpec::Lut { key, .. } => {
+                    if self.ensure_lut(*key) {
+                        self.ensure_pixel(PixelShader::Lut);
+                        ready.push(*p);
+                    }
+                }
+                PassSpec::Pixel { shader, .. } => {
+                    self.ensure_pixel(*shader);
+                    ready.push(*p);
+                }
+                _ => ready.push(*p),
             }
+        }
+        let passes = ready.as_slice();
+        self.ensure_no_lut();
+        if passes.iter().any(|p| matches!(p, PassSpec::Keep)) {
+            self.ensure_textures(key, 3);
         }
         let device = &self.device;
         let Some(targets) = self.targets.get_mut(key) else {
@@ -507,10 +682,32 @@ impl BlurEngine {
         // Une passe de rendu par étape, en alternant les deux textures.
         let mut current = 0;
         for (i, p) in passes.iter().enumerate() {
+            if let PassSpec::Keep = p {
+                if let (Some(src), Some(kept)) =
+                    (targets.textures.get(current), targets.textures.get(2))
+                {
+                    encoder.copy_texture_to_texture(
+                        src.0.as_image_copy(),
+                        kept.0.as_image_copy(),
+                        src.0.size(),
+                    );
+                }
+                continue;
+            }
             let target = 1 - current;
             let (Some(src), Some(dst)) =
                 (targets.textures.get(current), targets.textures.get(target))
             else {
+                break;
+            };
+            // Image gardée ; sans `Keep`, la source elle-même (jamais la cible de la passe).
+            let kept = targets.textures.get(2).unwrap_or(src);
+            let lut = match p {
+                PassSpec::Lut { key, .. } => self.luts.get(key),
+                _ => None,
+            }
+            .or(self.no_lut.as_ref());
+            let Some(lut) = lut else {
                 break;
             };
             self.queue
@@ -531,6 +728,14 @@ impl BlurEngine {
                         binding: 2,
                         resource: targets.uniforms[i].as_entire_binding(),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&kept.1),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 4,
+                        resource: wgpu::BindingResource::TextureView(&lut.view),
+                    },
                 ],
             });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -549,6 +754,8 @@ impl BlurEngine {
             let pipeline = match p {
                 PassSpec::Blur { .. } => Some(&shaders.pipeline),
                 PassSpec::Pixel { shader, .. } => shaders.pixel.get(shader),
+                PassSpec::Lut { .. } => shaders.pixel.get(&PixelShader::Lut),
+                PassSpec::Keep => None,
             };
             let Some(pipeline) = pipeline else {
                 break;
@@ -639,7 +846,7 @@ mod tests {
         assert_eq!(passes.len(), 2);
         let direction = |p: &PassSpec| match p {
             PassSpec::Blur { direction, .. } => *direction,
-            PassSpec::Pixel { .. } => (0.0, 0.0),
+            _ => (0.0, 0.0),
         };
         assert_eq!(direction(&passes[0]), (1.0, 0.0));
         assert_eq!(direction(&passes[1]), (0.0, 1.0));

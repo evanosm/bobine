@@ -50,7 +50,8 @@ pub enum EffectKind {
     /// out frame by frame), `offset` (frames after the clip start). Option `color` ("#RRGGBB").
     /// Presets: `white`, `soft`, `black`.
     Flash,
-    /// Gaussian blur: `radius` (px). Presets: `light`, `medium`, `strong`.
+    /// Gaussian blur: `radius` (px). Option `edge`: `extend` (the picture edges stay solid) or
+    /// `transparent` (they fade out). Presets: `light`, `medium`, `strong`.
     GaussianBlur,
     /// Darkened edges: `amount` (0 to 1), `radius` (0 to 1.5), `softness` (0 to 1), `roundness`
     /// (0 follows the frame, 1 circle). Presets: `subtle`, `cinema`, `tunnel`.
@@ -67,6 +68,57 @@ pub enum EffectKind {
     /// 0 = unchanged). Outside the warped image it is transparent; a non-convex or flat
     /// quadrilateral draws nothing. Preset: `none`.
     CornerPin,
+    /// Punch-in (impact zoom), added ON TOP of the clip frame (its scale and keyframes are never
+    /// touched): `amount` (% of zoom at the peak), `frames` (frames to reach the peak), `release`
+    /// (frames to come back, 0 = stays zoomed), `offset` (frames after the clip start), `repeat`
+    /// (frames between two punches, 0 = once), `center_x`/`center_y` (zoom center, sequence
+    /// pixels from the clip anchor point, its center by default). Option `curve`: `smooth` or `sharp`. Presets: `light`,
+    /// `strong`, `beat`.
+    PunchIn,
+    /// Extra transform ON TOP of the clip frame (the clip position, scale, rotation, opacity and
+    /// their keyframes are never touched): `position_x`/`position_y` (px), `scale` (%),
+    /// `rotation` (degrees), `opacity` (0 to 1), `anchor_x`/`anchor_y` (pivot of the scale and
+    /// rotation, px from the clip anchor point), `motion_blur` (0 to 1, seen when animated). Preset: `none`.
+    Transform,
+    /// Directional blur: `angle` (degrees, 0 = horizontal), `length` (px). Presets: `horizontal`,
+    /// `vertical`.
+    DirectionalBlur,
+    /// Radial blur: `amount` (%; zoom: share of the distance to the center, spin: 100 % = 90°),
+    /// `center_x`/`center_y` (px from the clip center). Option `mode`: `zoom` or `spin`. Presets:
+    /// `zoom`, `swirl`.
+    RadialBlur,
+    /// Sharpen (unsharp mask): `amount` (%), `radius` (px). Presets: `light`, `crisp`.
+    Sharpen,
+    /// Glow: `threshold` (0 to 1, brightness that starts to glow), `radius` (px), `strength`
+    /// (%). Option `color` ("#RRGGBB" tint). Presets: `soft`, `neon`.
+    Glow,
+    /// Chromatic aberration: `offset` (px), `angle` (degrees, uniform mode). Option `mode`:
+    /// `edges` (none at the center) or `uniform`. Presets: `light`, `strong`.
+    ChromaticAberration,
+    /// Film grain, new every frame: `amount` (0 to 1), `size` (px). Option `grain`: `mono` or
+    /// `color`. Random from `seed`. Presets: `film`, `vhs`.
+    Grain,
+    /// Glitch: `amount` (0 to 1), `block` (band height, px), `frequency` (Hz), `rgb` (color
+    /// split, px). Random from `seed`. Presets: `micro`, `strong`.
+    Glitch,
+    /// Curves on the sRGB-encoded picture: master `m0`..`m4`, red `r0`..`r4`, green `g0`..`g4`,
+    /// blue `b0`..`b4` = output (0 to 1) at the inputs 0, 0.25, 0.5, 0.75, 1 (smooth curve
+    /// through them). Presets: `neutral`, `contrast` (S curve), `faded`.
+    Curves,
+    /// LUT `.cube` file: `amount` (0 to 1). The file (option `file`) is chosen in the app only;
+    /// without a file the effect does nothing. Preset: `none`.
+    Lut,
+    /// Chroma key (green or blue screen): option `color` ("#RRGGBB" key), `tolerance` (0 to 1),
+    /// `softness` (0 to 1, soft edge), `spill` (0 to 1, removes the key color reflected on the
+    /// subject). Presets: `green`, `blue`.
+    ChromaKey,
+    /// Drop shadow and outline, read from the alpha (titles, shapes, images with transparency):
+    /// `distance` (px), `angle` (degrees, 90 = down), `softness` (blur, px), `opacity` (0 to 1),
+    /// `stroke_size` (outline, px, 0 = none). Options `color` (shadow) and `stroke_color`.
+    /// Presets: `soft_shadow`, `outline`.
+    DropShadow,
+    /// Mosaic (pixelate): `size` (block, px). Presets: `medium`, `strong`.
+    Mosaic,
 }
 
 /// An effect in the stack of a clip. Effects are applied in list order, after the clip is
@@ -128,6 +180,47 @@ struct OptionSpec {
     default: &'static str,
     /// `None` = couleur « #RRGGBB » ; `Some` = une valeur de cette liste.
     choices: Option<&'static [&'static str]>,
+    /// Rangée sous « Avancé ».
+    advanced: bool,
+    /// Chemin d'un fichier (LUT) : vide ou absolu, posé par l'app seulement.
+    file: bool,
+}
+
+/// Option couleur « #RRGGBB ».
+const fn color_option(key: &'static str, default: &'static str, advanced: bool) -> OptionSpec {
+    OptionSpec {
+        key,
+        default,
+        choices: None,
+        advanced,
+        file: false,
+    }
+}
+
+/// Option fichier (chemin absolu d'une LUT `.cube`, vide = aucun).
+const fn file_option(key: &'static str) -> OptionSpec {
+    OptionSpec {
+        key,
+        default: "",
+        choices: None,
+        advanced: false,
+        file: true,
+    }
+}
+
+/// Option à choisir dans une liste.
+const fn choice(
+    key: &'static str,
+    default: &'static str,
+    choices: &'static [&'static str],
+) -> OptionSpec {
+    OptionSpec {
+        key,
+        default,
+        choices: Some(choices),
+        advanced: false,
+        file: false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -222,11 +315,7 @@ const FLASH: EffectSpec = EffectSpec {
         p("frames", 1.0, 120.0, 2.0, U::Frames),
         adv(p("offset", 0.0, 100_000.0, 0.0, U::Frames)),
     ],
-    options: &[OptionSpec {
-        key: "color",
-        default: "#FFFFFF",
-        choices: None,
-    }],
+    options: &[color_option("color", "#FFFFFF", true)],
     presets: &[
         preset("white", &[]),
         preset("soft", &[("strength", 0.6), ("frames", 8.0)]),
@@ -242,13 +331,246 @@ const FLASH: EffectSpec = EffectSpec {
 const GAUSSIAN_BLUR: EffectSpec = EffectSpec {
     kind: EffectKind::GaussianBlur,
     params: &[p("radius", 0.0, 200.0, 12.0, U::Pixels)],
-    options: &[],
+    options: &[choice("edge", "extend", &BLUR_EDGES)],
     presets: &[
         preset("light", &[("radius", 4.0)]),
         preset("medium", &[]),
         preset("strong", &[("radius", 40.0)]),
     ],
     tap_in: "medium",
+};
+
+/// Bords d'un flou : étendus (l'image reste pleine) ou transparents (ils s'effacent).
+pub const BLUR_EDGES: [&str; 2] = ["extend", "transparent"];
+
+const DIRECTIONAL_BLUR: EffectSpec = EffectSpec {
+    kind: EffectKind::DirectionalBlur,
+    params: &[
+        p("angle", -360.0, 360.0, 0.0, U::Degrees),
+        p("length", 0.0, 1000.0, 40.0, U::Pixels),
+    ],
+    options: &[],
+    presets: &[
+        preset("horizontal", &[]),
+        preset("vertical", &[("angle", 90.0)]),
+    ],
+    tap_in: "horizontal",
+};
+
+/// Modes du flou radial : zoom vers le centre ou rotation autour de lui.
+pub const RADIAL_MODES: [&str; 2] = ["zoom", "spin"];
+
+const RADIAL_BLUR: EffectSpec = EffectSpec {
+    kind: EffectKind::RadialBlur,
+    params: &[
+        p("amount", 0.0, 100.0, 20.0, U::Percent),
+        adv(p("center_x", -16384.0, 16384.0, 0.0, U::Pixels)),
+        adv(p("center_y", -16384.0, 16384.0, 0.0, U::Pixels)),
+    ],
+    options: &[choice("mode", "zoom", &RADIAL_MODES)],
+    presets: &[
+        preset("zoom", &[]),
+        PresetSpec {
+            id: "swirl",
+            values: &[("amount", 15.0)],
+            options: &[("mode", "spin")],
+        },
+    ],
+    tap_in: "zoom",
+};
+
+const SHARPEN: EffectSpec = EffectSpec {
+    kind: EffectKind::Sharpen,
+    params: &[
+        p("amount", 0.0, 500.0, 60.0, U::Percent),
+        p("radius", 0.5, 20.0, 1.5, U::Pixels),
+    ],
+    options: &[],
+    presets: &[
+        preset("light", &[]),
+        preset("crisp", &[("amount", 150.0), ("radius", 2.5)]),
+    ],
+    tap_in: "light",
+};
+
+const GLOW: EffectSpec = EffectSpec {
+    kind: EffectKind::Glow,
+    params: &[
+        p("threshold", 0.0, 1.0, 0.6, U::Fraction),
+        p("radius", 0.0, 200.0, 24.0, U::Pixels),
+        p("strength", 0.0, 400.0, 80.0, U::Percent),
+    ],
+    options: &[color_option("color", "#FFFFFF", false)],
+    presets: &[
+        preset("soft", &[]),
+        PresetSpec {
+            id: "neon",
+            values: &[("threshold", 0.3), ("radius", 36.0), ("strength", 220.0)],
+            options: &[("color", "#7FE0FF")],
+        },
+    ],
+    tap_in: "soft",
+};
+
+/// Modes de l'aberration chromatique : vers les bords (nulle au centre) ou partout pareille.
+pub const CHROMATIC_MODES: [&str; 2] = ["edges", "uniform"];
+
+const CHROMATIC_ABERRATION: EffectSpec = EffectSpec {
+    kind: EffectKind::ChromaticAberration,
+    params: &[
+        p("offset", 0.0, 100.0, 4.0, U::Pixels),
+        adv(p("angle", -360.0, 360.0, 0.0, U::Degrees)),
+    ],
+    options: &[choice("mode", "edges", &CHROMATIC_MODES)],
+    presets: &[preset("light", &[]), preset("strong", &[("offset", 14.0)])],
+    tap_in: "light",
+};
+
+/// Grain en couleur ou en noir et blanc.
+pub const GRAIN_KINDS: [&str; 2] = ["mono", "color"];
+
+const GRAIN: EffectSpec = EffectSpec {
+    kind: EffectKind::Grain,
+    params: &[
+        p("amount", 0.0, 1.0, 0.12, U::Fraction),
+        p("size", 0.5, 8.0, 1.5, U::Pixels),
+    ],
+    options: &[choice("grain", "mono", &GRAIN_KINDS)],
+    presets: &[
+        preset("film", &[]),
+        PresetSpec {
+            id: "vhs",
+            values: &[("amount", 0.3), ("size", 2.5)],
+            options: &[("grain", "color")],
+        },
+    ],
+    tap_in: "film",
+};
+
+/// Clés des points des courbes, dans l'ordre maître, rouge, vert, bleu, entrée 0 à 1.
+pub const CURVE_KEYS: [&str; 20] = [
+    "m0", "m1", "m2", "m3", "m4", "r0", "r1", "r2", "r3", "r4", "g0", "g1", "g2", "g3", "g4", "b0",
+    "b1", "b2", "b3", "b4",
+];
+
+/// Un point de courbe : sortie 0 à 1, rangé sous « Avancé » (l'éditeur de courbes les montre).
+const fn curve_point(key: &'static str, default: f32) -> ParamSpec {
+    adv(p(key, 0.0, 1.0, default, U::Fraction))
+}
+
+const CURVES: EffectSpec = EffectSpec {
+    kind: EffectKind::Curves,
+    params: &[
+        curve_point("m0", 0.0),
+        curve_point("m1", 0.25),
+        curve_point("m2", 0.5),
+        curve_point("m3", 0.75),
+        curve_point("m4", 1.0),
+        curve_point("r0", 0.0),
+        curve_point("r1", 0.25),
+        curve_point("r2", 0.5),
+        curve_point("r3", 0.75),
+        curve_point("r4", 1.0),
+        curve_point("g0", 0.0),
+        curve_point("g1", 0.25),
+        curve_point("g2", 0.5),
+        curve_point("g3", 0.75),
+        curve_point("g4", 1.0),
+        curve_point("b0", 0.0),
+        curve_point("b1", 0.25),
+        curve_point("b2", 0.5),
+        curve_point("b3", 0.75),
+        curve_point("b4", 1.0),
+    ],
+    options: &[],
+    presets: &[
+        preset("neutral", &[]),
+        preset("contrast", &[("m1", 0.18), ("m3", 0.82)]),
+        preset(
+            "faded",
+            &[("m0", 0.08), ("m1", 0.3), ("m3", 0.74), ("m4", 0.92)],
+        ),
+    ],
+    tap_in: "contrast",
+};
+
+const LUT: EffectSpec = EffectSpec {
+    kind: EffectKind::Lut,
+    params: &[p("amount", 0.0, 1.0, 1.0, U::Fraction)],
+    options: &[file_option("file")],
+    presets: &[preset("none", &[])],
+    tap_in: "none",
+};
+
+const CHROMA_KEY: EffectSpec = EffectSpec {
+    kind: EffectKind::ChromaKey,
+    params: &[
+        p("tolerance", 0.0, 1.0, 0.12, U::Fraction),
+        p("softness", 0.0, 1.0, 0.08, U::Fraction),
+        p("spill", 0.0, 1.0, 0.6, U::Fraction),
+    ],
+    options: &[color_option("color", "#00B140", false)],
+    presets: &[
+        preset("green", &[]),
+        PresetSpec {
+            id: "blue",
+            values: &[],
+            options: &[("color", "#0047BB")],
+        },
+    ],
+    tap_in: "green",
+};
+
+const DROP_SHADOW: EffectSpec = EffectSpec {
+    kind: EffectKind::DropShadow,
+    params: &[
+        p("distance", 0.0, 1000.0, 12.0, U::Pixels),
+        p("angle", -360.0, 360.0, 45.0, U::Degrees),
+        p("softness", 0.0, 200.0, 16.0, U::Pixels),
+        p("opacity", 0.0, 1.0, 0.5, U::Fraction),
+        p("stroke_size", 0.0, 100.0, 0.0, U::Pixels),
+    ],
+    options: &[
+        color_option("color", "#000000", false),
+        color_option("stroke_color", "#FFFFFF", false),
+    ],
+    presets: &[
+        preset("soft_shadow", &[]),
+        preset("outline", &[("opacity", 0.0), ("stroke_size", 6.0)]),
+    ],
+    tap_in: "soft_shadow",
+};
+
+const MOSAIC: EffectSpec = EffectSpec {
+    kind: EffectKind::Mosaic,
+    params: &[p("size", 2.0, 400.0, 24.0, U::Pixels)],
+    options: &[],
+    presets: &[preset("medium", &[]), preset("strong", &[("size", 60.0)])],
+    tap_in: "medium",
+};
+
+const GLITCH: EffectSpec = EffectSpec {
+    kind: EffectKind::Glitch,
+    params: &[
+        p("amount", 0.0, 1.0, 0.25, U::Fraction),
+        p("block", 2.0, 400.0, 12.0, U::Pixels),
+        p("frequency", 0.5, 30.0, 8.0, U::Hertz),
+        p("rgb", 0.0, 100.0, 5.0, U::Pixels),
+    ],
+    options: &[],
+    presets: &[
+        preset("micro", &[]),
+        preset(
+            "strong",
+            &[
+                ("amount", 0.7),
+                ("block", 40.0),
+                ("frequency", 12.0),
+                ("rgb", 16.0),
+            ],
+        ),
+    ],
+    tap_in: "micro",
 };
 
 const VIGNETTE: EffectSpec = EffectSpec {
@@ -316,11 +638,7 @@ pub const LOOKS: [&str; 8] = [
 const FILTER: EffectSpec = EffectSpec {
     kind: EffectKind::Filter,
     params: &[p("amount", 0.0, 1.0, 1.0, U::Fraction)],
-    options: &[OptionSpec {
-        key: "look",
-        default: "cinema",
-        choices: Some(&LOOKS),
-    }],
+    options: &[choice("look", "cinema", &LOOKS)],
     presets: &[
         PresetSpec {
             id: "warm",
@@ -392,13 +710,80 @@ const CORNER_PIN: EffectSpec = EffectSpec {
     tap_in: "none",
 };
 
-const CATALOG: [EffectSpec; 7] = [
+/// Courbes du zoom d'impact : douce (accélère puis freine) ou sèche (part d'un coup).
+pub const PUNCH_CURVES: [&str; 2] = ["smooth", "sharp"];
+
+const PUNCH_IN: EffectSpec = EffectSpec {
+    kind: EffectKind::PunchIn,
+    params: &[
+        p("amount", 0.5, 100.0, 4.0, U::Percent),
+        p("frames", 1.0, 240.0, 6.0, U::Frames),
+        p("release", 0.0, 480.0, 12.0, U::Frames),
+        adv(p("offset", 0.0, 100_000.0, 0.0, U::Frames)),
+        adv(p("repeat", 0.0, 480.0, 0.0, U::Frames)),
+        adv(p("center_x", -16384.0, 16384.0, 0.0, U::Pixels)),
+        adv(p("center_y", -16384.0, 16384.0, 0.0, U::Pixels)),
+    ],
+    options: &[choice("curve", "smooth", &PUNCH_CURVES)],
+    presets: &[
+        preset("light", &[]),
+        PresetSpec {
+            id: "strong",
+            values: &[("amount", 12.0), ("frames", 2.0), ("release", 8.0)],
+            options: &[("curve", "sharp")],
+        },
+        PresetSpec {
+            id: "beat",
+            values: &[
+                ("amount", 6.0),
+                ("frames", 1.0),
+                ("release", 6.0),
+                ("repeat", 12.0),
+            ],
+            options: &[("curve", "sharp")],
+        },
+    ],
+    tap_in: "light",
+};
+
+const TRANSFORM: EffectSpec = EffectSpec {
+    kind: EffectKind::Transform,
+    params: &[
+        p("position_x", -16384.0, 16384.0, 0.0, U::Pixels),
+        p("position_y", -16384.0, 16384.0, 0.0, U::Pixels),
+        p("scale", 0.0, 1000.0, 100.0, U::Percent),
+        p("rotation", -3600.0, 3600.0, 0.0, U::Degrees),
+        p("opacity", 0.0, 1.0, 1.0, U::Fraction),
+        adv(p("anchor_x", -16384.0, 16384.0, 0.0, U::Pixels)),
+        adv(p("anchor_y", -16384.0, 16384.0, 0.0, U::Pixels)),
+        adv(p("motion_blur", 0.0, 1.0, 0.0, U::Fraction)),
+    ],
+    options: &[],
+    presets: &[preset("none", &[])],
+    tap_in: "none",
+};
+
+const CATALOG: [EffectSpec; 21] = [
+    PUNCH_IN,
     SHAKE,
+    TRANSFORM,
     FLASH,
     GAUSSIAN_BLUR,
+    DIRECTIONAL_BLUR,
+    RADIAL_BLUR,
+    SHARPEN,
+    GLOW,
+    CHROMATIC_ABERRATION,
+    GRAIN,
+    GLITCH,
     VIGNETTE,
     COLOR,
     FILTER,
+    CURVES,
+    LUT,
+    CHROMA_KEY,
+    DROP_SHADOW,
+    MOSAIC,
     CORNER_PIN,
 ];
 
@@ -428,6 +813,23 @@ impl EffectKind {
     /// Préréglage posé par un geste, sans choix.
     pub fn tap_in_preset(self) -> &'static str {
         self.spec().tap_in
+    }
+
+    /// Effet de mouvement : il déplace le calque entier PAR-DESSUS son cadre (`Motion`), sans
+    /// jamais toucher au transform du clip.
+    pub fn is_motion(self) -> bool {
+        matches!(
+            self,
+            EffectKind::Shake | EffectKind::PunchIn | EffectKind::Transform
+        )
+    }
+
+    /// L'effet tire au hasard à partir de `ClipEffect.seed` (réglable dans l'Inspector).
+    pub fn is_seeded(self) -> bool {
+        matches!(
+            self,
+            EffectKind::Shake | EffectKind::Grain | EffectKind::Glitch
+        )
     }
 }
 
@@ -481,10 +883,17 @@ pub fn apply_preset(effect: &mut ClipEffect, id: &str) -> Result<(), String> {
             .params
             .insert((*key).to_owned(), Animatable::Static(*value));
     }
+    // Un fichier choisi (LUT) reste : un préréglage règle l'effet, il ne retire pas le fichier.
     effect.options = spec
         .options
         .iter()
-        .map(|o| (o.key.to_owned(), o.default.to_owned()))
+        .map(|o| {
+            let kept = effect.options.get(o.key).filter(|_| o.file);
+            (
+                o.key.to_owned(),
+                kept.map_or(o.default, String::as_str).to_owned(),
+            )
+        })
         .collect();
     for (key, value) in found.options {
         effect
@@ -508,11 +917,27 @@ pub fn value_problem(kind: EffectKind, key: &str, value: f32) -> Option<String> 
     None
 }
 
+/// Problème d'une option posée par `SetEffect` ou `SetTrackEffect` (Bob et le MCP compris) :
+/// comme `option_problem`, et un fichier n'y est jamais accepté (seule `SetEffectLut`,
+/// réservée à l'app, pose un chemin).
+pub fn settable_option_problem(kind: EffectKind, key: &str, value: &str) -> Option<String> {
+    let file = kind.spec().options.iter().any(|o| o.key == key && o.file);
+    if file {
+        return Some(format!(
+            "option \"{key}\" is a file: choose it in the app (SetEffectLut)"
+        ));
+    }
+    option_problem(kind, key, value)
+}
+
 /// Problème d'une option (clé inconnue, couleur ou look invalide).
 pub fn option_problem(kind: EffectKind, key: &str, value: &str) -> Option<String> {
     let Some(spec) = kind.spec().options.iter().find(|o| o.key == key) else {
         return Some(format!("{kind:?} has no option \"{key}\""));
     };
+    if spec.file {
+        return crate::lut::path_problem(value);
+    }
     match spec.choices {
         None if crate::graphics::parse_color(value).is_none() || value.len() != 7 => {
             Some(format!("option \"{key}\" must be a \"#RRGGBB\" color"))
@@ -599,6 +1024,13 @@ fn option<'a>(effect: &'a ClipEffect, key: &str) -> &'a str {
         },
         String::as_str,
     )
+}
+
+/// Une option couleur « #RRGGBB » en sRGB droit (0 à 1), blanc si elle est illisible.
+fn color_option_at(effect: &ClipEffect, key: &str) -> [f32; 3] {
+    let [r, g, b, _] =
+        crate::graphics::parse_color(option(effect, key)).unwrap_or([255, 255, 255, 255]);
+    [r, g, b].map(|c| f32::from(c) / 255.0)
 }
 
 /// Réglage de couleur complet (correction et looks), en lumière linéaire. Tout à 0 = inchangé.
@@ -732,14 +1164,99 @@ pub fn look_grade(look: &str) -> ColorGrade {
 /// Distances en pixels de SÉQUENCE, couleurs en sRGB droit (0 à 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum ImageEffect {
-    /// Flou gaussien, rayon.
+    /// Flou gaussien, rayon ; `transparent` : les bords s'effacent au lieu d'être étendus.
     Blur {
         radius: f32,
+        transparent: bool,
     },
     /// Flou le long d'un mouvement (tremblement) : vecteur du déplacement.
     MotionBlur {
         dx: f32,
         dy: f32,
+    },
+    /// Flou directionnel : vecteur de la traînée.
+    DirectionalBlur {
+        dx: f32,
+        dy: f32,
+    },
+    /// Flou radial : rotation (`spin`) ou zoom autour de `center` (pixels de séquence depuis le
+    /// centre du calque) ; `amount` = fraction de la distance (zoom) ou degrés (rotation).
+    RadialBlur {
+        spin: bool,
+        center: [f32; 2],
+        amount: f32,
+    },
+    /// Netteté : masque flou de rayon `radius`, renforcé `amount` fois (1 = 100 %).
+    Sharpen {
+        amount: f32,
+        radius: f32,
+    },
+    /// Lueur : ce qui dépasse `threshold` (luminance), flouté de `radius` px, ajouté `strength`
+    /// fois (1 = 100 %) dans la teinte `tint` (sRGB droit, 0 à 1).
+    Glow {
+        threshold: f32,
+        radius: f32,
+        strength: f32,
+        tint: [f32; 3],
+    },
+    /// Aberration chromatique : rouge et bleu décalés de `(dx, dy)` px en sens opposés ;
+    /// `edges` : nul au centre, plein aux bords.
+    Chromatic {
+        dx: f32,
+        dy: f32,
+        edges: bool,
+    },
+    /// Grain : `amount` 0 à 1, grains de `size` px, couleur ou noir et blanc, tirage par
+    /// `seed` et par image (`frame`, image de la séquence depuis le début du clip).
+    Grain {
+        amount: f32,
+        size: f32,
+        color: bool,
+        seed: u32,
+        frame: i64,
+    },
+    /// Glitch : bandes de `block` px décalées au hasard, couleurs séparées de `rgb` px ;
+    /// nouveau tirage à chaque `step`.
+    Glitch {
+        amount: f32,
+        block: f32,
+        rgb: f32,
+        seed: u32,
+        step: i64,
+    },
+    /// Courbes : 5 points (x = 0, ¼, ½, ¾, 1) des courbes maître, rouge, vert, bleu, dans
+    /// l'ordre de `CURVE_KEYS`, appliquées aux valeurs encodées en sRGB (comme à l'œil).
+    Curves {
+        points: [f32; 20],
+    },
+    /// LUT `.cube` : `key` = `lut::lut_key` du chemin (la table est lue et envoyée au rendu par
+    /// l'app), mêlée à l'image à `amount` (0 à 1).
+    Lut {
+        key: u64,
+        amount: f32,
+    },
+    /// Clé chroma : `color` (sRGB droit) devient transparente à `tolerance` près (0 à 1), bord
+    /// adouci sur `softness`, reflet de la clé retiré du sujet à `spill`.
+    ChromaKey {
+        color: [f32; 3],
+        tolerance: f32,
+        softness: f32,
+        spill: f32,
+    },
+    /// Ombre portée et contour, lus sur l'alpha : contour de `stroke` px derrière la forme,
+    /// ombre décalée de `(dx, dy)` px, floutée de `softness` px, d'opacité `opacity`.
+    Shadow {
+        dx: f32,
+        dy: f32,
+        softness: f32,
+        opacity: f32,
+        color: [f32; 3],
+        stroke: f32,
+        stroke_color: [f32; 3],
+    },
+    /// Mosaïque : blocs de `size` px.
+    Mosaic {
+        size: f32,
     },
     Color(ColorGrade),
     Vignette {
@@ -760,7 +1277,9 @@ pub enum ImageEffect {
     },
 }
 
-/// Décalage d'un calque par les tremblements à un instant.
+/// Mouvement ajouté à un calque par ses effets de mouvement (tremblement, zoom d'impact,
+/// transformer) à un instant. Il s'ajoute AU RENDU, par-dessus le cadre du clip : le transform
+/// du clip et ses keyframes ne changent jamais.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Motion {
     /// Pixels de séquence.
@@ -768,8 +1287,10 @@ pub struct Motion {
     pub dy: f32,
     /// Degrés.
     pub rotation: f32,
-    /// Facteur d'échelle (zoom de compensation), 1 = inchangé.
+    /// Facteur d'échelle (zoom de compensation, zoom d'impact), 1 = inchangé.
     pub scale: f32,
+    /// Facteur d'opacité (transformer), 1 = inchangé.
+    pub opacity: f32,
 }
 
 impl Motion {
@@ -778,11 +1299,42 @@ impl Motion {
         dy: 0.0,
         rotation: 0.0,
         scale: 1.0,
+        opacity: 1.0,
     };
+
+    /// Les deux mouvements à la suite (décalages et rotations s'ajoutent, échelles et
+    /// opacités se multiplient).
+    pub fn then(self, other: Motion) -> Motion {
+        Motion {
+            dx: self.dx + other.dx,
+            dy: self.dy + other.dy,
+            rotation: self.rotation + other.rotation,
+            scale: self.scale * other.scale,
+            opacity: self.opacity * other.opacity,
+        }
+    }
+
+    /// Échelle `scale` et rotation `rotation` faites autour du point `pivot` (pixels de séquence
+    /// depuis le point d'ancrage du calque) plutôt qu'autour du calque : le décalage qui garde le pivot en
+    /// place s'ajoute. Exact pour un clip à l'échelle 1 sans rotation ; sinon le pivot est
+    /// approché (le cadre du clip n'est pas connu ici).
+    fn around(mut self, pivot: (f32, f32)) -> Motion {
+        let (px, py) = pivot;
+        if px == 0.0 && py == 0.0 {
+            return self;
+        }
+        let (sin, cos) = self.rotation.to_radians().sin_cos();
+        // Où le pivot arrive après l'échelle et la rotation autour du centre (y vers le bas).
+        let x = self.scale * (px * cos - py * sin);
+        let y = self.scale * (px * sin + py * cos);
+        self.dx += px - x;
+        self.dy += py - y;
+        self
+    }
 }
 
-/// Effets d'un clip à l'instant `local` : le mouvement (tremblements) et les effets d'image,
-/// dans l'ordre de la pile. Les effets désactivés sont ignorés (aucun coût au rendu) ;
+/// Effets d'un clip à l'instant `local` : le mouvement (effets de mouvement) et les effets
+/// d'image, dans l'ordre de la pile. Les effets désactivés sont ignorés (aucun coût au rendu) ;
 /// un effet sans effet visible à cet instant (flash fini, flou nul) aussi.
 pub fn evaluate_stack(
     effects: &[ClipEffect],
@@ -793,17 +1345,14 @@ pub fn evaluate_stack(
     let mut images = Vec::new();
     let mut blur_of_motion: Option<(f32, f32)> = None;
     for effect in effects.iter().filter(|e| e.enabled) {
-        if effect.kind == EffectKind::Shake {
-            let now = shake_at(effect, local);
-            motion.dx += now.dx;
-            motion.dy += now.dy;
-            motion.rotation += now.rotation;
-            motion.scale *= now.scale;
+        if effect.kind.is_motion() {
+            let now = motion_of(effect, local, fps);
+            motion = motion.then(now);
             let blur = param_at(effect, "motion_blur", local);
             if blur > 0.0 {
                 // Déplacement pendant un obturateur à 180° en 24 i/s (1/48 s), indépendant de
                 // la cadence : la même image au viewer et à l'export.
-                let before = shake_at(effect, local - Flicks(FLICKS_PER_SECOND / 48));
+                let before = motion_of(effect, local - Flicks(FLICKS_PER_SECOND / 48), fps);
                 let (x, y) = blur_of_motion.unwrap_or((0.0, 0.0));
                 blur_of_motion = Some((
                     x + (now.dx - before.dx) * blur,
@@ -829,11 +1378,118 @@ pub fn evaluate_stack(
 fn image_effect(effect: &ClipEffect, local: Flicks, fps: Rational) -> Option<ImageEffect> {
     let v = |key: &str| param_at(effect, key, local);
     match effect.kind {
-        EffectKind::Shake => None,
+        EffectKind::Shake | EffectKind::PunchIn | EffectKind::Transform => None,
         EffectKind::GaussianBlur => {
             let radius = v("radius");
-            (radius > 0.0).then_some(ImageEffect::Blur { radius })
+            (radius > 0.0).then_some(ImageEffect::Blur {
+                radius,
+                transparent: option(effect, "edge") == "transparent",
+            })
         }
+        EffectKind::DirectionalBlur => {
+            let length = v("length");
+            let (sin, cos) = v("angle").to_radians().sin_cos();
+            (length >= 0.5).then_some(ImageEffect::DirectionalBlur {
+                dx: length * cos,
+                dy: length * sin,
+            })
+        }
+        EffectKind::RadialBlur => {
+            let amount = v("amount");
+            let spin = option(effect, "mode") == "spin";
+            (amount > 0.0).then_some(ImageEffect::RadialBlur {
+                spin,
+                center: [v("center_x"), v("center_y")],
+                // Rotation : 100 % = 90° ; zoom : part de la distance au centre.
+                amount: if spin { amount * 0.9 } else { amount / 100.0 },
+            })
+        }
+        EffectKind::Sharpen => {
+            let amount = v("amount") / 100.0;
+            (amount > 0.0).then_some(ImageEffect::Sharpen {
+                amount,
+                radius: v("radius"),
+            })
+        }
+        EffectKind::Glow => {
+            let strength = v("strength") / 100.0;
+            (strength > 0.0).then(|| ImageEffect::Glow {
+                threshold: v("threshold"),
+                radius: v("radius"),
+                strength,
+                tint: color_option_at(effect, "color"),
+            })
+        }
+        EffectKind::ChromaticAberration => {
+            let offset = v("offset");
+            let (sin, cos) = v("angle").to_radians().sin_cos();
+            (offset > 0.0).then(|| ImageEffect::Chromatic {
+                dx: offset * cos,
+                dy: offset * sin,
+                edges: option(effect, "mode") == "edges",
+            })
+        }
+        EffectKind::Grain => {
+            let amount = v("amount");
+            (amount > 0.0).then(|| ImageEffect::Grain {
+                amount,
+                size: v("size"),
+                color: option(effect, "grain") == "color",
+                seed: effect.seed,
+                // Un grain neuf à chaque image de la séquence.
+                frame: local.to_frame_floor(fps),
+            })
+        }
+        EffectKind::Glitch => {
+            let amount = v("amount");
+            // Le tirage change `frequency` fois par seconde (phase en secondes, jamais stockée).
+            let step = (local.as_seconds_f64() * f64::from(v("frequency"))).floor() as i64;
+            (amount > 0.0).then(|| ImageEffect::Glitch {
+                amount,
+                block: v("block"),
+                rgb: v("rgb"),
+                seed: effect.seed,
+                step,
+            })
+        }
+        EffectKind::Curves => {
+            let points: [f32; 20] = std::array::from_fn(|i| v(CURVE_KEYS[i]));
+            let neutral = points
+                .iter()
+                .enumerate()
+                .all(|(i, y)| (y - (i % 5) as f32 / 4.0).abs() < 1e-4);
+            (!neutral).then_some(ImageEffect::Curves { points })
+        }
+        EffectKind::Lut => {
+            let file = option(effect, "file");
+            let amount = v("amount");
+            (!file.is_empty() && amount > 0.0).then(|| ImageEffect::Lut {
+                key: crate::lut::lut_key(file),
+                amount,
+            })
+        }
+        EffectKind::ChromaKey => Some(ImageEffect::ChromaKey {
+            color: color_option_at(effect, "color"),
+            tolerance: v("tolerance"),
+            softness: v("softness"),
+            spill: v("spill"),
+        }),
+        EffectKind::DropShadow => {
+            let distance = v("distance");
+            let (sin, cos) = v("angle").to_radians().sin_cos();
+            let opacity = v("opacity");
+            let stroke = v("stroke_size");
+            (opacity > 0.0 || stroke > 0.0).then(|| ImageEffect::Shadow {
+                dx: distance * cos,
+                dy: distance * sin,
+                softness: v("softness"),
+                opacity,
+                color: color_option_at(effect, "color"),
+                stroke,
+                stroke_color: color_option_at(effect, "stroke_color"),
+            })
+        }
+        EffectKind::Mosaic => Some(ImageEffect::Mosaic { size: v("size") }),
         EffectKind::Vignette => {
             let amount = v("amount");
             (amount > 0.0).then_some(ImageEffect::Vignette {
@@ -877,11 +1533,8 @@ fn image_effect(effect: &ClipEffect, local: Flicks, fps: Rational) -> Option<Ima
                 return None;
             }
             let amount = v("strength") * (1.0 - frame as f32 / frames);
-            let [r, g, b, _] = crate::graphics::parse_color(option(effect, "color"))
-                .unwrap_or([255, 255, 255, 255]);
-            let unit = |c: u8| f32::from(c) / 255.0;
             (amount > 0.0).then_some(ImageEffect::Flash {
-                color: [unit(r), unit(g), unit(b)],
+                color: color_option_at(effect, "color"),
                 amount,
             })
         }
@@ -939,7 +1592,87 @@ pub fn shake_at(effect: &ClipEffect, local: Flicks) -> Motion {
         dy: amplitude * envelope * noise(1),
         rotation: rotation * envelope * noise(2),
         scale: 1.0 + v("zoom") / 100.0,
+        opacity: 1.0,
     }
+}
+
+/// Le mouvement d'un effet de mouvement à l'instant `local` du clip (`Motion::NONE` pour un
+/// autre effet).
+pub fn motion_of(effect: &ClipEffect, local: Flicks, fps: Rational) -> Motion {
+    match effect.kind {
+        EffectKind::Shake => shake_at(effect, local),
+        EffectKind::PunchIn => punch_in_at(effect, local, fps),
+        EffectKind::Transform => transform_at(effect, local),
+        _ => Motion::NONE,
+    }
+}
+
+/// Part du zoom d'impact (0 = au repos, 1 = au plus fort) à l'image `frame` (fractionnaire)
+/// comptée depuis le début du zoom. Calcul pur, partagé par l'évaluation et les tests.
+pub fn punch_envelope(frame: f64, attack: f64, release: f64, repeat: f64, sharp: bool) -> f32 {
+    if frame < 0.0 {
+        return 0.0;
+    }
+    // Battement : le zoom recommence toutes les `repeat` images.
+    let phase = if repeat >= 1.0 { frame % repeat } else { frame };
+    // Douce : accélère puis freine (smoothstep) ; sèche : part d'un coup puis freine.
+    let shape = |x: f64| {
+        let x = x.clamp(0.0, 1.0);
+        if sharp {
+            1.0 - (1.0 - x).powi(3)
+        } else {
+            x * x * (3.0 - 2.0 * x)
+        }
+    };
+    let attack = attack.max(1.0);
+    let value = if phase < attack {
+        shape(phase / attack)
+    } else if release <= 0.0 {
+        1.0
+    } else if phase < attack + release {
+        1.0 - shape((phase - attack) / release)
+    } else {
+        0.0
+    };
+    value as f32
+}
+
+/// Le zoom d'impact d'un effet `PunchIn` à l'instant `local` du clip.
+fn punch_in_at(effect: &ClipEffect, local: Flicks, fps: Rational) -> Motion {
+    let v = |key: &str| param_at(effect, key, local);
+    // Images (fractionnaires) depuis le début du zoom : la montée est lisse même entre deux
+    // images de la séquence. Le temps reste en flicks, seule la phase est un flottant.
+    let frame = local.as_seconds_f64() * fps.as_f64() - f64::from(v("offset").round());
+    let envelope = punch_envelope(
+        frame,
+        f64::from(v("frames").round()),
+        f64::from(v("release").round()),
+        f64::from(v("repeat").round()),
+        option(effect, "curve") == "sharp",
+    );
+    Motion {
+        scale: 1.0 + v("amount") / 100.0 * envelope,
+        ..Motion::NONE
+    }
+    .around((v("center_x"), v("center_y")))
+}
+
+/// Le mouvement d'un effet `Transform` à l'instant `local` du clip.
+fn transform_at(effect: &ClipEffect, local: Flicks) -> Motion {
+    let v = |key: &str| param_at(effect, key, local);
+    Motion {
+        dx: 0.0,
+        dy: 0.0,
+        rotation: v("rotation"),
+        scale: v("scale") / 100.0,
+        opacity: v("opacity"),
+    }
+    .around((v("anchor_x"), v("anchor_y")))
+    .then(Motion {
+        dx: v("position_x"),
+        dy: v("position_y"),
+        ..Motion::NONE
+    })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -963,6 +1696,10 @@ pub struct EffectOptionInfo {
     pub default: String,
     /// Empty = a "#RRGGBB" color; otherwise the allowed values.
     pub choices: Vec<String>,
+    /// Shown under "Advanced".
+    pub advanced: bool,
+    /// A file path (LUT), set by the app only (`SetEffectLut`); empty = none.
+    pub file: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -981,6 +1718,10 @@ pub struct EffectInfo {
     pub presets: Vec<EffectPresetInfo>,
     /// Preset applied by a drag or a click, without choosing.
     pub tap_in: String,
+    /// Moves the whole layer on top of its frame (shake, punch-in, transform).
+    pub motion: bool,
+    /// Uses `ClipEffect.seed` (shown in the settings).
+    pub seeded: bool,
 }
 
 /// Le catalogue complet pour l'UI.
@@ -1013,6 +1754,8 @@ pub fn catalog() -> Vec<EffectInfo> {
                         .iter()
                         .map(|c| (*c).to_owned())
                         .collect(),
+                    advanced: o.advanced,
+                    file: o.file,
                 })
                 .collect(),
             presets: spec
@@ -1041,6 +1784,8 @@ pub fn catalog() -> Vec<EffectInfo> {
                 })
                 .collect(),
             tap_in: spec.tap_in.to_owned(),
+            motion: spec.kind.is_motion(),
+            seeded: spec.kind.is_seeded(),
         })
         .collect()
 }

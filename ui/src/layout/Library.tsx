@@ -16,6 +16,7 @@ import {
   type Icon,
   PluginIcon,
   SearchIcon,
+  ShapesIcon,
   StoreIcon,
   TextIcon,
   TranscriptIcon,
@@ -57,6 +58,7 @@ const TABS: Record<string, Omit<LibraryTab, "panel">> = {
   media: { labelKey: "rail.media", icon: FilmIcon },
   search: { labelKey: "rail.phrases", icon: SearchIcon },
   text: { labelKey: "rail.text", icon: TextIcon },
+  shapes: { labelKey: "rail.shapes", icon: ShapesIcon },
   transcript: { labelKey: "rail.transcript", icon: TranscriptIcon },
   transitions: { labelKey: "rail.transitions", icon: TransitionIcon },
   // 0.3 : dossiers, clés USB, disques externes.

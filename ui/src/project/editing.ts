@@ -5,7 +5,6 @@ import type {
   MarkerAnchor,
   Sequence,
   Track,
-  TrackKind,
 } from "../bindings";
 import i18n from "../i18n";
 import { notify } from "../lib/notifications";
@@ -23,6 +22,7 @@ import {
 import { flicksToSeconds, secondsToFlicks, snapToFrame } from "../time";
 import { run } from "./dispatch";
 import { descendantIds } from "./groups";
+import { pasteStart, pasteTargets } from "./pasteTracks";
 import {
   allClips,
   editableIds,
@@ -264,7 +264,8 @@ function snapshotSelection(seq: Sequence): ClipboardGroup[] {
     const group = ids.flatMap((id) => {
       const track = trackOf(id);
       const clip = track?.clips.find((c) => c.id === id);
-      return track && clip ? [{ track: track.id, kind: track.kind, clip }] : [];
+      const order = seq.tracks.findIndex((t) => t.id === track?.id);
+      return track && clip ? [{ track: track.id, kind: track.kind, order, clip }] : [];
     });
     return group.length > 0 ? [group] : [];
   });
@@ -286,27 +287,25 @@ export function cutSelection(): void {
 }
 
 /**
- * Piste où recoller : celle d'origine si elle existe encore dans la composition active, sinon
- * la première piste non verrouillée du même genre (collage dans une autre composition).
- */
-function pasteTrack(seq: Sequence, track: string, kind: TrackKind): Track | undefined {
-  const same = seq.tracks.find((t) => t.id === track && !t.locked);
-  return same ?? seq.tracks.find((t) => t.kind === kind && !t.locked);
-}
-
-/**
  * Colle les clips copiés à la tête de lecture, sur leurs pistes d'origine, en gardant leurs
- * écarts. Jamais d'écrasement : si la place est prise, les copies sont insérées et la suite
- * recule.
+ * écarts. Ailleurs (autre composition, même vide), les pistes manquantes sont créées dans la même
+ * transaction (`pasteTargets`). Jamais d'écrasement : si la place est prise, les copies sont
+ * insérées et la suite recule.
  */
-export function paste(): void {
+export function paste(aimed: string | null = null): void {
   const seq = sequence();
   if (!seq) return;
-  const groups = clipboardStore
-    .get()
+  const copied = clipboardStore.get();
+  const { targets, commands: trackCommands } = pasteTargets(
+    seq,
+    copied.flatMap((group) => group.map((p) => ({ id: p.track, kind: p.kind, order: p.order }))),
+    newId,
+    aimed,
+  );
+  const groups = copied
     .map((group) =>
       group.flatMap((p) => {
-        const target = pasteTrack(seq, p.track, p.kind);
+        const target = targets.get(p.track);
         return target ? [{ track: target, pasted: p }] : [];
       }),
     )
@@ -319,17 +318,26 @@ export function paste(): void {
     notify("info", i18n.t("history.pasteEmpty"));
     return;
   }
-  const at = playheadFlicks(seq);
+  const at = pasteStart(
+    playheadFlicks(seq),
+    groups.flatMap((group) =>
+      group.map(({ track, pasted }) => ({
+        track: track.track,
+        offset: pasted.clip.timeline_start - first.timeline_start,
+      })),
+    ),
+  );
   const offset = (clip: Clip) => at + (clip.timeline_start - first.timeline_start);
   const occupied = groups.some((group) =>
     group.some(({ track, pasted }) => {
       const start = offset(pasted.clip);
-      return !rangeIsFree(track, start, start + pasted.clip.duration);
+      // Une piste créée pour le collage est vide.
+      return track.track !== null && !rangeIsFree(track.track, start, start + pasted.clip.duration);
     }),
   );
   const mode: EditMode = occupied ? "insert" : "free";
   const newIds: string[] = [];
-  const commands: Command_Deserialize[] = groups.map((group) => {
+  const pastes: Command_Deserialize[] = groups.map((group) => {
     const id = newId();
     newIds.push(id);
     return {
@@ -340,7 +348,7 @@ export function paste(): void {
       mode,
     };
   });
-  void run("history.paste", commands).then((ok) => {
+  void run("history.paste", [...trackCommands, ...pastes]).then((ok) => {
     if (ok) selectClips(newIds);
   });
 }

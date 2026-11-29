@@ -27,11 +27,15 @@ import {
   addMaskCommand,
   frameSpace,
   maskPathAt,
+  reshapeMaskCommands,
   setMaskPathCommand,
+  takesMasks,
   toBezierPath,
 } from "../../project/masks";
+import { type Drawn, drawnPath, maskOutlinesStore, viewerToolStore } from "../../project/maskTools";
 import { motionAt } from "../../project/motion";
 import { type ParentFrame, turnBack } from "../../project/parenting";
+import { reshapeSteps } from "../../project/pathEdit";
 import { usePausedPlayhead } from "../../project/playhead";
 import { type EvaluatedPath, pathAt } from "../../project/shapes";
 import { type SafeZone, safeZoneMargins } from "../../project/textPresets";
@@ -48,10 +52,11 @@ import {
   vecAt,
   viewerLayers,
 } from "../ai/pick/viewerPick";
-import { addPathShape } from "../text/textActions";
+import { addDrawnShape, addPathShape } from "../text/textActions";
 import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
 import { isStill, miniBarClip, miniBarPlace, rotateHandleBelow, workSurface } from "./barPlacement";
 import { CameraFrame } from "./CameraFrame";
+import { ColorPickLayer } from "./ColorPickLayer";
 import { CornerPinHandles } from "./CornerPinHandles";
 import { openEffectsStore } from "./cornerPin";
 import { GroupZones } from "./GroupZones";
@@ -61,7 +66,8 @@ import { MotionPath } from "./MotionPath";
 import { PathEditor } from "./PathEditor";
 import { PenLayer } from "./PenLayer";
 import { autoKeyState } from "./pathGeometry";
-import { layerSpace, maskEditStore, penStore, screenPath } from "./pen";
+import { chooseTool, layerSpace, maskEditStore, penStore, screenPath } from "./pen";
+import { ShapeDrawLayer } from "./ShapeDrawLayer";
 import {
   angleStep,
   cropFromHandle,
@@ -201,6 +207,8 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const snapping = useStore(viewerSnapStore);
   const pen = useStore(penStore);
   const maskEdit = useStore(maskEditStore);
+  const tool = useStore(viewerToolStore);
+  const outlines = useStore(maskOutlinesStore);
   const openEffects = useStore(openEffectsStore);
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const dpr = window.devicePixelRatio;
@@ -741,7 +749,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       ? selected.clip
       : null;
   const barPlace =
-    barClip && selected && !editing && !cropMode && !pen && !maskEdit
+    barClip && selected && !editing && !cropMode && !pen && !maskEdit && tool === "select"
       ? miniBarPlace(selected.rect, workSurface(area), barSize)
       : null;
   const gesturing =
@@ -783,30 +791,37 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     return layer ? layerSpace(layer) : null;
   };
   const maskSpace = maskClip ? spaceOf(maskClip) : null;
-  const penSpace =
+  // Plume sur un calque qui n'est pas à l'image (hors de la tête de lecture) : une forme libre.
+  const penMaskClip =
     pen?.kind === "mask"
-      ? (() => {
-          const clip = sequence.tracks.flatMap((tr) => tr.clips).find((c) => c.id === pen.clip);
-          return clip ? spaceOf(clip) : null;
-        })()
-      : pen
-        ? seqSpace
-        : null;
-  const finishPen = (path: EvaluatedPath) => {
-    if (!pen) return;
-    if (pen.kind === "mask") {
-      const id = newId();
-      void run("history.addMask", [addMaskCommand(pen.clip, toBezierPath(path), id)]).then((ok) => {
-        if (ok) maskEditStore.set({ clip: pen.clip, mask: id });
-      });
-      return;
-    }
-    void addPathShape(path);
+      ? (sequence.tracks.flatMap((tr) => tr.clips).find((c) => c.id === pen.clip) ?? null)
+      : null;
+  const penMaskSpace = penMaskClip ? spaceOf(penMaskClip) : null;
+  const penSpace = pen ? (penMaskSpace ?? seqSpace) : null;
+  const addMask = (clip: string, path: EvaluatedPath) => {
+    const id = newId();
+    void run("history.addMask", [addMaskCommand(clip, toBezierPath(path), id)]).then((ok) => {
+      if (ok) maskEditStore.set({ clip, mask: id });
+    });
   };
-  const editedMask =
+  const finishPen = (path: EvaluatedPath) => {
+    if (penMaskClip && penMaskSpace) addMask(penMaskClip.id, path);
+    else void addPathShape(path);
+  };
+  // Outils de forme de la barre (à la After Effects) : un masque sur le calque choisi qui en
+  // prend, sinon une forme. L'outil revient à la sélection une fois la forme posée.
+  const drawMaskClip = maskClip && maskSpace && takesMasks(maskClip) ? maskClip : null;
+  const finishDraw = (drawn: Drawn) => {
+    chooseTool("select");
+    if (drawMaskClip) addMask(drawMaskClip.id, drawnPath(drawn));
+    else void addDrawnShape(drawn);
+  };
+  const shownMask =
     maskClip && maskEdit?.clip === maskClip.id
       ? ((maskClip.props.masks ?? []).find((m) => m.id === maskEdit.mask) ?? null)
       : null;
+  // Un masque verrouillé ne montre que son contour, comme les autres.
+  const editedMask = shownMask && !shownMask.locked ? shownMask : null;
   const freePath =
     selected?.clip.source.type === "shape" && selected.clip.source.geometry.kind === "path"
       ? selected.clip.source.geometry.path
@@ -840,6 +855,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       onDoubleClick={doubleClick}
     >
       {zone && <SafeZoneGuide zone={zone} sequence={sequence} cadre={cadre} toScreen={toScreen} />}
+      <ColorPickLayer cadre={cadre} />
       {/* Repères du magnétisme : la ligne à laquelle le calque s'est collé. */}
       {guides.x !== null && (
         <div
@@ -1013,6 +1029,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
         maskSpace &&
         !pen &&
         !live &&
+        outlines &&
         (maskClip.props.masks ?? [])
           .filter((m) => m.enabled !== false && m.id !== editedMask?.id)
           .map((m) => (
@@ -1038,6 +1055,10 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
             void run("history.editMask", [
               setMaskPathCommand(maskClip.id, editedMask, path, localTime(maskClip)),
             ])
+          }
+          minPoints={3}
+          onReshape={(edit) =>
+            void run("history.editMask", reshapeMaskCommands(maskClip.id, editedMask, edit))
           }
         />
       )}
@@ -1077,14 +1098,35 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
               },
             ])
           }
+          minPoints={2}
+          onReshape={(edit) =>
+            void run(
+              "history.editPath",
+              reshapeSteps(freePath, edit).map(
+                (step): Command_Deserialize => ({
+                  type: "SetShapePath",
+                  clip: pathShape.clip.id,
+                  ...step,
+                }),
+              ),
+            )
+          }
         />
       )}
       {pen && penSpace && (
         <PenLayer
           space={penSpace}
           hole={hole}
-          closedOnly={pen.kind === "mask"}
+          closedOnly={penMaskSpace !== null}
           onFinish={finishPen}
+        />
+      )}
+      {tool !== "select" && !pen && !editing && (
+        <ShapeDrawLayer
+          kind={tool}
+          space={drawMaskClip && maskSpace ? maskSpace : seqSpace}
+          hole={hole}
+          onFinish={finishDraw}
         />
       )}
       {/* Au-dessus de tout le reste : la barre reçoit ses clics avant les poignées. */}

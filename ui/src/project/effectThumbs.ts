@@ -23,6 +23,12 @@ import { activeSequence, projectStore } from "./useProject";
 /** Taille d'une image de vignette (16:9, la séquence la remplit, recadrée au centre). */
 export const THUMB_SIZE = { width: 240, height: 135 } as const;
 
+/**
+ * Images au plus dans la bande d'une vignette : le moteur n'en rend pas plus (`MAX_FRAMES` de
+ * `effect_thumbs.rs`). Compter plus d'images que la bande n'en a l'étirait et l'accélérait (hotfix 0.6.8).
+ */
+export const MAX_THUMB_FRAMES = 64;
+
 /** Images d'une boucle de mouvement, et images avant que le mouvement commence. */
 export const LOOP_FRAMES = 20;
 const LEAD_FRAMES = 2;
@@ -39,7 +45,31 @@ const TELLING_FRAME: Partial<Record<EffectTile["kind"], number>> = {
   shake: 0,
   // Deuxième image d'un flash de deux : à moitié, l'image se voit sous le voile.
   flash: LEAD_FRAMES + 1,
+  // Grain et glitch changent à chaque image : la boucle les montre vivants.
+  grain: 0,
+  glitch: 0,
 };
+
+/**
+ * Réglages posés sur l'effet de la vignette quand son préréglage du geste ne change rien à l'image
+ * (transformer neutre) : sans eux, la vignette serait l'image d'origine.
+ */
+const SHOWN_SETTINGS: Partial<Record<EffectTile["kind"], Record<string, number>>> = {
+  transform: { scale: 80, rotation: -8 },
+};
+
+/** Règle l'effet de la vignette (copie du projet seulement). */
+function setThumbEffect(clip: string, params: Record<string, number>): Command_Deserialize {
+  return {
+    type: "SetEffect",
+    clips: [clip],
+    effect: THUMB_EFFECT,
+    params,
+    options: {},
+    enabled: null,
+    seed: null,
+  };
+}
 
 /** L'image montrée : les clips qui reçoivent l'effet et l'instant (image de la séquence). */
 export type ThumbSource = { clips: Clip[]; frame: number };
@@ -105,24 +135,29 @@ export function thumbVariants(
   return tiles.map((tile) => {
     const telling = TELLING_FRAME[tile.kind];
     if (telling === undefined) {
-      return {
-        commands: tileCommands(tile, source.clips, sequence, seconds(source.frame), THUMB_EFFECT),
-        times: [frameToFlicks(source.frame, fps)],
-      };
+      const commands = tileCommands(
+        tile,
+        source.clips,
+        sequence,
+        seconds(source.frame),
+        THUMB_EFFECT,
+      );
+      // Le transformer arrive neutre : la vignette le montre réduit et tourné, rendu par le moteur.
+      const shown = SHOWN_SETTINGS[tile.kind];
+      if (shown) {
+        for (const clip of pictures(source.clips)) {
+          commands.push(setThumbEffect(clip.id, shown));
+        }
+      }
+      return { commands, times: [frameToFlicks(source.frame, fps)] };
     }
     const commands = tileCommands(tile, source.clips, sequence, seconds(motionAt), THUMB_EFFECT);
     if (tile.kind === "flash") {
       // Le flash part du début du clip : décalé pour tomber dans la boucle.
       for (const clip of pictures(source.clips)) {
-        commands.push({
-          type: "SetEffect",
-          clips: [clip.id],
-          effect: THUMB_EFFECT,
-          params: { offset: motionAt - frameRange(clip, sequence)[0] },
-          options: {},
-          enabled: null,
-          seed: null,
-        });
+        commands.push(
+          setThumbEffect(clip.id, { offset: motionAt - frameRange(clip, sequence)[0] }),
+        );
       }
     }
     const times = Array.from({ length: LOOP_FRAMES }, (_, i) =>
@@ -223,7 +258,7 @@ export function startPlanThumbs(
     const next: Record<string, ThumbImage> = {};
     planned.thumbs.forEach((thumb, i) => {
       const png = images[i];
-      const frames = thumb.variant.times.length;
+      const frames = Math.min(thumb.variant.times.length, MAX_THUMB_FRAMES);
       if (png) {
         next[thumb.id] = {
           src: `data:image/png;base64,${png}`,

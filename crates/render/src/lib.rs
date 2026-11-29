@@ -5,6 +5,7 @@ mod compositor;
 mod effects;
 mod gpu;
 mod layout;
+pub mod luts;
 #[cfg(target_os = "macos")]
 mod macos_surface;
 mod offscreen;

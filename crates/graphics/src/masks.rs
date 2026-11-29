@@ -328,6 +328,26 @@ mod tests {
     }
 
     #[test]
+    fn difference_keeps_both_shapes_but_not_their_overlap() {
+        // a : x 20..60, b : x 40..80 ; recouvrement x 40..60.
+        let a = rect(-10.0, 0.0, 40.0, 40.0, MaskMode::Add);
+        let b = rect(10.0, 0.0, 40.0, 40.0, MaskMode::Difference);
+        let r = render(&[a, b]);
+        assert_eq!(at(&r, 25, 50), 255);
+        assert_eq!(at(&r, 75, 50), 255);
+        assert_eq!(at(&r, 50, 50), 0);
+    }
+
+    #[test]
+    fn a_none_mask_changes_nothing_and_lighten_adds_its_area() {
+        let off = rect(-30.0, 0.0, 10.0, 10.0, MaskMode::None);
+        let a = rect(10.0, 0.0, 40.0, 40.0, MaskMode::Lighten);
+        let r = render(&[off, a]);
+        assert_eq!(at(&r, 20, 50), 0);
+        assert_eq!(at(&r, 75, 50), 255);
+    }
+
+    #[test]
     fn the_feather_falls_off_monotonically_across_the_edge() {
         let mut m = rect(0.0, 0.0, 60.0, 60.0, MaskMode::Add);
         m.feather = 12.0;

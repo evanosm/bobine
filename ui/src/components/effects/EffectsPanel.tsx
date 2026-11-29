@@ -135,8 +135,8 @@ function targets() {
   return { sequence, clips: videoClipsOf(sequence, selectionStore.get().clips) };
 }
 
-/** Le mouvement (zoom, tremblement, flash) se voit en lecture ; le reste sur une image fixe. */
-const MOVING = new Set(["punch_in", "shake", "flash"]);
+/** Le mouvement (zoom, tremblement, flash, grain, glitch) se voit en lecture ; le reste sur une image fixe. */
+const MOVING = new Set(["punch_in", "shake", "flash", "grain", "glitch"]);
 
 /**
  * Aperçu au survol (décision 17 de `reflexion-effets.md`) : après un court arrêt du pointeur, le

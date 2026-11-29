@@ -26,6 +26,7 @@ pub mod ids;
 mod invariants;
 pub mod keyframes;
 pub mod layer_effects;
+pub mod lut;
 mod markers;
 pub mod masks;
 pub mod model;

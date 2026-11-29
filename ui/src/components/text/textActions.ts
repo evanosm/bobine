@@ -4,6 +4,7 @@ import i18n, { tk } from "../../i18n";
 import { run } from "../../project/dispatch";
 import { addGraphicCommands, type GraphicContent } from "../../project/graphics";
 import { type GroupPreset, groupPresetCommands } from "../../project/groupPresets";
+import { type Drawn, drawnShapeSource } from "../../project/maskTools";
 import { playheadStore } from "../../project/playhead";
 import {
   addShapeCommands,
@@ -125,6 +126,19 @@ export async function addPathShape(drawn: EvaluatedPath): Promise<void> {
   const { center, path } = centeredPath(drawn);
   const result = addShapeCommands(project, playheadStore.get().seconds, pathShape(path), center);
   if (result && (await run("history.drawPath", result.commands))) selectClips([result.clip]);
+}
+
+/**
+ * Forme tirée dans le viewer avec un outil de la barre (sans calque à masquer, comme After
+ * Effects qui crée alors un calque de forme) : posée à la tête de lecture, en UNE transaction.
+ */
+export async function addDrawnShape(drawn: Drawn): Promise<void> {
+  const project = projectStore.get().project;
+  const sequence = activeSequence(project);
+  if (!project || !sequence) return;
+  const { shape, position } = drawnShapeSource(drawn, sequence);
+  const result = addShapeCommands(project, playheadStore.get().seconds, shape, position);
+  if (result && (await run("history.addShape", result.commands))) selectClips([result.clip]);
 }
 
 /** Pose ce que le panneau Texte a fait glisser (le même chemin que le clic). */

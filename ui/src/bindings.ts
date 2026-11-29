@@ -815,7 +815,14 @@ export type AddClip_Serialize = {
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
  *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
  *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
- *  source pixels, perspective warp; non-convex corners draw nothing).
+ *  source pixels, perspective warp; non-convex corners draw nothing), punch_in (`light`,
+ *  `strong`, `beat`), transform (`none`), directional_blur (`horizontal`, `vertical`),
+ *  radial_blur (`zoom`, `swirl`), sharpen (`light`, `crisp`), glow (`soft`, `neon`),
+ *  chromatic_aberration (`light`, `strong`), grain (`film`, `vhs`), glitch (`micro`, `strong`),
+ *  curves (`neutral`, `contrast`, `faded`), lut (`none`; its `.cube` file is chosen by the user),
+ *  chroma_key (`green`, `blue`), drop_shadow (`soft_shadow`, `outline`), mosaic (`medium`, `strong`).
+ *  Motion effects (shake, punch_in, transform) move the
+ *  picture on top of the clip frame: they never change the clip transform or its keyframes.
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect = AddEffect_Serialize | AddEffect_Deserialize;
@@ -830,7 +837,14 @@ export type AddEffect = AddEffect_Serialize | AddEffect_Deserialize;
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
  *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
  *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
- *  source pixels, perspective warp; non-convex corners draw nothing).
+ *  source pixels, perspective warp; non-convex corners draw nothing), punch_in (`light`,
+ *  `strong`, `beat`), transform (`none`), directional_blur (`horizontal`, `vertical`),
+ *  radial_blur (`zoom`, `swirl`), sharpen (`light`, `crisp`), glow (`soft`, `neon`),
+ *  chromatic_aberration (`light`, `strong`), grain (`film`, `vhs`), glitch (`micro`, `strong`),
+ *  curves (`neutral`, `contrast`, `faded`), lut (`none`; its `.cube` file is chosen by the user),
+ *  chroma_key (`green`, `blue`), drop_shadow (`soft_shadow`, `outline`), mosaic (`medium`, `strong`).
+ *  Motion effects (shake, punch_in, transform) move the
+ *  picture on top of the clip frame: they never change the clip transform or its keyframes.
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect_Deserialize = {
@@ -851,7 +865,14 @@ export type AddEffect_Deserialize = {
  *  `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
  *  `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
  *  params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
- *  source pixels, perspective warp; non-convex corners draw nothing).
+ *  source pixels, perspective warp; non-convex corners draw nothing), punch_in (`light`,
+ *  `strong`, `beat`), transform (`none`), directional_blur (`horizontal`, `vertical`),
+ *  radial_blur (`zoom`, `swirl`), sharpen (`light`, `crisp`), glow (`soft`, `neon`),
+ *  chromatic_aberration (`light`, `strong`), grain (`film`, `vhs`), glitch (`micro`, `strong`),
+ *  curves (`neutral`, `contrast`, `faded`), lut (`none`; its `.cube` file is chosen by the user),
+ *  chroma_key (`green`, `blue`), drop_shadow (`soft_shadow`, `outline`), mosaic (`medium`, `strong`).
+ *  Motion effects (shake, punch_in, transform) move the
+ *  picture on top of the clip frame: they never change the clip transform or its keyframes.
  *  Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
  */
 export type AddEffect_Serialize = {
@@ -2603,6 +2624,8 @@ export type Command_Deserialize = {
 } & ApplyEffectPreset | {
 	type: "PunchIn",
 } & PunchIn_Deserialize | {
+	type: "SetEffectLut",
+} & SetEffectLut_Deserialize | {
 	type: "SetSpeedCurve",
 } & SetSpeedCurve_Deserialize | {
 	type: "SetSpeedSound",
@@ -2820,6 +2843,8 @@ export type Command_Serialize = {
 } & ApplyEffectPreset | {
 	type: "PunchIn",
 } & PunchIn_Serialize | {
+	type: "SetEffectLut",
+} & SetEffectLut_Serialize | {
 	type: "SetSpeedCurve",
 } & SetSpeedCurve_Serialize | {
 	type: "SetSpeedSound",
@@ -3275,6 +3300,10 @@ export type EffectInfo = {
 	presets: EffectPresetInfo[],
 	/**  Preset applied by a drag or a click, without choosing. */
 	tap_in: string,
+	/**  Moves the whole layer on top of its frame (shake, punch-in, transform). */
+	motion: boolean,
+	/**  Uses `ClipEffect.seed` (shown in the settings). */
+	seeded: boolean,
 };
 
 /**
@@ -3294,7 +3323,10 @@ export type EffectKind =
  *  Presets: `white`, `soft`, `black`.
  */
 "flash" | 
-/**  Gaussian blur: `radius` (px). Presets: `light`, `medium`, `strong`. */
+/**
+ *  Gaussian blur: `radius` (px). Option `edge`: `extend` (the picture edges stay solid) or
+ *  `transparent` (they fade out). Presets: `light`, `medium`, `strong`.
+ */
 "gaussian_blur" | 
 /**
  *  Darkened edges: `amount` (0 to 1), `radius` (0 to 1.5), `softness` (0 to 1), `roundness`
@@ -3316,13 +3348,92 @@ export type EffectKind =
  *  0 = unchanged). Outside the warped image it is transparent; a non-convex or flat
  *  quadrilateral draws nothing. Preset: `none`.
  */
-"corner_pin";
+"corner_pin" | 
+/**
+ *  Punch-in (impact zoom), added ON TOP of the clip frame (its scale and keyframes are never
+ *  touched): `amount` (% of zoom at the peak), `frames` (frames to reach the peak), `release`
+ *  (frames to come back, 0 = stays zoomed), `offset` (frames after the clip start), `repeat`
+ *  (frames between two punches, 0 = once), `center_x`/`center_y` (zoom center, sequence
+ *  pixels from the clip anchor point, its center by default). Option `curve`: `smooth` or `sharp`. Presets: `light`,
+ *  `strong`, `beat`.
+ */
+"punch_in" | 
+/**
+ *  Extra transform ON TOP of the clip frame (the clip position, scale, rotation, opacity and
+ *  their keyframes are never touched): `position_x`/`position_y` (px), `scale` (%),
+ *  `rotation` (degrees), `opacity` (0 to 1), `anchor_x`/`anchor_y` (pivot of the scale and
+ *  rotation, px from the clip anchor point), `motion_blur` (0 to 1, seen when animated). Preset: `none`.
+ */
+"transform" | 
+/**
+ *  Directional blur: `angle` (degrees, 0 = horizontal), `length` (px). Presets: `horizontal`,
+ *  `vertical`.
+ */
+"directional_blur" | 
+/**
+ *  Radial blur: `amount` (%; zoom: share of the distance to the center, spin: 100 % = 90°),
+ *  `center_x`/`center_y` (px from the clip center). Option `mode`: `zoom` or `spin`. Presets:
+ *  `zoom`, `swirl`.
+ */
+"radial_blur" | 
+/**  Sharpen (unsharp mask): `amount` (%), `radius` (px). Presets: `light`, `crisp`. */
+"sharpen" | 
+/**
+ *  Glow: `threshold` (0 to 1, brightness that starts to glow), `radius` (px), `strength`
+ *  (%). Option `color` ("#RRGGBB" tint). Presets: `soft`, `neon`.
+ */
+"glow" | 
+/**
+ *  Chromatic aberration: `offset` (px), `angle` (degrees, uniform mode). Option `mode`:
+ *  `edges` (none at the center) or `uniform`. Presets: `light`, `strong`.
+ */
+"chromatic_aberration" | 
+/**
+ *  Film grain, new every frame: `amount` (0 to 1), `size` (px). Option `grain`: `mono` or
+ *  `color`. Random from `seed`. Presets: `film`, `vhs`.
+ */
+"grain" | 
+/**
+ *  Glitch: `amount` (0 to 1), `block` (band height, px), `frequency` (Hz), `rgb` (color
+ *  split, px). Random from `seed`. Presets: `micro`, `strong`.
+ */
+"glitch" | 
+/**
+ *  Curves on the sRGB-encoded picture: master `m0`..`m4`, red `r0`..`r4`, green `g0`..`g4`,
+ *  blue `b0`..`b4` = output (0 to 1) at the inputs 0, 0.25, 0.5, 0.75, 1 (smooth curve
+ *  through them). Presets: `neutral`, `contrast` (S curve), `faded`.
+ */
+"curves" | 
+/**
+ *  LUT `.cube` file: `amount` (0 to 1). The file (option `file`) is chosen in the app only;
+ *  without a file the effect does nothing. Preset: `none`.
+ */
+"lut" | 
+/**
+ *  Chroma key (green or blue screen): option `color` ("#RRGGBB" key), `tolerance` (0 to 1),
+ *  `softness` (0 to 1, soft edge), `spill` (0 to 1, removes the key color reflected on the
+ *  subject). Presets: `green`, `blue`.
+ */
+"chroma_key" | 
+/**
+ *  Drop shadow and outline, read from the alpha (titles, shapes, images with transparency):
+ *  `distance` (px), `angle` (degrees, 90 = down), `softness` (blur, px), `opacity` (0 to 1),
+ *  `stroke_size` (outline, px, 0 = none). Options `color` (shadow) and `stroke_color`.
+ *  Presets: `soft_shadow`, `outline`.
+ */
+"drop_shadow" | 
+/**  Mosaic (pixelate): `size` (block, px). Presets: `medium`, `strong`. */
+"mosaic";
 
 export type EffectOptionInfo = {
 	key: string,
 	default: string,
 	/**  Empty = a "#RRGGBB" color; otherwise the allowed values. */
 	choices: string[],
+	/**  Shown under "Advanced". */
+	advanced: boolean,
+	/**  A file path (LUT), set by the app only (`SetEffectLut`); empty = none. */
+	file: boolean,
 };
 
 /**  One parameter of an effect, for the UI. */
@@ -4367,7 +4478,15 @@ export type MaskMode =
 /**  Cuts its area out. */
 "subtract" | 
 /**  Keeps only where it overlaps what is visible. */
-"intersect";
+"intersect" | 
+/**  Like add, but where it overlaps what is visible the higher value wins (no build-up). */
+"lighten" | 
+/**  Like intersect, but the lower value wins where both overlap. */
+"darken" | 
+/**  Keeps what is visible OR inside the mask, but not both (overlap cut out). */
+"difference" | 
+/**  Has no effect on what is visible (a path kept for later, like After Effects' None). */
+"none";
 
 /**  An animatable setting of a mask (`PropPath::Mask`). */
 export type MaskParam = 
@@ -4395,6 +4514,8 @@ export type Mask_Deserialize = {
 	inverted?: boolean,
 	/**  A disabled mask stays in the list but does nothing. */
 	enabled?: boolean,
+	/**  Locked: its path can't be edited in the viewer (the app checks it, the model doesn't). */
+	locked?: boolean,
 	/**  Soft edge width, pixels. */
 	feather?: Animatable_Deserialize<number | null>,
 	/**  0 to 1. */
@@ -4418,6 +4539,8 @@ export type Mask_Serialize = {
 	inverted?: boolean,
 	/**  A disabled mask stays in the list but does nothing. */
 	enabled?: boolean,
+	/**  Locked: its path can't be edited in the viewer (the app checks it, the model doesn't). */
+	locked?: boolean,
 	/**  Soft edge width, pixels. */
 	feather?: Animatable_Serialize<number | null>,
 	/**  0 to 1. */
@@ -5625,20 +5748,22 @@ export type ProxyPolicy =
 "auto" | "always" | "never";
 
 /**
- *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
- *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
- *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
- *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
- *  amount: null, frames: null, release: null}`.
+ *  Punch-in (impact zoom): adds a `punch_in` effect to the clip stack, drawn on top of the
+ *  clip frame (the clip scale and its keyframes are never touched). From `at` (relative to the
+ *  clip start) the clip zooms in by `amount` % (default 4) in `frames` frames (default 6), then
+ *  comes back in `release` frames (default 12; 0 = stays zoomed). `effect`: id of the new
+ *  effect (default `punch`, `punch2`…). On a null or a camera it writes scale keyframes
+ *  instead. Example: `{clip: "c1", at: 705600000, amount: null, frames: null, release: null}`.
  */
 export type PunchIn = PunchIn_Serialize | PunchIn_Deserialize;
 
 /**
- *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
- *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
- *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
- *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
- *  amount: null, frames: null, release: null}`.
+ *  Punch-in (impact zoom): adds a `punch_in` effect to the clip stack, drawn on top of the
+ *  clip frame (the clip scale and its keyframes are never touched). From `at` (relative to the
+ *  clip start) the clip zooms in by `amount` % (default 4) in `frames` frames (default 6), then
+ *  comes back in `release` frames (default 12; 0 = stays zoomed). `effect`: id of the new
+ *  effect (default `punch`, `punch2`…). On a null or a camera it writes scale keyframes
+ *  instead. Example: `{clip: "c1", at: 705600000, amount: null, frames: null, release: null}`.
  */
 export type PunchIn_Deserialize = {
 	clip: ClipId,
@@ -5646,14 +5771,16 @@ export type PunchIn_Deserialize = {
 	amount?: number | null,
 	frames?: number | null,
 	release?: number | null,
+	effect?: EffectId | null,
 };
 
 /**
- *  Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
- *  (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
- *  frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
- *  Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
- *  amount: null, frames: null, release: null}`.
+ *  Punch-in (impact zoom): adds a `punch_in` effect to the clip stack, drawn on top of the
+ *  clip frame (the clip scale and its keyframes are never touched). From `at` (relative to the
+ *  clip start) the clip zooms in by `amount` % (default 4) in `frames` frames (default 6), then
+ *  comes back in `release` frames (default 12; 0 = stays zoomed). `effect`: id of the new
+ *  effect (default `punch`, `punch2`…). On a null or a camera it writes scale keyframes
+ *  instead. Example: `{clip: "c1", at: 705600000, amount: null, frames: null, release: null}`.
  */
 export type PunchIn_Serialize = {
 	clip: ClipId,
@@ -5661,6 +5788,7 @@ export type PunchIn_Serialize = {
 	amount: number | null,
 	frames: number | null,
 	release: number | null,
+	effect: EffectId | null,
 };
 
 export type QuickAccess = QuickAccess_Serialize | QuickAccess_Deserialize;
@@ -6369,16 +6497,49 @@ export type SetCrop_Serialize = {
 /**
  *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
  *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
- *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  "#RRGGBB" of a flash or glow, `look` of a filter, choices like `mode`), on/off, random seed
+ *  (shake, grain, glitch). Omitted fields
  *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
  *  options: {}, enabled: null, seed: null}`.
  */
 export type SetEffect = SetEffect_Serialize | SetEffect_Deserialize;
 
 /**
+ *  Choose the `.cube` file of a `lut` effect, on a clip (`clip`) or a track (`track`), one of
+ *  the two. `path`: absolute path of a local `.cube` file, empty = no file. Reserved to the app
+ *  (the user picks the file): an agent never sends a path.
+ */
+export type SetEffectLut = SetEffectLut_Serialize | SetEffectLut_Deserialize;
+
+/**
+ *  Choose the `.cube` file of a `lut` effect, on a clip (`clip`) or a track (`track`), one of
+ *  the two. `path`: absolute path of a local `.cube` file, empty = no file. Reserved to the app
+ *  (the user picks the file): an agent never sends a path.
+ */
+export type SetEffectLut_Deserialize = {
+	clip?: ClipId | null,
+	track?: TrackId | null,
+	effect: EffectId,
+	path: string,
+};
+
+/**
+ *  Choose the `.cube` file of a `lut` effect, on a clip (`clip`) or a track (`track`), one of
+ *  the two. `path`: absolute path of a local `.cube` file, empty = no file. Reserved to the app
+ *  (the user picks the file): an agent never sends a path.
+ */
+export type SetEffectLut_Serialize = {
+	clip: ClipId | null,
+	track: TrackId | null,
+	effect: EffectId,
+	path: string,
+};
+
+/**
  *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
  *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
- *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  "#RRGGBB" of a flash or glow, `look` of a filter, choices like `mode`), on/off, random seed
+ *  (shake, grain, glitch). Omitted fields
  *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
  *  options: {}, enabled: null, seed: null}`.
  */
@@ -6394,7 +6555,8 @@ export type SetEffect_Deserialize = {
 /**
  *  Change an effect: parameters (a static value replaces any keyframes of that parameter;
  *  animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
- *  "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+ *  "#RRGGBB" of a flash or glow, `look` of a filter, choices like `mode`), on/off, random seed
+ *  (shake, grain, glitch). Omitted fields
  *  are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
  *  options: {}, enabled: null, seed: null}`.
  */
@@ -6515,7 +6677,7 @@ export type SetLayoutItem_Serialize = {
 };
 
 /**
- *  Change a mask: mode, inverted, on/off, place in the list. Omitted fields are left
+ *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
  *  App only.
  */
@@ -6555,7 +6717,7 @@ export type SetMaskPath_Serialize = {
 };
 
 /**
- *  Change a mask: mode, inverted, on/off, place in the list. Omitted fields are left
+ *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
  *  App only.
  */
@@ -6565,12 +6727,13 @@ export type SetMask_Deserialize = {
 	mode?: MaskMode | null,
 	inverted?: boolean | null,
 	enabled?: boolean | null,
+	locked?: boolean | null,
 	/**  New place in the list (0 = first). */
 	index?: number | null,
 };
 
 /**
- *  Change a mask: mode, inverted, on/off, place in the list. Omitted fields are left
+ *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
  *  App only.
  */
@@ -6580,6 +6743,7 @@ export type SetMask_Serialize = {
 	mode: MaskMode | null,
 	inverted: boolean | null,
 	enabled: boolean | null,
+	locked: boolean | null,
 	/**  New place in the list (0 = first). */
 	index: number | null,
 };

@@ -186,7 +186,7 @@ fn clip_json<'a>(root: &'a mut serde_json::Value, id: &str) -> &'a mut serde_jso
 // ---------------------------------------------------------------------------------------
 
 #[test]
-fn a_format_7_project_opens_as_format_8_without_loss() {
+fn a_format_7_project_opens_at_the_current_format_without_loss() {
     let mut e = editor_with_interview();
     e.dispatch(&tx(vec![
         Command::AddNull(AddNull {
@@ -205,7 +205,7 @@ fn a_format_7_project_opens_as_format_8_without_loss() {
     ]))
     .unwrap();
     let loaded = load_tampered(&e, "v7", |v| v["format_version"] = 7.into()).unwrap();
-    assert_eq!(loaded.format_version, 8);
+    assert_eq!(loaded.format_version, FORMAT_VERSION);
     assert_eq!(&loaded, e.project());
 }
 

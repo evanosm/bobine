@@ -186,6 +186,7 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger asChild>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: viser une piste à la souris ; au clavier, « Piste cible » du menu de la piste */}
         <div
           ref={box}
           // Pastille arrondie (Scène, 0.6.1) : fond de la piste, rayon 10, posée sous le contenu.
@@ -198,6 +199,13 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
           title={dropping ? t("effects.dropOnTrack") : undefined}
           // Pointable en mode sélection de l'agent (V2) : la piste entière.
           {...agentRefAttr({ kind: "track", track: track.id })}
+          // Un clic sur l'en-tête (hors boutons et champs) vise la piste, comme dans Premiere : le
+          // collage et `,` y vont (hotfix 2026-11-29). Au clavier : « Piste cible » du menu.
+          onClick={(e) => {
+            if (e.target instanceof Element && e.target.closest("button, input, [role='menuitem']"))
+              return;
+            toggleTarget();
+          }}
         >
           {/* Trait de la couleur du type de piste, comme ses clips ; plus épais si cible. */}
           <span

@@ -101,5 +101,6 @@ export function selectMedia(media: string[]): void {
  * groupe de clips liés (clip et piste, le clip copié d'abord), pas des ids. Coller marche donc
  * après un « couper » ou dans une autre composition (audit timeline-5).
  */
-export type ClipboardGroup = (PastedClip & { kind: TrackKind })[];
+/** `order` : place de la piste d'origine (0 = en haut), pour recréer l'empilement ailleurs. */
+export type ClipboardGroup = (PastedClip & { kind: TrackKind; order: number })[];
 export const clipboardStore = createStore<ClipboardGroup[]>([]);

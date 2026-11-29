@@ -32,7 +32,7 @@ import {
   toggleBetaChannel,
   updateSettingsStore,
 } from "../components/updates/updates";
-import { penStore } from "../components/viewer/pen";
+import { chooseTool, penStore, togglePenTool } from "../components/viewer/pen";
 import {
   PLAYBACK_QUALITIES,
   playbackQuality,
@@ -78,6 +78,8 @@ import {
 } from "../project/groups";
 import { importFolderWithDialog, importWithDialog } from "../project/importFiles";
 import * as keyframes from "../project/keyframes";
+import { maskTarget } from "../project/masks";
+import { nextShapeTool, SHAPE_TOOLS, type ViewerTool, viewerToolStore } from "../project/maskTools";
 import { nudgeLayers } from "../project/nudgeLayer";
 import { addNullCommands, frameAt } from "../project/parenting";
 import { sequenceEnd } from "../project/placement";
@@ -468,7 +470,8 @@ export function useAppActions(): void {
       run: () => {
         const target = selectionStore.get().clips[0];
         if (keyframes.keyframeClipboard.get() && target) void keyframes.pasteKeyframes(target);
-        else editing.paste();
+        // Piste visée (en-tête cliqué, sinon piste cible) : le collage y va.
+        else editing.paste(selectionStore.get().track ?? timelineStore.get().target ?? null);
       },
       enabled: () => clipboardStore.get().length > 0 || keyframes.keyframeClipboard.get() != null,
     },
@@ -1097,8 +1100,41 @@ export function useAppActions(): void {
       id: "shape.pen",
       labelKey: "actions.shape.pen",
       group: "edit",
-      run: () => penStore.set(penStore.get() ? null : { kind: "shape" }),
+      run: () => togglePenTool(null),
       enabled: () => sequence() !== null,
+    },
+    // Barre d'outils du viewer (masques à la After Effects) : V revient à la sélection (V reste
+    // l'outil Sélection de la timeline quand aucun outil de dessin n'est pris), Maj+Q fait
+    // tourner les formes (Q, la touche d'After Effects, est le rognage), G la plume.
+    ...(["select", ...SHAPE_TOOLS] as ViewerTool[]).map(
+      (tool): Action => ({
+        id: `tool.${tool}`,
+        labelKey: `actions.tool.${tool}`,
+        group: "edit",
+        run: () => chooseTool(tool),
+        enabled: () =>
+          sequence() !== null &&
+          (tool !== "select" || viewerToolStore.get() !== "select" || penStore.get() !== null),
+        checked: () => viewerToolStore.get() === tool && penStore.get() === null,
+      }),
+    ),
+    {
+      id: "tool.nextShape",
+      labelKey: "actions.tool.nextShape",
+      group: "edit",
+      run: () => chooseTool(nextShapeTool(viewerToolStore.get())),
+      enabled: () => sequence() !== null,
+    },
+    {
+      id: "tool.pen",
+      labelKey: "actions.tool.pen",
+      group: "edit",
+      run: () => {
+        const seq = sequence();
+        togglePenTool(seq ? (maskTarget(seq, selectionStore.get().clips)?.id ?? null) : null);
+      },
+      enabled: () => sequence() !== null,
+      checked: () => penStore.get() !== null,
     },
     // Groupes (0.6-G) : Maj+A (autolayout), Cmd/Ctrl+G, Cmd/Ctrl+Maj+G.
     {

@@ -1,5 +1,6 @@
 import { createStore } from "../../lib/store";
 import type { Space } from "../../project/masks";
+import { type ViewerTool, viewerToolStore } from "../../project/maskTools";
 import type { Point } from "../../project/motion";
 import type { EvaluatedPath, PathPoint } from "../../project/shapes";
 import { boxLocal, boxPoint, type Layer } from "../ai/pick/viewerPick";
@@ -190,4 +191,19 @@ export function togglePoint(path: EvaluatedPath, index: number): EvaluatedPath {
       return { ...p, outHandle: out, inHandle: { x: -out.x, y: -out.y } };
     }),
   };
+}
+
+/** Choisir un outil de forme (ou la sélection) : la plume se range. */
+export function chooseTool(tool: ViewerTool): void {
+  penStore.set(null);
+  viewerToolStore.set(tool);
+}
+
+/**
+ * Outil Plume (G) : sur le calque choisi qui prend des masques, un masque ; sinon une forme libre.
+ * Une seconde fois : la ranger.
+ */
+export function togglePenTool(target: string | null): void {
+  viewerToolStore.set("select");
+  penStore.set(penStore.get() ? null : target ? { kind: "mask", clip: target } : { kind: "shape" });
 }

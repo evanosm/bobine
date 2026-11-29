@@ -134,6 +134,7 @@ pub enum Command {
     DuplicateEffect(DuplicateEffect),
     ApplyEffectPreset(ApplyEffectPreset),
     PunchIn(PunchIn),
+    SetEffectLut(SetEffectLut),
     SetSpeedCurve(SetSpeedCurve),
     SetSpeedSound(SetSpeedSound),
     SetRetime(SetRetime),
@@ -956,7 +957,14 @@ pub struct ClearParent {
 /// `tunnel`), color (`auto_soft`, `punchy`, `bright`, `neutral`), filter (one preset per look:
 /// `warm`, `cool`, `mono`, `faded`, `cinema`, `vintage`, `vivid`, `night`), corner_pin (`none`;
 /// params `tl_x`, `tl_y`, `tr_x`, `tr_y`, `br_x`, `br_y`, `bl_x`, `bl_y` = offset of each corner in
-/// source pixels, perspective warp; non-convex corners draw nothing).
+/// source pixels, perspective warp; non-convex corners draw nothing), punch_in (`light`,
+/// `strong`, `beat`), transform (`none`), directional_blur (`horizontal`, `vertical`),
+/// radial_blur (`zoom`, `swirl`), sharpen (`light`, `crisp`), glow (`soft`, `neon`),
+/// chromatic_aberration (`light`, `strong`), grain (`film`, `vhs`), glitch (`micro`, `strong`),
+/// curves (`neutral`, `contrast`, `faded`), lut (`none`; its `.cube` file is chosen by the user),
+/// chroma_key (`green`, `blue`), drop_shadow (`soft_shadow`, `outline`), mosaic (`medium`, `strong`).
+/// Motion effects (shake, punch_in, transform) move the
+/// picture on top of the clip frame: they never change the clip transform or its keyframes.
 /// Example: `{clips: ["c1"], effect: "fx1", kind: "shake", preset: "impact", index: null}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct AddEffect {
@@ -976,7 +984,8 @@ pub struct RemoveEffect {
 
 /// Change an effect: parameters (a static value replaces any keyframes of that parameter;
 /// animate with `SetKeyframe` and `prop: {effect: {effect, param}}`), options (`color`
-/// "#RRGGBB" of a flash, `look` of a filter), on/off, random seed of a shake. Omitted fields
+/// "#RRGGBB" of a flash or glow, `look` of a filter, choices like `mode`), on/off, random seed
+/// (shake, grain, glitch). Omitted fields
 /// are left unchanged. Example: `{clips: ["c1"], effect: "fx1", params: {radius: 20},
 /// options: {}, enabled: null, seed: null}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
@@ -1015,11 +1024,12 @@ pub struct ApplyEffectPreset {
     pub preset: String,
 }
 
-/// Punch-in (impact zoom), the way an editor does it: scale keyframes on the clip. From `at`
-/// (relative to the clip start) the clip zooms in by `amount` % (default 4) in `frames`
-/// frames (default 6), then comes back in `release` frames (default 12; 0 = stays zoomed).
-/// Keyframes already inside that span are replaced. Example: `{clip: "c1", at: 705600000,
-/// amount: null, frames: null, release: null}`.
+/// Punch-in (impact zoom): adds a `punch_in` effect to the clip stack, drawn on top of the
+/// clip frame (the clip scale and its keyframes are never touched). From `at` (relative to the
+/// clip start) the clip zooms in by `amount` % (default 4) in `frames` frames (default 6), then
+/// comes back in `release` frames (default 12; 0 = stays zoomed). `effect`: id of the new
+/// effect (default `punch`, `punch2`…). On a null or a camera it writes scale keyframes
+/// instead. Example: `{clip: "c1", at: 705600000, amount: null, frames: null, release: null}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct PunchIn {
     pub clip: ClipId,
@@ -1027,6 +1037,19 @@ pub struct PunchIn {
     pub amount: Option<f32>,
     pub frames: Option<u32>,
     pub release: Option<u32>,
+    #[serde(default)]
+    pub effect: Option<EffectId>,
+}
+
+/// Choose the `.cube` file of a `lut` effect, on a clip (`clip`) or a track (`track`), one of
+/// the two. `path`: absolute path of a local `.cube` file, empty = no file. Reserved to the app
+/// (the user picks the file): an agent never sends a path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SetEffectLut {
+    pub clip: Option<ClipId>,
+    pub track: Option<TrackId>,
+    pub effect: EffectId,
+    pub path: String,
 }
 
 /// Speed curve (speed ramp) on media clips and their linked clips: a `preset`, or your own

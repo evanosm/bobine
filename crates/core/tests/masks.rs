@@ -105,6 +105,7 @@ fn the_layer_carries_its_masks_evaluated_at_the_frame() {
             mode: Some(MaskMode::Subtract),
             inverted: Some(true),
             enabled: None,
+            locked: None,
             index: None,
         }),
     ]))
@@ -167,6 +168,7 @@ fn masks_move_in_the_list_and_are_removed() {
             mode: None,
             inverted: None,
             enabled: None,
+            locked: None,
             index: Some(0),
         }),
     ]))

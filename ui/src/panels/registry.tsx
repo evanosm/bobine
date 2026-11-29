@@ -10,7 +10,7 @@ import { MediaPanel } from "../components/media/MediaPanel";
 import { ExtensionsPanel } from "../components/plugins/ExtensionsPanel";
 import { SearchPanel } from "../components/search/SearchPanel";
 import { StatsPanel } from "../components/stats/StatsPanel";
-import { TextPanel } from "../components/text/TextPanel";
+import { ShapesPanel, TextPanel } from "../components/text/TextPanel";
 import { TimelinePanel } from "../components/timeline/TimelinePanel";
 import { TranscriptPanel } from "../components/transcript/TranscriptPanel";
 import { TransitionsPanel } from "../components/transitions/TransitionsPanel";
@@ -22,6 +22,7 @@ import {
   type Icon,
   KeyframeIcon,
   SearchIcon,
+  ShapesIcon,
   StatsIcon,
   StoreIcon,
   SwatchIcon,
@@ -86,6 +87,7 @@ export const PANELS: PanelDef[] = [
   },
   { id: "search", titleKey: "panels.search", icon: SearchIcon, component: SearchPanel },
   { id: "text", titleKey: "panels.text", icon: TextIcon, component: TextPanel },
+  { id: "shapes", titleKey: "panels.shapes", icon: ShapesIcon, component: ShapesPanel },
   {
     id: "transitions",
     titleKey: "panels.transitions",

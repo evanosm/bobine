@@ -3,19 +3,89 @@
 //! Le catalogue (paramètres, bornes, préréglages) et l'évaluation à un instant sont dans
 //! `editor-core` (`clip_effects.rs`) ; ici, ce qu'un effet fait aux pixels. Le calque est
 //! aplati dans une texture `Rgba16Float` (lumière linéaire, alpha prémultiplié), passe dans les
-//! effets dans l'ordre de la pile (ping-pong entre deux textures), puis est placé : le même
-//! chemin que le flou de transition (`blur.rs`), donc viewer et export identiques.
+//! effets dans l'ordre de la pile (ping-pong entre deux textures, une troisième garde une image
+//! pour les effets qui mêlent l'image et sa version floutée), puis est placé : le même chemin
+//! que le flou de transition (`blur.rs`), donc viewer et export identiques.
 
-use crate::blur::{self, LayerGeo, PassSpec, PixelShader};
+use crate::blur::{self, LayerGeo, PassSpec, PixelShader, pixel};
 
 /// Un effet à appliquer à un calque, évalué à l'instant de l'image. Distances en pixels de
 /// SÉQUENCE ; couleurs en sRGB droit (0 à 1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum EffectDraw {
-    /// Flou gaussien.
-    Blur { radius: f32 },
+    /// Flou gaussien. `transparent` : les bords d'un média s'effacent (il reçoit une marge)
+    /// au lieu d'être étendus.
+    Blur { radius: f32, transparent: bool },
     /// Flou le long d'un déplacement (tremblement) : vecteur du mouvement.
     MotionBlur { dx: f32, dy: f32 },
+    /// Flou directionnel (FX-1) : traînée le long du vecteur, en deux passes (pas de bandes).
+    DirectionalBlur { dx: f32, dy: f32 },
+    /// Flou radial (FX-1) : `spin` tourne autour du centre, sinon zoome vers lui. `center` en
+    /// pixels de séquence depuis le centre du calque ; `amount` = fraction de la distance au
+    /// centre (zoom) ou degrés (rotation).
+    RadialBlur {
+        spin: bool,
+        center: [f32; 2],
+        amount: f32,
+    },
+    /// Netteté (FX-1) : masque flou de rayon `radius`, renforcé `amount` fois.
+    Sharpen { amount: f32, radius: f32 },
+    /// Lueur (FX-2) : ce qui dépasse `threshold` (luminance 0 à 1), flouté de `radius`, ajouté
+    /// `strength` fois dans la teinte `tint` (sRGB droit).
+    Glow {
+        threshold: f32,
+        radius: f32,
+        strength: f32,
+        tint: [f32; 3],
+    },
+    /// Aberration chromatique (FX-2) : rouge et bleu décalés de `(dx, dy)` en sens opposés ;
+    /// `edges` : le décalage part du centre et grandit vers les bords.
+    Chromatic { dx: f32, dy: f32, edges: bool },
+    /// Grain (FX-2) : `amount` 0 à 1, grains de `size` pixels, en couleur ou en noir et blanc,
+    /// tiré de `seed` et changé à chaque image `frame`.
+    Grain {
+        amount: f32,
+        size: f32,
+        color: bool,
+        seed: u32,
+        frame: i64,
+    },
+    /// Glitch (FX-2) : bandes de `block` pixels décalées au hasard (`amount` 0 à 1), couleurs
+    /// séparées de `rgb` pixels ; le tirage change à chaque `step`.
+    Glitch {
+        amount: f32,
+        block: f32,
+        rgb: f32,
+        seed: u32,
+        step: i64,
+    },
+    /// Courbes (FX-3) : 5 points (x = 0, ¼, ½, ¾, 1) des courbes maître, rouge, vert, bleu, sur
+    /// l'image encodée en sRGB.
+    Curves { points: [f32; 20] },
+    /// LUT `.cube` (FX-3) : table inscrite sous `key` (`luts::register`), mêlée à `amount`.
+    Lut { key: u64, amount: f32 },
+    /// Clé chroma (FX-4) : la couleur `color` (sRGB droit) devient transparente à `tolerance`
+    /// près (bord adouci sur `softness`) ; `spill` ramène son reflet sur le sujet.
+    ChromaKey {
+        color: [f32; 3],
+        tolerance: f32,
+        softness: f32,
+        spill: f32,
+    },
+    /// Ombre portée et contour (FX-4), lus sur l'alpha : contour de `stroke` pixels dessiné
+    /// derrière la forme, puis ombre décalée de `(dx, dy)`, floutée de `softness`, d'opacité
+    /// `opacity`. Couleurs en sRGB droit.
+    Shadow {
+        dx: f32,
+        dy: f32,
+        softness: f32,
+        opacity: f32,
+        color: [f32; 3],
+        stroke: f32,
+        stroke_color: [f32; 3],
+    },
+    /// Mosaïque (FX-4) : blocs de `size` pixels.
+    Mosaic { size: f32 },
     /// Correction de couleur (voir `ColorGrade` dans `editor-core`).
     Color(ColorValues),
     Vignette {
@@ -56,8 +126,18 @@ pub(crate) fn spread(effects: &[EffectDraw], fit: f32) -> f32 {
     effects
         .iter()
         .map(|effect| match effect {
-            EffectDraw::Blur { radius } => blur::spread(*radius),
-            EffectDraw::MotionBlur { dx, dy } => dx.hypot(*dy),
+            EffectDraw::Blur { radius, .. } => blur::spread(*radius),
+            EffectDraw::MotionBlur { dx, dy }
+            | EffectDraw::DirectionalBlur { dx, dy }
+            | EffectDraw::Chromatic { dx, dy, .. } => dx.hypot(*dy),
+            EffectDraw::Glow { radius, .. } => blur::spread(*radius),
+            EffectDraw::Shadow {
+                dx,
+                dy,
+                softness,
+                stroke,
+                ..
+            } => dx.hypot(*dy) + blur::spread(*softness) + stroke,
             // Majorant : le plus grand déplacement d'un coin (l'image peut sortir de son cadre).
             EffectDraw::CornerPin { offsets } => {
                 offsets.iter().fold(0.0f32, |m, o| m.max(o.abs())) * fit
@@ -67,11 +147,21 @@ pub(crate) fn spread(effects: &[EffectDraw], fit: f32) -> f32 {
         .sum()
 }
 
-/// L'effet « coins » est dans la pile : le calque a besoin d'une marge, même un média.
-pub(crate) fn has_corner_pin(effects: &[EffectDraw]) -> bool {
-    effects
-        .iter()
-        .any(|effect| matches!(effect, EffectDraw::CornerPin { .. }))
+/// Un effet de la pile dessine hors du cadre de l'image : même un média reçoit une marge
+/// transparente (coins, flou aux bords transparents).
+pub(crate) fn needs_margin(effects: &[EffectDraw]) -> bool {
+    effects.iter().any(|effect| {
+        matches!(
+            effect,
+            EffectDraw::CornerPin { .. }
+                | EffectDraw::Glow { .. }
+                | EffectDraw::Shadow { .. }
+                | EffectDraw::Blur {
+                    transparent: true,
+                    ..
+                }
+        )
+    })
 }
 
 /// Mouvement d'un calque d'effets (0.6-F) appliqué à l'image composée : position, échelle et
@@ -89,18 +179,30 @@ pub(crate) fn plan_motion(placement: &crate::Placement, geo: &LayerGeo) -> Vec<P
     if still || sx.abs() < 1e-4 || sy.abs() < 1e-4 {
         return vec![];
     }
-    let mut v = [0.0; 16];
-    v[..5].copy_from_slice(&[
-        x * geo.ratio,
-        y * geo.ratio,
-        placement.rotation_deg.to_radians(),
-        sx,
-        sy,
-    ]);
-    vec![PassSpec::Pixel {
-        shader: PixelShader::Transform,
-        v,
-    }]
+    vec![pixel(
+        PixelShader::Transform,
+        &[
+            x * geo.ratio,
+            y * geo.ratio,
+            placement.rotation_deg.to_radians(),
+            sx,
+            sy,
+        ],
+    )]
+}
+
+/// Un entier (graine, numéro d'image) ramené dans [0, 65536) : un `f32` le garde exact jusqu'au
+/// shader, qui le relit en `u32`.
+fn small_integer(value: i64) -> f32 {
+    value.rem_euclid(65_536) as f32
+}
+
+/// Centre de l'image d'origine dans la texture, en pixels de texture.
+fn source_center(geo: &LayerGeo) -> [f32; 2] {
+    [
+        geo.source[0] + geo.source[2] / 2.0,
+        geo.source[1] + geo.source[3] / 2.0,
+    ]
 }
 
 /// Les passes GPU des effets, dans l'ordre de la pile.
@@ -108,13 +210,185 @@ pub(crate) fn plan(effects: &[EffectDraw], geo: &LayerGeo) -> Vec<PassSpec> {
     let mut passes = Vec::new();
     for effect in effects {
         match *effect {
-            EffectDraw::Blur { radius } => passes.extend(blur::plan(radius, geo)),
+            EffectDraw::Blur { radius, .. } => passes.extend(blur::plan(radius, geo)),
             EffectDraw::MotionBlur { dx, dy } => {
                 passes.extend(blur::plan_directional(dx, dy, geo));
             }
-            EffectDraw::Color(c) => passes.push(PassSpec::Pixel {
-                shader: PixelShader::Color,
-                v: [
+            EffectDraw::DirectionalBlur { dx, dy } => {
+                // Deux passes de même direction, chacune d'écart type divisé par √2 : la même
+                // traînée qu'une seule, sans les bandes de prises trop espacées.
+                let half = std::f32::consts::FRAC_1_SQRT_2;
+                for _ in 0..2 {
+                    passes.extend(blur::plan_directional(dx * half, dy * half, geo));
+                }
+            }
+            EffectDraw::RadialBlur {
+                spin,
+                center,
+                amount,
+            } => {
+                let [cx, cy] = source_center(geo);
+                let strength = if spin { amount.to_radians() } else { amount };
+                if strength.abs() > 1e-4 {
+                    passes.push(pixel(
+                        PixelShader::RadialBlur,
+                        &[
+                            cx + center[0] * geo.ratio,
+                            cy + center[1] * geo.ratio,
+                            strength,
+                            if spin { 1.0 } else { 0.0 },
+                        ],
+                    ));
+                }
+            }
+            EffectDraw::Sharpen { amount, radius } => {
+                let blurred = blur::plan(radius, geo);
+                if amount > 0.0 && !blurred.is_empty() {
+                    passes.push(PassSpec::Keep);
+                    passes.extend(blurred);
+                    passes.push(pixel(PixelShader::Sharpen, &[amount]));
+                }
+            }
+            EffectDraw::Glow {
+                threshold,
+                radius,
+                strength,
+                tint,
+            } => {
+                if strength > 0.0 {
+                    let tint = tint.map(crate::compositor::srgb_to_linear);
+                    passes.push(PassSpec::Keep);
+                    passes.push(pixel(PixelShader::GlowBright, &[threshold]));
+                    passes.extend(blur::plan(radius, geo));
+                    passes.push(pixel(
+                        PixelShader::GlowAdd,
+                        &[strength, tint[0], tint[1], tint[2]],
+                    ));
+                }
+            }
+            EffectDraw::Chromatic { dx, dy, edges } => {
+                if dx.hypot(dy) * geo.ratio >= 0.25 {
+                    let [cx, cy] = source_center(geo);
+                    passes.push(pixel(
+                        PixelShader::Chromatic,
+                        &[
+                            dx * geo.ratio,
+                            dy * geo.ratio,
+                            if edges { 0.0 } else { 1.0 },
+                            0.0,
+                            cx,
+                            cy,
+                            geo.source[2] / 2.0,
+                            geo.source[3] / 2.0,
+                        ],
+                    ));
+                }
+            }
+            EffectDraw::Grain {
+                amount,
+                size,
+                color,
+                seed,
+                frame,
+            } => passes.push(pixel(
+                PixelShader::Grain,
+                &[
+                    amount,
+                    size * geo.ratio,
+                    if color { 1.0 } else { 0.0 },
+                    small_integer(i64::from(seed)),
+                    small_integer(frame),
+                ],
+            )),
+            EffectDraw::Glitch {
+                amount,
+                block,
+                rgb,
+                seed,
+                step,
+            } => passes.push(pixel(
+                PixelShader::Glitch,
+                &[
+                    amount,
+                    block * geo.ratio,
+                    rgb * geo.ratio,
+                    small_integer(i64::from(seed)),
+                    small_integer(step),
+                ],
+            )),
+            EffectDraw::Curves { points } => passes.push(pixel(PixelShader::Curves, &points)),
+            EffectDraw::Lut { key, amount } => {
+                if amount > 0.0 {
+                    passes.push(PassSpec::Lut { key, amount });
+                }
+            }
+            EffectDraw::ChromaKey {
+                color,
+                tolerance,
+                softness,
+                spill,
+            } => {
+                // Canal dominant de la clé (0 rouge, 1 vert, 2 bleu) : celui dont on retire le reflet.
+                let channel = if color[1] >= color[0] && color[1] >= color[2] {
+                    1.0
+                } else if color[2] >= color[0] {
+                    2.0
+                } else {
+                    0.0
+                };
+                passes.push(pixel(
+                    PixelShader::ChromaKey,
+                    &[
+                        color[0], color[1], color[2], tolerance, softness, spill, channel,
+                    ],
+                ));
+            }
+            EffectDraw::Shadow {
+                dx,
+                dy,
+                softness,
+                opacity,
+                color,
+                stroke,
+                stroke_color,
+            } => {
+                if stroke * geo.ratio >= 0.5 {
+                    let c = stroke_color.map(crate::compositor::srgb_to_linear);
+                    passes.push(pixel(
+                        PixelShader::Stroke,
+                        &[stroke * geo.ratio, c[0], c[1], c[2]],
+                    ));
+                }
+                if opacity > 0.0 {
+                    let c = color.map(crate::compositor::srgb_to_linear);
+                    passes.push(PassSpec::Keep);
+                    passes.push(pixel(
+                        PixelShader::ShadowShape,
+                        &[
+                            dx * geo.ratio,
+                            dy * geo.ratio,
+                            opacity,
+                            0.0,
+                            c[0],
+                            c[1],
+                            c[2],
+                        ],
+                    ));
+                    passes.extend(blur::plan(softness, geo));
+                    passes.push(pixel(PixelShader::OverShadow, &[]));
+                }
+            }
+            EffectDraw::Mosaic { size } => {
+                if size * geo.ratio >= 1.0 {
+                    passes.push(pixel(
+                        PixelShader::Mosaic,
+                        &[size * geo.ratio, geo.source[0], geo.source[1]],
+                    ));
+                }
+            }
+            EffectDraw::Color(c) => passes.push(pixel(
+                PixelShader::Color,
+                &[
                     c.exposure,
                     c.contrast,
                     c.highlights,
@@ -128,77 +402,43 @@ pub(crate) fn plan(effects: &[EffectDraw], geo: &LayerGeo) -> Vec<PassSpec> {
                     c.split_highlights,
                     c.split_amount,
                     c.mono,
-                    0.0,
-                    0.0,
-                    0.0,
                 ],
-            }),
+            )),
             EffectDraw::Vignette {
                 amount,
                 radius,
                 softness,
                 roundness,
-            } => passes.push(PassSpec::Pixel {
-                shader: PixelShader::Vignette,
-                v: [
+            } => passes.push(pixel(
+                PixelShader::Vignette,
+                &[
                     amount,
                     radius,
                     softness,
                     roundness,
                     geo.size.0 as f32 / geo.size.1.max(1) as f32,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
-                    0.0,
                 ],
-            }),
+            )),
             EffectDraw::CornerPin { offsets } => {
                 let moved = offsets.map(|o| o * geo.source_scale);
                 if moved.iter().all(|o| o.abs() < 1e-3) {
                     continue;
                 }
-                let mut v = [0.0; 16];
+                let mut v = [0.0; 14];
                 // Quadrilatère non convexe ou aplati : valeur 0 en v[9], la passe efface tout.
                 if let Some(h) = corner_pin_homography(geo.source, moved) {
                     v[..9].copy_from_slice(&h);
                     v[9] = 1.0;
                 }
                 v[10..14].copy_from_slice(&geo.source);
-                passes.push(PassSpec::Pixel {
-                    shader: PixelShader::CornerPin,
-                    v,
-                });
+                passes.push(pixel(PixelShader::CornerPin, &v));
             }
             EffectDraw::Flash { color, amount } => {
                 let linear = color.map(crate::compositor::srgb_to_linear);
-                passes.push(PassSpec::Pixel {
-                    shader: PixelShader::Flash,
-                    v: [
-                        linear[0],
-                        linear[1],
-                        linear[2],
-                        amount.clamp(0.0, 1.0),
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                        0.0,
-                    ],
-                });
+                passes.push(pixel(
+                    PixelShader::Flash,
+                    &[linear[0], linear[1], linear[2], amount.clamp(0.0, 1.0)],
+                ));
             }
         }
     }
@@ -314,7 +554,10 @@ mod tests {
                     softness: 0.5,
                     roundness: 1.0,
                 },
-                EffectDraw::Blur { radius: 10.0 },
+                EffectDraw::Blur {
+                    radius: 10.0,
+                    transparent: false,
+                },
                 EffectDraw::Flash {
                     color: [1.0; 3],
                     amount: 1.0,
@@ -326,12 +569,15 @@ mod tests {
             .iter()
             .map(|p| match p {
                 PassSpec::Blur { .. } => "blur",
+                PassSpec::Keep => "keep",
+                PassSpec::Lut { .. } => "lut",
                 PassSpec::Pixel { shader, .. } => match shader {
                     PixelShader::Vignette => "vignette",
                     PixelShader::Color => "color",
                     PixelShader::Flash => "flash",
                     PixelShader::Transform => "transform",
                     PixelShader::CornerPin => "corner_pin",
+                    _ => "other",
                 },
             })
             .collect();

@@ -16,8 +16,8 @@
 
 use crate::apply::{GraphicPlacement, active_mut, add_graphic_clip, track_index};
 use crate::clip_effects::{
-    ClipEffect, EffectKind, MAX_EFFECTS_PER_CLIP, apply_preset, new_effect, option_problem,
-    stack_problem, value_problem,
+    ClipEffect, EffectKind, MAX_EFFECTS_PER_CLIP, apply_preset, new_effect,
+    settable_option_problem, stack_problem, value_problem,
 };
 use crate::command::EditMode;
 use crate::error::CommandError;
@@ -222,7 +222,7 @@ pub(crate) fn set_track_effect(
             .insert(key.clone(), Animatable::Static(*value));
     }
     for (key, value) in &c.options {
-        if let Some(problem) = option_problem(effect.kind, key, value) {
+        if let Some(problem) = settable_option_problem(effect.kind, key, value) {
             return Err(CommandError::out_of_range("options", problem));
         }
         effect.options.insert(key.clone(), value.clone());

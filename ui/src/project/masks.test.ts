@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, Mask } from "../bindings";
 import { clip } from "./fixtures.test-utils";
-import { maskBase, quickMaskPath, setMaskPathCommand, takesMasks } from "./masks";
+import {
+  MASK_MODES,
+  maskBase,
+  maskTarget,
+  quickMaskPath,
+  reshapeMaskCommands,
+  setMaskPathCommand,
+  takesMasks,
+} from "./masks";
+import { splitSegment } from "./pathEdit";
 import { evaluatedPath } from "./shapes";
 
 const square = {
@@ -48,5 +57,57 @@ describe("masques (miroir de masks.rs)", () => {
     const path = evaluatedPath(square);
     expect(setMaskPathCommand("c", fixed, path, 42)).toMatchObject({ time: null });
     expect(setMaskPathCommand("c", keyed, path, 42)).toMatchObject({ time: 42 });
+  });
+
+  it("les sept modes d'After Effects, « aucun » en tête comme dans son menu", () => {
+    expect(MASK_MODES).toEqual([
+      "none",
+      "add",
+      "subtract",
+      "intersect",
+      "lighten",
+      "darken",
+      "difference",
+    ]);
+  });
+
+  it("polygone et étoile rapides tiennent dans le petit côté du calque", () => {
+    const star = quickMaskPath("star", { width: 1000, height: 500 });
+    expect(star.points).toHaveLength(10);
+    const ys = star.points.map((p) => p.position.y ?? 0);
+    expect(Math.min(...ys)).toBeCloseTo(-150);
+    expect(quickMaskPath("polygon", { width: 100, height: 100 }).points).toHaveLength(6);
+  });
+
+  it("les outils masquent le premier calque vidéo choisi qui prend des masques", () => {
+    const a = clip("a", "m", 0, 10);
+    const b = clip("b", "m", 0, 10);
+    const sequence = {
+      tracks: [
+        { kind: "audio", clips: [{ ...a, id: "son" }] },
+        { kind: "video", clips: [a, b] },
+      ],
+    } as never;
+    expect(maskTarget(sequence, ["b"])?.id).toBe("b");
+    expect(maskTarget(sequence, ["son"])).toBeNull();
+    expect(maskTarget(sequence, [])).toBeNull();
+  });
+
+  it("un sommet ajouté à un masque animé passe dans toutes ses keyframes, en une transaction", () => {
+    const keyed: Mask = {
+      id: "m",
+      path: {
+        type: "keyframed",
+        value: [
+          { time: 0, value: square, easing: { type: "linear" } },
+          { time: 50, value: square, easing: { type: "linear" } },
+        ],
+      },
+      mode: "add",
+    };
+    const commands = reshapeMaskCommands("c", keyed, (p) => splitSegment(p, 0, 0.5));
+    expect(commands).toHaveLength(3);
+    expect(commands.map((c) => c.type)).toEqual(["SetMaskPath", "SetMaskPath", "SetMaskPath"]);
+    expect(commands[0]).toMatchObject({ clip: "c", mask: "m", time: null });
   });
 });

@@ -132,6 +132,7 @@ export const SignOutIcon = pair(
   Mini.ArrowRightStartOnRectangleIcon,
 );
 export const ExternalIcon = pair(Micro.ArrowTopRightOnSquareIcon, Mini.ArrowTopRightOnSquareIcon);
+export const EyedropperIcon = pair(Micro.EyeDropperIcon, Mini.EyeDropperIcon);
 export const VolumeIcon = pair(Micro.SpeakerWaveIcon, Mini.SpeakerWaveIcon);
 export const VolumeOffIcon = pair(Micro.SpeakerXMarkIcon, Mini.SpeakerXMarkIcon);
 export const ZoomInIcon = pair(Micro.MagnifyingGlassPlusIcon, Mini.MagnifyingGlassPlusIcon);
@@ -148,10 +149,14 @@ export const MagnetIcon = single(Custom.MagnetGlyph);
 export const MaskRectIcon = single(Custom.MaskRectGlyph);
 export const MaskEllipseIcon = single(Custom.MaskEllipseGlyph);
 export const PenIcon = single(Custom.PenGlyph);
+export const MaskPolygonIcon = single(Custom.MaskPolygonGlyph);
+export const MaskStarIcon = single(Custom.MaskStarGlyph);
+export const SelectArrowIcon = single(Custom.SelectArrowGlyph);
 export const MarkInIcon = single(Custom.MarkInGlyph);
 export const MarkOutIcon = single(Custom.MarkOutGlyph);
 export const ReelIcon = single(Custom.ReelGlyph);
 export const RollIcon = single(Custom.RollGlyph);
+export const ShapesIcon = single(Custom.ShapesGlyph);
 export const SidebarIcon = single(Custom.SidebarGlyph);
 export const SlideIcon = single(Custom.SlideGlyph);
 export const SlipIcon = single(Custom.SlipGlyph);

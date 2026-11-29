@@ -264,16 +264,15 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
     };
     let opacity = clip.props.opacity.value_at(local).clamp(0.0, 1.0) * clip.fade_factor(local);
     let t = &clip.props.transform;
-    // Pile d'effets (0.5) : les tremblements s'ajoutent au transform du clip, le reste se dessine.
+    // Pile d'effets (0.5) : les effets de mouvement (tremblement, zoom d'impact, transformer)
+    // s'ajoutent au rendu par-dessus le cadre du clip (FX-0 : jamais dans ses props), le reste se
+    // dessine.
     // Ordre (décision 8 de la 0.6) : effets du clip, puis ceux de sa piste (0.6-F, temps local
     // du clip). Un calque d'effets n'a pas de pixels à lui : la pile de sa piste ne le touche pas.
     let (mut motion, mut effects) = evaluate_stack(&clip.props.effects, local, sequence.fps);
     if !matches!(clip.source, ClipSource::Adjustment) && !track.effects.is_empty() {
         let (track_motion, track_effects) = evaluate_stack(&track.effects, local, sequence.fps);
-        motion.dx += track_motion.dx;
-        motion.dy += track_motion.dy;
-        motion.rotation += track_motion.rotation;
-        motion.scale *= track_motion.scale;
+        motion = motion.then(track_motion);
         effects.extend(track_effects);
     }
     // Comportements (0.6-B) : eux aussi s'ajoutent au transform propre, avant les parents. Même
@@ -290,7 +289,7 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
         clip: clip.id.clone(),
         content,
         // Groupes (0.6-G) : l'opacité de chaque groupe parent passe à ses enfants.
-        opacity: opacity * groups_opacity(sequence, clip, time),
+        opacity: opacity * motion.opacity.clamp(0.0, 1.0) * groups_opacity(sequence, clip, time),
         position: Vec2 {
             x: slot.x + position.x + motion.dx + behavior.dx,
             y: slot.y + position.y + motion.dy + behavior.dy,

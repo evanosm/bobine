@@ -32,7 +32,10 @@ use specta::Type;
 /// 8 (0.6) : formes, caméra 2D, calques d'effets (`ClipSource::Shape` / `Camera` / `Adjustment`),
 /// comportements et lien à la caméra des clips, effets de piste, médias vectoriels. SEUL passage
 /// de la 0.6 : les lots A à F ajoutent leurs champs en `serde(default)` (docs/milestones/0.6.md).
-pub const FORMAT_VERSION: u32 = 8;
+/// 9 (refonte des effets, FX-0 à FX-4) : nouveaux types d'effets (zoom d'impact, transformer,
+/// flous, lumière, courbes, LUT, composition) qu'une app 0.6.7 ne sait pas lire : elle refuse le
+/// projet proprement (`TooNew`) au lieu d'échouer sur un type inconnu. SEUL passage de la refonte.
+pub const FORMAT_VERSION: u32 = 9;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.

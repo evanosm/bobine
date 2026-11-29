@@ -927,9 +927,10 @@ impl Compositor {
                 ((base_seq.0 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
                 ((base_seq.1 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
             );
-            // Un média n'a de marge que pour l'effet « coins » (l'image peut sortir de son cadre).
+            // Un média n'a de marge que pour un effet qui dessine hors de son cadre (coins, flou
+            // aux bords transparents).
             let margin_px =
-                if draw.pixel_size.is_some() || crate::effects::has_corner_pin(&draw.effects) {
+                if draw.pixel_size.is_some() || crate::effects::needs_margin(&draw.effects) {
                     let room = (MAX_BLUR_SIZE - base_px.0.max(base_px.1)) / 2;
                     (((spread(draw.blur) + crate::effects::spread(&draw.effects, fit)) * ratio)
                         .ceil() as u32)

@@ -119,15 +119,30 @@ fn stacks() -> Vec<Stack> {
     let mut list: Vec<Stack> = vec![
         ("aucun effet", vec![]),
         ("couleur", vec![color]),
-        ("flou 12 px", vec![EffectDraw::Blur { radius: 12.0 }]),
-        ("flou 40 px", vec![EffectDraw::Blur { radius: 40.0 }]),
+        (
+            "flou 12 px",
+            vec![EffectDraw::Blur {
+                radius: 12.0,
+                transparent: false,
+            }],
+        ),
+        (
+            "flou 40 px",
+            vec![EffectDraw::Blur {
+                radius: 40.0,
+                transparent: false,
+            }],
+        ),
         (
             "5 effets (filtre, couleur, vignette, flou 12, flash)",
             vec![
                 look,
                 color,
                 vignette,
-                EffectDraw::Blur { radius: 12.0 },
+                EffectDraw::Blur {
+                    radius: 12.0,
+                    transparent: false,
+                },
                 flash,
             ],
         ),
@@ -137,9 +152,15 @@ fn stacks() -> Vec<Stack> {
                 look,
                 color,
                 vignette,
-                EffectDraw::Blur { radius: 12.0 },
+                EffectDraw::Blur {
+                    radius: 12.0,
+                    transparent: false,
+                },
                 flash,
-                EffectDraw::Blur { radius: 40.0 },
+                EffectDraw::Blur {
+                    radius: 40.0,
+                    transparent: false,
+                },
                 EffectDraw::MotionBlur { dx: 18.0, dy: 6.0 },
             ],
         ),
@@ -150,13 +171,103 @@ fn stacks() -> Vec<Stack> {
     list.push((
         "5 effets répartis (clip 2, piste 1, deux calques d'effets)",
         vec![look, color, vignette],
-        vec![vec![EffectDraw::Blur { radius: 12.0 }], vec![flash]],
+        vec![
+            vec![EffectDraw::Blur {
+                radius: 12.0,
+                transparent: false,
+            }],
+            vec![flash],
+        ],
     ));
     list.push((
         "un calque d'effets (couleur) sur la vidéo",
         vec![],
         vec![vec![color]],
     ));
+    // Refonte des effets (FX-1, FX-2) : chaque nouvel effet seul, puis cinq empilés.
+    let glow = EffectDraw::Glow {
+        threshold: 0.6,
+        radius: 24.0,
+        strength: 0.8,
+        tint: [1.0; 3],
+    };
+    let grain = EffectDraw::Grain {
+        amount: 0.12,
+        size: 1.5,
+        color: false,
+        seed: 1,
+        frame: 0,
+    };
+    let chroma = EffectDraw::Chromatic {
+        dx: 4.0,
+        dy: 0.0,
+        edges: true,
+    };
+    let sharpen = EffectDraw::Sharpen {
+        amount: 0.6,
+        radius: 1.5,
+    };
+    let radial = EffectDraw::RadialBlur {
+        spin: false,
+        center: [0.0, 0.0],
+        amount: 0.2,
+    };
+    let directional = EffectDraw::DirectionalBlur { dx: 40.0, dy: 0.0 };
+    // FX-3, FX-4.
+    let mut s_curve: [f32; 20] = std::array::from_fn(|i| (i % 5) as f32 / 4.0);
+    s_curve[1] = 0.18;
+    s_curve[3] = 0.82;
+    let key = EffectDraw::ChromaKey {
+        color: [0.0, 0.69, 0.25],
+        tolerance: 0.12,
+        softness: 0.08,
+        spill: 0.6,
+    };
+    let shadow = EffectDraw::Shadow {
+        dx: 8.5,
+        dy: 8.5,
+        softness: 16.0,
+        opacity: 0.5,
+        color: [0.0; 3],
+        stroke: 4.0,
+        stroke_color: [1.0; 3],
+    };
+    let glitch = EffectDraw::Glitch {
+        amount: 0.25,
+        block: 12.0,
+        rgb: 5.0,
+        seed: 1,
+        step: 0,
+    };
+    for (name, effects) in [
+        ("lueur", vec![glow]),
+        ("grain", vec![grain]),
+        ("aberration chromatique", vec![chroma]),
+        ("netteté", vec![sharpen]),
+        ("flou radial", vec![radial]),
+        ("flou directionnel 40 px", vec![directional]),
+        ("glitch", vec![glitch]),
+        ("courbes", vec![EffectDraw::Curves { points: s_curve }]),
+        ("clé chroma", vec![key]),
+        ("ombre portée", vec![shadow]),
+        ("mosaïque", vec![EffectDraw::Mosaic { size: 24.0 }]),
+        (
+            "5 effets FX-3/4 (clé, courbes, ombre, mosaïque, lueur)",
+            vec![
+                key,
+                EffectDraw::Curves { points: s_curve },
+                shadow,
+                EffectDraw::Mosaic { size: 24.0 },
+                glow,
+            ],
+        ),
+        (
+            "5 effets FX (couleur, netteté, lueur, aberration, grain)",
+            vec![color, sharpen, glow, chroma, grain],
+        ),
+    ] {
+        list.push((name, effects, Vec::new()));
+    }
     list
 }
 
