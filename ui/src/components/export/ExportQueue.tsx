@@ -9,8 +9,10 @@ import {
   cancelExportTask,
   exportQueueStore,
   isExporting,
+  isShareable,
   removeExportTask,
   revealExported,
+  shareExportLater,
 } from "./exportStore";
 
 /** Ce que dit la ligne d'une tâche, à droite de son nom. */
@@ -39,9 +41,16 @@ function TaskState({ task }: { task: ExportTask }) {
       );
     case "done":
       return (
-        <Button variant="ghost" onClick={() => revealExported(status.path)}>
-          {t(IS_MAC ? "export.revealMac" : "export.reveal")}
-        </Button>
+        <>
+          <Button variant="ghost" onClick={() => revealExported(status.path)}>
+            {t(IS_MAC ? "export.revealMac" : "export.reveal")}
+          </Button>
+          {isShareable(status.path) && (
+            <Button variant="ghost" onClick={() => void shareExportLater(status.path)}>
+              {t("share.share")}
+            </Button>
+          )}
+        </>
       );
     default:
       return null;

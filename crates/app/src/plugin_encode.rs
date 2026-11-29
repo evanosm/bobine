@@ -481,7 +481,7 @@ fn take(app: &AppHandle, id: &str, token: &str) -> Result<Session, NativeError> 
 }
 
 /// Dossier des rendus, créé ; repli sur le dossier de données s'il ne peut pas l'être.
-fn renders_dir(app: &AppHandle) -> Result<PathBuf, NativeError> {
+pub(crate) fn renders_dir(app: &AppHandle) -> Result<PathBuf, NativeError> {
     let wanted = crate::paths::renders_dir(app)
         .map_err(|e| failed("write_failed", e, "no folder for renders"))?;
     if std::fs::create_dir_all(&wanted).is_ok() {

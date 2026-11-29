@@ -222,3 +222,17 @@ pub fn stream_is_interlaced(stream: &ff::format::stream::Stream) -> bool {
         )
     }
 }
+
+/// Remet à zéro l'étiquette de codec (`codec_tag`, un FourCC propre au conteneur d'origine) d'un
+/// flux de sortie recopié sans réencodage : sinon un MP4 `avc1` recopié en Matroska est refusé
+/// par le muxer. ffmpeg-next n'expose pas ce champ.
+pub fn clear_codec_tag(stream: &mut ff::format::stream::StreamMut) {
+    // SAFETY : `stream.as_mut_ptr()` est l'AVStream vivant du contexte de sortie (emprunté en
+    // écriture) ; son `codecpar` est alloué par `avformat_new_stream`. On n'écrit qu'un entier.
+    unsafe {
+        let params = (*stream.as_mut_ptr()).codecpar;
+        if !params.is_null() {
+            (*params).codec_tag = 0;
+        }
+    }
+}

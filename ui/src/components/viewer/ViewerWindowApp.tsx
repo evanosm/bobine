@@ -91,7 +91,7 @@ export function ViewerWindowApp() {
       {/* macOS : barre de titre transparente au-dessus de l'image, la fenêtre se déplace par ici. */}
       <div data-tauri-drag-region className="absolute inset-x-0 top-0 h-8" />
       <div
-        className={`absolute top-3 right-3 flex items-center gap-2 rounded-md bg-surface/90 p-1 pl-3 transition-opacity duration-(--dur-base) ease-(--ease-out) ${active ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        className={`absolute top-3 right-3 flex items-center gap-2 rounded-md glass p-1 pl-3 transition-opacity duration-(--dur-base) ease-(--ease-out) ${active ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         <span className="text-2xs text-fg-muted">{t("viewer.detached.fullscreen")}</span>
         <Button

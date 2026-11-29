@@ -56,6 +56,23 @@ export function removeExportTask(id: string): void {
   void commands.removeExport(id).catch(reportIpcError);
 }
 
+/** Vidéos qu'on peut partager par un lien (un export audio seul ne l'est pas). */
+export const SHAREABLE_EXTENSIONS = ["mp4", "mov", "m4v", "webm", "mkv"];
+
+export function isShareable(path: string): boolean {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return SHAREABLE_EXTENSIONS.includes(ext);
+}
+
+/**
+ * « Partager » d'un export terminé (notice, file d'export). Import différé : `share.ts` lit
+ * `formatBytes` ici, pas de cycle au chargement.
+ */
+export async function shareExportLater(path: string): Promise<void> {
+  const { shareExport } = await import("../share/share");
+  shareExport(path);
+}
+
 export function revealExported(path: string): void {
   void commands.revealExport(path).catch(() => notify("error", i18n.t("export.missing")));
 }
@@ -105,10 +122,17 @@ function applyQueue(tasks: ExportTask[]): void {
     if (status.state === "done") {
       const name = status.path.split(/[\\/]/).pop() ?? status.path;
       const path = status.path;
-      notify("ok", i18n.t("export.done", { name, seconds: Math.round(status.seconds ?? 0) }), {
-        label: i18n.t(IS_MAC ? "export.revealMac" : "export.reveal"),
-        run: () => revealExported(path),
-      });
+      notify(
+        "ok",
+        i18n.t("export.done", { name, seconds: Math.round(status.seconds ?? 0) }),
+        {
+          label: i18n.t(IS_MAC ? "export.revealMac" : "export.reveal"),
+          run: () => revealExported(path),
+        },
+        isShareable(path)
+          ? { label: i18n.t("share.share"), run: () => void shareExportLater(path) }
+          : undefined,
+      );
       void tellWhenAway(i18n.t("attention.exported"), name);
       if (shouldCelebrate(celebrationEnabled.get())) celebrationStore.set(name);
     } else if (status.state === "failed") {

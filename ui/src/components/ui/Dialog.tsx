@@ -18,6 +18,7 @@ export function Dialog({
   children,
   width = "md",
   placement = "center",
+  focusFirst = true,
 }: {
   open?: boolean;
   onClose: () => void;
@@ -30,6 +31,8 @@ export function Dialog({
   width?: keyof typeof WIDTH;
   /** `top` : au tiers haut, pour un petit dialog de saisie (le clavier vise le haut). */
   placement?: "center" | "top";
+  /** `false` : le focus reste sur le dialog à l'ouverture (son premier bouton arrêterait un envoi). */
+  focusFirst?: boolean;
 }) {
   return (
     <RadixDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
@@ -37,6 +40,7 @@ export function Dialog({
         <RadixDialog.Overlay className="scrim-fade fixed inset-0 z-50 bg-scrim" />
         <RadixDialog.Content
           {...(description ? {} : { "aria-describedby": undefined })}
+          {...(focusFirst ? {} : { onOpenAutoFocus: (e: Event) => e.preventDefault() })}
           // `film-glow` : lueur rouge très douce dans le coin, comme les encarts du site.
           className={`dialog-in film-glow fixed left-1/2 z-50 flex max-h-[85dvh] -translate-x-1/2 flex-col gap-5 overflow-y-auto rounded-xl bg-overlay p-6 shadow-[var(--shadow-float)] ${
             placement === "top" ? "top-1/3" : "top-1/2 -translate-y-1/2"

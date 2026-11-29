@@ -245,7 +245,7 @@ function RecentCard({ recent }: { recent: RecentProject }) {
           </button>
         </ContextMenu.Trigger>
         <ContextMenu.Portal>
-          <ContextMenu.Content className="float-in z-50 min-w-48 rounded-lg bg-overlay/95 p-1 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150">
+          <ContextMenu.Content className="float-in z-50 min-w-48 rounded-lg glass p-1 text-sm shadow-[var(--shadow-float)]">
             <ContextMenu.Item
               className="flex h-7 items-center rounded-md px-2 outline-none data-[highlighted]:bg-pressed"
               onSelect={reveal}

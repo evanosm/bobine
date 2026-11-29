@@ -165,8 +165,8 @@
   --spacing-target-lg: 40px;
   /* Layout Montage : colonne d'icônes et rail agent, Inspector, sidebar agent. */
   --spacing-rail: 48px;
-  /* Boutons d'ajout de la Scène (icône et nom dessous), posés sur le fond de la fenêtre. */
-  --spacing-library-rail: 88px;
+  /* Boutons d'ajout de la Scène (icône seule, nom en infobulle), posés sur le fond de la fenêtre. */
+  --spacing-library-rail: 60px;
   --spacing-inspector: 320px;
   --spacing-sidebar: 360px;
   --spacing-drawer: 320px;
@@ -411,7 +411,7 @@
   --spacing-row: 30px;
   --spacing-field: 26px;
   --spacing-prop: 30px;
-  --spacing-library-rail: 80px;
+  --spacing-library-rail: 56px;
   --spacing-inspector: 300px;
   --spacing-gutter: 0px;
   --spacing-viewer-inset: 8px;

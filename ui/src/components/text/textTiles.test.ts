@@ -52,3 +52,33 @@ describe("tiroir Texte (Scène 0.6.1)", () => {
     expect(first?.durationMs).toBeUndefined();
   });
 });
+
+describe("vignettes sans le montage derrière (hotfix 2026-11-29)", () => {
+  it("masque les pistes vidéo de la copie : le titre se voit seul", () => {
+    const p = project([track("v1", "video", [clip("a", "m", 0, 4)]), track("a1", "audio")]);
+    const sequence = activeSequence(p);
+    if (!sequence) throw new Error("séquence");
+    const plan = textThumbPlan(TEXT_TILES.titles, p, sequence, 2);
+    const title = plan?.thumbs.find((t) => t.id === "text:title");
+    expect(title?.variant.commands[0]).toEqual({ type: "SetTrackState", track: "v1", muted: true });
+    // La piste audio n'est jamais touchée.
+    expect(
+      title?.variant.commands.some((c) => c.type === "SetTrackState" && c.track === "a1"),
+    ).toBe(false);
+  });
+
+  it("ne masque jamais la piste où le titre est posé", () => {
+    const p = project([track("v1", "video"), track("a1", "audio")]);
+    const sequence = activeSequence(p);
+    if (!sequence) throw new Error("séquence");
+    const plan = textThumbPlan(TEXT_TILES.titles, p, sequence, 2);
+    const title = plan?.thumbs.find((t) => t.id === "text:title");
+    const placedOn = title?.variant.commands.flatMap((c) =>
+      c.type === "AddTextClip" && typeof c.track === "string" ? [c.track] : [],
+    );
+    const hidden = title?.variant.commands.flatMap((c) =>
+      c.type === "SetTrackState" ? [c.track] : [],
+    );
+    for (const track of placedOn ?? []) expect(hidden).not.toContain(track);
+  });
+});

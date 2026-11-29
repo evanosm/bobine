@@ -888,10 +888,64 @@ input[type="number"]::-webkit-outer-spin-button {
     color: var(--color-fg-muted);
     font-variant-numeric: tabular-nums;
   }
+
+  /* Infobulle (2026-11-29) : fond des éléments flottants, marges égales (la droite ne se
+   * resserre que devant la pastille du raccourci). */
+  .tooltip {
+    display: flex;
+    max-width: 16rem;
+    align-items: center;
+    gap: 6px;
+    border-radius: var(--radius-sm);
+    background-color: var(--color-overlay);
+    padding: 4px 8px;
+    font-size: var(--text-2xs);
+    line-height: var(--text-2xs--line-height);
+    font-weight: 500;
+    color: var(--color-fg);
+    text-wrap: balance;
+    box-shadow: var(--shadow-float);
+  }
+  .tooltip:has(> .kbd) {
+    padding-right: 4px;
+  }
+  .tooltip > .kbd {
+    height: 16px;
+  }
 }
 
 /* Champ de saisie (texte, nombre, recherche, select) : rempli, sans bordure au repos, liseré
  * d'accent au focus. Même recette que les champs de NumberField. */
+/* Verre (2026-11-29) : fond des éléments flottants translucide, flouté, teinté d'une pointe du
+ * rouge Bobine et assombri pour la lisibilité (menus, palette, réglages, infobulles, notices,
+ * barres du viewer). Sur l'image du viewer (dessinée SOUS la webview), le flou ne la voit pas :
+ * c'est la teinte sombre qui garde le texte lisible. Fond plein si le système demande moins de
+ * transparence ; pendant la lecture, le flou est coupé (`tokens.css`). */
+:root {
+  --glass-shade: 38%;
+}
+:root[data-theme="light"] {
+  /* Thème clair : à peine assombri, le texte des menus est foncé. */
+  --glass-shade: 8%;
+}
+@utility glass {
+  background-color: color-mix(
+    in oklab,
+    color-mix(
+        in oklab,
+        color-mix(in oklab, var(--color-overlay), var(--color-accent) 6%),
+        black var(--glass-shade)
+      )
+      76%,
+    transparent
+  );
+  backdrop-filter: blur(24px) saturate(150%);
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--color-overlay);
+    backdrop-filter: none;
+  }
+}
+
 @utility field {
   border-radius: var(--radius-md);
   background-color: var(--color-field);

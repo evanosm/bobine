@@ -19,4 +19,6 @@
 | `plan.rs` | `Plan`, `Plan::default_credits`, `Quota` (ancienne unité, encore dans le jeton), `REFERRAL_CREDITS` |
 | `entitlement.rs` | `Claims` (dont `credits`), `verify` (signature, algorithme), `access` (actif, grâce, gratuit) — testé avec des clés générées |
 | `auth.rs` | connexion, `MonthlyUsage` / `CreditUsage`, `Referral`, `buy_credits` (`POST /v1/billing/credits`) |
+| `gpu.rs` | rendu cloud des plugins (`docs/plugins/cloud-gpu.md` §5) : `check_op` (params de la table §5.1, champs inconnus retirés), plafonds (`local_limit`), requêtes `/gpu/estimate`, `/gpu/jobs`, `/gpu/jobs/:id/uploaded`, `GET`/`DELETE /gpu/jobs/:id`, lecture des réponses, `refusal` (402 `no_credits`, 409 `busy`, 413 `too_long`/`too_large`, 401 `signed_out`) |
+| `share.rs` | stockage cloud des exports (`docs/compte/partage.md` §4) : requêtes `/share/files` (ouvrir avec `fps`, `/parts` par lots de 100, `/complete`, `DELETE …/upload`) et `POST /share/links` aux réglages proposés (30 jours, ni mot de passe ni adresses, sans téléchargement, filigrane), ids et URL bornés, `refusal` (403 `plan`, 413 `too_large` avec `limit`, 507 `quota` avec `used`/`limit`, 409 `links_limit`). La gestion des liens vit sur le site |
 | `pkce.rs` | PKCE, jetons aléatoires, `random_uuid` (identifiant d'une demande à Bob) |

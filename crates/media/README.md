@@ -33,6 +33,7 @@ FFmpeg en build **LGPL shared** (headers + bibliothèques). Sous Windows, `scrip
 | `fingerprint` | empreinte rapide (taille + hash des premiers et derniers Mo) |
 | `thumbnail` | vignette RGBA d'une frame (timeline, panneau Médias), réduction en Rust pur, rotation appliquée |
 | `vector` | 0.6-D : SVG lu par resvg (pas par FFmpeg) : lecture bornée, aucune ressource externe (ni chemin, ni URL, ni police du SVG ; images `data:` PNG/JPEG vérifiées), plafonds de nœuds et de profondeur ; rendu à la taille demandée (≤ 8 192 px), calque seul, décomposition en formes de Bobine. Dépendances : resvg et usvg (Apache-2.0 OR MIT), tiny-skia (BSD-3-Clause) |
+| `remux` | Rendu cloud des plugins : `copy_video_range` recopie le flux vidéo d'une plage SANS réencodage (copie de paquets depuis l'image clé précédente, Matroska, sans son) ; `CopiedRange.offset` = écart entre ce début et le point demandé. Seek reculé pas à pas pour un MPEG-TS sans index |
 | `tempo` | V4 : `Tempo`, vitesse du son sans changer sa hauteur (filtre `atempo` de FFmpeg, LGPL, 1 à 6 étages pour descendre à 10 %), vitesse constante |
 | `encode` | catalogue des encodeurs LGPL (matériels et logiciels) et test de ceux qui marchent ; `Muxer` : RGBA → BT.709 → encodeur, son f32 → AAC / MP3 / PCM, mux MP4 / MOV / WAV / MP3 ; ProRes par `prores_ks` (YUV 4:2:2 planaire 10 bits) ou `prores_videotoolbox` (P210, rendus des plugins) |
 

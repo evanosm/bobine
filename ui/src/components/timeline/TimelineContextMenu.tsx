@@ -139,7 +139,7 @@ function ContextItem({
 }
 
 const MENU_PANEL =
-  "float-in z-50 min-w-52 rounded-lg bg-overlay/95 p-1 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150";
+  "float-in z-50 min-w-52 rounded-lg glass p-1 text-sm shadow-[var(--shadow-float)]";
 const SUB_TRIGGER =
   "flex h-7 items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-pressed data-[state=open]:bg-pressed";
 

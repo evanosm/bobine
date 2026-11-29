@@ -24,7 +24,7 @@ export function BobPill() {
       data-agent-pill
       data-state={state}
       onClick={tapAgent}
-      className="press flex h-10 min-w-0 max-w-[28rem] flex-1 items-center gap-2.5 pointer-events-auto rounded-full bg-overlay pr-2 pl-1.5 text-sm text-fg-subtle shadow-[var(--shadow-float)] transition-colors duration-(--dur-fast) ease-(--ease-out) hover:text-fg"
+      className="press flex h-10 min-w-0 max-w-[28rem] flex-1 items-center gap-2.5 pointer-events-auto rounded-full glass pr-2 pl-1.5 text-sm text-fg-subtle shadow-[var(--shadow-float)] transition-colors duration-(--dur-fast) ease-(--ease-out) hover:text-fg"
     >
       <AgentGlyph state={state} size="sm" />
       <span className="min-w-0 flex-1 truncate text-left">

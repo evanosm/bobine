@@ -447,7 +447,7 @@ dependencies = [
 
 [[package]]
 name = "bobine"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "bobine-mcp"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1374,7 +1374,7 @@ dependencies = [
 
 [[package]]
 name = "editor-account"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "form_urlencoded",
@@ -1388,7 +1388,7 @@ dependencies = [
 
 [[package]]
 name = "editor-ai"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "editor-core",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "editor-audio"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "cpal",
  "editor-core",
@@ -1418,7 +1418,7 @@ dependencies = [
 
 [[package]]
 name = "editor-core"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "imbl",
  "pretty_assertions",
@@ -1433,7 +1433,7 @@ dependencies = [
 
 [[package]]
 name = "editor-extensions"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "base64 0.23.1",
  "pretty_assertions",
@@ -1449,7 +1449,7 @@ dependencies = [
 
 [[package]]
 name = "editor-graphics"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "editor-core",
  "parley",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "editor-media"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "ebur128",
  "editor-core",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "editor-render"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "editor-core",
  "editor-media",
@@ -1494,7 +1494,7 @@ dependencies = [
 
 [[package]]
 name = "editor-telemetry"
-version = "0.6.8"
+version = "0.7.0"
 dependencies = [
  "pretty_assertions",
  "serde",

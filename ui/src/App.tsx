@@ -43,6 +43,7 @@ import { PluginsDialog } from "./components/plugins/PluginsDialog";
 import { ResourcesConsentDialog } from "./components/plugins/ResourcesConsentDialog";
 import { QuitDialog } from "./components/QuitDialog";
 import { SettingsWindow } from "./components/settings/SettingsWindow";
+import { ShareDialog } from "./components/share/ShareDialog";
 import { TopBar } from "./components/TopBar";
 import { PasteAttributesDialog } from "./components/timeline/PasteAttributesDialog";
 import { TooltipProvider } from "./components/ui/Tooltip";
@@ -178,8 +179,8 @@ export function App() {
         captureStarted = true;
         void import("./components/account/account").then((m) => m.accountDialogOpen.set(true));
       }
-      // `credits:buy[:<montant>]` : l'écran d'achat de crédits, sans compte ni média.
-      if (open.startsWith("credits:buy") && !captureStarted) {
+      // `credits:buy[:<montant>]` (achat de crédits) et `share:*` (partage), sans compte ni média.
+      if ((open.startsWith("credits:buy") || open.startsWith("share:")) && !captureStarted) {
         captureStarted = true;
         void import("./dev/captureSetup").then((m) => m.captureOpen(open));
       }
@@ -224,6 +225,7 @@ export function App() {
             <ResourcesConsentDialog />
             <AccountDialog />
             <BuyCreditsDialog />
+            <ShareDialog />
             <FeedbackDialog />
             <AccessDialog />
             <DragGhost />

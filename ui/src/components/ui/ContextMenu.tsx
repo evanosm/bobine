@@ -6,7 +6,7 @@ import type { ReactElement, ReactNode } from "react";
  * classes au lieu d'une copie par item (audit du 2026-11-24, panneau Médias).
  */
 const CONTENT =
-  "float-in z-50 min-w-48 rounded-lg bg-overlay/95 p-1 text-sm text-fg shadow-[var(--shadow-float)] outline-none backdrop-blur-xl backdrop-saturate-150";
+  "float-in z-50 min-w-48 rounded-lg glass p-1 text-sm text-fg shadow-[var(--shadow-float)] outline-none";
 const ITEM =
   "flex h-7 cursor-default select-none items-center gap-2 rounded-md px-2 outline-none data-[disabled]:text-fg-subtle data-[highlighted]:bg-pressed";
 

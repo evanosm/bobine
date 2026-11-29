@@ -268,7 +268,7 @@ export function CommandPalette() {
         <Dialog.Overlay className="fixed inset-0 z-50 bg-scrim" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-[14%] left-1/2 z-50 flex max-h-[min(560px,70vh)] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-xl bg-overlay/95 shadow-[var(--shadow-float)] backdrop-blur-2xl backdrop-saturate-150"
+          className="fixed top-[14%] left-1/2 z-50 flex max-h-[min(560px,70vh)] w-[min(640px,92vw)] -translate-x-1/2 flex-col overflow-hidden rounded-xl glass shadow-[var(--shadow-float)]"
         >
           <Dialog.Title className="sr-only">{t("palette.title")}</Dialog.Title>
           <div className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
@@ -334,7 +334,7 @@ export function CommandPalette() {
                 <div key={section.title} role="presentation">
                   <p
                     id={`${listId}-section-${s}`}
-                    className="sticky top-0 z-20 bg-overlay/95 px-2.5 pt-3 pb-1.5 text-2xs font-medium text-fg-subtle backdrop-blur-xl"
+                    className="sticky top-0 z-20 glass px-2.5 pt-3 pb-1.5 text-2xs font-medium text-fg-subtle"
                   >
                     {section.title}
                   </p>

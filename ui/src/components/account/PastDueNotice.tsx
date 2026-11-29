@@ -26,7 +26,7 @@ export function PastDueNotice() {
   return (
     <section
       aria-label={t("account.pastDue.title")}
-      className={`fixed left-3 z-50 flex w-80 flex-col gap-2 rounded-lg bg-overlay/95 p-3 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150 ${updateNoticeShown(update) ? "bottom-44" : "bottom-3"}`}
+      className={`fixed left-3 z-50 flex w-80 flex-col gap-2 rounded-lg glass p-3 text-sm shadow-[var(--shadow-float)] ${updateNoticeShown(update) ? "bottom-44" : "bottom-3"}`}
     >
       <div className="flex items-start gap-2">
         <AlertIcon size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden />

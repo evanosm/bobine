@@ -15,9 +15,9 @@ import {
   FolderIcon,
   type Icon,
   PluginIcon,
-  SearchIcon,
   ShapesIcon,
   StoreIcon,
+  SwatchIcon,
   TextIcon,
   TranscriptIcon,
   TransitionIcon,
@@ -56,11 +56,11 @@ type LibraryTab = {
 /** Un onglet par panneau de `LIBRARY_PANELS`, dans le même ordre. */
 const TABS: Record<string, Omit<LibraryTab, "panel">> = {
   media: { labelKey: "rail.media", icon: FilmIcon },
-  search: { labelKey: "rail.phrases", icon: SearchIcon },
   text: { labelKey: "rail.text", icon: TextIcon },
   shapes: { labelKey: "rail.shapes", icon: ShapesIcon },
   transcript: { labelKey: "rail.transcript", icon: TranscriptIcon },
   transitions: { labelKey: "rail.transitions", icon: TransitionIcon },
+  effects: { labelKey: "rail.effects", icon: SwatchIcon },
   // 0.3 : dossiers, clés USB, disques externes.
   files: { labelKey: "rail.files", icon: FolderIcon },
   extensions: { labelKey: "rail.extensions", icon: StoreIcon },
@@ -294,20 +294,16 @@ function TabButton({
         aria-controls={selected && !entry.stage ? `${listId}-panel` : undefined}
         tabIndex={focusable ? 0 : -1}
         onClick={() => onChoose(entry.panel)}
-        className={`press flex h-15 shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-1 transition-colors duration-(--dur-fast) ease-(--ease-out) ${
+        className={`press flex size-11 shrink-0 items-center justify-center self-center rounded-lg transition-colors duration-(--dur-fast) ease-(--ease-out) ${
           selected ? "bg-pressed text-fg" : "text-fg-muted hover:bg-hover hover:text-fg"
         }`}
       >
-        <span className="flex text-fg">
-          {entry.plugin ? (
-            <PluginGlyph extension={entry.plugin.extension} icon={entry.plugin.icon} size={20} />
-          ) : (
-            <Glyph size={20} aria-hidden />
-          )}
-        </span>
-        <span aria-hidden className="max-w-full truncate text-3xs font-medium">
-          {label}
-        </span>
+        {/* Nom en infobulle seulement (hotfix 2026-11-29, demande de l'utilisateur). */}
+        {entry.plugin ? (
+          <PluginGlyph extension={entry.plugin.extension} icon={entry.plugin.icon} size={20} />
+        ) : (
+          <Glyph size={20} aria-hidden />
+        )}
       </button>
     </Tooltip>
   );

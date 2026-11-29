@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { actionsVersion, runAction } from "../actions/registry";
 import { bindingsStore, formatCombo, IS_WINDOWS } from "../actions/shortcuts";
 import { paletteOpen } from "../actions/useAppActions";
-import { pluginTasksStore } from "../extensions/pluginTasks";
+import { type PluginTaskKind, pluginTasksStore } from "../extensions/pluginTasks";
 import { layoutStore, saveNamedLayout } from "../layout/store";
 import { useStore } from "../lib/store";
 import { lastBackupStore } from "../project/autosave";
@@ -154,6 +154,7 @@ function ProjectMenu() {
         <ActionItem id="file.home" />
         <MenuSeparator />
         <ActionItem id="file.export" />
+        <ActionItem id="file.share" />
       </MenuContent>
     </Menu>
   );
@@ -215,9 +216,34 @@ function McpIndicator() {
   );
 }
 
+/** Textes de la tâche de fond selon sa sorte. */
+const TASK_KEYS = {
+  native: {
+    label: "extensions.task.label",
+    progress: "extensions.task.progress",
+    cancel: "extensions.task.cancel",
+  },
+  resources: {
+    label: "extensions.task.downloadLabel",
+    progress: "extensions.task.download",
+    cancel: "extensions.task.cancel",
+  },
+  cloud: {
+    label: "extensions.task.cloudLabel",
+    progress: "extensions.task.cloud",
+    cancel: "extensions.task.cancelCloud",
+  },
+  share: {
+    label: "share.task.label",
+    progress: "share.task.progress",
+    cancel: "share.task.cancel",
+  },
+} as const satisfies Record<PluginTaskKind, { label: string; progress: string; cancel: string }>;
+
 /**
- * Calcul natif d'un plugin en cours (lot P4) ou téléchargement de ses ressources (0.6.6-R) : nom
- * du plugin, avancement, Annuler pour un téléchargement. Le montage reste libre pendant ce temps.
+ * Calcul natif d'un plugin en cours (lot P4), téléchargement de ses ressources (0.6.6-R) ou rendu
+ * cloud : nom du plugin, avancement, Annuler pour un téléchargement ou un rendu cloud. Le montage
+ * reste libre pendant ce temps.
  */
 function PluginTaskIndicator() {
   const { t } = useTranslation();
@@ -225,17 +251,13 @@ function PluginTaskIndicator() {
   const task = tasks[0];
   if (!task) return null;
   const percent = Math.round(task.progress * 100);
-  const download = task.kind === "resources";
-  const label = t(download ? "extensions.task.downloadLabel" : "extensions.task.label", {
-    plugin: task.plugin,
-  });
+  const keys = TASK_KEYS[task.kind];
+  const label = t(keys.label, { plugin: task.plugin });
+  const cancelLabel = t(keys.cancel);
   return (
     <div className="flex h-10 items-center gap-2 field px-3" title={label}>
       <span className="tabular text-2xs text-fg-muted">
-        {t(download ? "extensions.task.download" : "extensions.task.progress", {
-          plugin: task.plugin,
-          percent,
-        })}
+        {t(keys.progress, { plugin: task.plugin, percent })}
         {tasks.length > 1 && ` · +${tasks.length - 1}`}
       </span>
       <span
@@ -254,8 +276,8 @@ function PluginTaskIndicator() {
       {task.cancel && (
         <button
           type="button"
-          aria-label={t("extensions.task.cancel")}
-          title={t("extensions.task.cancel")}
+          aria-label={cancelLabel}
+          title={cancelLabel}
           onClick={task.cancel}
           className="press -mr-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover hover:text-fg"
         >

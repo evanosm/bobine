@@ -8,6 +8,7 @@ import type {
   Track,
 } from "../../bindings";
 import { ANIMATABLE, animatedProps, keysOf } from "../../project/animation";
+import { propKey } from "../../project/props";
 import { flicksToSeconds } from "../../time";
 import {
   type Folders,
@@ -108,10 +109,16 @@ export function layoutRows(
   return ordered.map((track) => {
     const height = heights[track.id] ?? DEFAULT_TRACK_HEIGHT[track.kind];
     // Lignes : les propriétés animées d'au moins un clip déplié de la piste.
-    const animated = new Set(
-      track.clips.filter((c) => expanded.has(c.id)).flatMap((c) => animatedProps(c)),
-    );
-    const lanes = ANIMATABLE.filter((prop) => animated.has(prop));
+    // Une ligne par propriété (`propKey` : un paramètre d'effet est un objet, jamais comparé par
+    // référence), celles de base d'abord, puis effets, animateurs, formes… dans l'ordre du clip.
+    const animated = new Map<string, PropPath>();
+    for (const clip of track.clips.filter((c) => expanded.has(c.id))) {
+      for (const prop of animatedProps(clip)) animated.set(propKey(prop), prop);
+    }
+    const base = ANIMATABLE.filter((prop) => animated.has(propKey(prop)));
+    const baseKeys = new Set(ANIMATABLE.map(propKey));
+    const rest = [...animated.values()].filter((prop) => !baseKeys.has(propKey(prop)));
+    const lanes = [...base, ...rest];
     const row: Row = { track, top, height, lanes };
     if (folders) {
       const depth = folderChain(folders.folders, track.id).length;

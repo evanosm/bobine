@@ -76,7 +76,7 @@ export function MiniBar({
       // Les clics de la barre ne sont pas des gestes du viewer (sélection, déplacement).
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      className="float-in absolute flex h-[38px] items-center gap-0.5 rounded-lg bg-overlay px-[3px] shadow-[var(--shadow-float)]"
+      className="float-in absolute flex h-[38px] items-center gap-0.5 rounded-lg glass px-[3px] shadow-[var(--shadow-float)]"
       style={{ left: place.x, top: place.y }}
     >
       {items.map((item) =>

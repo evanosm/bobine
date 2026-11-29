@@ -1,4 +1,4 @@
-import type { Animatable, Clip, Keyframe, PropPath, Vec2 } from "../bindings";
+import type { Animatable, Clip, Keyframe, MaskParam, PropPath, Vec2 } from "../bindings";
 import { ease } from "./easings";
 import {
   behaviorProp,
@@ -9,6 +9,7 @@ import {
   isMaskProp,
   isTextAnimatorProp,
   layoutPaddingProp,
+  maskProp,
   propKey,
   textAnimatorProp,
 } from "./props";
@@ -196,6 +197,14 @@ function animatorAnim(
 }
 
 export function keysOf(clip: Clip, prop: PropPath): AnyKey[] {
+  // Tracé d'un masque (2026-11-29) : pas une valeur de nombre, mais ses keyframes ont une ligne
+  // sous le clip (losanges à leurs instants, déplacés par les commandes de keyframes).
+  if (isMaskProp(prop) && prop.mask.param === "path") {
+    const mask = (clip.props.masks ?? []).find((m) => m.id === prop.mask.mask);
+    return mask?.path.type === "keyframed"
+      ? mask.path.value.map((k) => ({ ...k, value: null }))
+      : [];
+  }
   const anim = animOf(clip, prop);
   return anim?.type === "keyframed" ? (anim.value as AnyKey[]) : [];
 }
@@ -238,6 +247,9 @@ export function trajectory(clip: Clip, steps = 96): { path: Vec2[]; keys: Vec2[]
   return { path, keys: keys.map((k) => vec(k.value)) };
 }
 
+/** Lignes d'un masque sous le clip déplié : son tracé, puis ses réglages. */
+const MASK_LANE_PARAMS: MaskParam[] = ["path", "feather", "opacity", "expansion"];
+
 /** Toutes les propriétés animables du clip : `ANIMATABLE`, puis celles de ses animateurs de texte. */
 export function allProps(clip: Clip): PropPath[] {
   // Animateurs de texte et tracé (0.3).
@@ -267,5 +279,18 @@ export function allProps(clip: Clip): PropPath[] {
     Object.keys(b.params ?? {}).map((param) => behaviorProp(b.id, param)),
   );
   const group = GROUP_PROPS.filter((prop) => groupAnim(clip, prop) !== null);
-  return [...ANIMATABLE, ...animators, ...path, ...effects, ...shape, ...group, ...behaviors];
+  // Masques (2026-11-29) : leur tracé et leurs réglages ont une ligne sous le clip déplié.
+  const masks = (clip.props.masks ?? []).flatMap((m) =>
+    MASK_LANE_PARAMS.map((param) => maskProp(m.id, param)),
+  );
+  return [
+    ...ANIMATABLE,
+    ...animators,
+    ...path,
+    ...effects,
+    ...shape,
+    ...group,
+    ...behaviors,
+    ...masks,
+  ];
 }

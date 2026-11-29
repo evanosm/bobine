@@ -263,6 +263,59 @@ describe("lignes de keyframes (V5)", () => {
     expect(layoutRows(seq(), {}, new Set())[0]?.lanes).toEqual([]);
   });
 
+  it("un masque au tracé animé a sa ligne sous le clip déplié, ses réglages fixes n'en ont pas", () => {
+    const c = animated();
+    const square = { points: [], closed: true };
+    c.props.masks = [
+      {
+        id: "m1",
+        mode: "add",
+        path: {
+          type: "keyframed",
+          value: [
+            { time: s(0), value: square, easing: { type: "linear" } },
+            { time: s(2), value: square, easing: { type: "linear" } },
+          ],
+        },
+      },
+    ];
+    const rows = layoutRows(
+      sequence([track("v1", "video", [c]), track("a1", "audio")]),
+      {},
+      new Set(["c"]),
+    );
+    expect(rows[0]?.lanes).toEqual(["position", "scale", { mask: { mask: "m1", param: "path" } }]);
+  });
+
+  it("un paramètre d'effet animé a sa ligne, après les propriétés de base (hotfix 2026-11-29)", () => {
+    const c = animated();
+    c.props.effects = [
+      {
+        id: "fx",
+        kind: "gaussian_blur",
+        enabled: true,
+        seed: 0,
+        params: {
+          radius: {
+            type: "keyframed",
+            value: [{ time: s(1), value: 4, easing: { type: "linear" } }],
+          },
+        },
+        options: {},
+      },
+    ];
+    const rows = layoutRows(
+      sequence([track("v1", "video", [c]), track("a1", "audio")]),
+      {},
+      new Set(["c"]),
+    );
+    expect(rows[0]?.lanes).toEqual([
+      "position",
+      "scale",
+      { effect: { effect: "fx", param: "radius" } },
+    ]);
+  });
+
   it("une keyframe se prend à quelques pixels, le segment entre deux keyframes ailleurs", () => {
     const expanded = new Set(["c"]);
     const rows = layoutRows(seq(), {}, expanded);

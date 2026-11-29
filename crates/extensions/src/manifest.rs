@@ -169,6 +169,10 @@ pub enum Permission {
     Network { domain: String },
     /// Lancer son programme natif hors processus (plugins maison signés en v1).
     NativeWorker,
+    /// Envoyer des clips au rendu cloud de Bobine, payé en crédits (`cloud.render.*`,
+    /// `docs/plugins/cloud-gpu.md` §5.1). Réservée aux paquets publiés par un admin, comme
+    /// `native:worker` ; l'app la refuse aussi à un paquet installé depuis un fichier.
+    CloudRender,
 }
 
 impl Permission {
@@ -178,6 +182,7 @@ impl Permission {
             "project:write" => Ok(Permission::ProjectWrite),
             "media:frames" => Ok(Permission::MediaFrames),
             "native:worker" => Ok(Permission::NativeWorker),
+            "cloud:render" => Ok(Permission::CloudRender),
             _ => match text.strip_prefix("network:") {
                 Some(domain) if is_domain(domain) => Ok(Permission::Network {
                     domain: domain.to_owned(),
@@ -589,6 +594,19 @@ mod tests {
         );
         assert!(Permission::parse("network:localhost").is_err());
         assert!(Permission::parse("network:http://x.com").is_err());
+    }
+
+    #[test]
+    fn the_cloud_render_permission_is_known_and_typed() {
+        let mut json = plugin_json();
+        json["permissions"] = serde_json::json!(["cloud:render", "native:worker"]);
+        let m = parse(&json, &["dist/main.js", "bin/worker"]).unwrap();
+        assert_eq!(
+            m.typed_permissions(),
+            vec![Permission::NativeWorker, Permission::CloudRender]
+        );
+        assert!(Permission::parse("cloud:upload").is_err());
+        assert!(Permission::parse("cloud").is_err());
     }
 
     #[test]

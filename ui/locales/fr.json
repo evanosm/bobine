@@ -26,7 +26,10 @@
       "label": "Calcul de {{plugin}} en cours",
       "download": "Fichiers de {{plugin}} {{percent}} %",
       "downloadLabel": "Téléchargement des fichiers de {{plugin}}",
-      "cancel": "Annuler le téléchargement"
+      "cancel": "Annuler le téléchargement",
+      "cloud": "{{plugin}} dans le cloud {{percent}} %",
+      "cloudLabel": "Rendu cloud de {{plugin}} en cours",
+      "cancelCloud": "Annuler le rendu cloud"
     },
     "resources": {
       "title": "Télécharger les fichiers de {{plugin}} ?",
@@ -77,6 +80,7 @@
     "installed": "{{name}} est installé.",
     "themeUnreadable": "Thème non appliqué : texte illisible.",
     "importRender": "{{plugin}} : importer le rendu « {{name}} »",
+    "importCloud": "{{plugin}} : importer le rendu cloud",
     "stage": {
       "label": "{{plugin}} sur la scène",
       "back": "Revenir au montage"
@@ -86,7 +90,8 @@
       "project_write": "Modifie ton projet (annulable)",
       "media_frames": "Lit les images de tes clips",
       "network": "Échange des données avec {{domain}}",
-      "native_worker": "Lance un programme sur ton ordinateur"
+      "native_worker": "Lance un programme sur ton ordinateur",
+      "cloud_render": "Envoie des clips au rendu cloud de Bobine, payé en crédits"
     },
     "install": {
       "title": "Installer {{name}} ?",
@@ -924,7 +929,8 @@
       "home": "Écran d'accueil",
       "new": "Nouveau projet…",
       "betaUpdates": "Recevoir les versions bêta",
-      "importFolder": "Importer un dossier…"
+      "importFolder": "Importer un dossier…",
+      "share": "Partager un export…"
     },
     "edit": {
       "undo": "Annuler",
@@ -1815,7 +1821,7 @@
     "pin": "Épingler",
     "files": "Fichiers",
     "extensions": "Extensions",
-    "phrases": "Phrases",
+    "effects": "Effets",
     "transcript": "Transcription",
     "shapes": "Formes"
   },
@@ -2971,7 +2977,6 @@
   },
   "effects": {
     "title": "Effets",
-    "filters": "Filtres",
     "noClip": "Sélectionnez d'abord un clip vidéo ou un titre.",
     "empty": "Ajouter un effet",
     "dragToReorder": "Glisser pour changer l'ordre",
@@ -3154,8 +3159,13 @@
     "newLayerHint": "Ses effets touchent tout ce qui est en dessous",
     "dropOnTrack": "Sur toute la piste",
     "categories": {
-      "label": "Catégories d'effets",
-      "effects": "Effets"
+      "motion": "Mouvement",
+      "blur": "Flou et netteté",
+      "color": "Couleur",
+      "looks": "Filtres",
+      "light": "Lumière et texture",
+      "stylize": "Stylisation",
+      "keying": "Incrustation"
     },
     "presetsLabel": "Préréglages",
     "search": "Rechercher un effet",
@@ -3459,5 +3469,57 @@
     "frame": "Cadre",
     "effects": "Effets",
     "ungroup": "Dissocier"
+  },
+  "share": {
+    "share": "Partager",
+    "copy": "Copier le lien",
+    "copied": "Lien copié.",
+    "copyFailed": "Copie impossible. Sélectionne le lien et copie-le à la main.",
+    "retry": "Réessayer",
+    "resume": "Reprendre",
+    "paused": "L'envoi de « {{name}} » s'est arrêté. Les parts déjà envoyées sont gardées.",
+    "videoFiles": "Vidéos",
+    "task": {
+      "label": "Envoi de {{plugin}} en cours",
+      "progress": "{{plugin}} {{percent}} %",
+      "cancel": "Arrêter l'envoi"
+    },
+    "errors": {
+      "not_configured": "Cette version n'a pas de compte.",
+      "signed_out": "Connecte-toi pour partager un export.",
+      "plan": "Le partage par lien demande une offre payante.",
+      "too_large": "Ce fichier dépasse la taille permise par ton offre (10 Go en Starter, 20 Go en Pro).",
+      "quota": "Ton stockage est plein. Fais de la place sur genez.app ou passe à une offre plus grande.",
+      "quotaOf": "Ton stockage est plein : {{used}} utilisés sur {{limit}}. Fais de la place sur genez.app ou passe à une offre plus grande.",
+      "links_limit": "Tu as atteint le nombre de liens actifs de ton offre. Révoque un lien sur genez.app ou passe à Pro.",
+      "not_found": "Ce fichier ou ce lien n'existe plus.",
+      "invalid": "Ce fichier n'est pas une vidéo lisible, ou un réglage est refusé.",
+      "network": "Serveur injoignable. Vérifie ta connexion et réessaie.",
+      "cancelled": "Envoi arrêté.",
+      "unavailable": "Le partage est indisponible pour le moment. Réessaie plus tard.",
+      "refused": "Le serveur a refusé la demande.",
+      "server": "Problème côté serveur. Réessaie.",
+      "tooLargeOf": "Ce fichier dépasse la taille permise par ton offre ({{limit}} par fichier)."
+    },
+    "gate": {
+      "unconfigured": "Cette version n'a pas de compte : le partage par lien n'y est pas disponible.",
+      "signed_out": "Pour envoyer un export et le partager par un lien, connecte-toi à ton compte Bobine.",
+      "free": "Le partage par lien fait partie des offres payantes : 10 Go et 3 liens avec Starter, 200 Go et des liens sans limite avec Pro."
+    },
+    "linkReady": "Le lien de « {{name}} » est prêt.",
+    "show": "Afficher",
+    "manage": "Régler et gérer sur genez.app",
+    "defaults": "Valable {{days}} jours, sans téléchargement. Le filigrane (adresse du spectateur et date) dissuade et trace, mais n'empêche pas une capture d'écran.",
+    "dialog": {
+      "title": "Partager « {{name}} »"
+    },
+    "upload": {
+      "starting": "Préparation de l'envoi…",
+      "paused": "Envoi en pause",
+      "progress": "Envoi {{percent}} %",
+      "hint": "Tu peux fermer cette fenêtre, l'envoi continue.",
+      "stop": "Arrêter",
+      "linking": "Création du lien…"
+    }
   }
 }

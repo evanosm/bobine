@@ -204,7 +204,7 @@ export function PlacesColumn({
                         </button>
                       </ContextMenu.Trigger>
                       <ContextMenu.Portal>
-                        <ContextMenu.Content className="float-in z-50 min-w-52 rounded-lg bg-overlay/95 p-1 text-sm text-fg shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150">
+                        <ContextMenu.Content className="float-in z-50 min-w-52 rounded-lg glass p-1 text-sm text-fg shadow-[var(--shadow-float)]">
                           <PlaceMenuItems place={place} index={index} count={group.places.length} />
                         </ContextMenu.Content>
                       </ContextMenu.Portal>

@@ -259,7 +259,7 @@ export function ViewerPanel() {
           sûres, qualité) est dans « … ». `@container` : un viewer étroit garde lecture,
           timecode et menu. */}
         <div className="@container pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-4 px-(--spacing-viewer-inset) pb-4">
-          <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl bg-overlay p-1 text-sm shadow-[var(--shadow-float)]">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-1 rounded-xl glass p-1 text-sm shadow-[var(--shadow-float)]">
             {sourceAsset && (
               <span className="flex @max-[24rem]:hidden">
                 <IconButton
@@ -430,7 +430,7 @@ function ReducedQualityBadge() {
     <span
       role="status"
       title={t("viewer.quality.reduced", { value: label })}
-      className="tabular pointer-events-none absolute top-2 right-2 rounded-sm bg-surface/90 px-1.5 text-2xs font-medium text-fg-muted"
+      className="tabular pointer-events-none absolute top-2 right-2 rounded-sm glass px-1.5 text-2xs font-medium text-fg-muted"
     >
       {label}
     </span>

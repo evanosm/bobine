@@ -43,6 +43,8 @@ pub enum Method {
     Get,
     Post,
     Put,
+    Patch,
+    Delete,
 }
 
 /// Une requête HTTP prête à partir.

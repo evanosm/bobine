@@ -59,20 +59,23 @@ export function Notices() {
                 </span>
                 <p className="text-fg">
                   {notice.text}
-                  {notice.action && (
-                    <>
-                      {" · "}
-                      <button
-                        type="button"
-                        className="font-medium text-accent hover:text-accent-hover"
-                        onClick={() => {
-                          notice.action?.run();
-                          dismiss(notice.id);
-                        }}
-                      >
-                        {notice.action.label}
-                      </button>
-                    </>
+                  {[notice.action, notice.more].map(
+                    (action) =>
+                      action && (
+                        <span key={action.label}>
+                          {" · "}
+                          <button
+                            type="button"
+                            className="font-medium text-accent hover:text-accent-hover"
+                            onClick={() => {
+                              action.run();
+                              dismiss(notice.id);
+                            }}
+                          >
+                            {action.label}
+                          </button>
+                        </span>
+                      ),
                   )}
                 </p>
               </div>

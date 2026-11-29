@@ -4,8 +4,10 @@
 
 pub mod auth;
 pub mod entitlement;
+pub mod gpu;
 pub mod pkce;
 pub mod plan;
+pub mod share;
 
 pub use auth::{ApiRequest, AuthConfig, AuthError, Method, OAuthProvider, Session};
 pub use entitlement::{

@@ -4,7 +4,15 @@ import type { Permission } from "../../bindings";
 import { monogram } from "../../extensions/marketplace";
 import { extensionUrl } from "../../extensions/pluginHost";
 import { tk } from "../../i18n";
-import { DesktopIcon, EyeIcon, FilmIcon, type Icon, LinkIcon, PenIcon } from "../ui/icons";
+import {
+  CloudIcon,
+  DesktopIcon,
+  EyeIcon,
+  FilmIcon,
+  type Icon,
+  LinkIcon,
+  PenIcon,
+} from "../ui/icons";
 import "./marketplace.css";
 
 /**
@@ -67,6 +75,7 @@ const PERMISSION_ICONS: Record<Permission["type"], Icon> = {
   media_frames: FilmIcon,
   network: LinkIcon,
   native_worker: DesktopIcon,
+  cloud_render: CloudIcon,
 };
 
 /** Une ligne en clair par accès (« Modifie ton projet (annulable) »), avec son icône. */

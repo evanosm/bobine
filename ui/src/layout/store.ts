@@ -59,8 +59,7 @@ const USER_PREFIX = "user:";
 /** Onglets de la bibliothèque « Ajouter », dans l'ordre affiché (ids du registre des panneaux). */
 export const LIBRARY_PANELS: readonly string[] = [
   "media",
-  // Phrases (2026-11-24) : la recherche dans les transcripts n'est plus réservée au layout Dérush.
-  "search",
+  // Phrases retiré (hotfix 2026-11-29) : la recherche passera dans le panneau Médias.
   "text",
   // Formes séparées des textes (2026-11-29, demande de l'utilisateur).
   "shapes",

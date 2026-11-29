@@ -81,3 +81,47 @@ fn a_blurred_video_layer_keeps_bright_edges() {
     // Coin haut gauche : pas de bord sombre (échantillonnage « clamp to edge »).
     assert!(out[0] >= 198, "bord assombri : {}", out[0]);
 }
+
+#[test]
+fn a_zoomed_layer_with_an_almost_zero_blur_stays_as_sharp_as_without_effect() {
+    // Hotfix 2026-11-29 : un calque agrandi était aplati à sa taille de base puis agrandi, donc
+    // moins net ; il redevenait net d'un coup quand le flou d'une transition arrivait à zéro.
+    let Some(mut r) = renderer() else { return };
+    // Vidéo en rayures verticales d'un pixel, deux fois plus grande que la séquence.
+    let (sw, sh) = (W * 2, H * 2);
+    let stripes: Vec<u8> = (0..sw * sh)
+        .flat_map(|i| {
+            if i % 2 == 0 {
+                [255u8, 255, 255, 255]
+            } else {
+                [0, 0, 0, 255]
+            }
+        })
+        .collect();
+    r.compositor().upload_rgba("clip", sw, sh, &stripes);
+    let zoomed = |blur| LayerDraw {
+        placement: Placement {
+            scale: 2.0,
+            ..Placement::default()
+        },
+        ..layer((sw, sh), None, blur)
+    };
+    let direct = r
+        .render((W, H), [1.0, 1.0], &[zoomed(0.0)])
+        .unwrap()
+        .to_vec();
+    let flattened = r
+        .render((W, H), [1.0, 1.0], &[zoomed(0.05)])
+        .unwrap()
+        .to_vec();
+    let mean = direct
+        .iter()
+        .zip(&flattened)
+        .map(|(a, b)| f64::from(a.abs_diff(*b)))
+        .sum::<f64>()
+        / direct.len() as f64;
+    assert!(
+        mean < 8.0,
+        "le calque aplati perd sa netteté (écart moyen {mean:.1}/255)"
+    );
+}

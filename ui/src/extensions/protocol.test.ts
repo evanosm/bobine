@@ -4,6 +4,8 @@ import {
   asCall,
   asCallError,
   CallError,
+  checkCloudJob,
+  checkCloudRender,
   checkEncodeAppend,
   checkEncodeBegin,
   checkEncodeSession,
@@ -15,6 +17,8 @@ import {
   checkPost,
   checkThumbnail,
   checkTransaction,
+  cloudEvent,
+  cloudOverall,
   failure,
   rateLimiter,
 } from "./protocol";
@@ -266,5 +270,68 @@ describe("protocole des plugins", () => {
     ]) {
       expect(() => checkNullCreate(bad)).toThrow(CallError);
     }
+  });
+});
+
+describe("rendu cloud des plugins", () => {
+  it("demande la permission cloud:render, et elle seule", () => {
+    for (const method of ["cloud.render.estimate", "cloud.render.start", "cloud.render.cancel"]) {
+      expect(() => checkPermission(method, [{ type: "native_worker" }])).toThrow(/cloud_render/);
+      expect(checkPermission(method, [{ type: "cloud_render" }])).toBe(method);
+    }
+  });
+
+  it("transmet un clip, une opération connue et ses paramètres en JSON", () => {
+    expect(
+      checkCloudRender({
+        clip: "c1",
+        op: "scaline.upscale",
+        params: { model: "photo", width: 3840 },
+      }),
+    ).toEqual({ clip: "c1", op: "scaline.upscale", params: '{"model":"photo","width":3840}' });
+    expect(() => checkCloudRender({ clip: "c1", op: "rm.rf", params: {} })).toThrow(/op is one/);
+    expect(() => checkCloudRender({ clip: "", op: "smoothine.blur", params: {} })).toThrow(
+      CallError,
+    );
+    expect(() => checkCloudRender({ clip: "c1", op: "smoothine.blur", params: [1] })).toThrow(
+      /object/,
+    );
+    expect(() =>
+      checkCloudRender({ clip: "c1", op: "smoothine.blur", params: { x: "a".repeat(70_000) } }),
+    ).toThrow(/too big/);
+  });
+
+  it("n'annule qu'une tâche au nom sûr", () => {
+    expect(checkCloudJob({ job: "gpu_12-a" })).toEqual({ job: "gpu_12-a" });
+    expect(() => checkCloudJob({ job: "../x" })).toThrow(CallError);
+    expect(() => checkCloudJob({})).toThrow(CallError);
+  });
+
+  it("relaie les nouvelles d'une tâche sous les noms du contrat", () => {
+    expect(
+      cloudEvent({ type: "progress", job: "j", phase: "render", progress: 0.5, eta_s: 30 }),
+    ).toEqual({
+      bobine: 1,
+      kind: "event",
+      name: "cloud.progress",
+      data: { job: "j", phase: "render", progress: 0.5, eta_s: 30 },
+    });
+    expect(
+      cloudEvent({ type: "done", job: "j", media: "m1", source_in: 1000, credits: 240 }),
+    ).toMatchObject({
+      name: "cloud.done",
+      data: { job: "j", media: "m1", source_in: 1000, credits: 240 },
+    });
+    expect(
+      cloudEvent({ type: "failed", job: "j", code: "cancelled", message: "x", refunded: true }),
+    ).toMatchObject({ name: "cloud.failed", data: { code: "cancelled", refunded: true } });
+  });
+
+  it("donne un avancement global qui ne recule jamais d'une étape à la suivante", () => {
+    expect(cloudOverall("upload", 0)).toBe(0);
+    expect(cloudOverall("upload", 1)).toBeCloseTo(cloudOverall("queued", 0));
+    expect(cloudOverall("render", 1)).toBeCloseTo(cloudOverall("download", 0));
+    expect(cloudOverall("import", 1)).toBe(1);
+    expect(cloudOverall("render", Number.NaN)).toBe(cloudOverall("render", 0));
   });
 });

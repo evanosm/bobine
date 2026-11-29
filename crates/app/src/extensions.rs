@@ -280,6 +280,7 @@ pub async fn set_extension_enabled(
     with_registry(&app, &state, |registry| registry.set_enabled(&id, enabled))?;
     if !enabled {
         crate::native_worker::stop(&app, &id);
+        crate::cloud_render::cancel_plugin(&app, &id);
     }
     changed(&app);
     Ok(())
@@ -293,6 +294,7 @@ pub async fn uninstall_extension(
     state: State<'_, Extensions>,
 ) -> Result<(), ExtError> {
     crate::native_worker::stop(&app, &id);
+    crate::cloud_render::cancel_plugin(&app, &id);
     with_registry(&app, &state, |registry| registry.uninstall(&id))?;
     tracing::info!(%id, "extension désinstallée");
     changed(&app);

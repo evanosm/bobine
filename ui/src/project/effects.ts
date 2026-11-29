@@ -63,6 +63,52 @@ export const LOOK_TILES: EffectTile[] = LOOKS.map((look) => ({
   preset: look,
 }));
 
+/** Catégories du panneau Effets (hotfix 2026-11-29, demande de l'utilisateur), dans l'ordre affiché. */
+export const EFFECT_CATEGORIES = [
+  "motion",
+  "blur",
+  "color",
+  "looks",
+  "light",
+  "stylize",
+  "keying",
+] as const;
+export type EffectCategory = (typeof EFFECT_CATEGORIES)[number];
+
+/** Catégorie de chaque effet ; un effet absent tombe dans « Stylisation » (jamais caché). */
+export const CATEGORY_OF: Partial<Record<EffectKind, EffectCategory>> = {
+  punch_in: "motion",
+  shake: "motion",
+  transform: "motion",
+  corner_pin: "motion",
+  gaussian_blur: "blur",
+  directional_blur: "blur",
+  radial_blur: "blur",
+  sharpen: "blur",
+  color: "color",
+  curves: "color",
+  lut: "color",
+  filter: "looks",
+  glow: "light",
+  flash: "light",
+  vignette: "light",
+  grain: "light",
+  chromatic_aberration: "stylize",
+  glitch: "stylize",
+  mosaic: "stylize",
+  drop_shadow: "stylize",
+  chroma_key: "keying",
+};
+
+/** Effets et filtres rangés par catégorie, dans l'ordre du panneau ; une catégorie vide est omise. */
+export function effectGroups(): { category: EffectCategory; tiles: EffectTile[] }[] {
+  const all = [...EFFECT_TILES, ...LOOK_TILES];
+  return EFFECT_CATEGORIES.map((category) => ({
+    category,
+    tiles: all.filter((tile) => (CATEGORY_OF[tile.kind] ?? "stylize") === category),
+  })).filter((group) => group.tiles.length > 0);
+}
+
 /** Catalogue (paramètres, bornes, préréglages), chargé au premier besoin. */
 export const effectCatalogStore = createStore<EffectInfo[]>([]);
 let loading: Promise<void> | null = null;

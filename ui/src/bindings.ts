@@ -495,6 +495,37 @@ export const commands = {
 	 *  `fetch`, sans redemander l'accord.
 	 */
 	extensionResourcesRemove: (id: string, ids: string[] | null, options?: InvokeOptions) => __TAURI_INVOKE<ResourcesView_Serialize>("extension_resources_remove", { id, ids }, options),
+	/**  `cloud.render.estimate` : prix et disponibilité d'un rendu cloud du clip. */
+	extensionCloudEstimate: (id: string, request: CloudRequest, options?: InvokeOptions) => __TAURI_INVOKE<CloudEstimate_Serialize>("extension_cloud_estimate", { id, request }, options),
+	/**
+	 *  `cloud.render.start` : recopie la plage, réserve la tâche, puis la suit en fond. `label` :
+	 *  libellé d'historique de l'import final (nommé d'après le plugin par l'UI).
+	 */
+	extensionCloudStart: (id: string, request: CloudRequest, label: string, options?: InvokeOptions) => __TAURI_INVOKE<CloudStarted>("extension_cloud_start", { id, request, label }, options),
+	/**  `cloud.render.cancel` : arrête une tâche du plugin (événement `failed` `cancelled` ensuite). */
+	extensionCloudCancel: (id: string, job: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("extension_cloud_cancel", { id, job }, options),
+	/**
+	 *  Envoie un export sur le stockage cloud. Refus immédiats (offre, quota, taille) en erreur ;
+	 *  la suite arrive par `ShareUploadEvent`.
+	 */
+	shareUpload: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ShareUploadStarted>("share_upload", { path }, options),
+	/**  Reprend un envoi en pause : seules les parts manquantes partent. */
+	shareUploadResume: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_upload_resume", { task }, options),
+	/**
+	 *  Annule un envoi : en cours, le thread s'arrête et l'abandonne côté serveur ; en pause, il
+	 *  est abandonné tout de suite.
+	 */
+	shareUploadCancel: (task: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_upload_cancel", { task }, options),
+	/**
+	 *  Crée le lien d'un fichier en ligne avec les réglages proposés ; `expires_at` (ISO 8601) est
+	 *  calculé par l'UI (30 jours). Le reste se règle sur le site.
+	 */
+	shareCreateLink: (fileId: string, expiresAt: string, options?: InvokeOptions) => __TAURI_INVOKE<CreatedLink>("share_create_link", { fileId, expiresAt }, options),
+	/**
+	 *  Ouvre le tableau de bord du site (`/dashboard?file=<id>`, sinon `#cloud`) : liens,
+	 *  réglages, vues et stockage s'y gèrent.
+	 */
+	shareOpenSite: (fileId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("share_open_site", { fileId }, options),
 };
 
 /** Events */
@@ -505,6 +536,7 @@ export const events = {
 	backupWritten: makeEvent<BackupWritten, BackupWritten>("backup-written"),
 	browserPlacesChanged: makeEvent<BrowserPlacesChanged_Serialize, BrowserPlacesChanged_Deserialize>("browser-places-changed"),
 	exportQueueChanged: makeEvent<ExportQueueChanged_Serialize, ExportQueueChanged_Deserialize>("export-queue-changed"),
+	extensionCloud: makeEvent<ExtensionCloud_Serialize, ExtensionCloud_Deserialize>("extension-cloud"),
 	extensionNativeProgress: makeEvent<ExtensionNativeProgress, ExtensionNativeProgress>("extension-native-progress"),
 	extensionResourcesProgress: makeEvent<ExtensionResourcesProgress, ExtensionResourcesProgress>("extension-resources-progress"),
 	extensionsChanged: makeEvent<ExtensionsChanged, ExtensionsChanged>("extensions-changed"),
@@ -517,6 +549,7 @@ export const events = {
 	projectChanged: makeEvent<ProjectChanged_Serialize, ProjectChanged_Deserialize>("project-changed"),
 	projectMigrated: makeEvent<ProjectMigrated, ProjectMigrated>("project-migrated"),
 	quitBlocked: makeEvent<QuitBlocked, QuitBlocked>("quit-blocked"),
+	shareUploadEvent: makeEvent<ShareUploadEvent_Serialize, ShareUploadEvent_Deserialize>("share-upload-event"),
 	updateStatus: makeEvent<UpdateStatus_Serialize, UpdateStatus_Deserialize>("update-status"),
 	viewerWindowClosed: makeEvent<ViewerWindowClosed, ViewerWindowClosed>("viewer-window-closed"),
 	voiceLevel: makeEvent<VoiceLevel, VoiceLevel>("voice-level"),
@@ -2447,6 +2480,63 @@ export type Clip_Serialize = {
 	props: ClipProps_Serialize,
 };
 
+/**  Réponse de `cloud.render.estimate` (§5.1). */
+export type CloudEstimate = CloudEstimate_Serialize | CloudEstimate_Deserialize;
+
+/**  Réponse de `cloud.render.estimate` (§5.1). */
+export type CloudEstimate_Deserialize = {
+	available: boolean,
+	/**  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`. */
+	reason?: string | null,
+	credits: number,
+	credits_left: number,
+	eta_s: number,
+	source: GpuSource,
+};
+
+/**  Réponse de `cloud.render.estimate` (§5.1). */
+export type CloudEstimate_Serialize = {
+	available: boolean,
+	/**  `signed_out`, `no_credits`, `too_long`, `too_large`, `offline`, `plan`. */
+	reason: string | null,
+	credits: number,
+	credits_left: number,
+	eta_s: number,
+	source: GpuSource,
+};
+
+/**  Étape d'une tâche, pour l'événement `cloud.progress`. */
+export type CloudPhase = "upload" | "queued" | "render" | "download" | "import";
+
+/**  `cloud.render.estimate` / `start` : le clip, l'opération et ses paramètres (JSON). */
+export type CloudRequest = {
+	clip: string,
+	op: string,
+	/**  Paramètres de `op`, en JSON (validés ici puis par le serveur). */
+	params: string,
+};
+
+export type CloudStarted = {
+	job: string,
+};
+
+/**  Nouvelles d'une tâche : `cloud.progress`, `cloud.done` ou `cloud.failed` côté plugin. */
+export type CloudUpdate = CloudUpdate_Serialize | CloudUpdate_Deserialize;
+
+/**  Nouvelles d'une tâche : `cloud.progress`, `cloud.done` ou `cloud.failed` côté plugin. */
+export type CloudUpdate_Deserialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s?: number | null } | 
+/**  Le média est importé dans le projet, pas encore posé sur le clip. */
+{ type: "done"; job: string; media: string; 
+/**  Point d'entrée dans le média reçu qui correspond au début du clip (flicks). */
+source_in: Flicks; credits: number } | { type: "failed"; job: string; code: string; message: string; refunded: boolean };
+
+/**  Nouvelles d'une tâche : `cloud.progress`, `cloud.done` ou `cloud.failed` côté plugin. */
+export type CloudUpdate_Serialize = { type: "progress"; job: string; phase: CloudPhase; progress: number | null; eta_s: number | null } | 
+/**  Le média est importé dans le projet, pas encore posé sur le clip. */
+{ type: "done"; job: string; media: string; 
+/**  Point d'entrée dans le média reçu qui correspond au début du clip (flicks). */
+source_in: Flicks; credits: number } | { type: "failed"; job: string; code: string; message: string; refunded: boolean };
+
 export type ColorInfo = {
 	matrix: ColorMatrix,
 	transfer: Transfer,
@@ -3021,6 +3111,14 @@ export type CreateSequence_Serialize = {
 	width: number | null,
 	height: number | null,
 	fps: Rational | null,
+};
+
+/**  Réponse de `POST /share/links`. */
+export type CreatedLink = {
+	id: string,
+	slug: string,
+	/**  `https://genez.app/v/<slug>`. */
+	url: string,
 };
 
 /**  Crédits du mois (docs/compte/credits.md) : 1 crédit = 1 centime de dollar de coût réel. */
@@ -3692,6 +3790,21 @@ export type ExtError =
 /**  Ce build n'a pas d'adresse de marketplace (développement sans `.env.app`). */
 { code: "unavailable" };
 
+/**  Événement Tauri relayé par `pluginHost.ts` au seul plugin `extension`. */
+export type ExtensionCloud = ExtensionCloud_Serialize | ExtensionCloud_Deserialize;
+
+/**  Événement Tauri relayé par `pluginHost.ts` au seul plugin `extension`. */
+export type ExtensionCloud_Deserialize = {
+	extension: string,
+	update: CloudUpdate_Deserialize,
+};
+
+/**  Événement Tauri relayé par `pluginHost.ts` au seul plugin `extension`. */
+export type ExtensionCloud_Serialize = {
+	extension: string,
+	update: CloudUpdate_Serialize,
+};
+
 /**  Plugin (du code isolé), thème (des couleurs) ou skill (des consignes pour Bob). */
 export type ExtensionKind = "plugin" | "theme" | "skill";
 
@@ -4028,6 +4141,15 @@ export type GlowStyle = {
 	color: string,
 	/**  Size of the halo in pixels. */
 	radius: number | null,
+};
+
+/**  Ce que l'app déclare du clip (le runner le revérifie, 5 % de tolérance). */
+export type GpuSource = {
+	width: number,
+	height: number,
+	/**  Images par seconde (nombre décimal : 29,97 = 30000/1001). */
+	fps: number | null,
+	duration_ms: number,
 };
 
 /**  A gradient color at `offset` (0 = start, 1 = end); 2 to 16 stops, offsets increasing. */
@@ -5230,7 +5352,13 @@ export type Permission =
 /**  Parler à ce domaine (HTTPS seulement, par l'app). */
 { type: "network"; domain: string } | 
 /**  Lancer son programme natif hors processus (plugins maison signés en v1). */
-{ type: "native_worker" };
+{ type: "native_worker" } | 
+/**
+ *  Envoyer des clips au rendu cloud de Bobine, payé en crédits (`cloud.render.*`,
+ *  `docs/plugins/cloud-gpu.md` §5.1). Réservée aux paquets publiés par un admin, comme
+ *  `native:worker` ; l'app la refuse aussi à un paquet installé depuis un fichier.
+ */
+{ type: "cloud_render" };
 
 /**
  *  Pin a frame on a beat (speed ramp, 0.6.5): the frame shown at `frame_at` (sequence time,
@@ -7427,6 +7555,80 @@ export type ShapeStroke_Serialize = {
 	join: LineJoin,
 	cap: LineCap,
 };
+
+/**  Un échec du partage. `used` et `limit` (octets) pour `quota`, `limit` pour `too_large`. */
+export type ShareError = ShareError_Serialize | ShareError_Deserialize;
+
+/**  Pourquoi une action du partage a échoué. Code stable, traduit côté UI (`share.errors.*`). */
+export type ShareErrorCode = 
+/**  Ce build n'a pas de services de compte. */
+"not_configured" | "signed_out" | 
+/**  Offre Gratuite : le partage demande une offre payante (`403 plan`). */
+"plan" | 
+/**  Fichier plus gros que ce que permet l'offre (`413 too_large`). */
+"too_large" | 
+/**  Stockage plein (`507 quota`, avec `used` et `limit`). */
+"quota" | 
+/**  Plus de lien actif possible (`409 links_limit`). */
+"links_limit" | "not_found" | 
+/**  Réglage refusé avant l'envoi (adresse, mot de passe, date) ou fichier illisible. */
+"invalid" | "network" | "cancelled" | 
+/**  Service de partage pas prêt côté serveur (`503`). */
+"unavailable" | "refused" | "server";
+
+/**  Un échec du partage. `used` et `limit` (octets) pour `quota`, `limit` pour `too_large`. */
+export type ShareError_Deserialize = {
+	code: ShareErrorCode,
+	used?: number | null,
+	limit?: number | null,
+	detail: string,
+};
+
+/**  Un échec du partage. `used` et `limit` (octets) pour `quota`, `limit` pour `too_large`. */
+export type ShareError_Serialize = {
+	code: ShareErrorCode,
+	used: number | null,
+	limit: number | null,
+	detail: string,
+};
+
+export type ShareUploadEvent = ShareUploadEvent_Serialize | ShareUploadEvent_Deserialize;
+
+export type ShareUploadEvent_Deserialize = {
+	task: string,
+	update: ShareUploadUpdate_Deserialize,
+};
+
+export type ShareUploadEvent_Serialize = {
+	task: string,
+	update: ShareUploadUpdate_Serialize,
+};
+
+/**  Ce que l'UI reçoit au démarrage d'un envoi. */
+export type ShareUploadStarted = {
+	/**  Id local de la tâche (barre des tâches de fond, annuler, reprendre). */
+	task: string,
+	file_id: string,
+	name: string,
+	bytes: number,
+};
+
+/**  Nouvelles d'un envoi. */
+export type ShareUploadUpdate = ShareUploadUpdate_Serialize | ShareUploadUpdate_Deserialize;
+
+/**  Nouvelles d'un envoi. */
+export type ShareUploadUpdate_Deserialize = { type: "progress"; progress: number | null; eta_s?: number | null } | 
+/**  Le fichier est en ligne ; le serveur prépare sa version web. */
+{ type: "done"; file_id: string } | 
+/**  En pause (`resumable`) ou abandonné. */
+{ type: "failed"; error: ShareError_Deserialize; resumable: boolean } | { type: "cancelled" };
+
+/**  Nouvelles d'un envoi. */
+export type ShareUploadUpdate_Serialize = { type: "progress"; progress: number | null; eta_s: number | null } | 
+/**  Le fichier est en ligne ; le serveur prépare sa version web. */
+{ type: "done"; file_id: string } | 
+/**  En pause (`resumable`) ou abandonné. */
+{ type: "failed"; error: ShareError_Serialize; resumable: boolean } | { type: "cancelled" };
 
 /**
  *  Move every subtitle of a subtitle track by `delta`. Negative = earlier, snapped to the

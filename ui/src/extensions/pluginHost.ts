@@ -20,6 +20,8 @@ import {
   asCall,
   asCallError,
   CallError,
+  checkCloudJob,
+  checkCloudRender,
   checkEncodeAppend,
   checkEncodeBegin,
   checkEncodeSession,
@@ -31,6 +33,8 @@ import {
   checkPost,
   checkThumbnail,
   checkTransaction,
+  cloudEvent,
+  cloudOverall,
   event,
   failure,
   type PluginEvent,
@@ -104,8 +108,23 @@ export function startPluginHost(): void {
     setPluginTaskProgress(extension, value, "resources");
     sendAll(extension, event("resources", { resource, downloaded, total, value }));
   });
+  // Rendu cloud : barre des tâches de fond ET événements `cloud.*`, même panneau fermé (la
+  // logique du plugin les reçoit tant qu'il est activé).
+  void events.extensionCloud.listen((e) => {
+    const { extension, update } = e.payload;
+    if (update.type === "progress") {
+      setPluginTaskProgress(extension, cloudOverall(update.phase, update.progress ?? 0), "cloud");
+    } else {
+      cloudTasks.get(update.job)?.();
+      cloudTasks.delete(update.job);
+    }
+    sendAll(extension, cloudEvent(update));
+  });
   sync();
 }
+
+/** Tâches cloud affichées dans la barre du haut, par id de tâche : de quoi les retirer. */
+const cloudTasks = new Map<string, () => void>();
 
 /** Prend en compte les plugins activés, arrête les autres. */
 function sync(): void {
@@ -480,6 +499,36 @@ async function handle(
             throw asCallError(error);
           })
       ).items;
+    // Rendu cloud (§5.1) : Bobine appelle l'API avec le jeton du compte, jamais le plugin.
+    case "cloud.render.estimate":
+      return await commands
+        .extensionCloudEstimate(view.extension.id, checkCloudRender(params))
+        .catch((error: unknown) => {
+          throw asCallError(error);
+        });
+    case "cloud.render.start": {
+      const request = checkCloudRender(params);
+      const extension = view.extension.id;
+      // Libellé de l'historique de l'import final, nommé d'après le plugin.
+      const label = i18n.t("extensions.importCloud", { plugin: name });
+      const started = await commands
+        .extensionCloudStart(extension, request, label)
+        .catch((error: unknown) => {
+          throw asCallError(error);
+        });
+      const end = beginPluginTask(extension, name, "cloud", () => {
+        void commands.extensionCloudCancel(extension, started.job).catch(reportIpcError);
+      });
+      cloudTasks.set(started.job, end);
+      return started;
+    }
+    case "cloud.render.cancel": {
+      const { job } = checkCloudJob(params);
+      await commands.extensionCloudCancel(view.extension.id, job).catch((error: unknown) => {
+        throw asCallError(error);
+      });
+      return null;
+    }
     case "media.encode.cancel": {
       const { session } = checkEncodeSession(params);
       renderNames.delete(session);

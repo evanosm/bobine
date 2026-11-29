@@ -20,7 +20,7 @@ activer, désinstaller, thème actif, skills actifs), `Theme` (tokens vérifiés
 
 | Module | Contenu |
 | --- | --- |
-| `manifest` | `Manifest::parse`, `Permission` (liste fermée), `supports(version)`, `is_safe_path`, `localized` |
+| `manifest` | `Manifest::parse`, `Permission` (liste fermée, dont `cloud:render` pour le rendu cloud payé en crédits, servi par `crates/app/src/cloud_render.rs`), `supports(version)`, `is_safe_path`, `localized` |
 | `package` | `Package::from_dir`, `from_zip`, `digest` (SHA-256), `verify` (Ed25519, `bobine.sig`), plafonds |
 | `registry` | `Registry::install` (écriture atomique, anciennes versions retirées), `set_enabled` (un thème à la fois, 5 skills au plus), `uninstall`, `new_permissions`, `active_theme`, `active_skills` (ceux choisis dans la conversation de Bob) |
 | `theme` | `Theme::parse` : `--color-*`, `--gray-hue`, `--gray-chroma`, `--radius-*`, valeurs sans injection CSS |

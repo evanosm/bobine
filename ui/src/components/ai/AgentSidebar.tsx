@@ -714,7 +714,7 @@ export function AgentPanel({
             id={mentionListId}
             role="listbox"
             aria-label={t("agentSidebar.mentions")}
-            className="float-in absolute right-3 bottom-full left-3 mb-1 max-h-56 overflow-y-auto rounded-lg bg-overlay/95 p-1 shadow-[var(--shadow-float)] backdrop-blur-xl"
+            className="float-in absolute right-3 bottom-full left-3 mb-1 max-h-56 overflow-y-auto rounded-lg glass p-1 shadow-[var(--shadow-float)]"
           >
             {candidates.map((chip, i) => (
               // Le champ garde le focus (combobox) : ↑ ↓ choisissent, Entrée ou Tab valident.

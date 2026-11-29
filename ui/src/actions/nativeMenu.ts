@@ -84,6 +84,7 @@ export const MENU_SPEC: TopMenu[] = [
       "file.saveAs",
       SEPARATOR,
       "file.export",
+      "file.share",
       SEPARATOR,
       {
         submenu: "menu.compositions",

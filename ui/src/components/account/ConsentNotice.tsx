@@ -22,7 +22,7 @@ export function ConsentNotice() {
   return (
     <section
       aria-label={t("consent.title")}
-      className="fixed bottom-3 left-3 z-40 flex w-80 flex-col gap-2 rounded-lg bg-overlay/95 p-3 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150"
+      className="fixed bottom-3 left-3 z-40 flex w-80 flex-col gap-2 rounded-lg glass p-3 text-sm shadow-[var(--shadow-float)]"
     >
       <h2 className="font-medium text-fg">{t("consent.title")}</h2>
       <p className="text-2xs text-fg-muted">{t("consent.body")}</p>

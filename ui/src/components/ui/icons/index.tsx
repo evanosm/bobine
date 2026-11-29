@@ -69,6 +69,7 @@ export const FolderIcon = pair(Micro.FolderIcon, Mini.FolderIcon);
 export const FolderAddIcon = pair(Micro.FolderPlusIcon, Mini.FolderPlusIcon);
 export const DriveIcon = pair(Micro.ServerIcon, Mini.ServerIcon);
 export const DesktopIcon = pair(Micro.ComputerDesktopIcon, Mini.ComputerDesktopIcon);
+export const CloudIcon = pair(Micro.CloudIcon, Mini.CloudIcon);
 export const FilterIcon = pair(Micro.FunnelIcon, Mini.FunnelIcon);
 export const TagIcon = pair(Micro.TagIcon, Mini.TagIcon);
 export const SortIcon = pair(Micro.BarsArrowUpIcon, Mini.BarsArrowUpIcon);

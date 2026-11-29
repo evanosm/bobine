@@ -227,6 +227,27 @@ pub(crate) fn failure(code: AccountErrorCode, detail: impl Into<String>) -> Acco
 }
 
 pub(crate) fn send(request: &ApiRequest) -> Result<Value, AccountFailure> {
+    let (status, body) = send_raw(request)?;
+    match status {
+        200..=299 => Ok(body),
+        409 if auth::api_error_code(&body) == Some("offer_unavailable") => Err(failure(
+            AccountErrorCode::Unavailable,
+            auth::error_message(&body),
+        )),
+        400..=499 => Err(failure(
+            AccountErrorCode::Refused,
+            auth::error_message(&body),
+        )),
+        _ => Err(failure(
+            AccountErrorCode::Server,
+            format!("{status} {}", auth::error_message(&body)),
+        )),
+    }
+}
+
+/// Envoie la requête et rend le statut HTTP avec le corps JSON, sans le juger (le rendu cloud
+/// distingue `402`, `409`, `413`). Seule une erreur de réseau est une erreur.
+pub(crate) fn send_raw(request: &ApiRequest) -> Result<(u16, Value), AccountFailure> {
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .http_status_as_error(false)
@@ -254,26 +275,26 @@ pub(crate) fn send(request: &ApiRequest) -> Result<Value, AccountFailure> {
             }
             call.send_json(request.body.clone().unwrap_or(Value::Null))
         }
+        Method::Patch => {
+            let mut call = agent.patch(&request.url);
+            for (name, value) in &request.headers {
+                call = call.header(name, value);
+            }
+            call.send_json(request.body.clone().unwrap_or(Value::Null))
+        }
+        Method::Delete => {
+            let mut call = agent.delete(&request.url);
+            for (name, value) in &request.headers {
+                call = call.header(name, value);
+            }
+            call.call()
+        }
     }
     .map_err(|e| failure(AccountErrorCode::Network, e.to_string()))?;
     let status = response.status().as_u16();
     // Une réponse vide (204 de la déconnexion) vaut un objet vide.
     let body: Value = response.body_mut().read_json().unwrap_or(Value::Null);
-    match status {
-        200..=299 => Ok(body),
-        409 if auth::api_error_code(&body) == Some("offer_unavailable") => Err(failure(
-            AccountErrorCode::Unavailable,
-            auth::error_message(&body),
-        )),
-        400..=499 => Err(failure(
-            AccountErrorCode::Refused,
-            auth::error_message(&body),
-        )),
-        _ => Err(failure(
-            AccountErrorCode::Server,
-            format!("{status} {}", auth::error_message(&body)),
-        )),
-    }
+    Ok((status, body))
 }
 
 fn parse_session(body: &Value) -> Result<Session, AccountFailure> {
@@ -690,6 +711,31 @@ pub enum PricingTarget {
     Privacy,
 }
 
+/// Tableau de bord du site (`<origine>/dashboard`), où se gèrent le cloud et les liens : ouvert
+/// sur un fichier partagé (`?file=<id>`, id déjà vérifié par l'appelant), sinon sur le stockage
+/// (`#cloud`).
+pub(crate) fn cloud_page_url(file_id: Option<&str>) -> Option<String> {
+    let site = setting(option_env!("BOBINE_SITE_URL"), "BOBINE_SITE_URL")?;
+    Some(dashboard_url(&site, file_id))
+}
+
+/// Origine de l'adresse du site (`https://genez.app/bobine` → `https://genez.app`).
+fn site_origin(site: &str) -> &str {
+    let host_start = site.find("://").map_or(0, |i| i + 3);
+    match site[host_start..].find('/') {
+        Some(slash) => &site[..host_start + slash],
+        None => site,
+    }
+}
+
+fn dashboard_url(site: &str, file_id: Option<&str>) -> String {
+    let origin = site_origin(site);
+    match file_id {
+        Some(id) => format!("{origin}/dashboard?file={id}"),
+        None => format!("{origin}/dashboard#cloud"),
+    }
+}
+
 /// Adresse du site pour une cible ; `None` sans adresse de site.
 fn site_target_url(target: PricingTarget) -> Option<String> {
     let site = setting(option_env!("BOBINE_SITE_URL"), "BOBINE_SITE_URL")?;
@@ -740,6 +786,22 @@ mod tests {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         assert!(!tmp.exists());
+    }
+
+    #[test]
+    fn the_cloud_dashboard_is_at_the_root_of_the_site_address() {
+        assert_eq!(
+            dashboard_url("https://genez.app/bobine", Some("f_1")),
+            "https://genez.app/dashboard?file=f_1"
+        );
+        assert_eq!(
+            dashboard_url("http://localhost:3000/bobine/", None),
+            "http://localhost:3000/dashboard#cloud"
+        );
+        assert_eq!(
+            dashboard_url("https://genez.app", None),
+            "https://genez.app/dashboard#cloud"
+        );
     }
 
     #[test]

@@ -75,6 +75,7 @@ export async function captureOpen(open: string): Promise<void> {
       }
     }
   }
+  if (open.startsWith("share:")) await captureShare(open);
   if (open === "palette") paletteOpen.set(true);
   if (open.startsWith("palette:")) {
     paletteSeed.set(open.slice(8));
@@ -349,6 +350,59 @@ export async function captureOpen(open: string): Promise<void> {
   // `viewer:back` : puis rattache au bout de 3 s, en pleine lecture.
   if (open === "viewer:play" || open === "viewer:back") runAction("playback.toggle");
   if (open === "viewer:back") setTimeout(attachViewer, 3000);
+}
+
+/**
+ * Partage par lien, sans compte ni serveur : un compte Pro fictif (reposé si l'app relit le
+ * vrai), puis `share:new` (envoi à 42 %), `share:ready` (lien créé) ou `share:free` (offre
+ * Gratuite : la fenêtre explique).
+ */
+async function captureShare(open: string): Promise<void> {
+  const { accountStore } = await import("../components/account/account");
+  const share = await import("../components/share/share");
+  const free = open === "share:free";
+  const ready = open === "share:ready";
+  const fake = {
+    configured: true,
+    signed_in: true,
+    email: "evan@exemple.fr",
+    first_name: "Evan",
+    access: free
+      ? { status: "free", reason: "no_account" }
+      : { status: "active", claims: { sub: "capture", plan: "pro", seats: 1, credits: 1500 } },
+    pricing_available: true,
+    mcp_allowed: false,
+  };
+  // Compte fictif incomplet (dev seulement) : seuls `plan` et `status` sont lus ici.
+  const keep = () => {
+    if (accountStore.get() !== (fake as never)) accountStore.set(fake as never);
+  };
+  keep();
+  accountStore.subscribe(keep);
+  share.uploadsStore.set({
+    capture: {
+      task: "capture",
+      fileId: "f1",
+      name: "Lancement printemps.mp4",
+      bytes: 1_240_000_000,
+      progress: ready ? 1 : 0.42,
+      state: ready ? "ready" : "uploading",
+      link: ready
+        ? {
+            id: "l1",
+            slug: "a1AbCdEfGhIjKlMnOpQrSt",
+            url: "https://genez.app/v/a1AbCdEfGhIjKlMnOpQrSt",
+          }
+        : null,
+      error: null,
+    },
+  });
+  share.shareDialogStore.set({
+    path: "/exports/Lancement printemps.mp4",
+    task: free ? null : "capture",
+    error: null,
+    starting: false,
+  });
 }
 
 async function captureEffects(): Promise<void> {

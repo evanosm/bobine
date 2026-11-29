@@ -47,7 +47,7 @@ export function DrawToolbar() {
     <div
       role="toolbar"
       aria-label={t("viewer.tools.title")}
-      className="pointer-events-auto flex items-center gap-0.5 rounded-xl bg-overlay p-1 shadow-[var(--shadow-float)]"
+      className="pointer-events-auto flex items-center gap-0.5 rounded-xl glass p-1 shadow-[var(--shadow-float)]"
     >
       {items.map((item) => {
         const Glyph = ICONS[item];

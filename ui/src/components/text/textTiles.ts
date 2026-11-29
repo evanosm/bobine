@@ -94,8 +94,9 @@ export function animatedTimes(start: number, sequence: Pick<Sequence, "fps">): n
 }
 
 /**
- * Planche des vignettes : chaque élément posé sur l'image sous la tête de lecture, rendu par le
- * moteur sur une copie du projet. Rien n'entre dans l'historique.
+ * Planche des vignettes : chaque élément posé à la tête de lecture, rendu par le moteur sur une
+ * copie du projet. Rien n'entre dans l'historique. Titres et formes se montrent SEULS (hotfix
+ * 2026-11-29) : les pistes vidéo de la copie sont masquées, aucune image du montage derrière.
  */
 export function textThumbPlan(
   tiles: TextTile[],
@@ -106,9 +107,20 @@ export function textThumbPlan(
   const frame = secondsToFrame(playheadSeconds, sequence.fps);
   const at = frameToFlicks(frame, sequence.fps);
   const seconds = flicksToSeconds(at);
+  const videoTracks = sequence.tracks
+    .filter((t) => t.kind === "video" && !t.muted)
+    .map((t) => t.id);
   const thumbs = tiles.flatMap((tile) => {
-    const commands = tileCommands(project, tile, seconds);
-    if (commands.length === 0) return [];
+    const placed = tileCommands(project, tile, seconds);
+    if (placed.length === 0) return [];
+    // La piste où l'élément est posé (libre à cet instant) reste visible, sinon il serait masqué.
+    const used = new Set(
+      placed.flatMap((c) => ("track" in c && typeof c.track === "string" ? [c.track] : [])),
+    );
+    const hide: Command_Deserialize[] = videoTracks
+      .filter((id) => !used.has(id))
+      .map((track) => ({ type: "SetTrackState", track, muted: true }));
+    const commands = [...hide, ...placed];
     const animated = tile.type === "text" && tile.animation !== undefined;
     const times = animated ? animatedTimes(frame, sequence) : [at];
     return [

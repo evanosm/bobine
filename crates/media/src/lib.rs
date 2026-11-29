@@ -13,6 +13,7 @@ mod input;
 mod macos_surface;
 mod probe;
 mod proxy;
+mod remux;
 mod still;
 mod tempo;
 mod thumbnail;
@@ -42,6 +43,7 @@ pub use probe::{
 pub use proxy::{
     DEFAULT_PROXY_HEIGHT, ProxyCodec, ProxyPolicy, generate_proxy, proxy_size, proxy_wanted,
 };
+pub use remux::{CopiedRange, copy_video_range};
 pub use still::{RgbaImage, decode_still_rgba};
 pub use tempo::Tempo;
 pub use thumbnail::{displayed_size, frame_to_rgba, nv12_to_thumbnail, scale_rgba, thumbnail};

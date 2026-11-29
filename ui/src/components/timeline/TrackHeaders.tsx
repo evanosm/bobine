@@ -16,7 +16,7 @@ import { useStoreSelector } from "../../lib/store";
 import { run } from "../../project/dispatch";
 import { trackEffectsOf, trackTileCommands } from "../../project/effectLayers";
 import { effectDragStore } from "../../project/effects";
-import { propKey, propLabel } from "../../project/props";
+import { isMaskProp, propKey, propLabel } from "../../project/props";
 import { useSequence } from "../../project/useProject";
 import { selectionStore, selectTrack } from "../../state/selection";
 import { askAgentAbout } from "../ai/askAbout";
@@ -78,26 +78,36 @@ export const TrackHeaders = memo(function TrackHeaders({ rows }: { rows: Row[] }
             />
             {/* Lignes des propriétés animées (V5) : leur nom, aligné sur la ligne du canvas. */}
             {/* Un clic ouvre la courbe de la propriété contre la ligne (UX-4, `laneCurve.ts`). */}
-            {row.lanes.map((prop) => (
-              <div
-                key={propKey(prop)}
-                className="flex items-center justify-end border-b border-bg bg-surface px-1"
-                style={{ height: LANE_HEIGHT }}
-              >
-                <Tooltip label={t("keyframes.graph.openLane", { prop: propLabel(prop) })}>
-                  <button
-                    type="button"
-                    className="press h-5 truncate rounded-sm px-1 text-2xs text-fg-muted hover:bg-hover hover:text-fg"
-                    onClick={() => {
-                      const clip = laneClip(row.track.clips, prop, selectionStore.get().clips);
-                      if (clip) toggleLaneCurve(clip.id, prop);
-                    }}
-                  >
-                    {propLabel(prop)}
-                  </button>
-                </Tooltip>
-              </div>
-            ))}
+            {row.lanes.map((prop) => {
+              const owner = laneClip(row.track.clips, prop, selectionStore.get().clips);
+              const label = propLabel(prop, owner ?? undefined);
+              // Tracé d'un masque : des instants sans valeur, donc pas de courbe à ouvrir.
+              const curve = !(isMaskProp(prop) && prop.mask.param === "path");
+              return (
+                <div
+                  key={propKey(prop)}
+                  className="flex items-center justify-end border-b border-bg bg-surface px-1"
+                  style={{ height: LANE_HEIGHT }}
+                >
+                  {curve ? (
+                    <Tooltip label={t("keyframes.graph.openLane", { prop: label })}>
+                      <button
+                        type="button"
+                        className="press h-5 truncate rounded-sm px-1 text-2xs text-fg-muted hover:bg-hover hover:text-fg"
+                        onClick={() => {
+                          const clip = laneClip(row.track.clips, prop, selectionStore.get().clips);
+                          if (clip) toggleLaneCurve(clip.id, prop);
+                        }}
+                      >
+                        {label}
+                      </button>
+                    </Tooltip>
+                  ) : (
+                    <span className="truncate px-1 text-2xs text-fg-muted">{label}</span>
+                  )}
+                </div>
+              );
+            })}
           </Fragment>
         ))}
       </div>
@@ -389,7 +399,7 @@ function TrackHeader({ row, targeted, code }: { row: Row; targeted: boolean; cod
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className="float-in z-50 min-w-44 rounded-lg bg-overlay/95 p-1 text-sm shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150">
+        <ContextMenu.Content className="float-in z-50 min-w-44 rounded-lg glass p-1 text-sm shadow-[var(--shadow-float)]">
           <ContextMenu.Item
             className="flex h-7 items-center rounded-md px-2 outline-none data-[highlighted]:bg-pressed"
             onSelect={() => setEditing(true)}

@@ -287,7 +287,7 @@ export function BrowserContent({ place, instance }: { place: Place; instance: st
             <span className="flex-1">{t("browser.menu.label")}</span>
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
-            <ContextMenu.SubContent className="float-in z-50 min-w-40 rounded-lg bg-overlay/95 p-1 text-sm text-fg shadow-[var(--shadow-float)] backdrop-blur-xl backdrop-saturate-150">
+            <ContextMenu.SubContent className="float-in z-50 min-w-40 rounded-lg glass p-1 text-sm text-fg shadow-[var(--shadow-float)]">
               {TAG_COLORS.map((color) => (
                 <ContextMenu.Item
                   key={color}

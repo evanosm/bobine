@@ -3,7 +3,7 @@ import type { ReactElement, ReactNode } from "react";
 import { formatCombo, shortcutFor } from "../../actions/shortcuts";
 
 /**
- * Infobulle de la DA (élément flottant : `surface-raised`, ombre, rayon 6 px), avec le
+ * Infobulle de la DA (`.tooltip` : fond flottant, rayon court, ombre flottante), avec le
  * raccourci de l'action quand il y en a un. Remplace l'attribut `title` natif, lent et
  * impossible à styler.
  */
@@ -28,7 +28,7 @@ export function Tooltip({
           side={side}
           sideOffset={6}
           collisionPadding={8}
-          className="float-in z-50 flex max-w-64 items-center gap-2 rounded-md bg-overlay py-1 pr-1 pl-2 text-2xs font-medium text-fg shadow-[var(--shadow-float)]"
+          className="tooltip glass float-in z-50"
         >
           {label}
           {combo && <kbd className="kbd">{formatCombo(combo)}</kbd>}

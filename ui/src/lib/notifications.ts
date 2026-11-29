@@ -7,6 +7,8 @@ export type Notice = {
   text: string;
   /** Lien d'action dans le message (« Modifier », V1). */
   action?: { label: string; run: () => void } | undefined;
+  /** Seconde action, après la première (« Partager » d'un export terminé). */
+  more?: { label: string; run: () => void } | undefined;
 };
 
 export const noticesStore = createStore<Notice[]>([]);
@@ -76,8 +78,13 @@ function show(notice: Notice): void {
 }
 
 /** Renvoie l'id du message : `dismiss(id)` le retire avant la fin (« Recherche… » terminée). */
-export function notify(kind: Notice["kind"], text: string, action?: Notice["action"]): string {
-  const notice: Notice = { id: newId(), kind, text, action };
+export function notify(
+  kind: Notice["kind"],
+  text: string,
+  action?: Notice["action"],
+  more?: Notice["more"],
+): string {
+  const notice: Notice = { id: newId(), kind, text, action, more };
   noticeLogStore.set((log) =>
     [{ id: notice.id, kind, text, at: Date.now() }, ...log].slice(0, NOTICE_LOG_SIZE),
   );

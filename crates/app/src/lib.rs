@@ -5,6 +5,7 @@ mod agent;
 mod ai_tasks;
 mod bench;
 mod browser;
+mod cloud_render;
 mod commands;
 mod crash;
 mod disk_space;
@@ -43,6 +44,7 @@ mod plugin_resources;
 mod project;
 mod quit;
 mod recovery;
+mod share;
 mod subtitle_files;
 mod svg_import;
 mod svg_layers;
@@ -243,6 +245,14 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             plugin_resources::extension_resources_fetch,
             plugin_resources::extension_resources_cancel,
             plugin_resources::extension_resources_remove,
+            cloud_render::extension_cloud_estimate,
+            cloud_render::extension_cloud_start,
+            cloud_render::extension_cloud_cancel,
+            share::share_upload,
+            share::share_upload_resume,
+            share::share_upload_cancel,
+            share::share_create_link,
+            share::share_open_site,
         ])
         .events(tauri_specta::collect_events![
             project::ProjectChanged,
@@ -265,7 +275,9 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             browser::BrowserPlacesChanged,
             extensions::ExtensionsChanged,
             native_worker::ExtensionNativeProgress,
-            plugin_resources::ExtensionResourcesProgress
+            plugin_resources::ExtensionResourcesProgress,
+            cloud_render::ExtensionCloud,
+            share::ShareUploadEvent
         ])
         // Les `Flicks` sont des i64 ; en TS ce sont des `number`, exacts jusqu'à 2^53 flicks
         // (environ 147 jours), largement au-delà de toute timeline.
@@ -329,6 +341,8 @@ pub fn run() {
         .manage(native_worker::NativeWorkers::default())
         .manage(plugin_resources::PluginResources::default())
         .manage(plugin_encode::PluginEncodes::default())
+        .manage(cloud_render::CloudJobs::default())
+        .manage(share::ShareUploads::default())
         .manage(project::SourceMonitor::default())
         .manage(library::ThumbnailCache::new())
         .manage(export_queue::ExportQueue::default())
@@ -467,6 +481,8 @@ pub fn run() {
             // Fermeture confirmée : les programmes natifs des plugins s'arrêtent avec l'app.
             if let tauri::RunEvent::Exit = event {
                 native_worker::stop_all(app);
+                cloud_render::cancel_all(app);
+                share::cancel_all(app);
             }
         });
 }

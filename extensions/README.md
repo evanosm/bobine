@@ -21,3 +21,38 @@ Un skill = des consignes en anglais pour Bob (`skill.md`, 16 Ko au plus), qui ne
 - Vérifier : `cargo run -p editor-extensions --example check -- extensions/themes/genez.rose`.
 - Fabriquer les fichiers à installer : `just pack-extensions` (dans `dist/extensions/`, hors git).
 - Plugins avec du code (Scaline, Trackine) : chacun dans son propre dépôt et sa CI, pas ici.
+
+## Rendu cloud des plugins (`cloud.render.*`)
+
+Contrat complet : [docs/plugins/cloud-gpu.md](../docs/plugins/cloud-gpu.md) §5.1. Permission `cloud:render` (« Envoie des
+clips au rendu cloud de Bobine, payé en crédits »), réservée aux paquets publiés par un admin sur la marketplace (l'app
+la refuse aussi à un paquet installé depuis un fichier). Un manifeste qui la demande ne se charge que dans une Bobine
+qui la connaît. Le plugin ne voit jamais le jeton du compte : Bobine appelle l'API elle-même.
+
+| Méthode | Paramètres | Réponse |
+| --- | --- | --- |
+| `cloud.render.estimate` | `{ clip, op, params }` | `{ available, reason?, credits, credits_left, eta_s, source: { width, height, fps, duration_ms } }` |
+| `cloud.render.start` | `{ clip, op, params }` | `{ job }` : la plage utilisée du média du clip est recopiée sans réencodage, envoyée, puis suivie en fond |
+| `cloud.render.cancel` | `{ job }` | `null` (puis `cloud.failed` avec le code `cancelled`) |
+
+`reason` : `signed_out`, `no_credits`, `too_long` (10 min au plus), `too_large` (4096 px de large ou de haut, 2 Gio au plus),
+`offline`, `plan` (rendu cloud réservé aux offres payantes, Starter ou plus : le serveur décide, Bobine relaie).
+
+`op` et `params` (champs inconnus retirés avant l'envoi) : `scaline.upscale` `{ model: "photo" | "animation", width }`
+(≤ 3840) ; `scaline.interpolate` `{ mode: "fps", target_fps }` ou `{ mode: "slowmo", factor: 2 | 4 | 8 }`, plus
+`dedupe`, `cuts` (booléens) ; `smoothine.blur` `{ shutter_s, quality: "fast" | "fine" }`.
+
+Événements (reçus par la logique du plugin même panneau fermé, tant qu'il est activé) :
+
+- `cloud.progress` `{ job, phase: "upload" | "queued" | "render" | "download" | "import", progress (0 à 1), eta_s }` ;
+- `cloud.done` `{ job, media, source_in, credits }` : le média est importé dans le projet, pas encore posé sur le clip.
+  `source_in` (flicks) est le point d'entrée du résultat qui correspond au début du clip ; le plugin propose ensuite
+  `ReplaceClipMedia` (plus `SetClipSpeed` pour un ralenti), comme après un rendu local ;
+- `cloud.failed` `{ job, code, message, refunded }` : `refunded` vrai quand rien n'a été débité (échec du calcul, annulation
+  avant le calcul) ; une annulation pendant le calcul débite au prorata (`refunded: false`).
+
+`credits` de `cloud.done` = débit final lu sur le serveur. Le résultat est un MP4 HEVC 10 bits sans son, rangé dans le
+dossier des rendus.
+
+Erreurs d'appel courantes : `permission_denied`, `not_allowed`, `invalid_params`, `unknown_op`, `signed_out`,
+`no_credits`, `busy` (une tâche à la fois au Starter), `too_long`, `too_large`, `offline`, `unknown_job`.

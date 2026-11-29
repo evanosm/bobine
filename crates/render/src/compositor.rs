@@ -920,9 +920,22 @@ impl Compositor {
                 plans.push(None);
                 continue;
             }
-            let ratio =
-                frame.compose.0 as f32 / frame.canvas.0.max(1) as f32 * frame.frame_scale[0];
             let base_seq = (size.0 * fit, size.1 * fit);
+            // Aplati à sa taille AFFICHÉE (hotfix 2026-11-29) : à sa taille de base, un calque
+            // agrandi (zoom, parent) était agrandi après coup, flou et moins net, puis redevenait net
+            // d'un coup quand l'effet passait à zéro (dessin direct). Jamais plus petit que la taille
+            // de base, jamais plus de `MAX_BLUR_SIZE`. Toutes les distances suivent `ratio`.
+            let p = &draw.placement;
+            let shown =
+                (p.scale * p.scale_xy[0].abs().max(p.scale_xy[1].abs()) * p.parent.scale).abs();
+            let ratio_base =
+                frame.compose.0 as f32 / frame.canvas.0.max(1) as f32 * frame.frame_scale[0];
+            let largest = base_seq.0.max(base_seq.1) * ratio_base;
+            let up = shown
+                .max(1.0)
+                .min(MAX_BLUR_SIZE as f32 / largest.max(1.0))
+                .max(1.0);
+            let ratio = ratio_base * up;
             let base_px = (
                 ((base_seq.0 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),
                 ((base_seq.1 * ratio).round() as u32).clamp(1, MAX_BLUR_SIZE),

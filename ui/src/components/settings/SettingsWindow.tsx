@@ -77,7 +77,7 @@ export function SettingsWindow() {
         <RadixDialog.Overlay className="scrim-fade fixed inset-0 z-50 bg-scrim" />
         <RadixDialog.Content
           aria-describedby={undefined}
-          className="dialog-in film-glow fixed top-1/2 left-1/2 z-50 flex h-[min(640px,85dvh)] w-[min(860px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl bg-overlay shadow-[var(--shadow-float)]"
+          className="dialog-in film-glow fixed top-1/2 left-1/2 z-50 flex h-[min(640px,85dvh)] w-[min(860px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-xl glass shadow-[var(--shadow-float)]"
         >
           <Nav section={section} query={query} onQuery={setQuery} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -145,7 +145,7 @@ function Nav({
   return (
     <nav
       aria-label={t("settings.title")}
-      className="flex w-56 shrink-0 flex-col gap-2 border-r border-border bg-surface p-3"
+      className="flex w-56 shrink-0 flex-col gap-2 border-r border-border bg-surface/50 p-3"
     >
       <SearchField label={t("settings.search")} value={query} onChange={onQuery} />
       <div ref={list} className="relative flex flex-col gap-0.5">

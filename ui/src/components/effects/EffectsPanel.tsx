@@ -13,6 +13,7 @@ import {
   EFFECT_TILES,
   type EffectTile,
   effectDragStore,
+  effectGroups,
   LOOK_TILES,
   tileCommands,
   tileLabelKey,
@@ -28,7 +29,6 @@ import { DrawerTile } from "../ui/DrawerTile";
 import { PlusIcon } from "../ui/icons";
 import { PlanThumb } from "../ui/PlanThumb";
 import { SearchField } from "../ui/SearchField";
-import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
 import { type Searchable, searchTiles } from "./effectSearch";
 
@@ -45,31 +45,19 @@ export function EffectsPanel() {
   const { t } = useTranslation();
   const sequence = useSequence();
   const disabled = !sequence;
-  const category = useStore(categoryStore);
   // Panneau fermé pendant un aperçu : le viewer et la tête de lecture reviennent.
   useEffect(() => endEffectPreview, []);
   // Vignettes tenues à jour tant que le panneau est ouvert ; pas pendant un aperçu au survol (il
   // déplace la tête de lecture, puis la remet).
   useEffect(() => startEffectThumbs([...EFFECT_TILES, ...LOOK_TILES], () => preview !== null), []);
   const query = useStore(queryStore);
-  // Une recherche couvre effets ET looks : on cherche un nom, pas une catégorie.
-  const tiles = query.trim()
-    ? searchTiles(query, searchEntries())
-    : category === "effects"
-      ? EFFECT_TILES
-      : LOOK_TILES;
+  // Sans recherche : tout, rangé par catégorie (hotfix 2026-11-29). Une recherche couvre tout, à plat.
+  const found = query.trim() ? searchTiles(query, searchEntries()) : null;
+  const groups = found ? [{ category: null, tiles: found }] : effectGroups();
+  const first = groups[0]?.tiles[0];
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 px-panel pb-3">
-        <Segmented
-          label={t("effects.categories.label")}
-          value={category}
-          onChange={(value) => categoryStore.set(value)}
-          options={[
-            { value: "effects", label: t("effects.categories.effects") },
-            { value: "looks", label: t("effects.filters") },
-          ]}
-        />
         <span className="flex-1" />
         <Tooltip label={t("effects.newLayerHint")}>
           <Button
@@ -89,19 +77,29 @@ export function EffectsPanel() {
           value={query}
           onChange={(value) => queryStore.set(value)}
           onEnter={() => {
-            const first = tiles[0];
             if (first && !disabled) applyTileToSelection(first);
           }}
         />
       </div>
-      {tiles.length === 0 ? (
+      {!first ? (
         <p className="px-panel pt-2 text-sm text-fg-muted">
           {t("effects.noResult", { query: query.trim() })}
         </p>
       ) : (
-        <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-x-2.5 gap-y-3 overflow-y-auto px-panel pb-4">
-          {tiles.map((tile) => (
-            <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
+        <div className="min-h-0 flex-1 overflow-y-auto px-panel pb-4">
+          {groups.map((group) => (
+            <section key={group.category ?? "found"} className="flex flex-col gap-2 pb-4">
+              {group.category && (
+                <h3 className="text-xs font-semibold text-fg-muted">
+                  {tk(`effects.categories.${group.category}`)}
+                </h3>
+              )}
+              <div className="grid grid-cols-2 gap-x-2.5 gap-y-3">
+                {group.tiles.map((tile) => (
+                  <EffectTileButton key={tile.id} tile={tile} disabled={disabled} />
+                ))}
+              </div>
+            </section>
           ))}
         </div>
       )}
@@ -109,9 +107,7 @@ export function EffectsPanel() {
   );
 }
 
-/** Catégorie affichée, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
-const categoryStore = createStore<"effects" | "looks">("effects");
-/** Recherche en cours, gardée comme la catégorie. */
+/** Recherche en cours, gardée d'une ouverture du tiroir à l'autre (pas sauvegardée). */
 const queryStore = createStore("");
 
 /** Nom affiché, nom anglais et mots voisins de chaque vignette (la langue peut changer). */

@@ -26,7 +26,10 @@
       "label": "{{plugin}} is working",
       "download": "{{plugin}} files {{percent}}%",
       "downloadLabel": "Downloading files for {{plugin}}",
-      "cancel": "Cancel download"
+      "cancel": "Cancel download",
+      "cloud": "{{plugin}} in the cloud {{percent}}%",
+      "cloudLabel": "Cloud render by {{plugin}} in progress",
+      "cancelCloud": "Cancel cloud render"
     },
     "resources": {
       "title": "Download files for {{plugin}}?",
@@ -77,6 +80,7 @@
     "installed": "{{name}} is installed.",
     "themeUnreadable": "Theme not applied: unreadable text.",
     "importRender": "{{plugin}}: import the render “{{name}}”",
+    "importCloud": "{{plugin}}: import the cloud render",
     "stage": {
       "label": "{{plugin}} on the stage",
       "back": "Back to editing"
@@ -86,7 +90,8 @@
       "project_write": "Changes your project (undoable)",
       "media_frames": "Reads the frames of your clips",
       "network": "Exchanges data with {{domain}}",
-      "native_worker": "Runs a program on your computer"
+      "native_worker": "Runs a program on your computer",
+      "cloud_render": "Sends clips to Bobine's cloud rendering, paid in credits"
     },
     "install": {
       "title": "Install {{name}}?",
@@ -924,7 +929,8 @@
       "home": "Home screen",
       "new": "New project…",
       "betaUpdates": "Get beta versions",
-      "importFolder": "Import a folder…"
+      "importFolder": "Import a folder…",
+      "share": "Share an export…"
     },
     "edit": {
       "undo": "Undo",
@@ -1814,7 +1820,7 @@
     "pin": "Pin",
     "files": "Files",
     "extensions": "Extensions",
-    "phrases": "Phrases",
+    "effects": "Effects",
     "transcript": "Transcript",
     "shapes": "Shapes"
   },
@@ -2970,7 +2976,6 @@
   },
   "effects": {
     "title": "Effects",
-    "filters": "Filters",
     "noClip": "Select a video clip or a title first.",
     "empty": "Add an effect",
     "dragToReorder": "Drag to reorder",
@@ -3153,8 +3158,13 @@
     "newLayerHint": "Its effects reach everything below it",
     "dropOnTrack": "On the whole track",
     "categories": {
-      "label": "Effect categories",
-      "effects": "Effects"
+      "motion": "Motion",
+      "blur": "Blur and sharpen",
+      "color": "Color",
+      "looks": "Looks",
+      "light": "Light and texture",
+      "stylize": "Stylize",
+      "keying": "Keying"
     },
     "presetsLabel": "Presets",
     "search": "Search effects",
@@ -3458,5 +3468,57 @@
     "frame": "Frame",
     "effects": "Effects",
     "ungroup": "Ungroup"
+  },
+  "share": {
+    "share": "Share",
+    "copy": "Copy link",
+    "copied": "Link copied.",
+    "copyFailed": "Couldn't copy. Select the link and copy it by hand.",
+    "retry": "Try again",
+    "resume": "Resume",
+    "paused": "Uploading “{{name}}” stopped. The parts already sent are kept.",
+    "videoFiles": "Videos",
+    "task": {
+      "label": "Uploading {{plugin}}",
+      "progress": "{{plugin}} {{percent}}%",
+      "cancel": "Stop uploading"
+    },
+    "errors": {
+      "not_configured": "This build has no account.",
+      "signed_out": "Sign in to share an export.",
+      "plan": "Sharing by link needs a paid plan.",
+      "too_large": "This file is bigger than your plan allows (10 GB on Starter, 20 GB on Pro).",
+      "quota": "Your storage is full. Free up space on genez.app or move to a bigger plan.",
+      "quotaOf": "Your storage is full: {{used}} used of {{limit}}. Free up space on genez.app or move to a bigger plan.",
+      "links_limit": "You've reached your plan's active links. Revoke a link on genez.app or move to Pro.",
+      "not_found": "This file or link no longer exists.",
+      "invalid": "This file isn't a readable video, or a setting was refused.",
+      "network": "Can't reach the server. Check your connection and try again.",
+      "cancelled": "Upload stopped.",
+      "unavailable": "Sharing is unavailable right now. Try again later.",
+      "refused": "The server refused the request.",
+      "server": "Server problem. Try again.",
+      "tooLargeOf": "This file is bigger than your plan allows ({{limit}} per file)."
+    },
+    "gate": {
+      "unconfigured": "This build has no account, so sharing by link isn't available.",
+      "signed_out": "To upload an export and share it by link, sign in to your Bobine account.",
+      "free": "Sharing by link comes with paid plans: 10 GB and 3 links on Starter, 200 GB and unlimited links on Pro."
+    },
+    "linkReady": "The link for “{{name}}” is ready.",
+    "show": "Show",
+    "manage": "Set up and manage on genez.app",
+    "defaults": "Valid for {{days}} days, no download. The watermark (viewer email and date) deters and traces, but can't stop a screen capture.",
+    "dialog": {
+      "title": "Share “{{name}}”"
+    },
+    "upload": {
+      "starting": "Getting the upload ready…",
+      "paused": "Upload paused",
+      "progress": "Uploading {{percent}}%",
+      "hint": "You can close this window, the upload keeps going.",
+      "stop": "Stop",
+      "linking": "Creating the link…"
+    }
   }
 }

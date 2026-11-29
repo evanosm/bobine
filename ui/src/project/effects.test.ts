@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { Clip, ClipEffect, EffectInfo, Sequence } from "../bindings";
 import { FLICKS_PER_SECOND } from "../time";
-import { EFFECT_TILES, LOOK_TILES, matchingPreset, punchInTime, tileCommands } from "./effects";
+import {
+  CATEGORY_OF,
+  EFFECT_TILES,
+  effectGroups,
+  LOOK_TILES,
+  matchingPreset,
+  punchInTime,
+  tileCommands,
+} from "./effects";
 import { effectProp, propKey, sameProp } from "./props";
 
 const second = FLICKS_PER_SECOND;
@@ -92,5 +100,32 @@ describe("chemin d'un paramètre d'effet", () => {
   it("se compare par sa clé, pas par identité d'objet", () => {
     expect(sameProp(effectProp("fx", "radius"), effectProp("fx", "radius"))).toBe(true);
     expect(propKey(effectProp("fx", "radius"))).toBe("effect:fx:radius");
+  });
+});
+
+describe("catégories du panneau Effets", () => {
+  it("donne une catégorie à chaque effet et à chaque filtre", () => {
+    for (const tile of [...EFFECT_TILES, ...LOOK_TILES])
+      expect(CATEGORY_OF[tile.kind]).toBeDefined();
+  });
+
+  it("montre chaque vignette une seule fois, sans en perdre", () => {
+    const shown = effectGroups().flatMap((group) => group.tiles.map((tile) => tile.id));
+    const all = [...EFFECT_TILES, ...LOOK_TILES].map((tile) => tile.id);
+    expect(shown.slice().sort()).toEqual(all.slice().sort());
+  });
+
+  it("range les filtres ensemble et garde l'ordre des catégories", () => {
+    const groups = effectGroups();
+    expect(groups.map((g) => g.category)).toEqual([
+      "motion",
+      "blur",
+      "color",
+      "looks",
+      "light",
+      "stylize",
+      "keying",
+    ]);
+    expect(groups.find((g) => g.category === "looks")?.tiles).toEqual(LOOK_TILES);
   });
 });

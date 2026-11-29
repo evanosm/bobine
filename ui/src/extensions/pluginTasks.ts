@@ -4,9 +4,10 @@ import { createStore } from "../lib/store";
  * Calculs natifs des plugins en cours (lot P4) et téléchargements de leurs ressources (0.6.6-R),
  * montrés comme une tâche de fond dans la barre du haut, comme la file d'export. Un seul appel
  * natif et un seul téléchargement à la fois par plugin (l'app répond `busy` sinon) : la tâche est
- * indexée par l'id du plugin et sa sorte.
+ * indexée par l'id du plugin et sa sorte. Un rendu cloud (`cloud`) y figure jusqu'à son import.
+ * L'envoi d'un export à partager (`share`, `components/share`) y passe aussi, nommé par le fichier.
  */
-export type PluginTaskKind = "native" | "resources";
+export type PluginTaskKind = "native" | "resources" | "cloud" | "share";
 
 export type PluginTask = {
   extension: string;

@@ -12,6 +12,7 @@ import { celebrationEnabled, setCelebrationEnabled } from "../components/export/
 import { helpDialogStore } from "../components/help/helpStore";
 import { addTransformKeys, canAddTransformKeys } from "../components/keyframes/transformKeys";
 import { openSettings } from "../components/settings/settingsStore";
+import { shareWithDialog } from "../components/share/share";
 import { duckUnderVoice } from "../components/sound/ducking";
 import { addShape, addText, importFonts } from "../components/text/textActions";
 import { openSpeedMenu } from "../components/timeline/ContextBar";
@@ -422,6 +423,12 @@ export function useAppActions(): void {
       group: "file",
       // Export sur la scène (0.6.1) : Ctrl/Cmd+M ouvre ou referme la colonne Export.
       run: toggleExport,
+    },
+    {
+      id: "file.share",
+      labelKey: "actions.file.share",
+      group: "file",
+      run: () => void shareWithDialog(),
     },
 
     // Édition

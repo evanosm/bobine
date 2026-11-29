@@ -1,4 +1,4 @@
-import type { Command_Deserialize, CopiedKeyframe, Permission } from "../bindings";
+import type { CloudUpdate, Command_Deserialize, CopiedKeyframe, Permission } from "../bindings";
 import type { NullRequest } from "../project/parenting";
 
 /**
@@ -10,7 +10,8 @@ import type { NullRequest } from "../project/parenting";
  * Message reçu d'un plugin : `{ bobine: 1, kind: "call", id, method, params }`.
  * Réponse : `{ bobine: 1, kind: "result", id, ok, value | error }`.
  * Événement poussé : `{ bobine: 1, kind: "event", name, data }` (`command`, `selection`, `project`,
- * `settings`, `theme`, `message`, `progress`, `panel`, `resources`).
+ * `settings`, `theme`, `message`, `progress`, `panel`, `resources`, `cloud.progress`, `cloud.done`,
+ * `cloud.failed`).
  */
 export const PROTOCOL = 1;
 
@@ -58,6 +59,11 @@ export const METHODS = {
   "resources.status": [],
   "resources.fetch": [],
   "resources.remove": [],
+  // Rendu cloud payé en crédits (`docs/plugins/cloud-gpu.md` §5.1) : Bobine garde le jeton du
+  // compte, recopie la plage du clip, l'envoie, suit la tâche et importe le résultat.
+  "cloud.render.estimate": ["cloud_render"],
+  "cloud.render.start": ["cloud_render"],
+  "cloud.render.cancel": ["cloud_render"],
 } as const satisfies Record<string, readonly Permission["type"][]>;
 
 export type Method = keyof typeof METHODS;
@@ -453,4 +459,77 @@ export function asCallError(error: unknown): CallError {
     }
   }
   return new CallError("failed", error instanceof Error ? error.message : String(error));
+}
+
+/** Opérations du rendu cloud (§5.1) ; leurs `params` sont validés par Rust puis par le serveur. */
+export const CLOUD_OPS = ["scaline.upscale", "scaline.interpolate", "smoothine.blur"] as const;
+/** Paramètres d'un rendu cloud, en JSON : 64 Ko au plus (l'app borne aussi). */
+export const CLOUD_MAX_PARAMS = 64 * 1024;
+
+/** `cloud.render.estimate` / `start` : `{ clip, op, params }`, `params` transmis en JSON. */
+export function checkCloudRender(params: unknown): { clip: string; op: string; params: string } {
+  const p = record(params);
+  if (typeof p.clip !== "string" || p.clip.length === 0 || p.clip.length > 200) {
+    throw new CallError("invalid_params", "clip is the id of a clip of the project");
+  }
+  if (typeof p.op !== "string" || !(CLOUD_OPS as readonly string[]).includes(p.op)) {
+    throw new CallError("unknown_op", `op is one of ${CLOUD_OPS.join(", ")}`);
+  }
+  if (typeof p.params !== "object" || p.params === null || Array.isArray(p.params)) {
+    throw new CallError("invalid_params", "params is an object");
+  }
+  const json = JSON.stringify(p.params);
+  if (json.length > CLOUD_MAX_PARAMS) throw new CallError("invalid_params", "params are too big");
+  return { clip: p.clip, op: p.op, params: json };
+}
+
+/** `cloud.render.cancel` : `{ job }`, l'id rendu par `cloud.render.start`. */
+export function checkCloudJob(params: unknown): { job: string } {
+  const job = record(params).job;
+  if (typeof job !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(job)) {
+    throw new CallError("invalid_params", "job is the value returned by cloud.render.start");
+  }
+  return { job };
+}
+
+/** Nouvelle d'une tâche cloud (événement de l'app) → événement du plugin (`cloud.progress`…). */
+export function cloudEvent(update: CloudUpdate): PluginEvent {
+  switch (update.type) {
+    case "progress":
+      return event("cloud.progress", {
+        job: update.job,
+        phase: update.phase,
+        progress: update.progress ?? 0,
+        eta_s: update.eta_s ?? null,
+      });
+    case "done":
+      return event("cloud.done", {
+        job: update.job,
+        media: update.media,
+        source_in: update.source_in,
+        credits: update.credits,
+      });
+    case "failed":
+      return event("cloud.failed", {
+        job: update.job,
+        code: update.code,
+        message: update.message,
+        refunded: update.refunded,
+      });
+  }
+}
+
+/** Avancement global d'une tâche cloud pour la barre du haut (le calcul pèse le plus). */
+const CLOUD_PHASES = {
+  upload: [0, 0.15],
+  queued: [0.15, 0.2],
+  render: [0.2, 0.9],
+  download: [0.9, 0.99],
+  import: [0.99, 1],
+} as const;
+
+export function cloudOverall(phase: keyof typeof CLOUD_PHASES, progress: number): number {
+  const [from, to] = CLOUD_PHASES[phase];
+  const p = Number.isFinite(progress) ? Math.min(Math.max(progress, 0), 1) : 0;
+  return from + (to - from) * p;
 }
