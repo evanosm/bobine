@@ -54,6 +54,7 @@ export const mcpStatusStore = createStore<McpStatus>({
   token: null,
   client: null,
   error: null,
+  locked: false,
   bridge: null,
 });
 

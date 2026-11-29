@@ -116,6 +116,19 @@ describe("modèles de titres et positions", () => {
     expect(safeZoneMargins("tiktok", vertical).top).toBe(130);
     expect(safeZoneMargins("tiktok", { ...vertical, width: 540, height: 960 }).top).toBe(65);
   });
+
+  it("garde une zone sûre de réseau proportionnée sur une séquence 16:9", () => {
+    const sequence = project().sequences[0];
+    if (!sequence) throw new Error("fixture");
+    const wide = { ...sequence, width: 1920, height: 1080 };
+    // 16:9 dans l'écran du téléphone : bandes noires au-dessus et au-dessous, l'interface du haut
+    // et du bas tombe dessus ; seuls les côtés de l'image sont recouverts, à la même échelle.
+    const m = safeZoneMargins("tiktok", wide);
+    expect(m.top).toBe(0);
+    expect(m.bottom).toBe(0);
+    expect(m.left).toBeCloseTo((60 * 1920) / 1080);
+    expect(m.right).toBeCloseTo((164 * 1920) / 1080);
+  });
 });
 
 describe("animations d'entrée et de sortie", () => {

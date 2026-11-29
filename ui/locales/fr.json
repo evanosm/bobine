@@ -747,6 +747,7 @@
     "renameComposition": "Renommer la composition",
     "newComposition": "Nouvelle composition",
     "duplicateComposition": "Dupliquer la composition",
+    "deleteComposition": "Supprimer la composition « {{name}} »",
     "addText": "Ajouter un texte",
     "generateCaptions": "Générer les sous-titres",
     "importSubtitles": "Importer des sous-titres",
@@ -1022,7 +1023,8 @@
     "composition": {
       "settings": "Réglages de la composition…",
       "new": "Nouvelle composition",
-      "duplicate": "Dupliquer la composition"
+      "duplicate": "Dupliquer la composition",
+      "delete": "Supprimer la composition…"
     },
     "text": {
       "add": "Ajouter un texte",
@@ -1844,7 +1846,13 @@
     "tabHint": "Double-clic pour renommer",
     "add": "Nouvelle composition",
     "rename": "Renommer la composition",
-    "name": "Nom"
+    "name": "Nom",
+    "deleteTitle": "Supprimer « {{name}} » ?",
+    "deleteClips_one": "Son clip sera supprimé avec elle. Tu pourras annuler la suppression.",
+    "deleteClips_other": "Ses {{count}} clips seront supprimés avec elle. Tu pourras annuler la suppression.",
+    "deleteEmpty": "Elle est vide. Tu pourras annuler la suppression.",
+    "deleteCancel": "Garder",
+    "deleteConfirm": "Supprimer"
   },
   "home": {
     "title": "Accueil",
@@ -2772,20 +2780,23 @@
     "reset": "Rétablir cette rubrique",
     "sections": {
       "general": "Général",
+      "appearance": "Apparence",
       "editing": "Montage",
-      "playback": "Lecture",
-      "media": "Médias",
-      "colorAudio": "Couleur et son",
-      "export": "Export",
+      "playback": "Lecture et médias",
+      "audio": "Son",
       "shortcuts": "Raccourcis",
-      "agent": "Bob",
-      "advanced": "Avancé",
-      "animation": "Animation"
+      "agent": "Bob"
     },
-    "levels": {
-      "essential": "Essentiel",
-      "advanced": "Avancé",
-      "expert": "Expert"
+    "groups": {
+      "updates": "Mises à jour",
+      "backups": "Copies de secours",
+      "interface": "Interface",
+      "timeline": "Timeline",
+      "animation": "Animation",
+      "playback": "Lecture",
+      "media": "Bibliothèque de médias",
+      "audio": "Son",
+      "agent": "Bob"
     },
     "general": {
       "language": "Langue",

@@ -16,6 +16,7 @@ import {
 import { leaveHome } from "../project/files";
 import { importPaths } from "../project/importFiles";
 import { sequenceEnd } from "../project/placement";
+import type { SafeZone } from "../project/textPresets";
 import { activeSequence, projectStore } from "../project/useProject";
 import { mediaDragStore } from "../state/mediaDrag";
 import { whenMediaReady } from "../state/osDrop";
@@ -79,6 +80,11 @@ export async function captureOpen(open: string): Promise<void> {
     paletteOpen.set(true);
   }
   if (open.startsWith("tab:")) showLibraryTab(open.slice(4));
+  // `safezone:<zone>` : repère de zone sûre affiché dans le viewer (tiktok, reels, shorts, title).
+  if (open.startsWith("safezone:")) {
+    const { safeZoneStore } = await import("../components/viewer/ViewerOverlay");
+    safeZoneStore.set(open.slice(9) as SafeZone);
+  }
   // `stage:<id>:<panneau>` : panneau `stage` d’un plugin installé posé sur la scène (0.6.5).
   if (open.startsWith("stage:")) {
     const [extension = "", panel = ""] = open.slice(6).split(":");
@@ -1135,6 +1141,7 @@ async function captureAgentStates(open: string): Promise<void> {
     first_name: null,
     access: { status: "free", reason: "no_account" },
     pricing_available: false,
+    mcp_allowed: false,
   });
   setAgentCollapsed(false);
   await nextFrames(10);

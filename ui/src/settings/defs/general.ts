@@ -5,7 +5,8 @@ export const GENERAL_PREFS: readonly PrefDef[] = [
   {
     // Un seul interrupteur pour les habitués : ouvre d'office les sections Avancé (et Expert).
     key: "general.detail",
-    section: "general",
+    section: "appearance",
+    group: "interface",
     level: "essential",
     labelKey: "prefs.general.detail",
     type: "choice",
@@ -19,7 +20,8 @@ export const GENERAL_PREFS: readonly PrefDef[] = [
   {
     // Ambiance (2026-11-24) : aérée par défaut ; « Compacte » resserre par les mêmes tokens.
     key: "general.density",
-    section: "general",
+    section: "appearance",
+    group: "interface",
     level: "essential",
     labelKey: "prefs.general.density",
     type: "choice",
@@ -33,6 +35,7 @@ export const GENERAL_PREFS: readonly PrefDef[] = [
     // Copies de secours oubliées (arrêt brutal) : effacées après ce délai, 0 = jamais.
     key: "general.recoveryDays",
     section: "general",
+    group: "backups",
     level: "expert",
     labelKey: "prefs.general.recoveryDays",
     type: "number",

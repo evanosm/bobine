@@ -747,6 +747,7 @@
     "renameComposition": "Rename composition",
     "newComposition": "New composition",
     "duplicateComposition": "Duplicate composition",
+    "deleteComposition": "Delete composition “{{name}}”",
     "addText": "Add text",
     "generateCaptions": "Generate subtitles",
     "importSubtitles": "Import subtitles",
@@ -1022,7 +1023,8 @@
     "composition": {
       "settings": "Composition settings…",
       "new": "New composition",
-      "duplicate": "Duplicate composition"
+      "duplicate": "Duplicate composition",
+      "delete": "Delete composition…"
     },
     "text": {
       "add": "Add text",
@@ -1843,7 +1845,13 @@
     "tabHint": "Double-click to rename",
     "add": "New composition",
     "rename": "Rename composition",
-    "name": "Name"
+    "name": "Name",
+    "deleteTitle": "Delete “{{name}}”?",
+    "deleteClips_one": "Its clip will be deleted with it. You can undo this.",
+    "deleteClips_other": "Its {{count}} clips will be deleted with it. You can undo this.",
+    "deleteEmpty": "It is empty. You can undo this.",
+    "deleteCancel": "Keep",
+    "deleteConfirm": "Delete"
   },
   "home": {
     "title": "Home",
@@ -2771,20 +2779,23 @@
     "reset": "Reset this section",
     "sections": {
       "general": "General",
+      "appearance": "Appearance",
       "editing": "Editing",
-      "playback": "Playback",
-      "media": "Media",
-      "colorAudio": "Color and sound",
-      "export": "Export",
+      "playback": "Playback and media",
+      "audio": "Sound",
       "shortcuts": "Shortcuts",
-      "agent": "Bob",
-      "advanced": "Advanced",
-      "animation": "Animation"
+      "agent": "Bob"
     },
-    "levels": {
-      "essential": "Essential",
-      "advanced": "Advanced",
-      "expert": "Expert"
+    "groups": {
+      "updates": "Updates",
+      "backups": "Backups",
+      "interface": "Interface",
+      "timeline": "Timeline",
+      "animation": "Animation",
+      "playback": "Playback",
+      "media": "Media library",
+      "audio": "Sound",
+      "agent": "Bob"
     },
     "general": {
       "language": "Language",

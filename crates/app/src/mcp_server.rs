@@ -47,6 +47,8 @@ pub struct McpStatus {
     pub client: Option<String>,
     /// Erreur de démarrage (port déjà pris…).
     pub error: Option<String>,
+    /// Activé dans les réglages mais fermé : ce compte n'est pas sur la liste du MCP.
+    pub locked: bool,
     /// Chemin de la passerelle `bobine-mcp` livrée avec l'app (pour Claude Desktop), si
     /// elle est là (installée à côté de l'exécutable).
     pub bridge: Option<String>,
@@ -159,11 +161,12 @@ fn token_matches(header: &str, token: &str) -> bool {
             == 0
 }
 
-/// Démarre, arrête ou redémarre le serveur selon les réglages. Le MCP est ouvert à tous, sans compte
-/// (2026-11-26, décision de l'utilisateur) : c'est l'IA de l'utilisateur qui paie, pas nos crédits.
+/// Démarre, arrête ou redémarre le serveur selon les réglages ET les droits du compte : le MCP est
+/// réservé à une liste privée de comptes (`account::mcp_allowed`). Hors liste, le réglage est gardé
+/// mais le serveur reste fermé (`locked`).
 pub fn apply_settings(app: &AppHandle, settings: &AiSettings) {
     let state = app.state::<McpServer>();
-    let enabled = settings.mcp_enabled;
+    let enabled = settings.mcp_enabled && crate::account::mcp_allowed();
     let same_port = lock(&state.running)
         .as_ref()
         .is_some_and(|r| r.port == settings.mcp_port);
@@ -173,8 +176,16 @@ pub fn apply_settings(app: &AppHandle, settings: &AiSettings) {
     stop(app);
     if enabled {
         start(app, settings.mcp_port);
+    } else if settings.mcp_enabled {
+        lock(&state.status).locked = true;
     }
     emit_status(app);
+}
+
+/// Après un changement du compte (connexion, droits renouvelés, déconnexion) : ouvre ou ferme le
+/// serveur selon le nouveau droit.
+pub fn enforce_access(app: &AppHandle) {
+    apply_settings(app, &load_settings(app));
 }
 
 /// Au lancement de l'app : seulement si l'utilisateur l'a activé.
@@ -234,6 +245,7 @@ fn start(app: &AppHandle, port: u16) {
         token: Some(endpoint.token),
         client: None,
         error: None,
+        locked: false,
         bridge: bridge_path(),
     };
     *lock(&state.running) = Some(Running {

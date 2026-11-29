@@ -7,6 +7,7 @@ import { useStore } from "../../lib/store";
 import {
   PREF_SECTIONS,
   type PrefDef,
+  type PrefGroup,
   type PrefSection,
   prefsStore,
   resetPrefs,
@@ -19,30 +20,38 @@ import { CloseIcon, ResetIcon } from "../ui/icons";
 import { SearchField } from "../ui/SearchField";
 import { Applied, useApplied } from "./Applied";
 import { BobSettings } from "./BobSettings";
-import { GENERAL_EXTRA_KEYS, GeneralExtras } from "./GeneralExtras";
-import { defsOf, PrefList, searchTextOf } from "./PrefRows";
+import {
+  EXTRA_KEYS,
+  ExportAnimationLine,
+  type ExtraKey,
+  ExtraResults,
+  LanguageLine,
+  UpdateLines,
+} from "./GeneralExtras";
+import { defsOf, groupsOf, PrefGroupBlock, PrefGroups, PrefList, searchTextOf } from "./PrefRows";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { closeSettings, openSettings, type SettingsSection, settingsStore } from "./settingsStore";
+import { ThemePicker } from "./ThemePicker";
 
-/** Ordre des rubriques : celles des définitions, les Raccourcis juste avant Bob et Avancé. */
+/** Ordre des rubriques : celles des définitions, les Raccourcis juste avant Bob. */
 const ORDER: SettingsSection[] = [
-  ...PREF_SECTIONS.filter((s) => s !== "agent" && s !== "advanced"),
+  ...PREF_SECTIONS.filter((s) => s !== "agent"),
   "shortcuts",
   "agent",
-  "advanced",
 ];
 
 function hasContent(section: SettingsSection): boolean {
-  if (section === "general" || section === "shortcuts" || section === "agent") return true;
+  if (section === "shortcuts" || section === "agent") return true;
+  if (Object.values(EXTRA_KEYS).some((s) => s === section)) return true;
   return defsOf(section).length > 0;
 }
 
 /**
  * Fenêtre Réglages (⌘, , R-1) : une seule porte pour tout ce qui se règle. Les rubriques viennent
- * de `PREF_SECTIONS` ; leur contenu est dessiné d'après les définitions (`PrefRows`), donc un
- * réglage ajouté par un lot y apparaît seul. Langue, thème, mises à jour et animation d'export
- * (`GeneralExtras`), Raccourcis et Bob (ex-réglages de l'IA) ont leur écran. La recherche filtre
- * tous les réglages à la fois.
+ * de `PREF_SECTIONS`, chacune rangée en groupes titrés (`PREF_GROUPS`) dessinés d'après les
+ * définitions (`PrefRows`) : un réglage ajouté par un lot y apparaît seul. Langue et mises à jour
+ * (Général), thème et animation d'export (Apparence) viennent de `GeneralExtras`. Raccourcis et Bob
+ * ont leur écran. La recherche filtre tous les réglages à la fois.
  */
 export function SettingsWindow() {
   const { t } = useTranslation();
@@ -177,27 +186,50 @@ function SectionBody({ section }: { section: SettingsSection }) {
     >
       {section === "shortcuts" ? (
         <ShortcutsSettings />
-      ) : section === "agent" ? (
-        <BobBody />
       ) : (
-        <>
-          {section === "general" && <GeneralExtras show={() => true} />}
-          <PrefList defs={defsOf(section)} idPrefix={section} />
-        </>
+        <div className="flex flex-col gap-5">
+          <Body section={section} />
+        </div>
       )}
     </m.div>
   );
 }
 
-function BobBody() {
-  return (
-    <>
-      <PrefList defs={defsOf("agent")} idPrefix="agent" />
-      <div className="pt-2">
-        <BobSettings />
-      </div>
-    </>
-  );
+function Body({ section }: { section: PrefSection }) {
+  const { t } = useTranslation();
+  const prefsOf = (group: PrefGroup) =>
+    groupsOf(section).find((g) => g.group === group)?.defs ?? [];
+  switch (section) {
+    case "general":
+      return (
+        <>
+          <LanguageLine />
+          <PrefGroupBlock title={t("settings.groups.updates")}>
+            <UpdateLines />
+          </PrefGroupBlock>
+          <PrefGroups section="general" titled />
+        </>
+      );
+    case "appearance":
+      return (
+        <>
+          <ThemePicker />
+          <PrefGroupBlock title={t("settings.groups.interface")}>
+            <PrefList defs={prefsOf("interface")} />
+            <ExportAnimationLine />
+          </PrefGroupBlock>
+        </>
+      );
+    case "agent":
+      return (
+        <>
+          <PrefGroups section="agent" />
+          <BobSettings />
+        </>
+      );
+    default:
+      return <PrefGroups section={section} />;
+  }
 }
 
 /** « Rétablir » une rubrique : visible seulement si un réglage a quitté son défaut. */
@@ -231,34 +263,23 @@ function Results({ query }: { query: string }) {
   const q = normalize(query).trim();
   const groups = useMemo(() => {
     const matches = (text: string) => normalize(text).includes(q);
-    return ORDER.map((id) => ({
+    const extraKeys = Object.keys(EXTRA_KEYS) as ExtraKey[];
+    return PREF_SECTIONS.map((id) => ({
       id,
-      defs: (id === "shortcuts" || id === "agent" ? [] : defsOf(id)).filter((def: PrefDef) =>
-        matches(searchTextOf(def)),
-      ),
-    })).filter((group) => group.defs.length > 0);
+      extras: extraKeys.filter((key) => EXTRA_KEYS[key] === id && matches(tk(key))),
+      defs: defsOf(id).filter((def: PrefDef) => matches(searchTextOf(def))),
+    })).filter((group) => group.defs.length > 0 || group.extras.length > 0);
   }, [q]);
-  const extras = GENERAL_EXTRA_KEYS.filter((key) => normalize(tk(key)).includes(q));
-  if (groups.length === 0 && extras.length === 0) {
+  if (groups.length === 0) {
     return <p className="py-8 text-center text-sm text-fg-muted">{t("settings.noResult")}</p>;
   }
   return (
-    <div className="flex flex-col gap-3">
-      {extras.length > 0 && (
-        <section>
-          <h3 className="pb-1 text-2xs font-medium text-fg-subtle">
-            {t("settings.sections.general")}
-          </h3>
-          <GeneralExtras show={(key) => extras.some((k) => k === key)} />
-        </section>
-      )}
+    <div className="flex flex-col gap-5">
       {groups.map((group) => (
-        <section key={group.id}>
-          <h3 className="pb-1 text-2xs font-medium text-fg-subtle">
-            {t(`settings.sections.${group.id}`)}
-          </h3>
-          <PrefList defs={group.defs} idPrefix={`search.${group.id}`} flat />
-        </section>
+        <PrefGroupBlock key={group.id} title={t(`settings.sections.${group.id}`)}>
+          {group.extras.length > 0 && <ExtraResults keys={group.extras} />}
+          <PrefList defs={group.defs} />
+        </PrefGroupBlock>
       ))}
     </div>
   );

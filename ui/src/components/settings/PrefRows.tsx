@@ -1,15 +1,17 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, { tk } from "../../i18n";
 import { ALL_PREF_DEFS } from "../../settings/defs";
 import {
+  PREF_GROUPS,
   type PrefDef,
+  type PrefGroup,
   type PrefLevel,
   type PrefSection,
   setPref,
   usePref,
 } from "../../settings/prefs";
 import { NumberField } from "../ui/NumberField";
-import { Section } from "../ui/Section";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
@@ -133,39 +135,46 @@ function ChoiceControl({ def, label, onChange }: ControlProps<"choice">) {
 
 const LEVELS: PrefLevel[] = ["essential", "advanced", "expert"];
 
+/** Réglages d'une liste, les plus courants d'abord (niveau Essentiel, puis Avancé, puis Expert). */
+export function PrefList({ defs }: { defs: readonly PrefDef[] }) {
+  const sorted = [...defs].sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level));
+  return (
+    <div>
+      {sorted.map((def) => (
+        <PrefRow key={def.key} def={def} />
+      ))}
+    </div>
+  );
+}
+
+/** Groupe titré d'une rubrique : un intitulé discret, puis ses lignes. */
+export function PrefGroupBlock({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col">
+      {title && <h3 className="pb-1 text-2xs font-medium text-fg-subtle">{title}</h3>}
+      {children}
+    </section>
+  );
+}
+
 /**
- * Réglages d'une rubrique regroupés par niveau : l'Essentiel à plat, Avancé et Expert dans des
- * sections repliables (ouvertes d'office selon « Détail de l'interface »). Avec `flat` (résultats
- * de recherche), tout est montré sans repli.
+ * Réglages d'une rubrique rangés par groupe (`PREF_GROUPS`), tout visible : plus de replis
+ * Avancé / Expert dans la fenêtre (hotfix 0.6.6). Un groupe seul dans sa rubrique n'a pas de titre.
  */
-export function PrefList({
-  defs,
-  idPrefix,
-  flat = false,
-}: {
-  defs: readonly PrefDef[];
-  idPrefix: string;
-  flat?: boolean;
-}) {
+export function PrefGroups({ section, titled }: { section: PrefSection; titled?: boolean }) {
   const { t } = useTranslation();
+  const groups = groupsOf(section);
+  const withTitles = titled ?? groups.length > 1;
   return (
     <>
-      {LEVELS.map((level) => {
-        const group = defs.filter((def) => def.level === level);
-        if (group.length === 0) return null;
-        const rows = group.map((def) => <PrefRow key={def.key} def={def} />);
-        if (level === "essential" || flat) return <div key={level}>{rows}</div>;
-        return (
-          <Section
-            key={level}
-            id={`settings.${idPrefix}.${level}`}
-            title={t(`settings.levels.${level}`)}
-            level={level}
-          >
-            {rows}
-          </Section>
-        );
-      })}
+      {groups.map(({ group, defs }) => (
+        <PrefGroupBlock
+          key={group}
+          {...(withTitles ? { title: t(`settings.groups.${group}`) } : {})}
+        >
+          <PrefList defs={defs} />
+        </PrefGroupBlock>
+      ))}
     </>
   );
 }
@@ -173,4 +182,13 @@ export function PrefList({
 /** Réglages déclarés pour une rubrique (tous les lots, dans l'ordre des définitions). */
 export function defsOf(section: PrefSection): PrefDef[] {
   return ALL_PREF_DEFS.filter((def) => def.section === section);
+}
+
+/** Groupes non vides d'une rubrique, dans l'ordre de `PREF_GROUPS`. */
+export function groupsOf(section: PrefSection): { group: PrefGroup; defs: PrefDef[] }[] {
+  const defs = defsOf(section);
+  return PREF_GROUPS.map((group) => ({
+    group,
+    defs: defs.filter((def) => def.group === group),
+  })).filter((entry) => entry.defs.length > 0);
 }

@@ -270,32 +270,41 @@ export type SafeZone = "tiktok" | "reels" | "shorts" | "title";
 
 export const SAFE_ZONES: SafeZone[] = ["tiktok", "reels", "shorts", "title"];
 
+type Margins = { top: number; right: number; bottom: number; left: number };
+
+/** Interface des réseaux sur un écran de 1080 × 1920 [?, pas de spécification officielle]. */
+const PHONE = { width: 1080, height: 1920 };
+const PHONE_UI: Record<Exclude<SafeZone, "title">, Margins> = {
+  tiktok: { top: 130, right: 164, bottom: 480, left: 60 },
+  reels: { top: 130, right: 120, bottom: 400, left: 60 },
+  shorts: { top: 130, right: 120, bottom: 320, left: 60 },
+};
+
 /**
- * Zone sûre en pixels de séquence (marges depuis chaque bord). Repères des réseaux pour du
- * 1080 × 1920 [?, pas de spécification officielle] : ~130 px en haut, 320 à 480 px en bas,
- * 120 à 164 px à droite, mis à l'échelle de la séquence. `title` : 5 % de chaque côté.
+ * Zone sûre en pixels de séquence (marges depuis chaque bord). `title` : 5 % de chaque côté.
+ * Réseaux : la séquence est posée dans l'écran du téléphone comme le fait l'app (ajustée et
+ * centrée, bandes noires autour) et on ne garde de l'interface que ce qui recouvre l'image. Une
+ * séquence 16:9 n'a donc de marges que sur les côtés, jamais étirées en hauteur (hotfix 0.6.7).
  */
-export function safeZoneMargins(
-  zone: SafeZone,
-  sequence: Sequence,
-): { top: number; right: number; bottom: number; left: number } {
-  const sx = sequence.width / 1080;
-  const sy = sequence.height / 1920;
-  switch (zone) {
-    case "tiktok":
-      return { top: 130 * sy, right: 164 * sx, bottom: 480 * sy, left: 60 * sx };
-    case "reels":
-      return { top: 130 * sy, right: 120 * sx, bottom: 400 * sy, left: 60 * sx };
-    case "shorts":
-      return { top: 130 * sy, right: 120 * sx, bottom: 320 * sy, left: 60 * sx };
-    case "title":
-      return {
-        top: sequence.height * 0.05,
-        right: sequence.width * 0.05,
-        bottom: sequence.height * 0.05,
-        left: sequence.width * 0.05,
-      };
+export function safeZoneMargins(zone: SafeZone, sequence: Sequence): Margins {
+  if (zone === "title") {
+    return {
+      top: sequence.height * 0.05,
+      right: sequence.width * 0.05,
+      bottom: sequence.height * 0.05,
+      left: sequence.width * 0.05,
+    };
   }
+  const ui = PHONE_UI[zone];
+  const k = Math.min(PHONE.width / sequence.width, PHONE.height / sequence.height);
+  const x = (PHONE.width - sequence.width * k) / 2;
+  const y = (PHONE.height - sequence.height * k) / 2;
+  return {
+    top: Math.max(0, ui.top - y) / k,
+    right: Math.max(0, ui.right - x) / k,
+    bottom: Math.max(0, ui.bottom - y) / k,
+    left: Math.max(0, ui.left - x) / k,
+  };
 }
 
 // ---------------------------------------------------------------------------------------

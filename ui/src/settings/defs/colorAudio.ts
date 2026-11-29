@@ -5,7 +5,8 @@ export const COLOR_AUDIO_PREFS: readonly PrefDef[] = [
   {
     // Niveau visé par « Ajuster au niveau cible » quand le préréglage d'export n'en donne pas.
     key: "colorAudio.targetLufs",
-    section: "colorAudio",
+    section: "audio",
+    group: "audio",
     level: "advanced",
     labelKey: "prefs.colorAudio.targetLufs",
     type: "number",
@@ -17,7 +18,8 @@ export const COLOR_AUDIO_PREFS: readonly PrefDef[] = [
   {
     // Dosage d'office de « Nettoyer la voix » (au-delà de 80 %, une voix sonne vite « aqueuse »).
     key: "colorAudio.cleanVoice",
-    section: "colorAudio",
+    section: "audio",
+    group: "audio",
     level: "advanced",
     labelKey: "prefs.colorAudio.cleanVoice",
     type: "number",

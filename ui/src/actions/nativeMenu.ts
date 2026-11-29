@@ -87,7 +87,12 @@ export const MENU_SPEC: TopMenu[] = [
       SEPARATOR,
       {
         submenu: "menu.compositions",
-        items: ["composition.settings", "composition.new", "composition.duplicate"],
+        items: [
+          "composition.settings",
+          "composition.new",
+          "composition.duplicate",
+          "composition.delete",
+        ],
       },
       {
         submenu: "menu.media",

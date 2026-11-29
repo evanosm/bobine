@@ -10,6 +10,7 @@ function account(over: Partial<AccountView>): AccountView {
     first_name: null,
     access: { status: "free", reason: "no_account" },
     pricing_available: true,
+    mcp_allowed: false,
     ...over,
   };
 }

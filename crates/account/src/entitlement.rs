@@ -32,6 +32,10 @@ pub struct Claims {
     pub credits: u32,
     /// Fin de la période d'abonnement en cours (secondes Unix).
     pub period_end: i64,
+    /// Le serveur MCP local est ouvert à ce compte (liste privée côté serveur, knowledge/13 §2).
+    /// `serde(default)` : un jeton émis avant ce champ vaut « non ».
+    #[serde(default)]
+    pub mcp: bool,
     /// Émission et expiration du jeton (secondes Unix).
     pub iat: i64,
     pub exp: i64,
@@ -82,6 +86,14 @@ impl Access {
         match self {
             Access::Active { claims } | Access::Grace { claims, .. } => claims.plan,
             Access::Free { .. } => Plan::Free,
+        }
+    }
+
+    /// Le serveur MCP est ouvert : droit du jeton, actif ou en grâce (hors ligne, il reste ouvert).
+    pub fn mcp(&self) -> bool {
+        match self {
+            Access::Active { claims } | Access::Grace { claims, .. } => claims.mcp,
+            Access::Free { .. } => false,
         }
     }
 
@@ -227,18 +239,44 @@ mod tests {
             quota: plan.default_quota(),
             credits: plan.default_credits(),
             period_end: exp + 30 * 24 * 3600,
+            mcp: false,
             iat: exp - GRACE_SECONDS,
             exp,
         }
     }
 
     #[test]
-    fn a_token_carrying_the_removed_plugins_or_mcp_right_is_still_accepted() {
+    fn the_mcp_server_is_open_only_to_accounts_the_server_listed() {
+        let keys = key_pair();
+        let public = keys.public_key().as_ref().to_vec();
+        let plain = sign(&keys, "EdDSA", &claims(Plan::Pro, NOW + 3600));
+        assert!(!access(Some(&plain), &public, NOW).mcp());
+        let listed = Claims {
+            mcp: true,
+            ..claims(Plan::Free, NOW + 3600)
+        };
+        assert!(access(Some(&sign(&keys, "EdDSA", &listed)), &public, NOW).mcp());
+        assert!(!access(None, &public, NOW).mcp());
+    }
+
+    #[test]
+    fn a_token_issued_before_the_mcp_right_existed_means_no_mcp() {
+        let keys = key_pair();
+        let mut old = serde_json::to_value(claims(Plan::Pro, NOW + 3600)).unwrap();
+        old.as_object_mut().unwrap().remove("mcp");
+        let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"EdDSA","typ":"JWT"}"#);
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&old).unwrap());
+        let signed = format!("{header}.{payload}");
+        let signature = URL_SAFE_NO_PAD.encode(keys.sign(signed.as_bytes()).as_ref());
+        let claims = verify(&format!("{signed}.{signature}"), keys.public_key().as_ref()).unwrap();
+        assert!(!claims.mcp);
+    }
+
+    #[test]
+    fn a_token_carrying_the_removed_plugins_right_is_still_accepted() {
         let keys = key_pair();
         let mut sent = serde_json::to_value(claims(Plan::Pro, NOW + 3600)).unwrap();
         sent["plugins"] = serde_json::json!(true);
-        // Le MCP est ouvert à tous depuis le 2026-11-26 : le serveur peut encore envoyer ce droit.
-        sent["mcp"] = serde_json::json!(false);
         let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"EdDSA","typ":"JWT"}"#);
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&sent).unwrap());
         let signed = format!("{header}.{payload}");

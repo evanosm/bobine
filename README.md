@@ -90,7 +90,7 @@ Deux différences avec l'app téléchargée :
 
 ## Piloter Bobine depuis Claude (MCP)
 
-Le serveur MCP est ouvert à tous, sans compte : Réglages de l'IA > Serveur MCP > Activer. Il n'écoute que sur
+Le serveur MCP est réservé aux comptes autorisés (accès accordé par Genez) : Réglages de l'IA > Serveur MCP > Activer. Il n'écoute que sur
 `127.0.0.1`, avec un jeton, et chaque modification passe par la même Command API que l'interface (donc s'annule).
 La fenêtre des réglages donne la configuration à copier :
 

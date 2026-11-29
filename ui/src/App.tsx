@@ -30,6 +30,7 @@ import { AccessDialog } from "./components/browser/AccessDialog";
 import { DragGhost } from "./components/browser/BrowserContent";
 import { startAutoFormatWatch } from "./components/composition/autoFormat";
 import { CompositionDialog } from "./components/composition/CompositionDialog";
+import { DeleteSequenceDialog } from "./components/composition/DeleteSequenceDialog";
 import { ExportCelebration } from "./components/export/ExportCelebration";
 import { startExportSync } from "./components/export/exportStore";
 import { HelpDialogs } from "./components/help/HelpDialogs";
@@ -214,6 +215,7 @@ export function App() {
             <PasteAttributesDialog />
             <NewProjectDialog />
             <CompositionDialog />
+            <DeleteSequenceDialog />
             <ModelDialog />
             <TranscribeDialog />
             <SettingsWindow />

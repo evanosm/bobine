@@ -326,6 +326,8 @@ pub struct AccountView {
     pub access: Access,
     /// Le site est joignable : l'UI peut proposer « Voir les offres ».
     pub pricing_available: bool,
+    /// Le serveur MCP local peut être activé : compte connecté ET droit `mcp` coché dans Supabase.
+    pub mcp_allowed: bool,
 }
 
 /// Offre du jeton gardé, à condition qu'il soit celui de la session connectée.
@@ -349,11 +351,20 @@ fn view() -> AccountView {
     AccountView {
         configured: config().is_some(),
         signed_in: session.is_some(),
+        mcp_allowed: session.is_some() && access.mcp(),
         email: session.as_ref().and_then(|s| s.email.clone()),
         first_name: session.and_then(|s| s.first_name),
         access,
         pricing_available: pricing_url().is_some(),
     }
+}
+
+/// Le serveur MCP est réservé aux comptes CONNECTÉS dont le jeton porte le droit `mcp` (case
+/// `accounts.mcp_access`, cochée dans l'administration) : il donnerait l'agent sans crédits. Aucune
+/// exception, même en build de dev (décision de l'utilisateur, 2026-11-20).
+pub(crate) fn mcp_allowed() -> bool {
+    // `bound_to` exige déjà une session dont l'identifiant est celui du jeton.
+    current_access().mcp()
 }
 
 /// Offre effective, pour les propriétés communes de la mesure.
@@ -376,6 +387,7 @@ fn finish_sign_in(
         // Le compte est connecté ; les droits seront redemandés au prochain rafraîchissement.
         tracing::warn!(detail = %e.detail, "droits non récupérés après la connexion");
     }
+    crate::mcp_server::enforce_access(app);
     telemetry::identify(app, &session.user_id);
     telemetry::track(
         app,
@@ -470,12 +482,13 @@ pub fn account_status() -> AccountView {
 /// Renouvelle la session et les droits (au lancement, après un achat).
 #[tauri::command]
 #[specta::specta]
-pub async fn refresh_account() -> Result<AccountView, AccountFailure> {
+pub async fn refresh_account(app: AppHandle) -> Result<AccountView, AccountFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let config = require_config()?;
         if let Some(session) = fresh_session() {
             fetch_entitlement(&config, &session)?;
         }
+        crate::mcp_server::enforce_access(&app);
         Ok(view())
     })
     .await
@@ -558,6 +571,7 @@ pub async fn sign_out(app: AppHandle) -> AccountView {
             tracing::info!(detail = %e.detail, "déconnexion serveur non confirmée");
         }
         forget_account();
+        crate::mcp_server::enforce_access(&app);
         telemetry::track(
             &app,
             editor_telemetry::EventName::SignedOut,
@@ -647,18 +661,18 @@ pub async fn buy_credits(amount_eur: u32) -> Result<(), AccountFailure> {
 }
 
 /// Adresse du paiement : celle du serveur (https seulement, `open_url` le vérifie), sinon la page
-/// du compte du site avec la transaction (`_ptxn`, que Paddle.js ouvre de lui-même).
+/// du compte du site avec la session Stripe (`?session=`, le site demande le consentement puis ouvre le paiement).
 fn checkout_url(checkout: &auth::PackCheckout) -> Option<String> {
     if let Some(url) = &checkout.checkout_url {
         return Some(url.clone());
     }
     let id = checkout.transaction_id.as_deref()?;
-    // Un identifiant de transaction Paddle : lettres, chiffres et `_` seulement.
+    // Un identifiant de session Stripe (`cs_live_…`) : lettres, chiffres et `_` seulement.
     if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return None;
     }
     let account = site_target_url(PricingTarget::Account)?;
-    Some(format!("{account}?_ptxn={id}"))
+    Some(format!("{account}?session={id}"))
 }
 
 /// Où ouvrir la page des offres.

@@ -382,7 +382,7 @@ pub const PACK_MIN_EUR: u32 = 5;
 pub const PACK_MAX_EUR: u32 = 1_000;
 
 /// Achat d'un pack modulable : le serveur calcule les crédits à partir du montant TTC et crée la
-/// transaction Paddle. Jamais un nombre de crédits venu de l'app.
+/// session de paiement Stripe. Jamais un nombre de crédits venu de l'app.
 pub fn buy_credits(config: &AuthConfig, access_token: &str, amount_eur: u32) -> ApiRequest {
     post(
         format!("{}/v1/billing/credits", trim(&config.api_url)),
@@ -745,16 +745,16 @@ mod tests {
     #[test]
     fn a_pack_checkout_gives_the_payment_address_or_the_transaction() {
         let both = parse_pack_checkout(&json!({
-            "transaction_id": "txn_1", "checkout_url": "https://pay.example/?_ptxn=txn_1"
+            "transaction_id": "cs_test_1", "checkout_url": "https://pay.example/?session=cs_test_1"
         }))
         .unwrap();
         assert_eq!(
             both.checkout_url.as_deref(),
-            Some("https://pay.example/?_ptxn=txn_1")
+            Some("https://pay.example/?session=cs_test_1")
         );
-        let only_id = parse_pack_checkout(&json!({ "transaction_id": "txn_2" })).unwrap();
+        let only_id = parse_pack_checkout(&json!({ "transaction_id": "cs_test_2" })).unwrap();
         assert_eq!(only_id.checkout_url, None);
-        assert_eq!(only_id.transaction_id.as_deref(), Some("txn_2"));
+        assert_eq!(only_id.transaction_id.as_deref(), Some("cs_test_2"));
         assert!(parse_pack_checkout(&json!({ "transaction_id": "" })).is_err());
     }
 

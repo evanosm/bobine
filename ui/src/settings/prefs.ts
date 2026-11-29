@@ -13,21 +13,32 @@ export type PrefLevel = "essential" | "advanced" | "expert";
 /** Rubrique de la fenêtre Réglages (ordre d'affichage = ordre de ce tableau). */
 export const PREF_SECTIONS = [
   "general",
+  "appearance",
   "editing",
   "playback",
-  "media",
-  "animation",
-  "colorAudio",
-  "export",
+  "audio",
   "agent",
-  "advanced",
 ] as const;
 export type PrefSection = (typeof PREF_SECTIONS)[number];
 
+/** Groupe titré dans une rubrique (ordre d'affichage = ordre de ce tableau), libellé `settings.groups.*`. */
+export const PREF_GROUPS = [
+  "backups",
+  "interface",
+  "timeline",
+  "animation",
+  "playback",
+  "media",
+  "audio",
+  "agent",
+] as const;
+export type PrefGroup = (typeof PREF_GROUPS)[number];
+
 type Common = {
-  /** Clé stable, `domaine.nom` (ex. `editing.deleteCloses`). */
+  /** Clé stable, `domaine.nom` (ex. `editing.deleteCloses`), indépendante de la rubrique affichée. */
   key: string;
   section: PrefSection;
+  group: PrefGroup;
   level: PrefLevel;
   /** Libellé : clé i18n (passée par `tk`). Aide facultative : `<labelKey>Hint`. */
   labelKey: string;

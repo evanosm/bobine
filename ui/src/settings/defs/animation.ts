@@ -5,7 +5,8 @@ export const ANIMATION_PREFS: readonly PrefDef[] = [
   {
     // Courbe d'un keyframe NEUF (un keyframe remplacé garde la sienne). « Doux » = règle du moteur.
     key: "animation.defaultEasing",
-    section: "animation",
+    section: "editing",
+    group: "animation",
     level: "advanced",
     labelKey: "prefs.animation.defaultEasing",
     type: "choice",
@@ -20,7 +21,8 @@ export const ANIMATION_PREFS: readonly PrefDef[] = [
   },
   {
     key: "animation.presetDuration",
-    section: "animation",
+    section: "editing",
+    group: "animation",
     level: "advanced",
     labelKey: "prefs.animation.presetDuration",
     type: "number",
@@ -33,7 +35,8 @@ export const ANIMATION_PREFS: readonly PrefDef[] = [
   {
     // Cascade (0.6-A) : décalage entre deux clips, ramené à un nombre entier d'images.
     key: "animation.staggerStep",
-    section: "animation",
+    section: "editing",
+    group: "animation",
     level: "advanced",
     labelKey: "prefs.animation.staggerStep",
     type: "number",
@@ -46,7 +49,8 @@ export const ANIMATION_PREFS: readonly PrefDef[] = [
   {
     // Rejouer le mouvement déplace la tête de lecture le temps du survol : certains le refusent.
     key: "animation.hoverPreview",
-    section: "animation",
+    section: "editing",
+    group: "animation",
     level: "expert",
     labelKey: "prefs.animation.hoverPreview",
     type: "choice",

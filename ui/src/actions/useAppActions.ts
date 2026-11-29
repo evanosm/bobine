@@ -6,6 +6,7 @@ import { captionsBusy, generateCaptions } from "../components/ai/captions";
 import { transcribe } from "../components/ai/models";
 import { openSilenceRemoval, silenceBusy } from "../components/ai/silences";
 import { compositionDialogStore } from "../components/composition/CompositionDialog";
+import { deleteSequenceStore } from "../components/composition/DeleteSequenceDialog";
 import { toggleExport } from "../components/export/exportSession";
 import { celebrationEnabled, setCelebrationEnabled } from "../components/export/exportStore";
 import { helpDialogStore } from "../components/help/helpStore";
@@ -1223,6 +1224,17 @@ export function useAppActions(): void {
           },
         ]);
       },
+    },
+    {
+      id: "composition.delete",
+      labelKey: "actions.composition.delete",
+      group: "timeline",
+      run: () => {
+        const seq = sequence();
+        if (seq) deleteSequenceStore.set(seq.id);
+      },
+      // La dernière composition ne se supprime pas (`last_sequence`).
+      enabled: () => (projectStore.get().project?.sequences.length ?? 0) > 1,
     },
 
     // IA locale (M5)

@@ -7,6 +7,7 @@ export const EDITING_PREFS: readonly PrefDef[] = [
     // Maj+Suppr fait toujours l'inverse.
     key: "editing.deleteCloses",
     section: "editing",
+    group: "timeline",
     level: "advanced",
     labelKey: "prefs.editing.deleteCloses",
     type: "boolean",
@@ -17,6 +18,7 @@ export const EDITING_PREFS: readonly PrefDef[] = [
     // suite recule). Ctrl/Cmd pendant le dépôt fait l'autre ; Alt remplace ce qui est dessous.
     key: "editing.dropMode",
     section: "editing",
+    group: "timeline",
     level: "expert",
     labelKey: "prefs.editing.dropMode",
     type: "choice",
@@ -30,6 +32,7 @@ export const EDITING_PREFS: readonly PrefDef[] = [
     // Paliers de la navette JKL (appuis répétés sur L ou J).
     key: "editing.shuttleSpeeds",
     section: "playback",
+    group: "playback",
     level: "expert",
     labelKey: "prefs.editing.shuttleSpeeds",
     type: "choice",

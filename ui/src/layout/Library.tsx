@@ -1,5 +1,11 @@
 import { AnimatePresence, m, useReducedMotion } from "motion/react";
-import { Fragment, type KeyboardEvent, useEffect, useId } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useEffect,
+  useId,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { PluginGlyph } from "../components/plugins/PluginGlyph";
 import { PluginPanelView } from "../components/plugins/PluginPanelView";
@@ -202,7 +208,7 @@ export function Library() {
             role="tabpanel"
             aria-labelledby={`${listId}-${tab}`}
             {...motion}
-            onPointerDownCapture={(e) => {
+            onPointerDownCapture={(e: ReactPointerEvent<HTMLElement>) => {
               focusedPanelStore.set(tab);
               rememberTile(e.target, e.clientX, e.clientY);
             }}

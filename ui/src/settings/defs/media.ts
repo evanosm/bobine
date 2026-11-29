@@ -4,7 +4,8 @@ import type { PrefDef } from "../prefs";
 export const MEDIA_PREFS: readonly PrefDef[] = [
   {
     key: "media.openOn",
-    section: "media",
+    section: "playback",
+    group: "media",
     level: "advanced",
     type: "choice",
     default: "click",
@@ -16,7 +17,8 @@ export const MEDIA_PREFS: readonly PrefDef[] = [
   },
   {
     key: "media.sortDefault",
-    section: "media",
+    section: "playback",
+    group: "media",
     level: "advanced",
     type: "choice",
     default: "added",
@@ -32,7 +34,8 @@ export const MEDIA_PREFS: readonly PrefDef[] = [
   },
   {
     key: "media.hoverPreview",
-    section: "media",
+    section: "playback",
+    group: "media",
     level: "advanced",
     type: "boolean",
     default: true,

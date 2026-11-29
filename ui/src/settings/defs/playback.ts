@@ -6,6 +6,7 @@ export const PLAYBACK_PREFS: readonly PrefDef[] = [
     // Qualité de lecture du viewer (0.3) : envoyée au moteur par `viewer/playbackQuality.ts`.
     key: "playback.quality",
     section: "playback",
+    group: "playback",
     level: "essential",
     labelKey: "prefs.playback.quality",
     type: "choice",

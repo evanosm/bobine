@@ -569,6 +569,8 @@ export type AccountView_Deserialize = {
 	access: Access_Deserialize,
 	/**  Le site est joignable : l'UI peut proposer « Voir les offres ». */
 	pricing_available: boolean,
+	/**  Le serveur MCP local peut être activé : compte connecté ET droit `mcp` coché dans Supabase. */
+	mcp_allowed: boolean,
 };
 
 /**  Ce que l'UI montre du compte. */
@@ -583,6 +585,8 @@ export type AccountView_Serialize = {
 	access: Access_Serialize,
 	/**  Le site est joignable : l'UI peut proposer « Voir les offres ». */
 	pricing_available: boolean,
+	/**  Le serveur MCP local peut être activé : compte connecté ET droit `mcp` coché dans Supabase. */
+	mcp_allowed: boolean,
 };
 
 /**
@@ -1995,6 +1999,11 @@ export type Claims_Deserialize = {
 	credits?: number,
 	/**  Fin de la période d'abonnement en cours (secondes Unix). */
 	period_end: number,
+	/**
+	 *  Le serveur MCP local est ouvert à ce compte (liste privée côté serveur, knowledge/13 §2).
+	 *  `serde(default)` : un jeton émis avant ce champ vaut « non ».
+	 */
+	mcp?: boolean,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -2019,6 +2028,11 @@ export type Claims_Serialize = {
 	credits: number,
 	/**  Fin de la période d'abonnement en cours (secondes Unix). */
 	period_end: number,
+	/**
+	 *  Le serveur MCP local est ouvert à ce compte (liste privée côté serveur, knowledge/13 §2).
+	 *  `serde(default)` : un jeton émis avant ce champ vaut « non ».
+	 */
+	mcp: boolean,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -4482,6 +4496,8 @@ export type McpStatus_Deserialize = {
 	client?: string | null,
 	/**  Erreur de démarrage (port déjà pris…). */
 	error?: string | null,
+	/**  Activé dans les réglages mais fermé : ce compte n'est pas sur la liste du MCP. */
+	locked: boolean,
 	/**
 	 *  Chemin de la passerelle `bobine-mcp` livrée avec l'app (pour Claude Desktop), si
 	 *  elle est là (installée à côté de l'exécutable).
@@ -4498,6 +4514,8 @@ export type McpStatus_Serialize = {
 	client: string | null,
 	/**  Erreur de démarrage (port déjà pris…). */
 	error: string | null,
+	/**  Activé dans les réglages mais fermé : ce compte n'est pas sur la liste du MCP. */
+	locked: boolean,
 	/**
 	 *  Chemin de la passerelle `bobine-mcp` livrée avec l'app (pour Claude Desktop), si
 	 *  elle est là (installée à côté de l'exécutable).

@@ -4,6 +4,7 @@ import { type AiSettings_Serialize as AiSettings, commands } from "../../binding
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
 import { useStore } from "../../lib/store";
+import { accountStore } from "../account/account";
 import { aiSettingsStore, mcpStatusStore } from "../ai/agent";
 import { Button } from "../ui/Button";
 import { CheckIcon, CopyIcon } from "../ui/icons";
@@ -34,13 +35,14 @@ function CopyButton({ text }: { text: string }) {
 
 /**
  * Réglages de Bob (ex-fenêtre « Réglages de l'IA », R-1) : validation et dictée, taille du
- * contexte, journal, serveur MCP (ouvert à tous). Plus de fournisseur ni de clé
+ * contexte, journal, serveur MCP (comptes autorisés seulement). Plus de fournisseur ni de clé
  * API : l'agent passe par les crédits du compte (2026-11-20). Chaque changement est enregistré
  * dans la foulée et confirmé, comme les autres réglages.
  */
 export function BobSettings() {
   const { t } = useTranslation();
   const mcp = useStore(mcpStatusStore);
+  const mcpAllowed = useStore(accountStore)?.mcp_allowed === true;
   const [draft, setDraft] = useState<AiSettings | null>(null);
   const [saved, flash] = useApplied();
 
@@ -112,49 +114,54 @@ export function BobSettings() {
         />
       </section>
 
-      {/* Serveur MCP ouvert à tous, sans compte (2026-11-26). */}
-      <section className="flex flex-col gap-1 border-t border-border pt-3">
-        <Tooltip label={t("aiSettings.mcpHint")} side="top">
-          <h3 className="self-start text-2xs font-semibold text-fg-muted">{t("aiSettings.mcp")}</h3>
-        </Tooltip>
-        <Toggle
-          label={t("aiSettings.mcpEnable")}
-          checked={draft.mcp_enabled}
-          onChange={(v) => void change({ mcp_enabled: v })}
-        />
-        <NumberField
-          label={t("aiSettings.mcpPort")}
-          value={draft.mcp_port}
-          unit=""
-          precision={0}
-          defaultValue={47615}
-          min={1024}
-          max={65535}
-          onCommit={(v) => void change({ mcp_port: Math.round(v) })}
-        />
-        {mcp.error && (
-          <p className="text-2xs text-danger">{t("aiSettings.mcpError", { error: mcp.error })}</p>
-        )}
-        {mcp.running && claudeCode && (
-          <div className="flex flex-col gap-2 rounded-md bg-bg p-2 text-2xs text-fg-muted">
-            <span>
-              {mcp.client
-                ? t("aiSettings.mcpConnected", { client: mcp.client })
-                : t("aiSettings.mcpWaiting", { url: mcp.url })}
-            </span>
-            <span>{t("aiSettings.claudeCode")}</span>
-            <div className="flex items-start gap-1">
-              <code className="min-w-0 flex-1 break-all text-fg">{claudeCode}</code>
-              <CopyButton text={claudeCode} />
+      {/* Serveur MCP réservé aux comptes dont le jeton porte le droit `mcp` (case `accounts.mcp_access`
+        dans Supabase) : caché aux autres. */}
+      {mcpAllowed && (
+        <section className="flex flex-col gap-1 border-t border-border pt-3">
+          <Tooltip label={t("aiSettings.mcpHint")} side="top">
+            <h3 className="self-start text-2xs font-semibold text-fg-muted">
+              {t("aiSettings.mcp")}
+            </h3>
+          </Tooltip>
+          <Toggle
+            label={t("aiSettings.mcpEnable")}
+            checked={draft.mcp_enabled}
+            onChange={(v) => void change({ mcp_enabled: v })}
+          />
+          <NumberField
+            label={t("aiSettings.mcpPort")}
+            value={draft.mcp_port}
+            unit=""
+            precision={0}
+            defaultValue={47615}
+            min={1024}
+            max={65535}
+            onCommit={(v) => void change({ mcp_port: Math.round(v) })}
+          />
+          {mcp.error && (
+            <p className="text-2xs text-danger">{t("aiSettings.mcpError", { error: mcp.error })}</p>
+          )}
+          {mcp.running && claudeCode && (
+            <div className="flex flex-col gap-2 rounded-md bg-bg p-2 text-2xs text-fg-muted">
+              <span>
+                {mcp.client
+                  ? t("aiSettings.mcpConnected", { client: mcp.client })
+                  : t("aiSettings.mcpWaiting", { url: mcp.url })}
+              </span>
+              <span>{t("aiSettings.claudeCode")}</span>
+              <div className="flex items-start gap-1">
+                <code className="min-w-0 flex-1 break-all text-fg">{claudeCode}</code>
+                <CopyButton text={claudeCode} />
+              </div>
+              <span>{t("aiSettings.claudeDesktop")}</span>
+              <div className="flex items-start gap-1">
+                <pre className="min-w-0 flex-1 overflow-x-auto text-fg">{desktopConfig}</pre>
+                <CopyButton text={desktopConfig} />
+              </div>
             </div>
-            <span>{t("aiSettings.claudeDesktop")}</span>
-            <div className="flex items-start gap-1">
-              <pre className="min-w-0 flex-1 overflow-x-auto text-fg">{desktopConfig}</pre>
-              <CopyButton text={desktopConfig} />
-            </div>
-          </div>
-        )}
-      </section>
+          )}
+        </section>
+      )}
     </div>
   );
 }
