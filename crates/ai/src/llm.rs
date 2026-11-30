@@ -86,21 +86,34 @@ pub struct ToolResult {
     pub images: Vec<ToolImage>,
 }
 
-/// Une image donnée au modèle : PNG encodé en base64 (une seule fois, à la création).
+/// Une image donnée au modèle, encodée en base64 une seule fois, à la création. JPEG pour les
+/// images de la séquence (le proxy de crédits refuse une requête de plus de 1 Mo ; un PNG d'image
+/// de vidéo pèse 250 à 400 Ko à 512 px), PNG pour les tests et les images synthétiques.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ToolImage {
     pub width: u32,
     pub height: u32,
-    pub png_base64: String,
+    /// `image/png` ou `image/jpeg`.
+    pub media_type: &'static str,
+    pub data_base64: String,
 }
 
 impl ToolImage {
     pub fn png(width: u32, height: u32, png: &[u8]) -> ToolImage {
+        ToolImage::encoded(width, height, "image/png", png)
+    }
+
+    pub fn jpeg(width: u32, height: u32, jpeg: &[u8]) -> ToolImage {
+        ToolImage::encoded(width, height, "image/jpeg", jpeg)
+    }
+
+    fn encoded(width: u32, height: u32, media_type: &'static str, bytes: &[u8]) -> ToolImage {
         use base64::Engine;
         ToolImage {
             width,
             height,
-            png_base64: base64::engine::general_purpose::STANDARD.encode(png),
+            media_type,
+            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
         }
     }
 }
@@ -401,7 +414,7 @@ fn anthropic_request(
                             let mut parts = vec![json!({"type": "text", "text": text})];
                             parts.extend(r.images.iter().map(|image| {
                                 json!({"type": "image", "source": {"type": "base64",
-                                    "media_type": "image/png", "data": image.png_base64}})
+                                    "media_type": image.media_type, "data": image.data_base64}})
                             }));
                             Value::Array(parts)
                         } else {
@@ -520,7 +533,7 @@ fn openai_request(
                     .flat_map(|r| r.images.iter())
                     .map(|image| {
                         json!({"type": "image_url", "image_url":
-                            {"url": format!("data:image/png;base64,{}", image.png_base64)}})
+                            {"url": format!("data:{};base64,{}", image.media_type, image.data_base64)}})
                     })
                     .collect();
                 if !images.is_empty() {

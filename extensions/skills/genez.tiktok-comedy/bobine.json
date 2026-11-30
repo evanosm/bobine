@@ -1,11 +1,19 @@
 {
   "id": "genez.tiktok-comedy",
   "kind": "skill",
-  "name": { "fr": "TikTok : humour", "en": "TikTok: comedy" },
-  "description": { "fr": "Sketchs, plans-séquences et montages bavards : pause de 0,35 à 0,7 s avant la chute, titre fixe sans animation, coupes sur la réaction, effets rares. À combiner avec le skill TikTok.", "en": "Sketches, single takes and talky edits: a 0.35 to 0.7 s pause before the punchline, a fixed title with no animation, cuts on the reaction, rare effects. Combine with the TikTok skill." },
+  "name": {
+    "fr": "TikTok : humour",
+    "en": "TikTok: comedy"
+  },
+  "description": {
+    "fr": "Sketchs, plans-séquences et montages bavards : pause de 0,35 à 0,7 s avant la chute, titre fixe sans animation, coupes sur la réaction, effets rares. À combiner avec le skill TikTok.",
+    "en": "Sketches, single takes and talky edits: a 0.35 to 0.7 s pause before the punchline, a fixed title with no animation, cuts on the reaction, rare effects. Combine with the TikTok skill."
+  },
   "author": "Genez",
   "version": "1.2.0",
   "api": "1",
-  "engines": { "bobine": ">=0.4.0" },
+  "engines": {
+    "bobine": ">=0.8.0"
+  },
   "skill": "skill.md"
 }

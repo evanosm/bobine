@@ -1,6 +1,7 @@
 //! `look_sequence` (perception PE-3, avancé en 0.5-C) : images COMPOSÉES de la séquence active
 //! pour Bob et les clients MCP. Même chemin que l'export (`ExportFrames`, rendu hors écran de
-//! `editor-render`, médias ORIGINAUX), dans une petite image, encodée en PNG.
+//! `editor-render`, médias ORIGINAUX), dans une petite image, encodée en JPEG (hotfix 0.8.0 : en
+//! PNG, les images de l'autocritique dépassaient la limite de 1 Mo des requêtes du proxy).
 //!
 //! La demande (instants, taille) est lue et bornée par `editor_ai::look` ; ici, seulement le
 //! rendu. Bloquant : appelé depuis le thread du serveur MCP ou de l'agent, jamais de l'UI.
@@ -15,12 +16,29 @@ use editor_render::{OffscreenRenderer, ScaleMode, output_frame_scale};
 use std::collections::HashMap;
 
 /// Rend la séquence active au début de chacune de ces images, le plus grand côté à `size`
-/// pixels. Une image PNG par instant, dans l'ordre demandé.
+/// pixels. Une image JPEG par instant, dans l'ordre demandé.
 pub fn render_sequence(
     project: &Project,
     times: &[Flicks],
     size: u32,
 ) -> Result<Vec<ToolImage>, String> {
+    render_rgba(project, times, size)?
+        .into_iter()
+        .map(|(width, height, rgba)| {
+            let jpeg =
+                editor_media::jpeg_from_rgba(&rgba, width, height).map_err(|e| e.to_string())?;
+            // Le JPEG garde des côtés pairs (4:2:0).
+            Ok(ToolImage::jpeg(width & !1, height & !1, &jpeg))
+        })
+        .collect()
+}
+
+/// Les mêmes images en pixels RGBA bruts (largeur, hauteur, pixels), avant encodage.
+fn render_rgba(
+    project: &Project,
+    times: &[Flicks],
+    size: u32,
+) -> Result<Vec<(u32, u32, Vec<u8>)>, String> {
     // Les originaux (pas de proxy) : l'image que l'export donnerait.
     let timeline = Timeline::from_project(project, &HashMap::new()).ok_or("no active sequence")?;
     let sequence = (timeline.sequence.width, timeline.sequence.height);
@@ -37,11 +55,7 @@ pub fn render_sequence(
         let rgba = renderer
             .render(sequence, scale, &draws)
             .map_err(|e| e.to_string())?;
-        images.push(ToolImage::png(
-            width,
-            height,
-            &encode_png(rgba, width, height, png::Compression::Balanced)?,
-        ));
+        images.push((width, height, rgba.to_vec()));
     }
     Ok(images)
 }
@@ -119,47 +133,43 @@ mod tests {
         editor.project().clone()
     }
 
-    fn decode(image: &ToolImage) -> (png::OutputInfo, Vec<u8>) {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(&image.png_base64)
-            .unwrap();
-        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
-            .read_info()
-            .unwrap();
-        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-        let info = reader.next_frame(&mut pixels).unwrap();
-        pixels.truncate(info.buffer_size());
-        (info, pixels)
-    }
-
     #[test]
-    fn a_title_is_seen_in_a_768_px_png_of_the_composed_sequence() {
+    fn a_title_is_seen_in_a_768_px_image_of_the_composed_sequence_sent_as_a_small_jpeg() {
         let project = title_project();
         let times = [
             Flicks::ZERO,
             Flicks::from_frame(24, Rational::new_unchecked(25, 1)),
         ];
-        let images = match render_sequence(&project, &times, 768) {
-            Ok(images) => images,
+        let frames = match render_rgba(&project, &times, 768) {
+            Ok(frames) => frames,
             Err(e) if e.starts_with("no GPU") => {
                 eprintln!("pas de GPU : test ignoré ({e})");
                 return;
             }
             Err(e) => panic!("{e}"),
         };
-        assert_eq!(images.len(), 2);
-        for image in &images {
-            let (info, pixels) = decode(image);
-            assert_eq!((info.width, info.height), (768, 432));
-            assert_eq!(info.color_type, png::ColorType::Rgb);
+        assert_eq!(frames.len(), 2);
+        for (width, height, pixels) in &frames {
+            assert_eq!((*width, *height), (768, 432));
             // Du blanc (le titre) sur du noir : l'image composée n'est pas vide.
             let bright = pixels
-                .as_chunks::<3>()
+                .as_chunks::<4>()
                 .0
                 .iter()
                 .filter(|p| p[0] > 200)
                 .count();
             assert!(bright > 500, "{bright} pixels clairs");
+        }
+        // Ce qui part au modèle : du JPEG, bien sous la limite de 1 Mo d'une requête du proxy.
+        let images = render_sequence(&project, &times, 768).unwrap();
+        for image in &images {
+            assert_eq!(image.media_type, "image/jpeg");
+            assert_eq!((image.width, image.height), (768, 432));
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&image.data_base64)
+                .unwrap();
+            assert_eq!(&bytes[..2], &[0xFF, 0xD8]);
+            assert!(bytes.len() < 120_000, "{} octets", bytes.len());
         }
     }
 }

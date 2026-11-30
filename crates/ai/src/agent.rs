@@ -167,6 +167,34 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
     })
 }
 
+/// Taille de requête au-delà de laquelle les images partent : la limite du proxy de crédits
+/// (1 048 576 octets, `routes/llm.ts` de genez-suite-web) moins une marge pour l'enveloppe.
+pub const MAX_REQUEST_BYTES: usize = 1_000_000;
+
+/// Taille du corps JSON tel qu'il sera envoyé.
+fn request_bytes(body: &Value) -> usize {
+    serde_json::to_vec(body).map_or(0, |bytes| bytes.len())
+}
+
+/// Retire les images des résultats d'outils (seul le dernier tour en porte) et le dit au modèle.
+/// `false` s'il n'y avait aucune image à retirer.
+fn drop_last_images(turns: &mut [Turn]) -> bool {
+    let mut dropped = false;
+    for turn in turns.iter_mut() {
+        if let Turn::ToolResults(results) = turn {
+            for result in results.iter_mut().filter(|r| !r.images.is_empty()) {
+                result.images.clear();
+                result.content.push_str(
+                    "\n[The images were dropped: the request was too large. Ask look_sequence \
+                    again for fewer instants or a smaller size.]",
+                );
+                dropped = true;
+            }
+        }
+    }
+    dropped
+}
+
 /// `look_sequence` sur ce projet : le courant, ou la proposition que Bob relit.
 fn look_at(host: &dyn AgentHost, project: &Project, input: &Value) -> Result<ToolOutput, String> {
     let sequence = project.active().ok_or("no active sequence")?;
@@ -1603,7 +1631,12 @@ pub fn run(
         if cancelled() {
             return Err(AgentError::Cancelled);
         }
-        let http = build_request(config, &system, &tools, &turns)?;
+        let mut http = build_request(config, &system, &tools, &turns)?;
+        // Le proxy de crédits refuse une requête de plus de 1 Mo (HTTP 413) : trop lourde malgré
+        // le JPEG, les images du dernier tour sont retirées et Bob le sait (hotfix 0.8.0).
+        if request_bytes(&http.body) > MAX_REQUEST_BYTES && drop_last_images(&mut turns) {
+            http = build_request(config, &system, &tools, &turns)?;
+        }
         // Le journal garde la conversation, pas les définitions d'outils (identiques à chaque
         // fois) ni le contenu des images (leur taille seulement).
         let mut logged = without_image_data(&http.body);

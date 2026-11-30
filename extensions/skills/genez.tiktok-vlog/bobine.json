@@ -1,11 +1,19 @@
 {
   "id": "genez.tiktok-vlog",
   "kind": "skill",
-  "name": { "fr": "TikTok : vlog", "en": "TikTok: vlog" },
-  "description": { "fr": "Récit monté à la première personne : coupes sur les mots ou les temps, texte d'accroche en haut, légende fine, un seul effet, fin nette.", "en": "First-person story edit: cuts on words or beats, hook title at the top, light captions, a single effect, a clean ending." },
+  "name": {
+    "fr": "TikTok : vlog",
+    "en": "TikTok: vlog"
+  },
+  "description": {
+    "fr": "Récit monté à la première personne : coupes sur les mots ou les temps, texte d'accroche en haut, légende fine, un seul effet, fin nette.",
+    "en": "First-person story edit: cuts on words or beats, hook title at the top, light captions, a single effect, a clean ending."
+  },
   "author": "Genez",
   "version": "1.3.0",
   "api": "1",
-  "engines": { "bobine": ">=0.4.0" },
+  "engines": {
+    "bobine": ">=0.8.0"
+  },
   "skill": "skill.md"
 }

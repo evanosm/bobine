@@ -66,6 +66,6 @@ pub fn init() -> Result<(), MediaError> {
 }
 pub use web::{
     WEB_AUDIO_BITRATE, WEB_BITRATE, WebFacts, WebPlan, index_before_data, inspect_for_web,
-    is_cancelled as web_cancelled, poster_jpeg, remux_faststart, transcode_for_web, web_encoder,
-    web_fps, web_plan, web_size,
+    is_cancelled as web_cancelled, jpeg_from_rgba, poster_jpeg, remux_faststart, transcode_for_web,
+    web_encoder, web_fps, web_plan, web_size,
 };

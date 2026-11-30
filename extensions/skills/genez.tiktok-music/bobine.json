@@ -1,11 +1,19 @@
 {
   "id": "genez.tiktok-music",
   "kind": "skill",
-  "name": { "fr": "TikTok : artiste et musique", "en": "TikTok: artist and music" },
-  "description": { "fr": "Vidéos d'artistes : une prise gardée entière, ou une seule coupe sur le drop, un seul bloc de texte sans animation, aucun effet ajouté.", "en": "Artist videos: one take kept whole, or a single cut on the drop, one text block with no animation, no added effects." },
+  "name": {
+    "fr": "TikTok : artiste et musique",
+    "en": "TikTok: artist and music"
+  },
+  "description": {
+    "fr": "Vidéos d'artistes : une prise gardée entière, ou une seule coupe sur le drop, un seul bloc de texte sans animation, aucun effet ajouté.",
+    "en": "Artist videos: one take kept whole, or a single cut on the drop, one text block with no animation, no added effects."
+  },
   "author": "Genez",
   "version": "1.1.0",
   "api": "1",
-  "engines": { "bobine": ">=0.4.0" },
+  "engines": {
+    "bobine": ">=0.8.0"
+  },
   "skill": "skill.md"
 }

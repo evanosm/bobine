@@ -760,6 +760,8 @@ struct LookHost {
     rendered: RefCell<Vec<(Vec<Flicks>, u32)>>,
     /// Nombre de clips de la séquence rendue, par rendu : dit QUEL projet a été rendu.
     rendered_clips: RefCell<Vec<usize>>,
+    /// Taille de chaque image rendue, en octets (600 : petite ; plus d'1 Mo : trop lourde pour le proxy).
+    image_bytes: usize,
 }
 
 impl LookHost {
@@ -768,6 +770,7 @@ impl LookHost {
             project: project(),
             rendered: RefCell::new(Vec::new()),
             rendered_clips: RefCell::new(Vec::new()),
+            image_bytes: 600,
         }
     }
 }
@@ -804,9 +807,32 @@ impl AgentHost for LookHost {
         self.rendered_clips.borrow_mut().push(clip_count(project));
         Ok(times
             .iter()
-            .map(|_| ToolImage::png(size, size * 9 / 16, &[137; 600]))
+            .map(|_| ToolImage::png(size, size * 9 / 16, &vec![137; self.image_bytes]))
             .collect())
     }
+}
+
+#[test]
+fn images_too_heavy_for_the_proxy_are_dropped_and_bob_is_told_instead_of_failing() {
+    let host = LookHost {
+        image_bytes: 400_000,
+        ..LookHost::new()
+    };
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", title_proposal()),
+        anthropic_text("Titre ajouté."),
+    ]);
+    let outcome = run_reviewed_on(&host, &transport);
+    assert!(outcome.proposal.is_some());
+    let requests = transport.requests.borrow();
+    let body = serde_json::to_string(&requests[1].body).unwrap();
+    assert!(
+        body.len() <= agent::MAX_REQUEST_BYTES,
+        "{} octets",
+        body.len()
+    );
+    assert!(!body.contains("\"image\""), "no image left in the request");
+    assert!(body.contains("images were dropped"), "Bob is told");
 }
 
 /// Un titre de 3 s posé à 1 s sur une nouvelle piste vidéo.

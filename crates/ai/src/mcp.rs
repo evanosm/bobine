@@ -379,10 +379,8 @@ fn apply(sink: &dyn TransactionSink, validated: Result<ValidProposal, String>) -
 /// capture, dans l'ordre que le texte décrit.
 fn tool_result_with_images(output: ToolOutput) -> Value {
     let mut content = vec![json!({"type": "text", "text": output.text})];
-    content.extend(
-        output.images.into_iter().map(
-            |image| json!({"type": "image", "data": image.png_base64, "mimeType": "image/png"}),
-        ),
-    );
+    content.extend(output.images.into_iter().map(
+        |image| json!({"type": "image", "data": image.data_base64, "mimeType": image.media_type}),
+    ));
     json!({"content": content, "isError": false})
 }

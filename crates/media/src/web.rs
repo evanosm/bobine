@@ -654,10 +654,83 @@ fn poster(input: &Path, output: &Path) -> Result<(), MediaError> {
     })
 }
 
+/// Image RGBA (non prémultipliée, opaque) encodée en JPEG en mémoire, pour les images envoyées
+/// au modèle (`look_sequence`) : 8 à 10 fois plus légère qu'un PNG d'image de vidéo, sous la
+/// limite de taille des requêtes du proxy de crédits (hotfix 0.8.0). Côtés ramenés au pair
+/// (le 4:2:0 du JPEG l'exige).
+pub fn jpeg_from_rgba(rgba: &[u8], width: u32, height: u32) -> Result<Vec<u8>, MediaError> {
+    crate::init()?;
+    if width < 2 || height < 2 || rgba.len() < (width * height * 4) as usize {
+        return Err(MediaError::decode("image too small for a jpeg"));
+    }
+    let (out_w, out_h) = (width & !1, height & !1);
+    let mut source = ff::frame::Video::new(ff::format::Pixel::RGBA, width, height);
+    // Les lignes du cadre FFmpeg peuvent être plus longues que l'image (alignement) : copie ligne à ligne.
+    let stride = source.stride(0);
+    let row = width as usize * 4;
+    for y in 0..height as usize {
+        source.data_mut(0)[y * stride..y * stride + row]
+            .copy_from_slice(&rgba[y * row..(y + 1) * row]);
+    }
+    let pixel = ff::format::Pixel::YUVJ420P;
+    let mut scaler = ff::software::scaling::Context::get(
+        ff::format::Pixel::RGBA,
+        width,
+        height,
+        pixel,
+        out_w,
+        out_h,
+        ff::software::scaling::Flags::BICUBIC,
+    )
+    .map_err(MediaError::decode)?;
+    let mut image = ff::frame::Video::empty();
+    scaler
+        .run(&source, &mut image)
+        .map_err(MediaError::decode)?;
+    let codec = ff::encoder::find(ff::codec::Id::MJPEG)
+        .ok_or_else(|| MediaError::decode("mjpeg encoder not found"))?;
+    let mut settings = ff::codec::context::Context::new_with_codec(codec)
+        .encoder()
+        .video()
+        .map_err(MediaError::decode)?;
+    settings.set_width(out_w);
+    settings.set_height(out_h);
+    settings.set_format(pixel);
+    settings.set_time_base(ff::Rational(1, 25));
+    settings.set_flags(ff::codec::Flags::QSCALE);
+    // Échelle de quantification 4 × FF_QP2LAMBDA (118) : textes lisibles, une trentaine de Ko à 512 px.
+    settings.set_global_quality(4 * 118);
+    let mut encoder = settings.open_as(codec).map_err(MediaError::decode)?;
+    image.set_pts(Some(0));
+    image.set_quality(4 * 118);
+    encoder.send_frame(&image).map_err(MediaError::decode)?;
+    encoder.send_eof().map_err(MediaError::decode)?;
+    let mut packet = ff::Packet::empty();
+    encoder
+        .receive_packet(&mut packet)
+        .map_err(MediaError::decode)?;
+    packet
+        .data()
+        .map(<[u8]>::to_vec)
+        .ok_or_else(|| MediaError::decode("empty jpeg"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn an_rgba_frame_becomes_a_small_jpeg_even_with_odd_sides() {
+        let (w, h) = (513u32, 289u32);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|i| [(i % 251) as u8, (i % 97) as u8, (i % 13 * 19) as u8, 255])
+            .collect();
+        let jpeg = jpeg_from_rgba(&rgba, w, h).unwrap();
+        assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "JPEG start marker");
+        assert!(jpeg.len() < rgba.len() / 4, "{} bytes", jpeg.len());
+        assert!(jpeg_from_rgba(&rgba[..10], w, h).is_err());
+    }
 
     fn facts() -> WebFacts {
         WebFacts {
