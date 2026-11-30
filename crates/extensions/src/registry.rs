@@ -44,6 +44,15 @@ pub struct Installed {
     pub permissions: Vec<Permission>,
 }
 
+/// Un skill lisible : son id, son nom et sa description (dans chaque langue), ses consignes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SkillText {
+    pub id: String,
+    pub name: Localized,
+    pub description: Localized,
+    pub text: String,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct State {
     installed: Vec<Installed>,
@@ -240,16 +249,32 @@ impl Registry {
         bobine_version: &str,
         chosen: &[String],
     ) -> Result<Vec<(String, Localized, String)>, ExtError> {
+        Ok(self
+            .skills_where(bobine_version, |id| chosen.iter().any(|c| c == id))?
+            .into_iter()
+            .take(MAX_ACTIVE_SKILLS)
+            .map(|s| (s.id, s.name, s.text))
+            .collect())
+    }
+
+    /// Tous les skills installés, activés et compatibles, pour un client MCP (2026-11-30) : il n'a
+    /// pas de sélecteur par conversation ; il les liste et charge celui qu'il lui faut.
+    pub fn enabled_skills(&self, bobine_version: &str) -> Result<Vec<SkillText>, ExtError> {
+        self.skills_where(bobine_version, |_| true)
+    }
+
+    fn skills_where(
+        &self,
+        bobine_version: &str,
+        keep: impl Fn(&str) -> bool,
+    ) -> Result<Vec<SkillText>, ExtError> {
         let state = self.read_state()?;
         let mut out = Vec::new();
         for entry in state
             .installed
             .iter()
-            .filter(|e| e.kind == ExtensionKind::Skill && e.enabled && chosen.contains(&e.id))
+            .filter(|e| e.kind == ExtensionKind::Skill && e.enabled && keep(&e.id))
         {
-            if out.len() >= MAX_ACTIVE_SKILLS {
-                break;
-            }
             let Ok(package) = self.package(&entry.id) else {
                 continue;
             };
@@ -258,7 +283,12 @@ impl Registry {
             }
             let file = package.manifest.skill.as_deref().unwrap_or_default();
             if let Some(text) = package.files.get(file).and_then(|b| parse_skill(b).ok()) {
-                out.push((entry.id.clone(), entry.name.clone(), text));
+                out.push(SkillText {
+                    id: entry.id.clone(),
+                    name: entry.name.clone(),
+                    description: entry.description.clone(),
+                    text,
+                });
             }
         }
         Ok(out)

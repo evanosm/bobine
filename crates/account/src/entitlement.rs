@@ -36,6 +36,10 @@ pub struct Claims {
     /// `serde(default)` : un jeton émis avant ce champ vaut « non ».
     #[serde(default)]
     pub mcp: bool,
+    /// Nombre de kits de marque permis (docs/compte/kit-de-marque.md). `serde(default)` : un jeton
+    /// émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
+    #[serde(default)]
+    pub brand_kits: u32,
     /// Émission et expiration du jeton (secondes Unix).
     pub iat: i64,
     pub exp: i64,
@@ -118,6 +122,20 @@ impl Access {
         match self {
             Access::Active { claims } | Access::Grace { claims, .. } => claims.quota,
             Access::Free { .. } => Plan::Free.default_quota(),
+        }
+    }
+
+    /// Kits de marque permis : le nombre du jeton, sinon celui de l'offre (jeton d'avant ce
+    /// droit, ou pas de jeton). Jamais moins d'un : le kit sert aussi sans compte.
+    pub fn brand_kits(&self) -> u32 {
+        let given = match self {
+            Access::Active { claims } | Access::Grace { claims, .. } => claims.brand_kits,
+            Access::Free { .. } => 0,
+        };
+        if given > 0 {
+            given
+        } else {
+            self.plan().default_brand_kits()
         }
     }
 
@@ -240,6 +258,7 @@ mod tests {
             credits: plan.default_credits(),
             period_end: exp + 30 * 24 * 3600,
             mcp: false,
+            brand_kits: 0,
             iat: exp - GRACE_SECONDS,
             exp,
         }
@@ -298,6 +317,23 @@ mod tests {
         let access = access(Some(&token), keys.public_key().as_ref(), NOW);
         assert_eq!(access.plan(), Plan::Pro);
         assert_eq!(access.credits(), 0);
+    }
+
+    #[test]
+    fn brand_kits_come_from_the_token_or_else_from_the_plan() {
+        let keys = key_pair();
+        let public = keys.public_key().as_ref().to_vec();
+        // Jeton d'avant le droit (0) : le nombre de l'offre.
+        let old = sign(&keys, "EdDSA", &claims(Plan::Starter, NOW + 3600));
+        assert_eq!(access(Some(&old), &public, NOW).brand_kits(), 1);
+        let given = Claims {
+            brand_kits: 3,
+            ..claims(Plan::Pro, NOW + 3600)
+        };
+        let token = sign(&keys, "EdDSA", &given);
+        assert_eq!(access(Some(&token), &public, NOW).brand_kits(), 3);
+        // Sans compte : un kit, gardé sur la machine.
+        assert_eq!(access(None, &public, NOW).brand_kits(), 1);
     }
 
     #[test]

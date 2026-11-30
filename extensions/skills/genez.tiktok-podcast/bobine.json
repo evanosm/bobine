@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-podcast",
+  "kind": "skill",
+  "name": { "fr": "TikTok : extrait de podcast", "en": "TikTok: podcast clip" },
+  "description": { "fr": "Extrait vertical de podcast ou d'interview : split-screen d'ouverture, titre en boîte blanche, sous-titres sans pastille, blancs retirés, coupe sur le premier mot du locuteur.", "en": "Vertical podcast or interview clip: split-screen opening, white title box, captions without a pill, blanks removed, cut on the speaker's first word." },
+  "author": "Genez",
+  "version": "1.3.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

@@ -17,7 +17,7 @@ import { activeSequence } from "./useProject";
  */
 
 export type FormatPreset = {
-  id: "youtube" | "vertical" | "square" | "portrait" | "cinema";
+  id: "youtube" | "vertical" | "square" | "portrait" | "threeFour" | "feed" | "cinema";
   labelKey: string;
   /** Usage affiché sous le nom (« YouTube », « Shorts, TikTok, Reels »…). */
   hintKey: string;
@@ -54,6 +54,20 @@ export const FORMAT_PRESETS: FormatPreset[] = [
     hintKey: "composition.presets.portraitHint",
     width: 1080,
     height: 1350,
+  },
+  {
+    id: "threeFour",
+    labelKey: "composition.presets.threeFour",
+    hintKey: "composition.presets.threeFourHint",
+    width: 1080,
+    height: 1440,
+  },
+  {
+    id: "feed",
+    labelKey: "composition.presets.feed",
+    hintKey: "composition.presets.feedHint",
+    width: 1080,
+    height: 1300,
   },
   {
     id: "cinema",

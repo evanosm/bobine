@@ -818,6 +818,47 @@ fn disabling_a_clip_disables_its_linked_clips() {
     assert!(!clip(&e, "c1").enabled && !clip(&e, "c1.a1").enabled);
 }
 
+// --- SetBlendMode -------------------------------------------------------------------------
+
+#[test]
+fn a_blend_mode_goes_on_the_video_clip_only_and_undoes() {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![Command::SetBlendMode(SetBlendMode {
+        clips: vec![ClipId::new("c1")],
+        mode: BlendMode::Screen,
+    })]))
+    .unwrap();
+    assert_eq!(clip(&e, "c1").props.blend_mode, BlendMode::Screen);
+    assert_eq!(clip(&e, "c1.a1").props.blend_mode, BlendMode::Normal);
+    e.undo().unwrap();
+    assert_eq!(clip(&e, "c1").props.blend_mode, BlendMode::Normal);
+}
+
+#[test]
+fn a_blend_mode_on_an_audio_clip_is_refused() {
+    let mut e = editor_with_interview();
+    let error = err(
+        &mut e,
+        vec![Command::SetBlendMode(SetBlendMode {
+            clips: vec![ClipId::new("c1.a1")],
+            mode: BlendMode::Add,
+        })],
+    );
+    assert!(matches!(error, CommandError::WrongTrackKind { .. }));
+}
+
+#[test]
+fn the_normal_blend_mode_is_not_written_in_the_project_file() {
+    let json = serde_json::to_value(ClipProps::default()).unwrap();
+    assert!(json.get("blend_mode").is_none());
+    let props = ClipProps {
+        blend_mode: BlendMode::Multiply,
+        ..ClipProps::default()
+    };
+    let json = serde_json::to_value(&props).unwrap();
+    assert_eq!(json["blend_mode"], "multiply");
+}
+
 // --- SetClipProp / keyframes --------------------------------------------------------------
 
 fn set_prop(clip: &str, prop: PropPath, value: PropValue) -> Command {

@@ -58,6 +58,9 @@ pub enum HighlightMode {
     Accent,
     /// Mot par mot : seul le mot actif est visible (à sa place dans le texte).
     Single,
+    /// Mots à venir grisés : les mots pas encore dits prennent la couleur, ils passent à la
+    /// couleur du texte au moment où ils sont dits (2026-11-30, style Konbini).
+    Dim,
 }
 
 /// Mise en valeur du mot actif : couleur d'accent et agrandissement (1 = aucun, sans ressort).
@@ -130,6 +133,20 @@ pub fn highlight_frames(caption: &CaptionSource, local: Flicks) -> Vec<AnimatorF
                 ..word(start, end)
             };
             vec![hide(0, i), hide(i + 1, count), accent(i)]
+        }
+        HighlightMode::Dim => {
+            // Les mots pas encore dits prennent la couleur ; le mot actif garde la sienne et
+            // s'agrandit. Avant le premier mot, tout est à venir.
+            let next = active.map_or(0, |i| i + 1);
+            let dim = AnimatorFrame {
+                fill: crate::graphics::parse_color(&highlight.color),
+                ..word(next, count)
+            };
+            let grow = active.map(|i| AnimatorFrame {
+                scale: highlight.scale,
+                ..word(i, i + 1)
+            });
+            std::iter::once(dim).chain(grow).collect()
         }
     }
 }

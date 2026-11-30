@@ -22,6 +22,7 @@ use editor_core::graphics::TextSource;
 use editor_core::model::{
     Animatable, Clip, ClipSource, Easing, Keyframe, Project, Sequence, TrackKind, Vec2,
 };
+use editor_core::speed::Speed;
 use editor_core::time::FLICKS_PER_SECOND;
 use editor_core::{Flicks, Origin, Transaction, apply_transaction};
 use serde::Deserialize;
@@ -231,10 +232,13 @@ pub fn group_presets() -> &'static [GroupPreset] {
 /// cache n'en dépend pas d'une demande à l'autre).
 pub fn preset_names() -> Vec<String> {
     let mut names: Vec<String> = animation_presets().iter().map(|p| p.id.clone()).collect();
-    names.extend(["draw", "cascade_letters", "cascade_words"].map(String::from));
+    names.extend(["draw", "blur_fill", "cascade_letters", "cascade_words"].map(String::from));
     names.extend(camera_presets().iter().map(|p| format!("camera.{}", p.id)));
     names.extend(group_presets().iter().map(|p| format!("group.{}", p.id)));
     names.extend(["group.row", "group.column"].map(String::from));
+    names.extend(crate::layouts::NAMES.map(|n| format!("layout.{n}")));
+    names.push("layout.reframe".into());
+    names.push("track".into());
     names
 }
 
@@ -287,9 +291,17 @@ pub fn tool_definition() -> ToolDef {
         description: format!(
             "Motion design presets, built by Bobine on `clips`, shown like `propose_transaction`. \
             {}; emphasis {emphasis}; `draw` (shapes draw their outline); `cascade_letters`, \
-            `cascade_words` (a text); `camera.` {cameras} (no clips: the sequence camera); `group.` \
-            {groups}, row, column (clips become one laid-out group).",
-            entries_and_exits()
+            `cascade_words` (a text); `blur_fill` (blurred copy behind a video that does not fill \
+            the frame); `camera.` {cameras} (no clips: the sequence camera); `group.` {groups}, row, \
+            column (clips become one laid-out group); `layout.` {} (clips top to bottom or left to \
+            right, each fills its cell edge to edge; `gap` = divider px; reframe follows the face); \
+            `brand.{}` (kit); `track` (one video clip: follows `layout.region` at `at_f`, makes an \
+            animated null).",
+            entries_and_exits(),
+            [&crate::layouts::NAMES[..], &["reframe"]]
+                .concat()
+                .join(", "),
+            crate::brand::NAMES.join("|")
         ),
         input_schema: json!({
             "type": "object",
@@ -304,6 +316,9 @@ pub fn tool_definition() -> ToolDef {
                 "stagger_f": {"type": "integer", "description": "Cascade: frames between clips."},
                 "gap": {"type": "number"},
                 "align": {"type": "string"},
+                "layout": {"type": "object", "description": "split (first cell share), line \
+                    (divider color), regions ([x, y, w, h] source fractions per clip, null = all), mics (reframe: \
+                    audio clips, left to right), region (track: [x, y, w, h] frame fractions)."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Run first (e.g. AddTextClip)."}
             },
@@ -433,6 +448,18 @@ pub fn build(
     id_prefix: &str,
     playhead: Flicks,
 ) -> Result<(String, Vec<Value>, String), String> {
+    build_seen(project, input, id_prefix, playhead, &|_| None, &|_| None)
+}
+
+/// `build` avec les visages mesurés de chaque média (`layout.reframe`), donnés par l'hôte.
+pub fn build_seen(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    playhead: Flicks,
+    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    levels: &dyn Fn(&str) -> Option<Vec<f32>>,
+) -> Result<(String, Vec<Value>, String), String> {
     // `commands` d'abord (un titre ajouté, puis animé) : le préréglage se calcule après eux.
     let before: Vec<Value> = input
         .get("commands")
@@ -447,7 +474,8 @@ pub fn build(
         &applied
     };
     let sequence = project.active().ok_or("no active sequence")?;
-    let (label, commands, text) = build_on(project, sequence, input, id_prefix, playhead)?;
+    let (label, commands, text) =
+        build_on(project, sequence, input, id_prefix, playhead, faces, levels)?;
     Ok((label, [before, commands].concat(), text))
 }
 
@@ -457,6 +485,8 @@ fn build_on(
     input: &Value,
     id_prefix: &str,
     playhead: Flicks,
+    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    levels: &dyn Fn(&str) -> Option<Vec<f32>>,
 ) -> Result<(String, Vec<Value>, String), String> {
     let ask = read_ask(sequence, input, playhead)?;
     let label = input
@@ -465,6 +495,10 @@ fn build_on(
         .unwrap_or(&ask.preset)
         .to_string();
     let name = ask.preset.as_str();
+    if name == "layout.reframe" {
+        let (commands, text) = reframe_build(project, sequence, &ask, input, faces, levels)?;
+        return Ok((label, commands, text));
+    }
     let commands = if let Some(id) = name.strip_prefix("camera.") {
         let preset = camera_presets()
             .iter()
@@ -473,6 +507,10 @@ fn build_on(
         camera_build(project, sequence, preset, &ask, id_prefix)?
     } else if let Some(id) = name.strip_prefix("group.") {
         group_build(sequence, id, &ask, id_prefix)?
+    } else if let Some(id) = name.strip_prefix("layout.") {
+        let clips = targets(sequence, &ask.clips)?;
+        let options = input.get("layout").cloned().unwrap_or(Value::Null);
+        crate::layouts::build(project, sequence, id, &clips, &options, ask.gap, id_prefix)?
     } else {
         let clips = targets(sequence, &ask.clips)?;
         if clips.is_empty() {
@@ -488,6 +526,18 @@ fn build_on(
                 "draw" => {
                     if matches!(clip.source, ClipSource::Shape(_)) {
                         commands.extend(draw_commands(clip, sequence, ask.seconds, shift));
+                    }
+                }
+                "blur_fill" => {
+                    if let Some((track_index, _)) = find_clip(sequence, &clip.id.0) {
+                        let id = format!("{id_prefix}-blur{n}");
+                        commands.extend(blur_fill_commands(
+                            project,
+                            sequence,
+                            clip,
+                            track_index,
+                            &id,
+                        ));
                     }
                 }
                 "cascade_letters" | "cascade_words" => {
@@ -523,6 +573,13 @@ fn build_on(
                 }
             }
         }
+        if name == "blur_fill" && commands.is_empty() {
+            return Err(
+                "`blur_fill` needs media clips at normal speed that do not already \
+                fill the frame (a vertical video in a horizontal sequence, or the reverse)."
+                    .into(),
+            );
+        }
         if shapes && commands.is_empty() {
             return Err(
                 "`draw` needs shape clips (a decomposed SVG: its null or its shapes). \
@@ -538,6 +595,73 @@ fn build_on(
         commands.len()
     );
     Ok((label, commands, text))
+}
+
+/// `layout.reframe` : chaque clip vidéo de `clips` suit le visage (`reframe.rs`), d'après les
+/// visages de son média mesurés en local par l'hôte. `layout.follow` : auto, main ou speaker.
+fn reframe_build(
+    project: &Project,
+    sequence: &Sequence,
+    ask: &Ask,
+    input: &Value,
+    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    levels: &dyn Fn(&str) -> Option<Vec<f32>>,
+) -> Result<(Vec<Value>, String), String> {
+    let clips = targets(sequence, &ask.clips)?;
+    if clips.is_empty() {
+        return Err("`clips` is empty: name the video clips to reframe".into());
+    }
+    let mode = crate::reframe::follow_mode(
+        input
+            .get("layout")
+            .and_then(|l| l.get("follow"))
+            .and_then(Value::as_str),
+    )?;
+    // Un micro par personne (`layout.mics`, clips audio de gauche à droite de l'image) : les
+    // tours de parole décident qui suivre ; sans eux (ou avec un seul micro), les lèvres.
+    let mics: Vec<String> = input
+        .get("layout")
+        .and_then(|l| l.get("mics"))
+        .and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let voice = crate::speakers::voice_of(sequence, &mics, levels)?;
+    let mut commands = Vec::new();
+    let mut lines = Vec::new();
+    for clip in clips {
+        let media = clip
+            .media()
+            .ok_or_else(|| format!("clip `{}` is not a video", clip.id.0))?;
+        let measured = faces(&media.0).ok_or_else(|| {
+            format!(
+                "faces of clip `{}` could not be measured (no picture, or the analysis failed)",
+                clip.id.0
+            )
+        })?;
+        let (built, summary) =
+            crate::reframe::build(sequence, project, clip, &measured, mode, voice.as_ref())?;
+        commands.extend(built);
+        lines.push(format!(
+            "`{}`: {} person(s) followed, {} cut(s), {} move(s)",
+            clip.id.0, summary.people, summary.cuts, summary.moves
+        ));
+    }
+    let text = format!(
+        "Valid. Shown to the user as a preview: `layout.reframe`, {} command(s). {}{}.",
+        commands.len(),
+        lines.join("; "),
+        if voice.is_some() {
+            " (speaker by voice when the mics match the people on screen, else by lips)"
+        } else {
+            ""
+        }
+    );
+    Ok((commands, text))
 }
 
 fn unknown(name: &str) -> String {
@@ -1096,6 +1220,74 @@ fn group_build(
 // Propres à Bob : tracé progressif, cascades de texte
 // ---------------------------------------------------------------------------------------
 
+/// Marge d'agrandissement du fond flou (le flou mange les bords), comme `BLEED` de `blurFill.ts`.
+const BLUR_BLEED: f64 = 1.04;
+
+/// `blur_fill` : une copie du média sous le clip (piste neuve, même plage, sans son), agrandie
+/// pour couvrir le cadre et floue. Même recette que `blurFill.ts`. Vide si le clip n'est pas un
+/// média à vitesse normale ou remplit déjà le cadre.
+fn blur_fill_commands(
+    project: &Project,
+    sequence: &Sequence,
+    clip: &Clip,
+    track_index: usize,
+    id: &str,
+) -> Vec<Value> {
+    let plain_speed = matches!(clip.props.speed, Speed::Constant { rate } if rate == 1.0);
+    let info = clip
+        .media()
+        .and_then(|m| project.media.iter().find(|a| &a.id == m))
+        .and_then(|a| a.info.as_ref());
+    let (Some(info), true) = (info, plain_speed) else {
+        return Vec::new();
+    };
+    if info.width == 0 || info.height == 0 {
+        return Vec::new();
+    }
+    let ratio_w = f64::from(sequence.width) / f64::from(info.width);
+    let ratio_h = f64::from(sequence.height) / f64::from(info.height);
+    // Le média « ajusté » a l'échelle 1 ; couvrir le cadre = le rapport des deux ratios.
+    let factor = ratio_w.max(ratio_h) / ratio_w.min(ratio_h);
+    if factor < 1.01 {
+        return Vec::new();
+    }
+    let track = format!("{id}.track");
+    let mut commands =
+        vec![json!({"type": "AddTrack", "id": track, "kind": "video", "index": track_index + 1})];
+    // `AddClip` crée le son lié (`<id>.a1`…) sur des pistes audio LIBRES et échoue s'il n'y en a
+    // pas : des pistes audio temporaires le reçoivent, puis le son et ces pistes sont retirés
+    // (il doublerait celui du clip).
+    let audio: Vec<String> = (1..=info.audio_streams)
+        .map(|n| format!("{id}.a{n}"))
+        .collect();
+    let spare: Vec<String> = (1..=info.audio_streams)
+        .map(|n| format!("{id}.spare{n}"))
+        .collect();
+    for name in &spare {
+        commands.push(json!({"type": "AddTrack", "id": name, "kind": "audio"}));
+    }
+    commands.push(
+        json!({"type": "AddClip", "id": id, "media": clip.media(), "track": track,
+        "at": clip.timeline_start, "source_in": clip.source_in, "duration": clip.duration}),
+    );
+    if !audio.is_empty() {
+        // Délié d'abord : supprimer un clip supprime ses liés, donc la copie vidéo aussi.
+        commands.push(json!({"type": "UnlinkClips", "clips": [id]}));
+        commands.push(json!({"type": "DeleteClips", "clips": audio, "ripple": false}));
+    }
+    for name in &spare {
+        commands.push(json!({"type": "RemoveTrack", "track": name}));
+    }
+    commands.push(
+        json!({"type": "SetClipProp", "clip": id, "prop": "scale", "value": factor * BLUR_BLEED}),
+    );
+    commands.push(
+        json!({"type": "AddEffect", "clips": [id], "effect": format!("{id}.fx"),
+        "kind": "gaussian_blur", "preset": "strong"}),
+    );
+    commands
+}
+
 /// `draw` : le contour se dessine (`trim_end` 0 → 1) au début du clip, décalé de `shift`.
 fn draw_commands(
     clip: &Clip,
@@ -1205,9 +1397,9 @@ mod tests {
 
     #[test]
     fn every_preset_file_is_read_whole() {
-        assert_eq!(animation_presets().len(), 21);
+        assert_eq!(animation_presets().len(), 22);
         assert_eq!(camera_presets().len(), 5);
-        assert_eq!(group_presets().len(), 4);
+        assert_eq!(group_presets().len(), 9);
         assert!(preset_names().contains(&"camera.shake".to_string()));
         assert!(preset_names().contains(&"group.button".to_string()));
     }

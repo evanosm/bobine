@@ -466,7 +466,43 @@ select,
   box-shadow: 0 0 10px -2px rgb(255 46 72 / 0.55);
 }
 
-/* Bob (avatar de l'agent, `AgentButton.tsx`) : chaque trait tourne autour de son propre centre. */
+/* Bob (avatar de l'agent, `AgentButton.tsx`) : même orbe que sur le site (`BobOrb`). Deux nappes de
+ * couleur (la matière) sous les yeux, puis un reflet qui donne le volume. */
+.bob-head::before,
+.bob-head::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.bob-head::before {
+  background:
+    radial-gradient(40% 40% at 28% 30%, #ff9a52, transparent 70%),
+    radial-gradient(45% 45% at 76% 68%, #d3004a, transparent 72%),
+    radial-gradient(35% 35% at 70% 24%, #ff6a3d, transparent 70%);
+}
+.bob-head::after {
+  box-shadow:
+    inset 0 1px 3px rgb(255 224 200 / 0.55),
+    inset 0 -3px 5px rgb(110 0 30 / 0.5);
+}
+/* La matière tourne quand il écoute ou réfléchit ; au repos, rien ne bouge (coût CPU nul). */
+.bob-head[data-state="thinking"]::before,
+.bob-head[data-state="listening"]::before {
+  animation: bob-swirl 2.6s linear infinite;
+}
+@keyframes bob-swirl {
+  to {
+    transform: rotate(1turn);
+  }
+}
+/* Les yeux suivent le pointeur (`useGaze`). */
+.bob {
+  position: relative;
+  z-index: 1;
+  translate: calc(var(--lx, 0) * 2.5px) calc(var(--ly, 0) * 2.5px);
+}
+
 .bob,
 .bob-eyes,
 .bob-mouth {

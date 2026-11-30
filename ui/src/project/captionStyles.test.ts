@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { Sequence } from "../bindings";
-import { applyStyleCommand, CAPTION_STYLES, captionLook, captionStyleOf } from "./captionStyles";
+import {
+  applyStyleCommand,
+  CAPTION_STYLES,
+  captionLook,
+  captionStyleOf,
+  captionWords,
+} from "./captionStyles";
 
 const wide = { width: 1920, height: 1080 } as Sequence;
 const vertical = { width: 1080, height: 1920 } as Sequence;
 
 describe("caption styles", () => {
-  it("offers six ready styles, each with a distinct look", () => {
-    expect(CAPTION_STYLES).toHaveLength(6);
+  it("offers ten ready styles, each with a distinct look", () => {
+    expect(CAPTION_STYLES).toHaveLength(10);
     const looks = CAPTION_STYLES.map((id) => JSON.stringify(captionLook(id, wide).style));
-    expect(new Set(looks).size).toBe(6);
+    expect(new Set(looks).size).toBe(10);
   });
 
-  it("highlights the active word only for karaoke, word by word and highlighter", () => {
+  it("highlights the active word only in the styles that call for it", () => {
     const modes = Object.fromEntries(
       CAPTION_STYLES.map((id) => [id, captionLook(id, wide).highlight?.mode ?? null]),
     );
@@ -23,7 +29,21 @@ describe("caption styles", () => {
       outline: null,
       marker: "accent",
       soft: null,
+      podcast: "accent",
+      news: "dim",
+      gaming: null,
+      streamer: null,
     });
+  });
+
+  // Mêmes valeurs que `a_look_has_the_same_sizes_as_the_interface` (crates/ai/src/caption_looks.rs).
+  it("gives the same sizes as Bob", () => {
+    const karaoke = captionLook("karaoke", vertical);
+    expect([karaoke.style.font_size, karaoke.position]).toEqual([52, { x: 0, y: 393 }]);
+    const podcast = captionLook("podcast", vertical);
+    expect([podcast.style.font_size, podcast.position]).toEqual([62, { x: 0, y: 154 }]);
+    const pill = captionLook("pill", wide);
+    expect([pill.style.font_size, pill.position]).toEqual([48, { x: 0, y: 410 }]);
   });
 
   it("applies a style to the whole track with one command", () => {
@@ -64,5 +84,11 @@ describe("caption styles", () => {
       ),
     ).toBe("word");
     expect(captionStyleOf({ font_family: "Arial", font_weight: 400 }, null)).toBeNull();
+  });
+
+  it("reads the words per caption of the styles that set one, like Bob", () => {
+    expect(captionWords("podcast")).toBe(3);
+    expect(captionWords("gaming")).toBe(2);
+    expect(captionWords("pill")).toBeNull();
   });
 });

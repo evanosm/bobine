@@ -192,7 +192,9 @@ pub struct GlowStyle {
 pub struct BackgroundStyle {
     pub enabled: bool,
     pub color: String,
-    /// `box`: one rectangle behind the whole text; `pill`: one rounded shape per line.
+    /// `box`: one rectangle behind the whole text; `pill`: one fully rounded shape per line;
+    /// `line`: one rectangle per line (rounded by `corner_radius`); `word`: one rounded shape
+    /// per word (`corner_radius` large = pills).
     pub shape: BackgroundShape,
     /// Space between the text and the edge of the background, in pixels.
     pub padding: f32,
@@ -205,6 +207,8 @@ pub struct BackgroundStyle {
 pub enum BackgroundShape {
     Box,
     Pill,
+    Line,
+    Word,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Type)]

@@ -10,7 +10,7 @@
 ## Utiliser
 
 1. Dans Bobine : Réglages IA > Serveur MCP > Activer.
-2. `cargo build -p bobine-mcp --release` (au POC ; distribué avec l'app au M7).
+2. `cargo build -p bobine-mcp --release` (livré avec l'app).
 3. Claude Desktop, `claude_desktop_config.json` :
 
 ```json

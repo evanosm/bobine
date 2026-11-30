@@ -261,6 +261,9 @@ export const MENU_SPEC: TopMenu[] = [
       "audio.ducking",
       SEPARATOR,
       "text.importFonts",
+      SEPARATOR,
+      "brand.apply",
+      "brand.settings",
     ],
   },
   {

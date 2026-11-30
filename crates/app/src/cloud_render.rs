@@ -450,6 +450,7 @@ fn start(
         &request.op,
         &params,
         &source,
+        millis(clip.end - clip.start),
         copied.bytes,
     ))
     .and_then(|body| gpu::parse_created_job(&body))

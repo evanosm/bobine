@@ -388,7 +388,11 @@ mod tests {
         assert_eq!(catalog.lines().count(), command_names().len());
         assert!(catalog.contains("AddClip id media track at [duration mode source_in]: "));
         for name in FORBIDDEN {
-            assert!(!catalog.contains(name), "{name}");
+            // Par nom entier : `SetMask` est réservée, `SetMaskParent` ne l'est pas.
+            assert!(
+                !catalog.lines().any(|l| l.split(' ').next() == Some(name)),
+                "{name}"
+            );
         }
     }
 

@@ -448,6 +448,34 @@ fn single_word_mode_hides_every_other_word() {
 }
 
 #[test]
+fn dim_mode_greys_only_the_words_not_yet_said() {
+    let mut e = editor_with_captions(vec![four_words()]);
+    let dim = CaptionHighlight {
+        mode: HighlightMode::Dim,
+        color: "#8A8A8A".into(),
+        scale: 1.0,
+    };
+    e.dispatch(&tx(vec![set_style(Some(dim))])).unwrap();
+    let caption = text_of(&e, "cap.0").caption.unwrap();
+    let greyed = |local: f64| -> Vec<usize> {
+        highlight_frames(&caption, at(local))
+            .iter()
+            .filter(|f| f.fill.is_some())
+            .flat_map(|f| {
+                selection(f, 4)
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, share)| *share > 0.5)
+                    .map(|(i, _)| i)
+            })
+            .collect()
+    };
+    // Mots à 0, 1, 2 et 3 s : à 1,5 s, les deux derniers ne sont pas encore dits.
+    assert_eq!(greyed(1.5), vec![2, 3]);
+    assert_eq!(greyed(3.5), Vec::<usize>::new());
+}
+
+#[test]
 fn applying_a_style_to_the_track_is_one_undo_step_for_all_its_subtitles() {
     let mut e = editor_with_captions(vec![
         four_words(),

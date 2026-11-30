@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-lifestyle",
+  "kind": "skill",
+  "name": { "fr": "TikTok : lifestyle", "en": "TikTok: lifestyle" },
+  "description": { "fr": "Prise unique laissée telle quelle, tuto beauté ou défi à peine coupé, texte blanc posé sans animation, aucun sous-titre ni effet.", "en": "Single take left as it is, beauty tutorial or challenge barely cut, still white text, no captions or effects." },
+  "author": "Genez",
+  "version": "1.0.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

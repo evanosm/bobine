@@ -354,9 +354,29 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// tokens, payés seulement quand l'utilisateur coche ce skill ; la demande type de ce test le coche) : plafond 8 850.
 /// Refonte des effets (2026-11-29, FX-0 à FX-4) : 8 886 avec les 13 nouveaux types d'effets nommés dans la règle
 /// « Effects » du prompt (~50 tokens ; `SetEffectLut` réservée à l'app, hors catalogue) : plafond relevé à 8 900.
+/// Looks des sous-titres (2026-11-30, manques TikTok) : 9 003 avec `look` et `style` dans `add_captions`
+/// (+98, retouches décrites en une phrase plutôt qu'une propriété par champ, qui coûtait +247) et `captions`
+/// de `cut_list` / `assemble` qui accepte un look (+16) : plafond relevé à 9 050.
+/// Attaques du son (2026-11-30) : 9 116 avec l'outil `get_hits` (113 tokens : liste ou aimant `near`) :
+/// plafond relevé à 9 150.
+/// Mises en page (2026-11-30) : 9 193 avec `layout.*` dans `apply_preset` (+77 : noms, `layout` et sa phrase) :
+/// plafond relevé à 9 220.
 /// Un dépassement veut dire qu'un outil, le prompt ou l'état de l'éditeur a grossi : le
 /// mesurer (`report_the_size_of_a_new_gaming_request`) avant de relever le plafond.
-const BASE_REQUEST_CEILING: usize = 8_900;
+/// Manques P2 (2026-11-30) : +80 environ (6 noms de préréglages en plus dans `apply_preset`, `SetBlendMode` au
+/// catalogue, `blur_fill`). Fusion P1 + P2 : 9 284 mesurés, plafond 9 300.
+/// Qui parle (2026-11-30) : 9 406 avec l'outil `cut_to_speaker` (+122 : nom, description d'une ligne, 5 champs) :
+/// plafond relevé à 9 420.
+/// Bruitages (2026-11-30) : 9 454 avec `place_sound` (+170 : 20 ids de la banque, `sounds` / `at_f` / `gain_db`),
+/// plafond relevé à 9 470.
+/// Recadrage sur le visage (2026-11-30) : 9 293 avec `layout.reframe` (+9 : le nom et quatre mots ; `layout.follow`
+/// est dans les skills, pas dans le schéma : +18 mesurés avec), plafond inchangé.
+/// Fusion des quatre chantiers (qui parle, bruitages, kit de marque, recadrage) : 9 596 mesurés, plafond 9 610.
+/// Qui parle = bouche + voix (2026-11-30) : 9 609 mesurés avec `layout.mics` dans la phrase de `layout` d'`apply_preset`
+/// (+13 : « mics (reframe: audio clips, left to right) » ; la règle complète est dans les skills), plafond 9 620.
+/// Suivi d'une zone (2026-11-30) : +34 avec le préréglage `track` (une phrase dans `apply_preset`, `region` dans
+/// `layout`), +18 avec `SetMaskParent` au catalogue. Fusion avec « qui parle » : 9 661 mesurés, plafond 9 680.
+const BASE_REQUEST_CEILING: usize = 9_680;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

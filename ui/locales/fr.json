@@ -17,13 +17,13 @@
   },
   "extensions": {
     "title": "Mes extensions",
-    "empty": "Aucune extension installée.",
+    "empty": "Aucune extension installée. Ouvre l'onglet Parcourir pour en ajouter.",
     "installFile": "Installer depuis un fichier…",
     "loadDev": "Charger un dossier (développeur)…",
     "fileType": "Extension Bobine",
     "task": {
       "progress": "{{plugin}} {{percent}} %",
-      "label": "Calcul de {{plugin}} en cours",
+      "label": "{{plugin}} travaille…",
       "download": "Fichiers de {{plugin}} {{percent}} %",
       "downloadLabel": "Téléchargement des fichiers de {{plugin}}",
       "cancel": "Annuler le téléchargement",
@@ -33,8 +33,8 @@
     },
     "resources": {
       "title": "Télécharger les fichiers de {{plugin}} ?",
-      "body": "{{plugin}} a besoin de {{size}} de fichiers en plus. Bobine les télécharge depuis GitHub, vérifie chacun et les garde sur cet ordinateur.",
-      "kept": "Ils partent avec le plugin si tu le désinstalles.",
+      "body": "{{plugin}} a besoin de {{size}} de fichiers en plus. Bobine les télécharge, les vérifie et les garde sur cet ordinateur.",
+      "kept": "Ils sont supprimés si tu désinstalles le plugin.",
       "later": "Pas maintenant",
       "accept": "Télécharger {{size}}"
     },
@@ -44,7 +44,7 @@
     },
     "browse": {
       "search": "Chercher un plugin, un thème, un skill",
-      "kind": "Sorte d'extension",
+      "kind": "Type d'extension",
       "all": "Tout",
       "none": "Aucune extension ne correspond à ta recherche.",
       "install": "Installer",
@@ -55,11 +55,11 @@
       "requires": "Demande Bobine {{range}}",
       "requiresAtLeast": "Demande Bobine {{version}} ou plus récente",
       "fetching": "Téléchargement…",
-      "offline": "La marketplace ne répond pas.",
+      "offline": "La boutique d'extensions ne répond pas.",
       "retry": "Réessayer",
       "showAll": "Tout afficher",
       "empty": "Le catalogue est vide pour l'instant.",
-      "house": "Maison"
+      "house": "Par Genez"
     },
     "kinds": {
       "plugin": "Plugins",
@@ -73,7 +73,7 @@
     },
     "badges": {
       "dev": "Développeur",
-      "unsupported": "Bobine trop ancienne"
+      "unsupported": "Mise à jour de Bobine requise"
     },
     "enabled": "Activer {{name}}",
     "uninstall": "Désinstaller",
@@ -90,8 +90,8 @@
       "project_write": "Modifie ton projet (annulable)",
       "media_frames": "Lit les images de tes clips",
       "network": "Échange des données avec {{domain}}",
-      "native_worker": "Lance un programme sur ton ordinateur",
-      "cloud_render": "Envoie des clips au rendu cloud de Bobine, payé en crédits"
+      "native_worker": "Lance un programme de calcul sur ton ordinateur",
+      "cloud_render": "Envoie des clips au rendu cloud de Bobine (en Europe), payé en crédits"
     },
     "install": {
       "title": "Installer {{name}} ?",
@@ -100,23 +100,23 @@
       "update": "Mettre à jour",
       "cancel": "Annuler",
       "noAuthor": "auteur inconnu",
-      "canDo": "Une fois installée, elle pourra :",
-      "noPermission": "Elle ne demande aucun accès à ton projet.",
+      "canDo": "Une fois installé, ce plugin pourra :",
+      "noPermission": "Il ne demande aucun accès à ton projet.",
       "newPermissions": "Nouveaux accès demandés.",
-      "unverified": "Non vérifié par Genez. Aucun code n'est exécuté.",
+      "unverified": "Non vérifié par Genez. Aucun code n'est exécuté sans ton accord.",
       "verified": "Vérifiée par Genez.",
       "devNotice": "Mode développeur : aucune vérification.",
-      "unsigned": "Plugin non signé : mode développeur requis.",
-      "unsupported": "Cette extension demande une version plus récente de Bobine."
+      "unsigned": "Ce plugin n'est pas signé : active le mode développeur pour l'installer.",
+      "unsupported": "Ce plugin demande une version plus récente de Bobine."
     },
     "errors": {
-      "invalid": "Cette extension est mal construite.",
+      "invalid": "Cette extension est incomplète ou corrompue.",
       "package": "Ce fichier n'est pas une extension Bobine valide.",
-      "signature": "La signature de cette extension ne correspond pas.",
+      "signature": "La signature de cette extension n'est pas valide : elle a peut-être été modifiée.",
       "not_installed": "Cette extension n'est plus installée.",
-      "io": "Lecture ou écriture impossible sur le disque.",
-      "network": "La marketplace ne répond pas. Réessaie.",
-      "unavailable": "La marketplace n'est pas disponible dans cette version de Bobine."
+      "io": "Bobine ne peut pas lire ou écrire sur le disque.",
+      "network": "La boutique d'extensions ne répond pas. Réessaie dans un instant.",
+      "unavailable": "La boutique d'extensions n'est pas disponible dans cette version de Bobine."
     },
     "detail": {
       "access": "Accès demandés",
@@ -128,7 +128,7 @@
     }
   },
   "attention": {
-    "proposal": "Une proposition t’attend dans Bobine",
+    "proposal": "Bob a une proposition pour toi",
     "exported": "Export terminé",
     "transcribed": "Transcription terminée"
   },
@@ -165,7 +165,7 @@
     "window": "Fenêtre",
     "panels": "Panneaux",
     "help": "Aide",
-    "plugins": "Plugins",
+    "plugins": "Extensions",
     "media": "Médias",
     "compositions": "Compositions",
     "ai": "IA",
@@ -173,7 +173,7 @@
     "playback": "Lecture",
     "keyframes": "Keyframes",
     "add": "Ajouter",
-    "workspaces": "Espaces pro",
+    "workspaces": "Espaces de travail",
     "playbackQuality": "Qualité de lecture",
     "native": {
       "about": "À propos de Bobine",
@@ -199,7 +199,7 @@
   },
   "panels": {
     "media": "Médias",
-    "viewer": "Viewer",
+    "viewer": "Aperçu",
     "inspector": "Inspecteur",
     "timeline": "Timeline",
     "history": "Historique",
@@ -223,14 +223,14 @@
     "exitMaximizedHint": "Échap"
   },
   "layouts": {
-    "save": "Enregistrer le layout…",
-    "saveTitle": "Enregistrer le layout",
-    "name": "Nom du layout",
-    "resetDone": "Layout réinitialisé.",
-    "deleted": "Layout « {{name}} » supprimé.",
+    "save": "Enregistrer l'espace de travail…",
+    "saveTitle": "Enregistrer l'espace de travail",
+    "name": "Nom de l'espace de travail",
+    "resetDone": "Espace de travail réinitialisé.",
+    "deleted": "Espace « {{name}} » supprimé.",
     "undo": "Annuler",
-    "replace": "Un layout porte déjà ce nom : il sera remplacé.",
-    "deleteCurrent": "Supprimer l’espace de travail actuel"
+    "replace": "Un espace de travail porte déjà ce nom : il sera remplacé.",
+    "deleteCurrent": "Supprimer l'espace de travail actuel"
   },
   "viewer": {
     "askBob": "Demander à Bob",
@@ -271,21 +271,21 @@
     "anchorHandle": "Point d'ancrage (glisser pour le déplacer)",
     "analyzing": "Analyse du média en cours…",
     "audioOnly": "Fichier son, sans image",
-    "more": "Autres réglages du viewer",
+    "more": "Autres réglages de l'aperçu",
     "snappingShort": "Magnétisme",
-    "showing": "Ce que le viewer montre",
-    "sequenceTab": "Séquence",
+    "showing": "Ce que l'aperçu montre",
+    "sequenceTab": "Composition",
     "sourceLast": "Dernier média : {{name}}",
     "markedIn": "Entrée posée à {{time}}",
     "markedOut": "Sortie posée à {{time}}",
     "shuttle": "Vitesse de lecture : {{rate}}",
     "detached": {
-      "title": "Le viewer est sur une autre fenêtre",
+      "title": "L'aperçu est sur une autre fenêtre",
       "attach": "Rattacher",
-      "failed": "Fenêtre impossible à ouvrir.",
+      "failed": "La fenêtre n'a pas pu s'ouvrir.",
       "fullscreen": "Double-clic ou F : plein écran"
     },
-    "autoKey": "Calque animé : un geste pose une keyframe",
+    "autoKey": "Calque animé : chaque geste pose une keyframe",
     "autoKeyHere": "Sur une keyframe : un geste la modifie",
     "motionPath": "Chemin de mouvement",
     "pathKey": "Keyframe de position à {{time}} s",
@@ -314,27 +314,27 @@
     "decoded": "Décodées",
     "presented": "Affichées",
     "dropped": "Perdues",
-    "decoder": "Décodeur",
-    "software": "logiciel",
-    "gpu": "GPU",
-    "memory": "RAM",
+    "decoder": "Décodage",
+    "software": "processeur",
+    "gpu": "Carte graphique",
+    "memory": "Mémoire",
     "launch": "Lancement",
     "position": "Position",
     "resolution": "Qualité de lecture",
     "slowFrames": "Images lentes",
-    "frameCpu": "CPU par image / budget",
-    "clock": "Horloge",
-    "clockAudio": "audio (maître)",
-    "clockWall": "murale",
-    "audioLatency": "Latence audio",
+    "frameCpu": "Temps de calcul par image / limite",
+    "clock": "Synchronisation",
+    "clockAudio": "sur l'audio",
+    "clockWall": "sur l'heure du système",
+    "audioLatency": "Décalage audio",
     "audioUnderruns": "Coupures audio",
     "layers": "Calques",
-    "idle": "à l’arrêt",
+    "idle": "à l'arrêt",
     "late": "En retard",
-    "proxyLayers": "Calques proxy",
+    "proxyLayers": "Calques en proxy",
     "proxiesOff": "désactivés",
-    "frameCache": "Cache frames",
-    "seek": "Dernier seek"
+    "frameCache": "Cache d'images",
+    "seek": "Dernier saut"
   },
   "dialogs": {
     "mediaFiles": "Médias",
@@ -355,9 +355,9 @@
     "badges": {
       "offline": "Hors ligne",
       "proxy": "Proxy",
-      "proxyHint": "Génération du proxy de lecture en cours",
+      "proxyHint": "Préparation du proxy de lecture en cours",
       "proxyPending": "Proxy en attente",
-      "proxyFailed": "Proxy en échec",
+      "proxyFailed": "Proxy raté",
       "hdrHint": "Vidéo HDR, convertie en SDR pour l'affichage",
       "vfrHint": "Cadence variable",
       "transcribed": "Transcrit",
@@ -369,7 +369,7 @@
       "markedHint": "Points d'entrée et de sortie posés"
     },
     "transcribe": "Transcrire",
-    "append": "Ajouter à la fin de la séquence",
+    "append": "Ajouter à la fin de la composition",
     "noFavorite": "Aucun favori. F pour en marquer un.",
     "openSource": "Ouvrir dans le moniteur source",
     "favorite": "Favori (F)",
@@ -444,8 +444,8 @@
       "imported_other": "{{count}} médias importés.",
       "existing_one": "{{count}} était déjà dans le projet.",
       "existing_other": "{{count}} étaient déjà dans le projet.",
-      "ignored_one": "{{count}} autre ignoré : trop de fichiers.",
-      "ignored_other": "{{count}} autres ignorés : trop de fichiers.",
+      "ignored_one": "{{count}} autre ignoré : dossier trop gros.",
+      "ignored_other": "{{count}} autres ignorés : dossier trop gros.",
       "incomplete": "Sous-dossiers trop profonds ignorés.",
       "empty": "Aucun média dans ce dossier.",
       "failed_one": "{{count}} fichier n'a pas pu être importé.",
@@ -471,7 +471,7 @@
     "toolBlade": "Lame",
     "toolRoll": "Rouler la coupe",
     "toolSlip": "Glisser le contenu",
-    "toolSlide": "Glisser le plan",
+    "toolSlide": "Glisser le clip",
     "snapping": "Magnétisme",
     "zoomIn": "Zoom avant",
     "zoomOut": "Zoom arrière",
@@ -506,11 +506,14 @@
     "noRoom": "Pas de place ici",
     "toolRollHelp": "Déplace la coupe, durée inchangée",
     "toolSlipHelp": "Change le passage visible",
-    "toolSlideHelp": "Déplace le plan entre ses voisins",
+    "toolSlideHelp": "Déplace le clip entre ses voisins",
     "trimTip": "Durée {{duration}} · {{delta}}",
     "slipTip": "Source {{delta}}",
     "splitHere": "Scinder ici",
-    "pluginsMenu": "Plugins",
+    "pluginsMenu": "Extensions",
+    "layoutMenu": "Mise en page",
+    "layoutDone": "Mise en page posée",
+    "layoutFailed": "Mise en page impossible : {{reason}}",
     "scrollVertical": "Défilement des pistes",
     "normalHeight": "Hauteur normale",
     "resizeTrack": "Hauteur (double-clic : normale)",
@@ -540,13 +543,13 @@
     "nullClip": "Objet nul",
     "effectLayer": "Calque d'effets",
     "groupClip": "Groupe",
-    "autoLayoutClip": "Autolayout",
+    "autoLayoutClip": "Mise en page auto",
     "cameraClip": "Caméra",
     "groupIconTip": "Sélectionner le groupe : {{name}}",
     "folderOpen": "Déplier le groupe",
     "folderClose": "Replier le groupe",
     "band": {
-      "a11yLabel": "Bande du montage : appuyer ou glisser pour déplacer la tête de lecture, cliquer un plan pour le choisir",
+      "a11yLabel": "Bande du montage : appuyer ou glisser pour déplacer la tête de lecture, cliquer un clip pour le choisir",
       "mode": "Affichage de la timeline",
       "band": "Bande",
       "tracks": "Pistes",
@@ -556,7 +559,7 @@
   },
   "inspector": {
     "empty": "Sélectionne un clip",
-    "sequence": "Séquence {{width}}×{{height}}, {{fps}} i/s",
+    "sequence": "Composition {{width}}×{{height}}, {{fps}} i/s",
     "sourceInOut": "Source",
     "timelineInOut": "Timeline",
     "multiple": "{{count}} clips",
@@ -597,7 +600,7 @@
       "clip": "Clip",
       "crop": "Recadrage et incrustation"
     },
-    "animatedLabel": "Propriété animée : clic droit pour l’effacer",
+    "animatedLabel": "Réglage animé : clic droit pour l'effacer",
     "mixed": "Mixte",
     "mixedValues": "Valeurs différentes",
     "more": "Plus",
@@ -612,9 +615,9 @@
       "see": "Voir",
       "later": "Plus tard",
       "silences": {
-        "title": "Des blancs à couper",
-        "body_one": "Un blanc à couper.",
-        "body_other": "{{count}} blancs à couper."
+        "title": "Des silences à couper",
+        "body_one": "Un silence à couper.",
+        "body_other": "{{count}} silences à couper."
       }
     },
     "intent": {
@@ -628,9 +631,9 @@
         "removeZoom": "Enlever le zoom",
         "louder": "Monter un peu le son",
         "fadeInOut": "Fondu au début et à la fin",
-        "entrance": "Animer l’apparition",
+        "entrance": "Animer l'apparition",
         "readable": "Rendre plus lisible",
-        "lowerThird": "Placer en bas de l’image"
+        "lowerThird": "Placer en bas de l'image"
       }
     },
     "stack": {
@@ -671,7 +674,7 @@
       "screenFixed": "Fixé à l'écran",
       "screenFixedHint": "La caméra ne bouge pas ce calque (titre, logo)",
       "depth": "Profondeur",
-      "depthHint": "0 suit la caméra, 1 bouge deux fois moins, 3 quatre fois moins ; négatif passe devant"
+      "depthHint": "0 : suit la caméra. 1 : bouge deux fois moins. 3 : quatre fois moins. Négatif : passe devant."
     },
     "position": "Position",
     "tabs": {
@@ -707,7 +710,7 @@
       "group": "Groupe",
       "camera": "Caméra",
       "adjustment": "Calque d'effets",
-      "null": "Nul",
+      "null": "Objet nul",
       "mixed": "Mixte",
       "track": "Piste",
       "transition": "Transition"
@@ -715,19 +718,23 @@
     "noFade": "aucun"
   },
   "history": {
+    "blendMode": "Mode de fusion",
     "initial": "Ouverture du projet",
-    "originUser": "Action de l'utilisateur",
+    "analyzeMedia": "Analyse du média",
+    "relinkMedia": "Relier le média",
+    "importAndPlace": "Importer et placer",
+    "originUser": "Ton action",
     "originAi": "Action de Bob",
-    "originPlugin": "Action d'un plugin",
+    "originPlugin": "Action d'une extension",
     "import_one": "Importer {{count}} média",
     "import_other": "Importer {{count}} médias",
     "append": "Ajouter à la fin",
     "insert": "Insérer",
-    "cut": "Couper",
+    "cut": "Scinder",
     "delete": "Supprimer",
     "rippleDelete": "Supprimer et refermer",
     "closeGap": "Refermer un espace vide",
-    "closeGapBlocked": "Espace non refermé : une piste liée a un clip ici.",
+    "closeGapBlocked": "Espace non refermé : une piste liée a un clip à cet endroit.",
     "paste": "Coller",
     "move": "Déplacer",
     "trim": "Ajuster",
@@ -737,7 +744,7 @@
     "speedUnpin": "Libérer une image",
     "roll": "Rouler la coupe",
     "slip": "Glisser le contenu",
-    "slide": "Glisser le plan",
+    "slide": "Glisser le clip",
     "nudge": "Décaler d'une image",
     "enable": "Activer",
     "disable": "Désactiver",
@@ -780,7 +787,7 @@
     "setTextStyle": "Texte : {{prop}}",
     "editText": "Modifier le texte",
     "animateText": "Animer l'entrée et la sortie",
-    "transform": "Transformer dans le viewer",
+    "transform": "Transformer dans l'aperçu",
     "moveAnchor": "Déplacer le point d'ancrage",
     "fadeIn": "Fondu d'entrée",
     "fadeOut": "Fondu de sortie",
@@ -791,12 +798,13 @@
     "speed": "Vitesse : {{percent}} %",
     "speedCurve": "Courbe de vitesse",
     "speedSound": "Son pendant la vitesse",
-    "retime": "Traitement du ralenti",
+    "retime": "Fluidité du ralenti",
     "reverse": "Lecture inverse",
     "forward": "Lecture à l'endroit",
     "freeze": "Arrêt sur image",
     "crop": "Recadrage",
     "pip": "Incrustation",
+    "blurFill": "Fond flou",
     "volume": "Volume",
     "volumeKeyframe": "Keyframe de volume",
     "microFadesOn": "Micro-fondus activés",
@@ -839,7 +847,7 @@
     "editBehavior": "Régler un comportement",
     "removeBehavior": "Retirer un comportement",
     "group": "Grouper",
-    "autoLayout": "Grouper avec autolayout",
+    "autoLayout": "Grouper avec mise en page auto",
     "ungroup": "Dégrouper",
     "editGroup": "Régler le groupe",
     "editLayoutItem": "Régler un élément du groupe",
@@ -850,21 +858,26 @@
     "cameraFrame": "Cadrer la caméra",
     "cornerPin": "Déplacer un coin",
     "decomposeSvg": "Décomposer en calques",
+    "layout": "Mise en page",
     "addMask": "Ajouter un masque",
     "editMask": "Modifier un masque",
+    "maskFollow": "Lier un masque à un nul",
     "removeMask": "Retirer un masque",
     "drawPath": "Dessiner un tracé",
     "editPath": "Modifier un tracé",
     "applyLook": "Style de texte : {{name}}",
-    "setFades": "Fondus"
+    "setFades": "Fondus",
+    "applyBrandKit": "Kit de marque",
+    "reframe": "Recadrer sur le visage",
+    "trackRegion": "Suivre une zone"
   },
   "file": {
     "saved": "Projet enregistré",
     "projectFiles": "Projets Bobine",
     "saveFailed": "Enregistrement impossible :",
     "openFailed": "Ouverture impossible :",
-    "migrated": "Projet ancien ouvert : {{list}} retiré.",
-    "discardChanges": "Perdre les modifications non enregistrées ?",
+    "migrated": "Projet d'une ancienne version ouvert. Retiré : {{list}}.",
+    "discardChanges": "Quitter sans enregistrer tes modifications ?",
     "discardOk": "Continuer sans enregistrer"
   },
   "palette": {
@@ -893,13 +906,13 @@
     "hints": {
       "navigate": "naviguer",
       "run": "lancer",
-      "ai": "mode Bob",
+      "ai": "parler à Bob",
       "askBobine": "demander à Bob",
       "close": "fermer"
     },
     "sections": {
       "media": "Médias du projet",
-      "transcripts": "Dans les transcripts"
+      "transcripts": "Dans les transcriptions"
     }
   },
   "actions": {
@@ -950,10 +963,10 @@
       "play": "Lecture (plus vite à chaque appui)",
       "pause": "Pause (maintenir K, puis J ou L : une image)",
       "back": "Lecture arrière (plus vite à chaque appui)",
-      "previousFrame": "Frame précédente",
-      "nextFrame": "Frame suivante",
-      "back10": "Reculer de 10 frames",
-      "forward10": "Avancer de 10 frames",
+      "previousFrame": "Image précédente",
+      "nextFrame": "Image suivante",
+      "back10": "Reculer de 10 images",
+      "forward10": "Avancer de 10 images",
       "start": "Aller au début",
       "end": "Aller à la fin",
       "qualityAuto": "Qualité de lecture : Auto",
@@ -969,16 +982,16 @@
       "toolBlade": "Outil Lame",
       "toolRoll": "Outil Rouler la coupe",
       "toolSlip": "Outil Glisser le contenu",
-      "toolSlide": "Outil Glisser le plan",
+      "toolSlide": "Outil Glisser le clip",
       "snapping": "Magnétisme",
-      "cut": "Scinder à la tête de lecture",
+      "cut": "Couper à la tête de lecture",
       "addMarker": "Ajouter un marqueur",
       "zoomIn": "Zoom avant",
       "zoomOut": "Zoom arrière",
       "zoomFit": "Ajuster la timeline à la fenêtre",
       "selectAtPlayhead": "Sélectionner le clip sous la tête",
-      "rippleTrimStart": "Couper le début à la tête",
-      "rippleTrimEnd": "Couper la fin à la tête",
+      "rippleTrimStart": "Rogner le début à la tête",
+      "rippleTrimEnd": "Rogner la fin à la tête",
       "nudgeLeft": "Décaler d'une image à gauche",
       "nudgeRight": "Décaler d'une image à droite",
       "previousEdit": "Point de montage précédent",
@@ -990,13 +1003,18 @@
       "clearInOut": "Effacer I et O",
       "fadeIn": "Fondu d'entrée (0,5 s)",
       "fadeOut": "Fondu de sortie (0,5 s)",
-      "defaultTransition": "Transition par défaut sur la coupe la plus proche",
+      "defaultTransition": "Ajouter la transition par défaut à la coupe la plus proche",
       "nextMarker": "Marqueur suivant",
       "previousMarker": "Marqueur précédent",
-      "extendEdit": "Bord le plus proche à la tête",
+      "extendEdit": "Amener le bord le plus proche à la tête",
       "speed": "Vitesse du clip",
       "speedCurve": "Courbe de vitesse sur le clip",
+      "blurFill": "Remplir le cadre avec un fond flou",
       "decomposeSvg": "Décomposer en calques",
+      "layoutStack2": "Deux images empilées",
+      "layoutStack3": "Trois images empilées",
+      "layoutSide2": "Deux images côte à côte",
+      "layoutFacecam": "Facecam en haut",
       "toggleMode": "Bande ou pistes"
     },
     "media": {
@@ -1004,25 +1022,25 @@
       "append": "Ajouter la plage du média à la fin",
       "favorite": "Favori sur le média",
       "reject": "Rejeter le média",
-      "backToSequence": "Revenir à la séquence (moniteur source)"
+      "backToSequence": "Revenir à la composition (moniteur source)"
     },
     "view": {
       "palette": "Palette de commandes",
-      "viewerZoomIn": "Zoomer dans l’image du viewer",
-      "viewerZoomOut": "Dézoomer l’image du viewer",
-      "viewerZoomFit": "Ajuster l’image au viewer",
-      "viewerZoomActual": "Image du viewer à 100 %",
-      "viewerFullscreen": "Viewer en plein écran"
+      "viewerZoomIn": "Zoomer dans l'image de l'aperçu",
+      "viewerZoomOut": "Dézoomer l'image de l'aperçu",
+      "viewerZoomFit": "Ajuster l'image à l'aperçu",
+      "viewerZoomActual": "Image de l'aperçu à 100 %",
+      "viewerFullscreen": "Aperçu en plein écran"
     },
     "window": {
-      "resetLayout": "Réinitialiser le layout",
-      "workspace": "Layout {{name}}",
-      "customizeLayout": "Personnaliser le layout",
+      "resetLayout": "Réinitialiser l'espace de travail",
+      "workspace": "Espace {{name}}",
+      "customizeLayout": "Personnaliser l'espace de travail",
       "toggleLibrary": "Bibliothèque « Ajouter »",
       "maximize": "Agrandir le panneau",
       "exitMaximized": "Quitter le plein écran",
-      "detachViewer": "Détacher le viewer",
-      "attachViewer": "Rattacher le viewer"
+      "detachViewer": "Détacher l'aperçu",
+      "attachViewer": "Rattacher l'aperçu"
     },
     "ai": {
       "removeSilences": "Supprimer les silences…",
@@ -1038,7 +1056,9 @@
       "detach": "Détacher Bob dans une fenêtre",
       "applyProposal": "Appliquer la proposition",
       "rejectProposal": "Refuser la proposition",
-      "askSelection": "Demander à Bob sur la sélection"
+      "askSelection": "Demander à Bob sur la sélection",
+      "reframe": "Recadrer sur le visage",
+      "trackRegion": "Suivre une zone"
     },
     "composition": {
       "settings": "Réglages de la composition…",
@@ -1066,9 +1086,9 @@
     "keyframes": {
       "previous": "Keyframe précédent",
       "next": "Keyframe suivant",
-      "curveSmooth": "Courbe : Doux",
-      "curveSlowStart": "Courbe : Démarre lentement",
-      "curveBrake": "Courbe : Freine",
+      "curveSmooth": "Courbe : doux",
+      "curveSlowStart": "Courbe : démarre lentement",
+      "curveBrake": "Courbe : freine",
       "copyEasing": "Copier la courbe",
       "pasteEasing": "Coller la courbe",
       "reverse": "Inverser l'ordre des keyframes",
@@ -1087,7 +1107,7 @@
       "notices": "Derniers messages"
     },
     "account": {
-      "open": "Compte et mesure d'usage…"
+      "open": "Compte et confidentialité…"
     },
     "browser": {
       "addFolder": "Ajouter un dossier aux accès rapides…",
@@ -1114,7 +1134,7 @@
       "pen": "Plume"
     },
     "group": {
-      "autoLayout": "Grouper avec autolayout",
+      "autoLayout": "Grouper avec mise en page auto",
       "group": "Grouper",
       "ungroup": "Dégrouper"
     },
@@ -1136,32 +1156,36 @@
       "star": "Outil Étoile",
       "nextShape": "Outil de forme suivant",
       "pen": "Outil Plume"
+    },
+    "brand": {
+      "apply": "Appliquer le kit de marque",
+      "settings": "Kit de marque…"
     }
   },
   "errors": {
     "media": {
-      "init": "Impossible d'initialiser FFmpeg.",
+      "init": "Le moteur vidéo n'a pas pu démarrer. Relance Bobine.",
       "open": "Impossible d'ouvrir ce fichier.",
       "no_video_stream": "Ce fichier ne contient pas de vidéo.",
       "no_audio_stream": "Ce fichier ne contient pas de son.",
-      "unsupported_codec": "Ce codec n'est pas pris en charge ({{codec}}).",
-      "decode": "Erreur de décodage.",
+      "unsupported_codec": "Bobine ne sait pas lire ce format vidéo ({{codec}}). Convertis-le en H.264 puis réimporte-le.",
+      "decode": "Cette vidéo n'a pas pu être lue. Le fichier est peut-être abîmé.",
       "svg_refused": {
-        "too_big": "SVG refusé : il dépasse 16 Mo. Retirez les images incrustées ou simplifiez-le, puis réessayez.",
-        "too_complex": "SVG refusé : plus de 10 000 éléments. Fusionnez ses tracés dans votre logiciel de dessin, puis réessayez.",
-        "too_deep": "SVG refusé : ses groupes sont trop imbriqués. Dégroupez-les dans votre logiciel de dessin, puis réessayez.",
-        "unreadable": "Ce SVG est illisible : fichier abîmé ou pas un SVG. Exportez-le de nouveau."
+        "too_big": "SVG refusé : il dépasse 16 Mo. Retire les images incrustées ou simplifie-le, puis réessaie.",
+        "too_complex": "SVG refusé : plus de 10 000 éléments. Fusionne ses tracés dans ton logiciel de dessin, puis réessaie.",
+        "too_deep": "SVG refusé : ses groupes sont trop imbriqués. Dégroupe-les dans ton logiciel de dessin, puis réessaie.",
+        "unreadable": "Ce SVG est illisible : fichier abîmé ou pas un SVG. Exporte-le de nouveau."
       }
     },
     "command": {
-      "sequence_not_found": "Aucune séquence active.",
+      "sequence_not_found": "Aucune composition ouverte.",
       "last_sequence": "Un projet garde au moins une composition.",
       "media_not_found": "Ce média n'existe plus dans le projet.",
       "media_not_ready": "Ce média est encore en cours d'analyse.",
       "track_not_found": "Cette piste n'existe plus.",
       "clip_not_found": "Ce clip n'existe plus.",
       "marker_not_found": "Ce marqueur n'existe plus.",
-      "duplicate_id": "Identifiant déjà utilisé.",
+      "duplicate_id": "Cet élément existe déjà.",
       "track_locked": "Cette piste est verrouillée.",
       "wrong_track_kind": "Une vidéo va sur une piste vidéo, un son sur une piste audio.",
       "overlap": "Il y a déjà un clip à cet endroit.",
@@ -1170,8 +1194,8 @@
       "out_of_range": "Valeur hors limites.",
       "not_inside_clip": "La coupe doit tomber à l'intérieur du clip.",
       "beyond_media_end": "Le clip dépasserait la fin de son média.",
-      "wrong_value_type": "Type de valeur incorrect pour cette propriété.",
-      "not_animatable": "Cette propriété ne s'anime pas.",
+      "wrong_value_type": "Cette valeur ne convient pas à ce réglage.",
+      "not_animatable": "Ce réglage ne peut pas être animé.",
       "keyframe_not_found": "Aucun keyframe à cet instant.",
       "link_desync": "Clips liés : déverrouille la piste ou sépare-les d'abord.",
       "cannot_link": "Seuls des clips de même position et durée se lient.",
@@ -1185,8 +1209,8 @@
       "not_enough_material": "Clip trop court pour cette transition."
     },
     "unknown": "Erreur inattendue.",
-    "unexpected": "Une erreur est survenue.",
-    "panelTitle": "Ce panneau a rencontré un problème",
+    "unexpected": "Quelque chose a échoué. Réessaie, ou relance Bobine.",
+    "panelTitle": "Ce panneau a planté",
     "panelReload": "Recharger le panneau",
     "rootTitle": "L'interface a rencontré un problème",
     "rootReload": "Recharger l'interface",
@@ -1200,7 +1224,7 @@
   "export": {
     "subtitles": {
       "label": "Sous-titres",
-      "burned": "Incrustés",
+      "burned": "Incrustés dans l'image",
       "srt": "Fichier SRT",
       "vtt": "Fichier VTT",
       "none": "Aucun"
@@ -1209,13 +1233,13 @@
     "custom": "Personnalisé (basé sur {{preset}})",
     "start": "Exporter…",
     "share": "Exporter et partager…",
-    "shareHint": "Rend la vidéo, puis l'envoie et crée son lien",
+    "shareHint": "Exporte la vidéo, l'envoie en ligne et crée un lien à partager",
     "cancel": "Annuler l'export",
     "measuring": "Mesure du son…",
     "progress": "Export {{percent}} %",
     "done": "Export terminé : {{name}} ({{seconds}} s)",
     "failed": "L'export a échoué :",
-    "detecting": "Détection des encodeurs…",
+    "detecting": "Recherche des options d'export…",
     "advanced": "Avancé",
     "video": "Vidéo",
     "audio": "Audio",
@@ -1223,15 +1247,15 @@
     "auto": "Auto",
     "hardware": "matériel",
     "notSupported": "non pris en charge",
-    "sequenceValue": "Celle de la séquence",
+    "sequenceValue": "Celle de la composition",
     "customValue": "Personnalisée…",
     "mono": "Mono",
     "stereo": "Stéréo",
     "adapted": {
-      "summary": "Ajusté pour {{encoder}} : {{changes}}",
+      "summary": "Réglages adaptés à {{encoder}} : {{changes}}",
       "video.b_frames": "sans images B",
-      "video.rate_control": "un mode de débit qu'il accepte",
-      "video.profile": "son profil par défaut"
+      "video.rate_control": "un mode de débit compatible",
+      "video.profile": "le profil par défaut"
     },
     "fileName": "Nom du fichier",
     "fileNameHint": "Variables : {projet}, {sequence}, {preset}, {date}",
@@ -1295,7 +1319,7 @@
       "video.quality": "Qualité",
       "video.bitrate": "Débit cible",
       "video.max_bitrate": "Débit maximum",
-      "video.keyframes": "Images clés toutes les",
+      "video.keyframes": "Une image clé toutes les",
       "video.b_frames": "Images B",
       "video.ten_bit": "10 bits",
       "audio.codec": "Codec audio",
@@ -1304,7 +1328,7 @@
       "audio.bitrate": "Débit audio",
       "audio.loudness": "Normaliser le volume",
       "audio.target_lufs": "Cible",
-      "audio.true_peak": "Plafond true peak"
+      "audio.true_peak": "Crête maximale (true peak)"
     },
     "issues": {
       "encoder_unavailable": "aucun encodeur disponible sur cette machine pour ce codec",
@@ -1316,7 +1340,7 @@
       "out_of_range": "valeur hors limites",
       "profile_auto": "profil choisi automatiquement par {{encoder}}",
       "prores_always_10bit": "ProRes 422 est toujours en 10 bits",
-      "orientation_mismatch": "format vertical : passe d'abord la composition en vertical"
+      "orientation_mismatch": "format vertical : passe d'abord ta composition en vertical"
     },
     "celebration": "Export terminé : {{name}}",
     "queue": {
@@ -1339,12 +1363,12 @@
       "barsSides": "Bandes sur les côtés",
       "stretch": "Image étirée"
     },
-    "close": "Annuler",
+    "close": "Fermer",
     "stop": "Arrêter",
     "rendering": "Rendu {{percent}} %",
     "lufs": "{{value}} LUFS",
     "frames": {
-      "refused": "Projet horizontal : passe la composition en vertical (bouton Format, en haut) pour exporter ce format."
+      "refused": "Ta composition est horizontale : passe-la en vertical (bouton Format, en haut) pour exporter dans ce format."
     }
   },
   "proposal": {
@@ -1361,11 +1385,11 @@
     "cancel": "Annuler",
     "apply": "Appliquer",
     "more": "… et {{count}} autres",
-    "reformulate": "Reformuler",
-    "commands": "Commandes de la proposition",
+    "reformulate": "Redemander autrement",
+    "commands": "Modifications proposées",
     "keepCommand": "Garder : {{command}}",
     "showCommand": "Montrer sur la timeline",
-    "outdated": "Proposition périmée. Relance-la.",
+    "outdated": "Le montage a changé depuis cette proposition. Redemande-la à Bob.",
     "viewLabel": "Aperçu de l'image",
     "before": "Avant",
     "after": "Après",
@@ -1375,12 +1399,12 @@
     "title": "Supprimer les silences",
     "label": "Supprimer les silences (−{{removed}})",
     "noTarget": "Aucun clip avec du son à traiter.",
-    "nothing": "Rien à couper avec ces réglages.",
+    "nothing": "Aucun silence à couper avec ces réglages.",
     "failed": "Analyse impossible :",
     "minSilence": "Silence minimum",
     "margin": "Marge",
     "detection": "Détection",
-    "vad": "Parole (VAD)",
+    "vad": "Détection de la parole",
     "rms": "Seuil de volume",
     "threshold": "Seuil",
     "hesitations": "Couper les hésitations",
@@ -1390,15 +1414,15 @@
     "mode": "Mode",
     "ripple": "Supprimer et resserrer",
     "disable": "Désactiver (garder les trous)",
-    "compute": "Calculer",
+    "compute": "Analyser",
     "analyzing": "Analyse des silences en cours…"
   },
   "captions": {
     "track": "Sous-titres",
     "generate": "Générer les sous-titres",
     "regenerate": "Régénérer les sous-titres",
-    "generated_one": "{{count}} sous-titre posé",
-    "generated_other": "{{count}} sous-titres posés",
+    "generated_one": "{{count}} sous-titre ajouté",
+    "generated_other": "{{count}} sous-titres ajoutés",
     "noSpeech": "Aucune parole à sous-titrer dans le montage.",
     "needTranscript": "Transcris d'abord ce média.",
     "transcribe": "Transcrire",
@@ -1420,7 +1444,11 @@
       "word": "Mot par mot",
       "outline": "Contour blanc",
       "marker": "Surligné",
-      "soft": "Sobre"
+      "soft": "Sobre",
+      "podcast": "Podcast",
+      "news": "Info",
+      "gaming": "Gaming",
+      "streamer": "Stream"
     },
     "files": {
       "filter": "Sous-titres SRT ou VTT",
@@ -1447,16 +1475,16 @@
     "phrases": "Phrases"
   },
   "models": {
-    "title": "Télécharger un modèle de transcription",
+    "title": "Télécharger un outil de transcription",
     "download": "Télécharger ({{size}})",
     "failed": "Téléchargement impossible :",
     "names": {
-      "whisper_tiny": "Très rapide (tiny)",
-      "whisper_base": "Rapide (base)",
-      "whisper_small": "Équilibré (small, recommandé)",
-      "whisper_medium": "Précis (medium)",
+      "whisper_tiny": "Très rapide",
+      "whisper_base": "Rapide",
+      "whisper_small": "Équilibré (recommandé)",
+      "whisper_medium": "Précis",
       "silero_vad": "Détection de la parole",
-      "whisper_large_turbo": "Très précis (large turbo)"
+      "whisper_large_turbo": "Très précis"
     },
     "installed": "Installé",
     "hints": {
@@ -1464,24 +1492,24 @@
       "whisper_base": "Léger, correct sur une voix claire.",
       "whisper_small": "Le bon compromis pour la plupart des vidéos.",
       "whisper_medium": "Plus juste, plus lent.",
-      "whisper_large_turbo": "Le plus juste, à peine plus lent que small."
+      "whisper_large_turbo": "Le plus juste, à peine plus lent que l'option Équilibré."
     }
   },
   "agent": {
     "noProposal": "Bob n'a rien proposé.",
-    "mcpProposal": "Proposition d'un client MCP",
+    "mcpProposal": "Proposition d'une application connectée",
     "errors": {
-      "missing_key": "Ajoute ta clé API dans les réglages de l'IA.",
-      "missing_model": "Choisis un modèle dans les réglages de l'IA.",
+      "missing_key": "Connecte-toi pour utiliser Bob.",
+      "missing_model": "Bob n'est pas prêt. Redémarre Bobine.",
       "network": "Pas de connexion. Réessaie.",
-      "provider": "Le fournisseur d'IA a renvoyé une erreur.",
-      "refused": "Le modèle a décliné cette demande.",
+      "provider": "Bob a rencontré un problème. Réessaie dans un instant.",
+      "refused": "Bob ne peut pas faire cette demande. Reformule-la.",
       "invalid_proposals": "Bob n'a rien trouvé de valide. Reformule.",
       "unfinished": "Bob n'a pas fini. Simplifie ta demande.",
       "cancelled": "Demande annulée.",
-      "unavailable": "Bob n'existe pas dans cette version.",
+      "unavailable": "Bob n'est pas disponible dans cette version.",
       "service_down": "Bob est indisponible. Réessaie plus tard.",
-      "unexpected": "Une erreur inattendue est survenue.",
+      "unexpected": "Bob a rencontré un problème. Réessaie.",
       "sign_in_required": "Connecte-toi pour utiliser Bob.",
       "credits_exhausted": "Plus de crédits pour Bob. Achètes-en pour continuer."
     },
@@ -1510,15 +1538,15 @@
     "Enable": "Activer {{clips}}",
     "Disable": "Désactiver {{clips}}",
     "SetClipProp": "{{prop}} de {{clip}} : {{value}}",
-    "SetKeyframe": "Image clé {{prop}} de {{clip}} à {{at}} : {{value}}",
-    "RemoveKeyframe": "Retirer l'image clé {{prop}} de {{clip}} à {{at}}",
+    "SetKeyframe": "Keyframe {{prop}} de {{clip}} à {{at}} : {{value}}",
+    "RemoveKeyframe": "Retirer le keyframe {{prop}} de {{clip}} à {{at}}",
     "AddTrack": {
       "video": "Ajouter une piste vidéo {{name}}",
       "audio": "Ajouter une piste audio {{name}}"
     },
     "RemoveTrack": "Supprimer la piste {{track}}",
     "SetTrackState": "Modifier la piste {{track}}",
-    "SetSequenceSettings": "Modifier les réglages de la séquence",
+    "SetSequenceSettings": "Modifier les réglages de la composition",
     "AddMarker": "Ajouter un marqueur à {{at}} : {{label}}",
     "RemoveMarker": "Supprimer un marqueur",
     "UpdateMarker": "Modifier un marqueur",
@@ -1557,11 +1585,12 @@
     "SetMediaRange": {
       "favorite": "Favori sur {{media}}, de {{start}} à {{end}}",
       "rejected": "Rejet sur {{media}}, de {{start}} à {{end}}",
-      "marked": "Points I/O sur {{media}}, de {{start}} à {{end}}"
+      "marked": "Points d'entrée et de sortie sur {{media}}, de {{start}} à {{end}}"
     },
     "RemoveMediaRange": "Retirer une plage de {{media}}",
     "fadeIn": "fondu d'entrée de {{duration}}",
     "fadeOut": "fondu de sortie de {{duration}}",
+    "SetBlendMode": "Mode de fusion « {{mode}} » sur {{clips}}",
     "SetClipFade": "Fondu sur {{clips}} : {{fades}}",
     "AddTransition": "Transition « {{kind}} » de {{duration}} après {{clip}}",
     "RemoveTransition_one": "Retirer une transition",
@@ -1614,7 +1643,7 @@
     "AddBehavior": "Ajouter le comportement {{kind}} à {{clips}}",
     "SetBehavior": "Régler un comportement de {{clips}}",
     "RemoveBehavior": "Retirer un comportement de {{clips}}",
-    "AddNull": "Ajouter un nul à {{at}}",
+    "AddNull": "Ajouter un objet nul à {{at}}",
     "SetParent": "Attacher {{clips}} à {{parent}}",
     "ClearParent": "Détacher {{clips}}",
     "AddCamera": "Ajouter une caméra à {{at}}",
@@ -1634,16 +1663,17 @@
     "ReverseClip": "Lire {{clips}} à l'envers",
     "UnreverseClip": "Remettre {{clips}} à l'endroit",
     "FreezeFrame": "Figer l'image de {{clip}} à {{at}}",
-    "SetSpeedCurve": "Régler la rampe de vitesse de {{clips}}",
+    "SetSpeedCurve": "Régler la courbe de vitesse de {{clips}}",
     "PinSpeedFrame": "Caler une image de {{clip}} à {{at}}",
     "UnpinSpeedFrame": "Libérer une image calée de {{clip}}",
     "StretchClip": "Étirer {{clip}} sur {{duration}}",
     "PasteClips": "Coller des clips à {{at}}",
     "SetMaskPath": "Redessiner un masque de {{clip}}",
+    "SetMaskParent": "Lier un masque de {{clip}}",
     "SetSvgLayer": "Choisir le calque affiché de {{clip}}",
-    "SetRetime": "Régler les images du ralenti de {{clips}}",
+    "SetRetime": "Régler la fluidité du ralenti de {{clips}}",
     "PasteAttributes": "Coller les attributs de {{clip}} sur {{clips}}",
-    "SetKeyframeTangents": "Lisser des images clés",
+    "SetKeyframeTangents": "Lisser des keyframes",
     "media": "Modifier les médias du projet",
     "groups": {
       "added_one": "{{count}} élément ajouté",
@@ -1672,15 +1702,15 @@
   "aiSettings": {
     "title": "Réglages de Bob",
     "agent": "Agent",
-    "contextClips": "Clips dans le contexte",
-    "journal": "Journal local des requêtes (debug)",
+    "contextClips": "Clips transmis à Bob",
+    "journal": "Garder un journal des demandes à Bob (pour le dépannage)",
     "mcp": "Serveur MCP",
     "mcpHint": "Laisse une IA externe piloter Bobine, sur cet ordinateur seulement",
     "mcpEnable": "Activer le serveur MCP",
     "mcpPort": "Port",
-    "mcpError": "Serveur non démarré : {{error}}",
-    "mcpConnected": "Client MCP connecté : {{client}}",
-    "mcpWaiting": "Serveur MCP en attente sur {{url}}",
+    "mcpError": "Connexion impossible : {{error}}",
+    "mcpConnected": "{{client}} est connecté",
+    "mcpWaiting": "En attente d'une connexion ({{url}})",
     "claudeCode": "Claude Code :",
     "claudeDesktop": "Claude Desktop (claude_desktop_config.json) :",
     "bridgePath": "chemin/vers/bobine-mcp",
@@ -1704,13 +1734,13 @@
     "later": "Plus tard",
     "ignore": "Ignorer cette version",
     "upToDate": "Bobine est à jour.",
-    "checkFailed": "Mise à jour introuvable : réessaie plus tard.",
+    "checkFailed": "Impossible de chercher les mises à jour. Réessaie plus tard.",
     "settingsFailed": "Réglage non enregistré :",
     "errors": {
       "export_running": "Attends la fin de l'export.",
       "not_ready": "La mise à jour n'est pas encore téléchargée.",
       "save_failed": "Projet non enregistré : mise à jour annulée.",
-      "install_failed": "Installation impossible : {{detail}}"
+      "install_failed": "La mise à jour n'a pas pu s'installer : {{detail}}"
     },
     "more": "Autres choix"
   },
@@ -1718,7 +1748,7 @@
     "undone": "Annulé",
     "detail": "Détail",
     "undo": "Annuler",
-    "notLast": "Annule depuis l'Historique.",
+    "notLast": "Annule-la depuis l'historique.",
     "undoFailed": "Impossible d'annuler cette modification."
   },
   "agentSidebar": {
@@ -1728,14 +1758,14 @@
     "pill": "Bob",
     "greeting": "Que veux-tu changer ?",
     "examplesTitle": "Pour commencer",
-    "privacyNotice": "Tes demandes, le contexte du projet et jusqu'à 6 images fixes de la timeline (768 px) partent par l'API de Bobine chez Anthropic, aux États-Unis. Anthropic les garde 30 jours au plus et ne s'en sert pas pour entraîner ses modèles. Jamais tes fichiers d'origine ni le son.",
+    "privacyNotice": "Tes demandes, le contexte du projet et jusqu'à 6 images fixes de la timeline partent vers le service d'IA de Bobine, aux États-Unis. Jamais tes fichiers d'origine ni le son.",
     "privacyLink": "Confidentialité",
     "privacyOk": "Compris",
     "examples": {
       "silences": "Retire les silences de plus d'une seconde",
       "cut": "Coupe le clip sélectionné à la tête de lecture",
       "trim": "Raccourcis la vidéo à 30 secondes",
-      "question": "Combien de temps dure la séquence ?"
+      "question": "Combien de temps dure le montage ?"
     },
     "hint": "Entrée pour envoyer, Maj+Entrée pour aller à la ligne",
     "skills": {
@@ -1759,7 +1789,7 @@
     "removeChip": "Retirer {{chip}}",
     "mentions": "Éléments à mentionner",
     "placeholder": "Supprime les silences, resserre l'intro…",
-    "unavailable": "Cette version de Bobine n'a pas d'agent intégré.",
+    "unavailable": "Bob n'est pas disponible dans cette version de Bobine.",
     "proposalStatus": {
       "pending": "à valider",
       "applied": "appliquée",
@@ -1794,9 +1824,9 @@
     "more": "Plus d'options",
     "examplesSignIn": "Connecte-toi pour les essayer",
     "creditsOutOn": "Plus de crédits. Ils reviennent le {{date}}.",
-    "creditsTooFew_one": "Cette demande coûte ≈ {{estimate}} crédits, il t'en reste {{n}}.",
-    "creditsTooFew_other": "Cette demande coûte ≈ {{estimate}} crédits, il t'en reste {{n}}.",
-    "estimate": "≈ {{n}} crédits"
+    "creditsTooFew_one": "Cette demande coûte environ {{estimate}} crédits, il t'en reste {{n}}.",
+    "creditsTooFew_other": "Cette demande coûte environ {{estimate}} crédits, il t'en reste {{n}}.",
+    "estimate": "environ {{n}} crédits"
   },
   "contextBar": {
     "title": "Actions rapides",
@@ -1813,7 +1843,7 @@
     "keepBefore": "Garder jusqu’ici",
     "keepAfter": "Garder à partir d’ici",
     "speedTip": "Vitesse",
-    "speedMore": "Réglages fins dans l’Inspector"
+    "speedMore": "Réglages fins dans l’Inspecteur"
   },
   "rail": {
     "title": "Ajouter",
@@ -1831,7 +1861,7 @@
     "editing": "Montage"
   },
   "composition": {
-    "defaultName": "Séquence 1",
+    "defaultName": "Composition 1",
     "base": "Composition",
     "copyName": "{{name}} (copie)",
     "title": "Réglages de la composition · {{name}}",
@@ -1869,8 +1899,12 @@
       "squareHint": "1:1 · 1080×1080",
       "portrait": "Instagram",
       "portraitHint": "4:5 · 1080×1350",
+      "threeFour": "Portrait 3:4",
+      "threeFourHint": "3:4 · 1080×1440",
+      "feed": "Fil mobile",
+      "feedHint": "1080×1300 · presque 4:5",
       "cinema": "Cinéma",
-      "cinemaHint": "2.39:1 · 1920×804"
+      "cinemaHint": "2,39:1 · 1920×804"
     },
     "autoToast": "Projet réglé sur {{format}} {{fps}} i/s",
     "modify": "Modifier",
@@ -1920,7 +1954,7 @@
     "recoveryIgnore": "Ignorer",
     "recoveryFailed": "Cette copie de secours ne s'ouvre pas.",
     "crashTitle": "Bobine s’est arrêté la dernière fois",
-    "crashHint": "Version, système et lieu du plantage.",
+    "crashHint": "Version, système et étape où Bobine s'est arrêté.",
     "crashSend": "Envoyer le rapport",
     "crashIgnore": "Fermer"
   },
@@ -1937,7 +1971,7 @@
     }
   },
   "search": {
-    "placeholder": "Chercher une phrase dans les rushes",
+    "placeholder": "Chercher une phrase dans les rushs",
     "noTranscript": "Rien de transcrit. Clic droit sur un média > Transcrire.",
     "hint_one": "{{count}} média transcrit",
     "hint_other": "{{count}} médias transcrits",
@@ -1947,7 +1981,7 @@
     "favorite": "Marquer ce passage comme favori",
     "unfavorite": "Retirer ce passage des favoris",
     "searching": "Recherche en cours…",
-    "error": "La recherche a échoué : {{error}}",
+    "error": "La recherche a échoué. Réessaie.",
     "append": "Ajouter à la fin",
     "insert": "Insérer à la tête de lecture"
   },
@@ -1969,23 +2003,25 @@
     "quoted": "« {{text}} »"
   },
   "agentSteps": {
-    "get_sequence_summary": "lit le résumé de la séquence",
+    "get_sequence_summary": "lit le résumé de la composition",
     "get_selection": "lit la sélection",
     "get_playhead": "lit la position de la tête de lecture",
     "get_clips_in_range": "lit les clips de cette plage",
     "find_clips": "cherche des clips",
-    "get_transcript": "lit le transcript",
-    "search_transcripts": "cherche dans les transcripts",
+    "get_transcript": "lit la transcription",
+    "search_transcripts": "cherche dans les transcriptions",
     "get_silences": "détecte les silences",
-    "describe_commands": "relit le détail des commandes",
-    "other": "lit le projet",
+    "describe_commands": "prépare son action",
+    "other": "regarde le projet",
     "get_outline": "lit le sommaire du média",
+    "get_hits": "repère les coups de la musique",
     "get_retakes": "cherche les prises ratées",
     "look_sequence": "regarde le montage",
     "watch": "regarde et écoute un passage",
     "self_review": "relit sa proposition",
     "cut_list": "prépare les coupes",
     "add_captions": "pose les sous-titres sur les mots",
+    "cut_to_speaker": "coupe la caméra sur celui qui parle",
     "assemble": "monte les passages en phrases entières",
     "apply_preset": "prépare l'animation"
   },
@@ -2019,9 +2055,9 @@
     "listening": "J'écoute… (Échap pour annuler)",
     "transcribing": "Transcription…",
     "micOpen": "Micro ouvert · l'audio reste sur cet ordinateur",
-    "missingModel": "Choisis un modèle de transcription pour dicter.",
+    "missingModel": "Installe la transcription sur ton ordinateur pour dicter.",
     "errors": {
-      "missing_model": "Aucun modèle de transcription installé.",
+      "missing_model": "La transcription n'est pas installée sur cet ordinateur.",
       "no_microphone": "Aucun micro disponible.",
       "not_listening": "La dictée n'était pas en cours.",
       "failed": "La dictée a échoué."
@@ -2053,7 +2089,7 @@
       "embedded": "Incluses",
       "project": "Du projet",
       "system": "Du système",
-      "emoji": "Emoji du système",
+      "emoji": "Émojis du système",
       "search": "Chercher une police",
       "recent": "Récentes",
       "noMatch": "Aucune police trouvée."
@@ -2090,6 +2126,8 @@
       "backgroundShape": "Forme",
       "box": "Boîte",
       "pill": "Pastille",
+      "lineBox": "Par ligne",
+      "wordBox": "Par mot",
       "padding": "Marge",
       "cornerRadius": "Coins",
       "layout": "Mise en page",
@@ -2118,11 +2156,11 @@
       "entry": "Entrée",
       "exit": "Sortie",
       "duration": "Durée",
-      "delay": "Délai par unité",
+      "delay": "Délai entre éléments",
       "none": "Aucune",
       "fade": "Fondu",
-      "slide": "Glisse",
-      "pop": "Pop",
+      "slide": "Glissement",
+      "pop": "Apparition vive",
       "typewriter": "Machine à écrire",
       "cascadeWords": "Cascade par mot",
       "cascadeLetters": "Cascade par lettre"
@@ -2141,7 +2179,7 @@
       "blackBand": "Bandeau noir",
       "yellow": "Jaune",
       "outline": "Contour",
-      "serif": "Serif",
+      "serif": "Empattement",
       "redBand": "Bandeau rouge"
     }
   },
@@ -2160,7 +2198,7 @@
       "ease_out": "Ralenti à la fin"
     },
     "presets": {
-      "label": "Fondus prêts",
+      "label": "Préréglages",
       "none": "Sans fondu",
       "short": "Court",
       "medium": "Moyen",
@@ -2178,10 +2216,10 @@
       "wipe": "Balayage",
       "blur": "Flou"
     },
-    "noMaterial": "Coupe trop courte : {{seconds}} s au plus.",
+    "noMaterial": "La coupe ne laisse que {{seconds}} s de marge.",
     "shorten": "Raccourcir à {{seconds}} s",
     "noMaterialAtAll": "Clip trop court pour cette transition.",
-    "noCut": "Pas de coupe sur la timeline (deux clips collés).",
+    "noCut": "Il faut deux clips collés pour poser une transition.",
     "remove": "Retirer la transition",
     "kind": "Type",
     "duration": "Durée",
@@ -2199,7 +2237,7 @@
     "ripple": "Décaler la suite",
     "keepDuration": "Garder la durée",
     "pin": "Caler l'image",
-    "pinHint": "Cale l'image de la tête de lecture : glisser ensuite son repère sur un temps fort",
+    "pinHint": "Fige un repère sur l'image courante, puis glisse-le sur un temps fort",
     "pinPoint": "Image calée à {{time}} s",
     "pinPointHint": "Glisser pour poser l'image sur un temps fort, Suppr pour la libérer",
     "normal": "Vitesse normale",
@@ -2212,7 +2250,7 @@
       "impact": "Impact",
       "impactHint": "Rapide, ralenti au milieu, rapide, son coupé",
       "slow_middle": "Ralenti central",
-      "slow_middleHint": "Normal, ralenti au milieu, normal, son suivi",
+      "slow_middleHint": "Normal, ralenti au milieu, normal, le son suit",
       "custom": "Libre",
       "customHint": "Une courbe à dessiner : glisser les points, double-clic pour en ajouter",
       "freeze": "Arrêt sur image",
@@ -2235,8 +2273,16 @@
       "curve": "Rampe"
     }
   },
+  "blend": {
+    "label": "Fusion",
+    "normal": "Normal",
+    "screen": "Écran",
+    "add": "Addition",
+    "multiply": "Multiplication"
+  },
   "frame": {
     "pip": "Incrustation",
+    "blurFill": "Fond flou",
     "corners": {
       "top_left": "En haut à gauche",
       "top_right": "En haut à droite",
@@ -2249,7 +2295,7 @@
     "top": "Recadrer en haut",
     "bottom": "Recadrer en bas",
     "radius": "Coins arrondis",
-    "cropInViewer": "Recadrer dans le viewer",
+    "cropInViewer": "Recadrer sur l'image",
     "cropHandle": "Glisser pour recadrer"
   },
   "keyframes": {
@@ -2274,7 +2320,7 @@
       "perSecond": "{{value}}/s",
       "outHandle": "Influence en sortie",
       "inHandle": "Influence en entrée",
-      "influenceHint": "Longueur : influence · hauteur : vitesse · Maj : garde la vitesse · Alt : délie une keyframe lissée · double-clic : en chiffres",
+      "influenceHint": "Longueur : influence · Hauteur : vitesse · Maj : garde la vitesse · Alt : délie la poignée · Double-clic : valeurs",
       "numbers": "Vitesse et influence de {{prop}}",
       "openLane": "Courbe de {{prop}} sur la timeline",
       "laneLabel": "Courbe de {{prop}}",
@@ -2282,14 +2328,14 @@
       "influenceField": "Influence (%)",
       "apply": "Appliquer",
       "smooth": "Lisser",
-      "smoothHint": "Même vitesse de part et d'autre des keyframes choisies : le mouvement ne marque plus d'à-coup. Double-clic sur une keyframe du graphe : pareil.",
+      "smoothHint": "Garde la même vitesse avant et après les keyframes choisies, sans à-coup. Double-clic sur une keyframe : même effet.",
       "keyMark": "Keyframe à {{time}} s"
     }
   },
   "easings": {
     "presets": "Courbes",
     "mixed": "Courbes différentes",
-    "noSelection": "Choisis un keyframe.",
+    "noSelection": "Choisis une keyframe.",
     "selected_one": "{{count}} keyframe",
     "selected_other": "{{count}} keyframes",
     "intensity": "Intensité",
@@ -2338,7 +2384,7 @@
       "expoIn": "Expo, entrée",
       "expoInOut": "Expo",
       "backInOut": "Recul et dépassement",
-      "material": "Material",
+      "material": "Standard",
       "springGentle": "Ressort doux",
       "springBouncy": "Rebond",
       "springElastic": "Élastique",
@@ -2357,7 +2403,7 @@
     "cleanVoiceAmount": "Intensité du nettoyage de la voix",
     "holdWithoutClean": "Comparer",
     "withoutClean": "Sans nettoyage",
-    "holdWithoutCleanHint": "Maintiens pour écouter sans le nettoyage",
+    "holdWithoutCleanHint": "Maintiens pour écouter sans nettoyage",
     "history": {
       "trackMix": "Régler le mixage de la piste",
       "trackRole": "Changer le rôle de la piste",
@@ -2383,7 +2429,7 @@
       "waiting": "En attente",
       "preparing": "Préparation du son",
       "transcribing": "Transcription",
-      "aligning": "Calage des mots",
+      "aligning": "Placement des mots",
       "saving": "Enregistrement"
     },
     "remainingSoon": "Presque fini",
@@ -2393,33 +2439,33 @@
   },
   "transcribeDialog": {
     "title": "Transcrire {{name}}",
-    "model": "Modèle",
+    "model": "Qualité",
     "downloading": "Téléchargement",
     "language": "Langue",
     "auto": "Automatique",
     "search": "Rechercher une langue",
     "noLanguage": "Aucune langue",
-    "languageHelp": "Automatique : Whisper reconnaît la langue pendant la transcription. Si tu la connais, choisis-la : le texte est plus fidèle."
+    "languageHelp": "Automatique : la langue est détectée pendant la transcription. Si tu la connais, choisis-la : le texte sera plus fidèle."
   },
   "feedback": {
     "title": "Envoyer un retour",
     "description": "Un bug, une idée, une question",
     "category": "Catégorie",
     "categories": {
-      "bug": "Bug",
+      "bug": "Problème",
       "idea": "Idée",
       "question": "Question",
       "other": "Autre"
     },
     "message": "Ton message",
     "email": "E-mail (facultatif)",
-    "attachLogs": "Joindre les journaux de l'app",
+    "attachLogs": "Joindre le journal de Bobine",
     "contextTitle": "Envoyé avec ton retour",
     "context": {
       "version": "Version",
       "system": "Système",
       "plan": "Offre",
-      "installId": "Installation"
+      "installId": "Identifiant d'installation"
     },
     "browserFallback": "Ton navigateur ouvrira le message prérempli.",
     "send": "Envoyer",
@@ -2429,12 +2475,11 @@
     "noTarget": "Pas d'adresse pour les retours dans cette version."
   },
   "consent": {
-    "title": "Partager des mesures d'usage ?",
-    "body": "Si tu acceptes, Bobine envoie un identifiant d'installation aléatoire (relié à ton compte si tu es connecté), la version, le système, ton offre et les étapes d'usage (import, export, erreurs). Jamais de chemin, de nom de fichier, de texte ni de média. Données hébergées chez PostHog, dans l'Union européenne. Rien ne part sans ton accord.",
-    "details": "En savoir plus",
+    "title": "Aider à améliorer Bobine ?",
+    "body": "Bobine envoie à notre service de mesure ta version, ton système et les fonctions que tu utilises (imports, exports, erreurs), jamais tes fichiers ni leurs noms. Tu peux changer ce choix dans ton compte.",
+    "details": "Ce qui est envoyé",
     "accept": "Partager",
-    "decline": "Ne pas partager",
-    "privacy": "Confidentialité"
+    "decline": "Non merci"
   },
   "account": {
     "title": "Compte",
@@ -2444,17 +2489,17 @@
     "emailPlaceholder": "prenom@domaine.fr",
     "changeEmail": "Changer d'adresse",
     "signOut": "Se déconnecter",
-    "loading": "Lecture des compteurs…",
-    "usageError": "Compteurs indisponibles.",
+    "loading": "Chargement de tes crédits…",
+    "usageError": "Crédits indisponibles pour le moment.",
     "seePlans": "Voir les offres",
     "plan": "Offre {{plan}}",
-    "grace": "hors ligne, valable encore {{days}} j",
+    "grace": "hors ligne : encore {{days}} j",
     "plans": {
       "free": "Gratuite",
       "starter": "Starter",
       "pro": "Pro",
       "team": "Entreprise",
-      "founder": "Pack Préventes"
+      "founder": "Fondateur"
     },
     "telemetry": {
       "title": "Mesure d'usage",
@@ -2463,27 +2508,27 @@
     },
     "errors": {
       "not_configured": "Cette version n'a pas de compte.",
-      "network": "Serveur injoignable. Réessaie.",
+      "network": "Connexion impossible. Vérifie ta connexion et réessaie.",
       "refused": "Connexion refusée : lien expiré ou annulé. Réessaie.",
       "timeout": "Le navigateur n'a pas répondu. Relance la connexion.",
-      "server": "Problème côté serveur. Réessaie.",
+      "server": "Le service ne répond pas. Réessaie dans un moment.",
       "cancelled": "Connexion arrêtée.",
       "unavailable": "Achat indisponible pour le moment. Réessaie plus tard."
     },
     "referral": {
       "title": "Parrainage",
       "reward": "{{n}} crédits chacun",
-      "hint": "Ton ami et toi recevez chacun 250 crédits à son premier paiement : un abonnement ou au moins 20 € de crédits.",
+      "hint": "Ton ami et toi recevez {{n}} crédits chacun dès son premier paiement (abonnement, ou au moins 20 € de crédits).",
       "copy": "Copier le lien",
       "copied": "Lien d'invitation copié.",
-      "copyFailed": "Copie impossible. Prends le code à la main.",
+      "copyFailed": "Copie impossible. Recopie le code à la main.",
       "more": "Voir sur le site",
       "rewarded_one": "{{count}} ami a déjà payé",
       "rewarded_other": "{{count}} amis ont déjà payé"
     },
     "pastDue": {
       "title": "Paiement refusé",
-      "text": "Paiement refusé : mets ta carte à jour.",
+      "text": "Ta carte a été refusée : mets-la à jour.",
       "action": "Mettre à jour ma carte",
       "dismiss": "Fermer"
     },
@@ -2497,7 +2542,7 @@
       "sendCode": "Recevoir un code par e-mail",
       "sendRefused": "E-mail non envoyé : vérifie l'adresse ou réessaie dans une minute.",
       "codeTitle": "Regarde tes e-mails",
-      "codeSent": "On a envoyé un code à {{email}}.",
+      "codeSent": "Code envoyé à {{email}}.",
       "codeLabel": "Code reçu par e-mail",
       "codePlaceholder": "Code reçu",
       "verify": "Me connecter",
@@ -2519,7 +2564,7 @@
       "changePlan": "Changer d'offre",
       "billing": "Abonnement et factures",
       "referral": "Inviter un ami",
-      "details": "Compte et mesure d'usage…"
+      "details": "Compte et confidentialité…"
     },
     "firstName": "Prénom",
     "firstNamePlaceholder": "Ton prénom",
@@ -2527,7 +2572,7 @@
       "title": "Crédits",
       "month": "Crédits du mois",
       "used": "{{used}} sur {{limit}} utilisés",
-      "unit": "Chaque demande à Bob coûte au moins 1 crédit, selon son ampleur. Montage, export et transcription restent gratuits.",
+      "unit": "Chaque demande à Bob coûte au moins 1 crédit, selon son ampleur. Le montage, l'export et la transcription sur ta machine restent gratuits.",
       "balance_one": "{{n}} crédit",
       "balance_other": "{{n}} crédits",
       "packs_one": "Crédits achetés : {{n}}",
@@ -2560,13 +2605,12 @@
       "terms": "conditions générales de vente",
       "legalAnd": "et la",
       "privacy": "politique de confidentialité",
-      "allModels": "Utilisables avec tous les modèles",
+      "allModels": "Utilisables pour tout ce que fait Bob",
       "pay": "Payer {{amount}}",
       "opening": "Ouverture du paiement…",
       "costSimple": "1 crédit",
       "costEveryday": "≈ 5 crédits",
-      "costBig": "60 à 100 crédits",
-      "neverExpire": "N'expirent jamais"
+      "costBig": "60 à 100 crédits"
     }
   },
   "keys": {
@@ -2603,10 +2647,11 @@
       "desktop": "Bureau",
       "downloads": "Téléchargements",
       "music": "Musique",
-      "videos": "Vidéos"
+      "videos": "Vidéos",
+      "sounds": "Bruitages"
     },
     "addFolder": "Ajouter un dossier",
-    "noAccess": "Aucun pour l'instant",
+    "noAccess": "Aucun accès rapide pour l'instant",
     "choosePlace": "Choisir un emplacement",
     "empty": {
       "title": "Ajoute un dossier de bruitages ou de musiques"
@@ -2636,7 +2681,7 @@
     "searchDeep": "Chercher ici et dans les sous-dossiers",
     "recursive": "Chercher aussi dans les sous-dossiers",
     "filters": "Filtrer",
-    "filterKind": "Genre",
+    "filterKind": "Type",
     "kinds": {
       "video": "Vidéo",
       "audio": "Audio",
@@ -2672,7 +2717,7 @@
     "itemCount_other": "{{count}} éléments",
     "selectedCount": "{{count}} sélectionnés sur {{total}}",
     "dragCount": "{{count}} fichiers",
-    "truncated": "2 000 premiers résultats. Précise la recherche.",
+    "truncated": "Seuls les 2 000 premiers résultats s'affichent. Précise ta recherche.",
     "revealFinder": "Afficher dans le Finder",
     "revealExplorer": "Afficher dans l'Explorateur",
     "revealFolder": "Afficher dans le dossier",
@@ -2719,7 +2764,7 @@
       "missingShort": "Introuvable",
       "remove": "Retirer",
       "pickAgain": "Choisir le dossier",
-      "permissionHint": "Autorise Bobine dans les réglages de confidentialité.",
+      "permissionHint": "Autorise Bobine à lire ce dossier dans les réglages de confidentialité du système.",
       "retry": "Réessayer",
       "noResult": "Aucun fichier ne correspond",
       "emptyFolder": "Ce dossier est vide"
@@ -2731,20 +2776,20 @@
       "permission_denied": "Bobine n'a pas le droit d'ouvrir ce dossier.",
       "unplugged": "Le disque de ce dossier est débranché.",
       "io": "Ce dossier n'a pas pu être lu.",
-      "network": "La marketplace ne répond pas. Réessaie.",
-      "unavailable": "La marketplace n'est pas disponible dans cette version de Bobine."
+      "network": "Le catalogue d'extensions ne répond pas. Réessaie.",
+      "unavailable": "Le catalogue d'extensions n'est pas disponible dans cette version."
     }
   },
   "prefs": {
     "colorAudio": {
       "targetLufs": "Niveau sonore visé (LUFS)",
-      "targetLufsHint": "Utilisé sans préréglage d'export. 14 pour les plateformes.",
-      "cleanVoice": "Intensité d’office de « Nettoyer la voix »",
+      "targetLufsHint": "Appliqué quand l'export n'a pas de préréglage. Autour de −14 pour les plateformes en ligne.",
+      "cleanVoice": "Intensité par défaut de « Nettoyer la voix »",
       "cleanVoiceHint": "Au-delà de 80 %, la voix sonne artificielle."
     },
     "general": {
       "detail": "Détail de l’interface",
-      "detailHint": "Ce que les panneaux montrent d'office.",
+      "detailHint": "Ce que les panneaux montrent par défaut.",
       "detailEssential": "Essentiel",
       "detailAdvanced": "Avancé ouvert",
       "detailExpert": "Tout ouvert",
@@ -2753,7 +2798,7 @@
       "densityAiry": "Aérée",
       "densityCompact": "Compacte",
       "recoveryDays": "Garder les copies de secours",
-      "recoveryDaysHint": "0 : jamais effacée"
+      "recoveryDaysHint": "0 : jamais effacées"
     },
     "playback": {
       "quality": "Qualité de lecture",
@@ -2764,8 +2809,8 @@
       "qualityQuarter": "¼"
     },
     "agent": {
-      "applyWithoutPreview": "Appliquer d'office les propositions de Bob",
-      "applyWithoutPreviewHint": "Sans aperçu, un seul annuler",
+      "applyWithoutPreview": "Appliquer les propositions de Bob sans aperçu",
+      "applyWithoutPreviewHint": "Un seul Annuler défait toute la proposition",
       "previewInViewer": "Aperçu dans l'image avant d'appliquer",
       "showCursor": "Afficher le curseur de Bob"
     },
@@ -2777,15 +2822,15 @@
       "hoverPreview": "Aperçu au survol des vignettes"
     },
     "animation": {
-      "defaultEasing": "Courbe des nouveaux keyframes",
+      "defaultEasing": "Courbe des nouvelles keyframes",
       "defaultEasingHint": "Le volume reste linéaire.",
       "presetDuration": "Durée des entrées et sorties",
       "hoverPreview": "Aperçu au survol d’une vignette",
-      "hoverPreviewHint": "Replace la tête de lecture ensuite.",
+      "hoverPreviewHint": "Remet ensuite la tête de lecture à sa place.",
       "hoverMotion": "Rejouer le mouvement",
       "hoverStill": "Image à la tête de lecture",
       "hoverOff": "Aucun",
-      "staggerStep": "Pas de la cascade",
+      "staggerStep": "Écart de la cascade",
       "staggerStepHint": "Décalage entre deux clips animés, arrondi à l’image."
     },
     "editing": {
@@ -2816,7 +2861,8 @@
       "playback": "Lecture et médias",
       "audio": "Son",
       "shortcuts": "Raccourcis",
-      "agent": "Bob"
+      "agent": "Bob",
+      "brand": "Marque"
     },
     "groups": {
       "updates": "Mises à jour",
@@ -2850,10 +2896,10 @@
         "bobine": "Bobine",
         "premiere": "Premiere Pro",
         "finalcut": "Final Cut Pro",
-        "custom": "Sur mesure"
+        "custom": "Personnalisés"
       },
       "presetNote": "Remplace tes raccourcis modifiés.",
-      "export": "Copier en JSON",
+      "export": "Copier mes raccourcis",
       "import": "Importer un fichier",
       "exported": "Raccourcis copiés dans le presse-papiers.",
       "exportFailed": "Copie impossible.",
@@ -2861,7 +2907,7 @@
       "imported_one": "{{count}} raccourci importé.",
       "imported_other": "{{count}} raccourcis importés.",
       "search": "Rechercher une commande",
-      "press": "Appuyez sur une touche…",
+      "press": "Appuie sur une touche…",
       "change": "Changer le raccourci de {{action}}",
       "remove": "Retirer",
       "none": "Aucun",
@@ -2896,7 +2942,7 @@
     "moveUp": "Monter",
     "moveDown": "Descendre",
     "remove": "Supprimer l'animateur",
-    "unit": "Unité",
+    "unit": "Découpage",
     "units": {
       "letter": "Lettre",
       "word": "Mot",
@@ -2919,11 +2965,11 @@
       "random": "Au hasard",
       "from_center": "Depuis le centre"
     },
-    "seed": "Tirage",
+    "seed": "Variante",
     "easing": "Courbe",
-    "rangeUnits": "Plage en",
+    "rangeUnits": "Plage exprimée en",
     "percent": "%",
-    "index": "Unités",
+    "index": "Éléments visés",
     "fill": "Changer la couleur",
     "fillColor": "Couleur",
     "params": {
@@ -2974,12 +3020,12 @@
     "shapes": "formes, images vectorielles et GIF",
     "nesting": "compositions imbriquées et calques de réglage",
     "effects": "effets, couleur et masques",
-    "motion": "parentage, pivots et caméra 2D",
+    "motion": "liens parent-enfant, pivots et caméra 2D",
     "speed": "rampes de vitesse, lecture inverse et arrêts sur image"
   },
   "effects": {
     "title": "Effets",
-    "noClip": "Sélectionnez d'abord un clip vidéo ou un titre.",
+    "noClip": "Sélectionne d'abord un clip vidéo ou un titre.",
     "empty": "Ajouter un effet",
     "dragToReorder": "Glisser pour changer l'ordre",
     "enabled": "Activer l'effet",
@@ -3002,8 +3048,8 @@
       "vignette": "Vignette",
       "color": "Couleur",
       "filter": "Filtre",
-      "corner_pin": "Coins",
-      "transform": "Transformer",
+      "corner_pin": "Perspective",
+      "transform": "Transformation",
       "directional_blur": "Flou directionnel",
       "radial_blur": "Flou radial",
       "sharpen": "Netteté",
@@ -3013,7 +3059,7 @@
       "glitch": "Glitch",
       "curves": "Courbes",
       "lut": "LUT",
-      "chroma_key": "Clé chroma",
+      "chroma_key": "Fond vert (chroma)",
       "drop_shadow": "Ombre et contour",
       "mosaic": "Mosaïque"
     },
@@ -3085,7 +3131,7 @@
       "shadows": "Ombres",
       "vibrance": "Vibrance",
       "color": "Couleur",
-      "seed": "Graine",
+      "seed": "Variante",
       "tl_x": "Haut gauche, X",
       "tl_y": "Haut gauche, Y",
       "tr_x": "Haut droite, X",
@@ -3136,7 +3182,7 @@
       "b4": "Bleu, 100 %",
       "file": "Fichier",
       "tolerance": "Tolérance",
-      "spill": "Reflet retiré",
+      "spill": "Reflets retirés",
       "distance": "Distance",
       "stroke_size": "Contour",
       "stroke_color": "Couleur du contour"
@@ -3158,7 +3204,7 @@
     "trackDone": "Fermer",
     "trackEffects": "Effets de la piste",
     "newLayer": "Calque d'effets",
-    "newLayerHint": "Ses effets touchent tout ce qui est en dessous",
+    "newLayerHint": "Ses effets s'appliquent à tout ce qui est en dessous",
     "dropOnTrack": "Sur toute la piste",
     "categories": {
       "motion": "Mouvement",
@@ -3198,7 +3244,7 @@
     "choices": {
       "smooth": "Douce",
       "sharp": "Sèche",
-      "extend": "Pleins",
+      "extend": "Étendus",
       "transparent": "Transparents",
       "zoom": "Zoom",
       "spin": "Rotation",
@@ -3245,7 +3291,7 @@
     "empty": "Un mouvement continu, sans keyframes.",
     "enabled": "Actif",
     "more": "Plus d'options",
-    "reseed": "Autre tirage",
+    "reseed": "Autre variante",
     "remove": "Supprimer"
   },
   "shape": {
@@ -3267,11 +3313,11 @@
     "stroke": "Contour",
     "strokeWidth": "Épaisseur",
     "solid": "Couleur",
-    "linear": "Dégradé",
-    "radial": "Radial",
+    "linear": "Dégradé linéaire",
+    "radial": "Dégradé radial",
     "color": "Couleur",
-    "from": "De",
-    "to": "Vers",
+    "from": "Début",
+    "to": "Fin",
     "angle": "Angle",
     "join": "Angles",
     "joins": {
@@ -3298,7 +3344,8 @@
       "slide_down_in": "Descend",
       "slide_left_in": "Par la droite",
       "slide_right_in": "Par la gauche",
-      "pop_in": "Pop",
+      "pop_in": "Apparition vive",
+      "pop_quick": "Pop éclair",
       "zoom_in": "Zoom",
       "spin_in": "Tourne",
       "fade_out": "Fondu",
@@ -3306,18 +3353,18 @@
       "slide_down_out": "Descend",
       "slide_left_out": "Vers la gauche",
       "slide_right_out": "Vers la droite",
-      "pop_out": "Pop",
+      "pop_out": "Disparition vive",
       "zoom_out": "Zoom",
       "spin_out": "Tourne",
       "pulse": "Pulsation",
       "shake": "Secousse",
       "bounce": "Rebond",
-      "blink": "Clin",
+      "blink": "Clignotement",
       "wobble": "Balancement"
     }
   },
   "group": {
-    "autoLayout": "Autolayout",
+    "autoLayout": "Rangement automatique",
     "addLayout": "Ranger automatiquement",
     "direction": {
       "row": "En ligne",
@@ -3355,11 +3402,11 @@
       "reserve": "Garde sa place",
       "collapse": "Se replie"
     },
-    "reflow": "Glissement",
+    "reflow": "Réarrangement animé",
     "frames": "images",
     "lineGap": "Entre les lignes",
     "item": "Dans le groupe",
-    "absolute": "Hors autolayout",
+    "absolute": "Hors rangement",
     "background": "Fond",
     "radius": "Rayon",
     "children_one": "{{count}} élément",
@@ -3368,8 +3415,13 @@
       "heading": "Groupes",
       "button": "Bouton",
       "tag": "Étiquette",
+      "nameTag": "Nom et fonction",
+      "placeTag": "Lieu et date",
+      "productTag": "Produit et prix",
+      "counter": "Compteur",
+      "checklist": "Liste à cocher",
       "bullets": "Liste à puces",
-      "lowerThird": "Bas de vignette"
+      "lowerThird": "Tiers inférieur"
     },
     "samples": {
       "button": "S'abonner",
@@ -3378,11 +3430,20 @@
       "bullet2": "• Deuxième point",
       "bullet3": "• Troisième point",
       "name": "Camille Martin",
-      "role": "Réalisatrice"
+      "role": "Réalisatrice",
+      "place": "Madrid, Espagne",
+      "date": "29 novembre 2026",
+      "product": "Veste imperméable",
+      "reference": "Rain 100",
+      "price": "8,99 €",
+      "counter": "147",
+      "step1": "1. Premier objectif",
+      "step2": "2. Deuxième objectif",
+      "step3": "3. Troisième objectif"
     },
     "clip": "Rogner au cadre",
     "firstOnTop": "Premier au-dessus",
-    "baseline": "Aligner les lignes de base"
+    "baseline": "Aligner sur la ligne de base"
   },
   "camera": {
     "presets": {
@@ -3409,13 +3470,13 @@
     }
   },
   "svgLayers": {
-    "done_one": "{{count}} calque séparé, rattaché à un nul.",
-    "done_other": "{{count}} calques séparés, tous rattachés à un nul.",
+    "done_one": "{{count}} calque séparé, rattaché à un calque parent.",
+    "done_other": "{{count}} calques séparés, tous rattachés à un calque parent.",
     "layer": "calque {{index}}",
     "errors": {
-      "not_svg": "Seule une image SVG entière se décompose.",
+      "not_svg": "Seule une image SVG entière peut être décomposée.",
       "no_layers": "Ce SVG n'a qu'un calque, ou plus de 256 : rien à séparer.",
-      "unreadable": "Le fichier SVG est introuvable ou a changé. Retrouvez-le, puis réessayez.",
+      "unreadable": "Le fichier SVG est introuvable ou a changé. Retrouve-le, puis réessaie.",
       "refused": "Décomposition impossible ici : la piste est peut-être verrouillée."
     }
   },
@@ -3428,8 +3489,9 @@
   "masks": {
     "title": "Masques",
     "name": "Masque {{n}}",
+    "follow": "Suit",
     "add": "Ajouter un masque",
-    "empty": "Montrer une partie du calque seulement.",
+    "empty": "Ne montre qu'une partie du calque.",
     "emptyAdjustment": "Limiter les effets à une zone.",
     "rectangle": "Rectangle",
     "ellipse": "Ellipse",
@@ -3446,7 +3508,7 @@
     "mode": "Mode",
     "inverted": "Inverser",
     "enabled": "Actif",
-    "edit": "Modifier le tracé dans le viewer",
+    "edit": "Modifier le tracé sur l'image",
     "remove": "Retirer",
     "more": "Plus d’options",
     "moveUp": "Monter",
@@ -3480,7 +3542,7 @@
     "copyFailed": "Copie impossible. Sélectionne le lien et copie-le à la main.",
     "retry": "Réessayer",
     "resume": "Reprendre",
-    "paused": "L'envoi de « {{name}} » s'est arrêté. Les parts déjà envoyées sont gardées.",
+    "paused": "L'envoi de « {{name}} » s'est arrêté. Ce qui est déjà envoyé est conservé.",
     "videoFiles": "Vidéos",
     "task": {
       "label": "Envoi de {{plugin}} en cours",
@@ -3491,29 +3553,29 @@
       "not_configured": "Cette version n'a pas de compte.",
       "signed_out": "Connecte-toi pour partager un export.",
       "plan": "Le partage par lien demande une offre payante.",
-      "too_large": "Ce fichier dépasse la taille permise par ton offre (10 Go en Starter, 20 Go en Pro).",
-      "quota": "Ton stockage est plein. Fais de la place sur genez.app ou passe à une offre plus grande.",
-      "quotaOf": "Ton stockage est plein : {{used}} utilisés sur {{limit}}. Fais de la place sur genez.app ou passe à une offre plus grande.",
+      "too_large": "Ce fichier dépasse la taille permise par ton offre.",
+      "quota": "Ton stockage est plein. Libère de la place sur genez.app ou change d'offre.",
+      "quotaOf": "Ton stockage est plein : {{used}} utilisés sur {{limit}}. Libère de la place sur genez.app ou change d'offre.",
       "links_limit": "Tu as atteint le nombre de liens actifs de ton offre. Révoque un lien sur genez.app ou passe à Pro.",
       "consent_required": "Pour partager, accepte d'abord les conditions de Bobine sur genez.app.",
       "not_found": "Ce fichier ou ce lien n'existe plus.",
       "invalid": "Ce fichier n'est pas une vidéo lisible, ou un réglage est refusé.",
-      "network": "Serveur injoignable. Vérifie ta connexion et réessaie.",
+      "network": "Connexion impossible. Vérifie ta connexion et réessaie.",
       "cancelled": "Envoi arrêté.",
       "unavailable": "Le partage est indisponible pour le moment. Réessaie plus tard.",
-      "refused": "Le serveur a refusé la demande.",
-      "server": "Problème côté serveur. Réessaie.",
+      "refused": "Demande refusée. Réessaie, ou écris-nous si ça continue.",
+      "server": "Le service ne répond pas. Réessaie dans un moment.",
       "tooLargeOf": "Ce fichier dépasse la taille permise par ton offre ({{limit}} par fichier)."
     },
     "gate": {
       "unconfigured": "Cette version n'a pas de compte : le partage par lien n'y est pas disponible.",
       "signed_out": "Pour envoyer un export et le partager par un lien, connecte-toi à ton compte Bobine.",
-      "free": "Le partage par lien fait partie des offres payantes : 10 Go et 3 liens avec Starter, 200 Go et des liens sans limite avec Pro."
+      "free": "Le partage par lien fait partie des offres payantes : 10 Go de stockage et 3 liens avec Starter, 200 Go et des liens sans limite avec Pro."
     },
     "linkReady": "Le lien de « {{name}} » est prêt.",
     "show": "Afficher",
-    "manage": "Régler et gérer sur genez.app",
-    "consent": "Accepter les conditions",
+    "manage": "Gérer sur genez.app",
+    "consent": "Accepter les conditions sur genez.app",
     "dialog": {
       "title": "Partager « {{name}} »",
       "titleBefore": "Exporter et partager"
@@ -3534,7 +3596,7 @@
       "preparing": "Envoyé. Version web en préparation",
       "ready": "Prête à regarder",
       "failed": "La version web n'a pas pu être préparée",
-      "failedOf": "La version web de « {{name}} » n'a pas pu être préparée. Partage-le de nouveau."
+      "failedOf": "La version web de « {{name}} » n'a pas pu être préparée. Partage-le à nouveau."
     },
     "chips": {
       "days": "{{days}} jours",
@@ -3542,7 +3604,98 @@
       "open": "Sans mot de passe",
       "openHint": "Ajoute un mot de passe ou une liste d'adresses sur genez.app",
       "watermark": "Filigrane",
-      "watermarkHint": "L'adresse du spectateur et la date passent sur l'image. Le filigrane dissuade et trace, il n'empêche pas une capture d'écran."
+      "watermarkHint": "L'e-mail du spectateur et la date s'affichent sur l'image. Ça dissuade et permet de remonter à la source, mais n'empêche pas une capture d'écran."
+    }
+  },
+  "brandKit": {
+    "empty": "Pas encore de kit de marque.",
+    "create": "Créer un kit",
+    "add": "Nouveau kit",
+    "kits": "Kits de marque",
+    "firstName": "Ma marque",
+    "otherName": "Autre marque",
+    "identity": "Identité",
+    "name": "Nom",
+    "logo": "Logo",
+    "logoFiles": "Images",
+    "logoSize": "{{width}} × {{height}} px",
+    "chooseLogo": "Choisir une image",
+    "replaceLogo": "Changer",
+    "removeLogo": "Retirer",
+    "font": "Police",
+    "colors": {
+      "primary": "Couleur principale",
+      "accent": "Accent",
+      "text": "Texte"
+    },
+    "watermark": "Filigrane",
+    "watermarkOn": "Filigrane sur toute la vidéo",
+    "watermarkKind": "Contenu",
+    "kinds": {
+      "logo": "Logo",
+      "text": "Texte"
+    },
+    "needsLogo": "Choisissez d'abord un logo",
+    "watermarkText": "Texte",
+    "corner": "Coin",
+    "corners": {
+      "top_left": "Haut gauche",
+      "top_right": "Haut droit",
+      "bottom_left": "Bas gauche",
+      "bottom_right": "Bas droit"
+    },
+    "size": "Taille",
+    "opacity": "Opacité",
+    "endCard": "Carte de fin",
+    "endCardOn": "Carte de fin après la dernière image",
+    "endCardText": "Texte",
+    "duration": "Durée",
+    "captions": "Sous-titres",
+    "captionsLook": "Style par défaut",
+    "lookDefault": "Celui de Bobine",
+    "delete": "Supprimer ce kit",
+    "applied": "Kit de marque appliqué.",
+    "nothing": "Rien à poser : activez le filigrane ou la carte de fin, ou ajoutez un titre.",
+    "noKit": "Créez d'abord votre kit de marque.",
+    "openSettings": "Ouvrir",
+    "errors": {
+      "invalid": "Ce kit n'a pas pu être enregistré.",
+      "limit": "Votre offre ne permet pas d'autre kit.",
+      "logo": "Cette image ne convient pas : PNG, JPEG, WebP ou SVG (sans script ni lien externe), 1 Mo et 4096 px au plus.",
+      "apply": "Le kit ne peut pas s'appliquer sur cette séquence.",
+      "storage": "Le kit n'a pas pu être écrit sur le disque."
+    }
+  },
+  "reframe": {
+    "analysing": "Recherche des visages dans la vidéo…",
+    "done_one": "Clip recadré sur le visage",
+    "done_other": "{{count}} clips recadrés sur le visage",
+    "errors": {
+      "not_wider": "La vidéo n'est pas plus large que la séquence : passez la séquence en 9:16 avant de recadrer.",
+      "no_face": "Aucun visage trouvé dans ce clip.",
+      "analysis_failed": "L'analyse des visages a échoué sur ce média.",
+      "no_video": "Choisissez un clip vidéo à recadrer."
+    }
+  },
+  "trackRegion": {
+    "draw": "Tracez un cadre autour de ce qu'il faut suivre.",
+    "analysing": "Suivi de la zone dans la vidéo…",
+    "done": "Zone suivie : un objet nul la suit. Liez-y un calque (Parent) ou un masque (Suit).",
+    "before": {
+      "left_frame": "Elle entre dans le champ à {{time}}.",
+      "lost": "Suivi perdu avant {{time}}."
+    },
+    "after": {
+      "left_frame": "Elle sort du champ à {{time}}.",
+      "lost": "Suivi perdu à {{time}} : zone cachée ou trop floue."
+    },
+    "errors": {
+      "no_video": "Choisissez un clip vidéo à l'image.",
+      "outside": "La tête de lecture n'est pas sur ce clip.",
+      "too_small": "Cadre trop petit : tracez-le un peu plus grand.",
+      "no_detail": "Cette zone est unie, rien à suivre : tracez le cadre sur un détail.",
+      "lost_at_once": "La zone n'a pas pu être suivie.",
+      "analysis_failed": "Le suivi a échoué sur ce média."
     }
   }
 }

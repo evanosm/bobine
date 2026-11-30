@@ -1,8 +1,9 @@
 import { createStore } from "../../lib/store";
 import type { PrefSection } from "../../settings/prefs";
 
-/** Rubriques de la fenêtre Réglages : celles des définitions, plus les Raccourcis (écran à part). */
-export type SettingsSection = PrefSection | "shortcuts";
+/** Rubriques de la fenêtre Réglages : celles des définitions, plus les Raccourcis et la Marque
+ * (écrans à part). */
+export type SettingsSection = PrefSection | "shortcuts" | "brand";
 
 export type SettingsState = { open: boolean; section: SettingsSection };
 

@@ -4,7 +4,10 @@ import { feedbackDialogOpen } from "../components/account/FeedbackDialog";
 import { agentDraft, aiSettingsOpen } from "../components/ai/agent";
 import { captionsBusy, generateCaptions } from "../components/ai/captions";
 import { transcribe } from "../components/ai/models";
+import { canReframe, reframeSelection } from "../components/ai/reframe";
 import { openSilenceRemoval, silenceBusy } from "../components/ai/silences";
+import { canTrackRegion, startTrackRegion } from "../components/ai/trackRegion";
+import { applyBrandKit } from "../components/brandkit/brandKit";
 import { compositionDialogStore } from "../components/composition/CompositionDialog";
 import { deleteSequenceStore } from "../components/composition/DeleteSequenceDialog";
 import { toggleExport } from "../components/export/exportSession";
@@ -62,6 +65,7 @@ import { notify } from "../lib/notifications";
 import { createStore, newId } from "../lib/store";
 import { panelActions } from "../panels/actions";
 import { PANELS } from "../panels/registry";
+import { blurFill } from "../project/blurFill";
 import { addCameraCommands } from "../project/camera";
 import { nextSequenceName } from "../project/compositions";
 import { redo, run, undo } from "../project/dispatch";
@@ -79,6 +83,7 @@ import {
 } from "../project/groups";
 import { importFolderWithDialog, importWithDialog } from "../project/importFiles";
 import * as keyframes from "../project/keyframes";
+import { applyLayout, canApplyLayout, LAYOUTS } from "../project/layouts";
 import { maskTarget } from "../project/masks";
 import { nextShapeTool, SHAPE_TOOLS, type ViewerTool, viewerToolStore } from "../project/maskTools";
 import { nudgeLayers } from "../project/nudgeLayer";
@@ -716,6 +721,13 @@ export function useAppActions(): void {
       run: toggleSpeedRamp,
       enabled: () => speedRampClip() !== null,
     },
+    {
+      id: "timeline.blurFill",
+      labelKey: "actions.timeline.blurFill",
+      group: "timeline",
+      run: () => blurFill(),
+      enabled: hasClips,
+    },
     // Scène (0.6.1) : réglages de la sélection ouverts depuis la mini-barre du viewer.
     {
       id: "inspector.style",
@@ -983,6 +995,16 @@ export function useAppActions(): void {
       run: () => void decomposeSelectedSvg(),
       enabled: canDecomposeSelection,
     },
+    // Mises en page de Bob (`layout.*`) posées sur les clips image choisis.
+    ...LAYOUTS.map(
+      ({ id }): Action => ({
+        id: `timeline.layout.${id}`,
+        labelKey: `actions.timeline.layout${id[0]?.toUpperCase()}${id.slice(1)}`,
+        group: "timeline",
+        run: () => void applyLayout(id),
+        enabled: () => canApplyLayout(id),
+      }),
+    ),
     // V4 : fondus de durée par défaut, transition par défaut, arrêt sur image, inverse.
     {
       id: "timeline.fadeIn",
@@ -1288,12 +1310,42 @@ export function useAppActions(): void {
       run: () => void generateCaptions(),
       enabled: () => hasContent() && !captionsBusy.get(),
     },
+    // Kit de marque (2026-11-30) : filigrane, carte de fin, police et couleurs en un geste.
+    {
+      id: "brand.apply",
+      labelKey: "actions.brand.apply",
+      group: "edit",
+      run: () => void applyBrandKit(),
+      enabled: () => hasContent(),
+    },
+    {
+      id: "brand.settings",
+      labelKey: "actions.brand.settings",
+      group: "edit",
+      run: () => openSettings("brand"),
+    },
     {
       id: "ai.removeSilences",
       labelKey: "actions.ai.removeSilences",
       group: "ai",
       run: () => void openSilenceRemoval(),
       enabled: () => hasContent() && !silenceBusy.get(),
+    },
+    // Recadrage vertical sur le visage (manques TikTok P1-4) : séquence verticale, clips choisis.
+    {
+      id: "ai.reframe",
+      labelKey: "actions.ai.reframe",
+      group: "ai",
+      run: () => void reframeSelection(),
+      enabled: canReframe,
+    },
+    // Suivre une zone (2026-11-30) : un clip vidéo choisi, à la tête de lecture.
+    {
+      id: "ai.trackRegion",
+      labelKey: "actions.ai.trackRegion",
+      group: "ai",
+      run: startTrackRegion,
+      enabled: canTrackRegion,
     },
     {
       id: "ai.transcribe",

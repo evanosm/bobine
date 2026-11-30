@@ -3,7 +3,7 @@ import type { Command_Deserialize, Project, Vec2 } from "../../bindings";
 import i18n, { tk } from "../../i18n";
 import { run } from "../../project/dispatch";
 import { addGraphicCommands, type GraphicContent } from "../../project/graphics";
-import { type GroupPreset, groupPresetCommands } from "../../project/groupPresets";
+import { type GroupPreset, groupPresetCommands, groupSampleKeys } from "../../project/groupPresets";
 import { type Drawn, drawnShapeSource } from "../../project/maskTools";
 import { playheadStore } from "../../project/playhead";
 import {
@@ -150,7 +150,7 @@ export function placeGraphic(item: GraphicItem, place?: DropPlace): void {
 /** Textes d'exemple des préréglages de groupe, dans la langue de l'interface. */
 export function groupSampleTexts(): Record<string, string> {
   const texts: Record<string, string> = {};
-  for (const key of ["button", "tag", "bullet1", "bullet2", "bullet3", "name", "role"]) {
+  for (const key of groupSampleKeys()) {
     texts[key] = tk(`group.samples.${key}`);
   }
   return texts;

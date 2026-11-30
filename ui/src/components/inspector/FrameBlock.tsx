@@ -14,6 +14,7 @@ import { radioKeyDown, radioTabIndex } from "../ui/radioGroup";
 import { Section } from "../ui/Section";
 import { Toggle } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
+import { BlendField } from "./BlendField";
 import { CameraFollowFields, CameraFrameBlock } from "./CameraBlock";
 import { CropFields } from "./CropFields";
 import { MicroFadesToggle } from "./FadeFields";
@@ -167,6 +168,13 @@ export function FrameBlock({
             max={100}
             defaultValue={100}
           />
+          {onVideoTracks.length > 0 && (
+            <BlendField
+              clips={onVideoTracks.filter(
+                (c) => c.source.type !== "null" && c.source.type !== "adjustment",
+              )}
+            />
+          )}
           {single && onVideoTracks.length === 1 && onVideoTracks[0] && (
             <ParentField clip={onVideoTracks[0]} sequence={sequence} />
           )}

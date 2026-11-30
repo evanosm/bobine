@@ -1,0 +1,105 @@
+{
+  "pill": {
+    "family": "Inter",
+    "weight": 700,
+    "em": 0.58,
+    "size": 1,
+    "fill": "#FFFFFF",
+    "background": { "color": "#000000B3", "shape": "pill" }
+  },
+  "karaoke": {
+    "family": "Montserrat",
+    "weight": 900,
+    "em": 0.78,
+    "size": 1.15,
+    "uppercase": true,
+    "fill": "#FFFFFF",
+    "stroke": 0.1,
+    "shadow": true,
+    "highlight": { "mode": "accent", "color": "#FFE600", "scale": 1.12 }
+  },
+  "word": {
+    "family": "Anton",
+    "weight": 400,
+    "em": 0.5,
+    "size": 1.4,
+    "uppercase": true,
+    "fill": "#FFFFFF",
+    "stroke": 0.1,
+    "shadow": true,
+    "highlight": { "mode": "single", "color": "#FFE600", "scale": 1.1 }
+  },
+  "outline": {
+    "family": "Poppins",
+    "weight": 800,
+    "em": 0.64,
+    "size": 1.1,
+    "fill": "#111111",
+    "stroke": 0.16,
+    "strokeColor": "#FFFFFF"
+  },
+  "marker": {
+    "family": "Poppins",
+    "weight": 700,
+    "em": 0.62,
+    "size": 1,
+    "fill": "#111111",
+    "background": { "color": "#FFE600", "shape": "box", "radius": 0.2 },
+    "highlight": { "mode": "accent", "color": "#E5142B", "scale": 1 }
+  },
+  "soft": {
+    "family": "DM Serif Display",
+    "weight": 400,
+    "em": 0.5,
+    "size": 1.15,
+    "fill": "#FFFFFF",
+    "shadow": true
+  },
+  "podcast": {
+    "family": "Montserrat",
+    "weight": 900,
+    "italic": true,
+    "em": 0.74,
+    "size": 1.05,
+    "fill": "#FFFFFF",
+    "stroke": 0.08,
+    "shadow": true,
+    "highlight": { "mode": "accent", "color": "#E8F500", "scale": 1 },
+    "words": 3,
+    "y": 0.58
+  },
+  "news": {
+    "family": "Montserrat",
+    "weight": 700,
+    "em": 0.66,
+    "size": 0.9,
+    "fill": "#FFFFFF",
+    "background": { "color": "#000000A6", "shape": "box", "radius": 0.15 },
+    "highlight": { "mode": "dim", "color": "#8A8A8A", "scale": 1 },
+    "y": 0.7
+  },
+  "gaming": {
+    "family": "Bangers",
+    "weight": 400,
+    "em": 0.45,
+    "size": 1.6,
+    "uppercase": true,
+    "fill": "#FFFFFF",
+    "stroke": 0.12,
+    "shadow": true,
+    "words": 2,
+    "y": 0.35
+  },
+  "streamer": {
+    "family": "Anton",
+    "weight": 400,
+    "em": 0.5,
+    "size": 1.1,
+    "uppercase": true,
+    "fill": "#FFFFFF",
+    "stroke": 0.11,
+    "shadow": true,
+    "words": 3,
+    "y": 0.43
+  }
+}

@@ -17,7 +17,7 @@
   },
   "extensions": {
     "title": "My extensions",
-    "empty": "No extension installed.",
+    "empty": "No extension installed. Open the Browse tab to add one.",
     "installFile": "Install from a file…",
     "loadDev": "Load a folder (developer)…",
     "fileType": "Bobine extension",
@@ -33,7 +33,7 @@
     },
     "resources": {
       "title": "Download files for {{plugin}}?",
-      "body": "{{plugin}} needs {{size}} of extra files. Bobine downloads them from GitHub, checks each one and keeps them on this computer.",
+      "body": "{{plugin}} needs {{size}} of extra files. Bobine downloads them, checks them and keeps them on this computer.",
       "kept": "They are removed if you uninstall the plugin.",
       "later": "Not now",
       "accept": "Download {{size}}"
@@ -44,7 +44,7 @@
     },
     "browse": {
       "search": "Search a plugin, a theme, a skill",
-      "kind": "Kind of extension",
+      "kind": "Type of extension",
       "all": "All",
       "none": "No extension matches your search.",
       "install": "Install",
@@ -55,11 +55,11 @@
       "requires": "Needs Bobine {{range}}",
       "requiresAtLeast": "Needs Bobine {{version}} or newer",
       "fetching": "Downloading…",
-      "offline": "The marketplace is not answering.",
+      "offline": "The extension store is not answering.",
       "retry": "Try again",
       "showAll": "Show all",
       "empty": "The catalog is empty for now.",
-      "house": "In-house"
+      "house": "By Genez"
     },
     "kinds": {
       "plugin": "Plugins",
@@ -73,7 +73,7 @@
     },
     "badges": {
       "dev": "Developer",
-      "unsupported": "Bobine too old"
+      "unsupported": "Bobine update required"
     },
     "enabled": "Turn on {{name}}",
     "uninstall": "Uninstall",
@@ -90,8 +90,8 @@
       "project_write": "Changes your project (undoable)",
       "media_frames": "Reads the frames of your clips",
       "network": "Exchanges data with {{domain}}",
-      "native_worker": "Runs a program on your computer",
-      "cloud_render": "Sends clips to Bobine's cloud rendering, paid in credits"
+      "native_worker": "Runs a processing program on your computer",
+      "cloud_render": "Sends clips to Bobine's cloud rendering (in Europe), paid in credits"
     },
     "install": {
       "title": "Install {{name}}?",
@@ -100,23 +100,23 @@
       "update": "Update",
       "cancel": "Cancel",
       "noAuthor": "unknown author",
-      "canDo": "Once installed, it can:",
-      "noPermission": "It asks no access to your project.",
+      "canDo": "Once installed, this plugin can:",
+      "noPermission": "It does not ask for any access to your project.",
       "newPermissions": "New access requested.",
-      "unverified": "Not verified by Genez. No code runs.",
+      "unverified": "Not verified by Genez. No code runs without your approval.",
       "verified": "Verified by Genez.",
       "devNotice": "Developer mode: no checks.",
-      "unsigned": "Unsigned plugin: developer mode needed.",
-      "unsupported": "This extension needs a newer version of Bobine."
+      "unsigned": "This plugin is not signed: turn on developer mode to install it.",
+      "unsupported": "This plugin needs a newer version of Bobine."
     },
     "errors": {
-      "invalid": "This extension is badly built.",
+      "invalid": "This extension is incomplete or corrupted.",
       "package": "This file is not a valid Bobine extension.",
-      "signature": "The signature of this extension does not match.",
+      "signature": "The signature of this extension is not valid: it may have been modified.",
       "not_installed": "This extension is no longer installed.",
-      "io": "Cannot read or write on the disk.",
-      "network": "The marketplace does not answer. Try again.",
-      "unavailable": "The marketplace is not available in this version of Bobine."
+      "io": "Bobine cannot read or write on the disk.",
+      "network": "The extension store is not answering. Try again in a moment.",
+      "unavailable": "The extension store is not available in this version of Bobine."
     },
     "detail": {
       "access": "Requested access",
@@ -128,7 +128,7 @@
     }
   },
   "attention": {
-    "proposal": "A proposal is waiting in Bobine",
+    "proposal": "Bob has a proposal for you",
     "exported": "Export done",
     "transcribed": "Transcription done"
   },
@@ -165,7 +165,7 @@
     "window": "Window",
     "panels": "Panels",
     "help": "Help",
-    "plugins": "Plugins",
+    "plugins": "Extensions",
     "media": "Media",
     "compositions": "Compositions",
     "ai": "AI",
@@ -173,7 +173,7 @@
     "playback": "Playback",
     "keyframes": "Keyframes",
     "add": "Add",
-    "workspaces": "Pro workspaces",
+    "workspaces": "Workspaces",
     "playbackQuality": "Playback quality",
     "native": {
       "about": "About Bobine",
@@ -274,7 +274,7 @@
     "more": "More viewer settings",
     "snappingShort": "Snapping",
     "showing": "What the viewer shows",
-    "sequenceTab": "Sequence",
+    "sequenceTab": "Composition",
     "sourceLast": "Last media: {{name}}",
     "markedIn": "In point set at {{time}}",
     "markedOut": "Out point set at {{time}}",
@@ -285,7 +285,7 @@
       "failed": "Couldn't open the window.",
       "fullscreen": "Double-click or F: full screen"
     },
-    "autoKey": "Animated layer: a gesture sets a keyframe",
+    "autoKey": "Animated layer: every gesture sets a keyframe",
     "autoKeyHere": "On a keyframe: a gesture changes it",
     "motionPath": "Motion path",
     "pathKey": "Position keyframe at {{time}} s",
@@ -369,7 +369,7 @@
       "markedHint": "In and out points set"
     },
     "transcribe": "Transcribe",
-    "append": "Append to sequence",
+    "append": "Append to composition",
     "noFavorite": "No favorites. F marks one.",
     "openSource": "Open in the source monitor",
     "favorite": "Favorite (F)",
@@ -444,8 +444,8 @@
       "imported_other": "{{count}} media files imported.",
       "existing_one": "{{count}} was already in the project.",
       "existing_other": "{{count}} were already in the project.",
-      "ignored_one": "{{count}} more skipped: too many files.",
-      "ignored_other": "{{count}} more skipped: too many files.",
+      "ignored_one": "{{count}} more skipped: folder too large.",
+      "ignored_other": "{{count}} more skipped: folder too large.",
       "incomplete": "Folders nested too deep skipped.",
       "empty": "No media in this folder.",
       "failed_one": "{{count}} file could not be imported.",
@@ -510,7 +510,10 @@
     "trimTip": "Duration {{duration}} · {{delta}}",
     "slipTip": "Source {{delta}}",
     "splitHere": "Split here",
-    "pluginsMenu": "Plugins",
+    "pluginsMenu": "Extensions",
+    "layoutMenu": "Layout",
+    "layoutDone": "Layout applied",
+    "layoutFailed": "Layout not possible: {{reason}}",
     "scrollVertical": "Track scrolling",
     "normalHeight": "Normal height",
     "resizeTrack": "Height (double-click: normal)",
@@ -546,7 +549,7 @@
     "folderOpen": "Expand the group",
     "folderClose": "Collapse the group",
     "band": {
-      "a11yLabel": "Edit strip: press or drag to move the playhead, click a shot to select it",
+      "a11yLabel": "Edit strip: press or drag to move the playhead, click a clip to select it",
       "mode": "Timeline view",
       "band": "Strip",
       "tracks": "Tracks",
@@ -556,7 +559,7 @@
   },
   "inspector": {
     "empty": "Select a clip",
-    "sequence": "Sequence {{width}}×{{height}}, {{fps}} fps",
+    "sequence": "Composition {{width}}×{{height}}, {{fps}} fps",
     "sourceInOut": "Source",
     "timelineInOut": "Timeline",
     "multiple": "{{count}} clips",
@@ -597,7 +600,7 @@
       "clip": "Clip",
       "crop": "Crop and picture in picture"
     },
-    "animatedLabel": "Animated property: right-click to clear it",
+    "animatedLabel": "Animated setting: right-click to clear it",
     "mixed": "Mixed",
     "mixedValues": "Different values",
     "more": "More",
@@ -612,9 +615,9 @@
       "see": "Show me",
       "later": "Later",
       "silences": {
-        "title": "Gaps to cut",
-        "body_one": "One gap to cut.",
-        "body_other": "{{count}} gaps to cut."
+        "title": "Silences to cut",
+        "body_one": "One silence to cut.",
+        "body_other": "{{count}} silences to cut."
       }
     },
     "intent": {
@@ -671,7 +674,7 @@
       "screenFixed": "Fixed to the screen",
       "screenFixedHint": "The camera does not move this layer (title, logo)",
       "depth": "Depth",
-      "depthHint": "0 follows the camera, 1 moves half as much, 3 a quarter; negative comes forward"
+      "depthHint": "0: follows the camera. 1: moves half as much. 3: a quarter. Negative: comes forward."
     },
     "position": "Position",
     "tabs": {
@@ -707,7 +710,7 @@
       "group": "Group",
       "camera": "Camera",
       "adjustment": "Effect layer",
-      "null": "Null",
+      "null": "Null object",
       "mixed": "Mixed",
       "track": "Track",
       "transition": "Transition"
@@ -715,10 +718,14 @@
     "noFade": "none"
   },
   "history": {
+    "blendMode": "Blend mode",
     "initial": "Project opened",
-    "originUser": "User action",
+    "analyzeMedia": "Analyze media",
+    "relinkMedia": "Relink media",
+    "importAndPlace": "Import and place",
+    "originUser": "Your action",
     "originAi": "Bob's action",
-    "originPlugin": "Plugin action",
+    "originPlugin": "Extension action",
     "import_one": "Import {{count}} media file",
     "import_other": "Import {{count}} media files",
     "append": "Append",
@@ -727,7 +734,7 @@
     "delete": "Delete",
     "rippleDelete": "Ripple delete",
     "closeGap": "Close a gap",
-    "closeGapBlocked": "Gap not closed: a linked track has a clip here.",
+    "closeGapBlocked": "Gap not closed: a linked track has a clip at that spot.",
     "paste": "Paste",
     "move": "Move",
     "trim": "Trim",
@@ -791,12 +798,13 @@
     "speed": "Speed: {{percent}}%",
     "speedCurve": "Speed curve",
     "speedSound": "Sound during speed changes",
-    "retime": "Slow motion frames",
+    "retime": "Slow motion smoothness",
     "reverse": "Reverse",
     "forward": "Play forwards",
     "freeze": "Freeze frame",
     "crop": "Crop",
     "pip": "Picture in picture",
+    "blurFill": "Blurred background",
     "volume": "Volume",
     "volumeKeyframe": "Volume keyframe",
     "microFadesOn": "Micro-fades on",
@@ -850,22 +858,27 @@
     "cameraFrame": "Frame the camera",
     "cornerPin": "Move a corner",
     "decomposeSvg": "Split into layers",
+    "layout": "Layout",
     "addMask": "Add a mask",
     "editMask": "Edit a mask",
+    "maskFollow": "Link a mask to a null",
     "removeMask": "Remove a mask",
     "drawPath": "Draw a path",
     "editPath": "Edit a path",
     "applyLook": "Text style: {{name}}",
-    "setFades": "Fades"
+    "setFades": "Fades",
+    "applyBrandKit": "Brand kit",
+    "reframe": "Reframe on the face",
+    "trackRegion": "Track a region"
   },
   "file": {
     "saved": "Project saved",
     "projectFiles": "Bobine projects",
     "saveFailed": "Could not save:",
     "openFailed": "Could not open:",
-    "discardChanges": "Lose unsaved changes?",
+    "discardChanges": "Leave without saving your changes?",
     "discardOk": "Continue without saving",
-    "migrated": "Older project opened: {{list}} removed."
+    "migrated": "Project from an older version opened. Removed: {{list}}."
   },
   "palette": {
     "title": "Command palette",
@@ -893,7 +906,7 @@
     "hints": {
       "navigate": "navigate",
       "run": "run",
-      "ai": "Bob mode",
+      "ai": "talk to Bob",
       "askBobine": "ask Bob",
       "close": "close"
     },
@@ -990,13 +1003,18 @@
       "clearInOut": "Clear I and O",
       "fadeIn": "Fade in (0.5 s)",
       "fadeOut": "Fade out (0.5 s)",
-      "defaultTransition": "Default transition on the nearest cut",
+      "defaultTransition": "Add the default transition to the nearest cut",
       "nextMarker": "Next marker",
       "previousMarker": "Previous marker",
-      "extendEdit": "Nearest edge to playhead",
+      "extendEdit": "Bring nearest edge to playhead",
       "speed": "Clip speed",
       "speedCurve": "Speed curve on the clip",
+      "blurFill": "Fill the frame with a blurred background",
       "decomposeSvg": "Split into layers",
+      "layoutStack2": "Two stacked",
+      "layoutStack3": "Three stacked",
+      "layoutSide2": "Side by side",
+      "layoutFacecam": "Facecam on top",
       "toggleMode": "Strip or tracks"
     },
     "media": {
@@ -1004,7 +1022,7 @@
       "append": "Append the media range at the end",
       "favorite": "Favorite on the media",
       "reject": "Reject the media",
-      "backToSequence": "Back to the sequence (source monitor)"
+      "backToSequence": "Back to the composition (source monitor)"
     },
     "view": {
       "palette": "Command palette",
@@ -1038,7 +1056,9 @@
       "detach": "Detach Bob into a window",
       "applyProposal": "Apply the proposal",
       "rejectProposal": "Reject the proposal",
-      "askSelection": "Ask Bob about the selection"
+      "askSelection": "Ask Bob about the selection",
+      "reframe": "Reframe on the face",
+      "trackRegion": "Track a region"
     },
     "composition": {
       "settings": "Composition settings…",
@@ -1087,7 +1107,7 @@
       "notices": "Latest messages"
     },
     "account": {
-      "open": "Account and usage data…"
+      "open": "Account and privacy…"
     },
     "browser": {
       "addFolder": "Add a folder to quick access…",
@@ -1136,16 +1156,20 @@
       "star": "Star tool",
       "nextShape": "Next shape tool",
       "pen": "Pen tool"
+    },
+    "brand": {
+      "apply": "Apply brand kit",
+      "settings": "Brand kit…"
     }
   },
   "errors": {
     "media": {
-      "init": "Could not initialize FFmpeg.",
+      "init": "The video engine could not start. Restart Bobine.",
       "open": "Could not open this file.",
       "no_video_stream": "This file has no video.",
       "no_audio_stream": "This file has no sound.",
-      "unsupported_codec": "This codec is not supported ({{codec}}).",
-      "decode": "Decoding error.",
+      "unsupported_codec": "Bobine cannot play this video format ({{codec}}). Convert it to H.264, then import it again.",
+      "decode": "This video could not be played. The file may be damaged.",
       "svg_refused": {
         "too_big": "SVG refused: it is larger than 16 MB. Remove embedded images or simplify it, then try again.",
         "too_complex": "SVG refused: more than 10,000 elements. Merge its paths in your drawing app, then try again.",
@@ -1154,14 +1178,14 @@
       }
     },
     "command": {
-      "sequence_not_found": "No active sequence.",
+      "sequence_not_found": "No composition open.",
       "last_sequence": "A project keeps at least one composition.",
       "media_not_found": "This media is no longer in the project.",
       "media_not_ready": "This media is still being analyzed.",
       "track_not_found": "This track no longer exists.",
       "clip_not_found": "This clip no longer exists.",
       "marker_not_found": "This marker no longer exists.",
-      "duplicate_id": "Identifier already in use.",
+      "duplicate_id": "This item already exists.",
       "track_locked": "This track is locked.",
       "wrong_track_kind": "Video goes on a video track, sound on an audio track.",
       "overlap": "There is already a clip here.",
@@ -1170,8 +1194,8 @@
       "out_of_range": "Value out of range.",
       "not_inside_clip": "The cut must fall inside the clip.",
       "beyond_media_end": "The clip would go past the end of its media.",
-      "wrong_value_type": "Wrong value type for this property.",
-      "not_animatable": "This property cannot be animated.",
+      "wrong_value_type": "This value does not fit this setting.",
+      "not_animatable": "This setting cannot be animated.",
       "keyframe_not_found": "No keyframe at this time.",
       "link_desync": "Linked clips: unlock the track or unlink them first.",
       "cannot_link": "Only clips with the same position and duration can be linked.",
@@ -1185,8 +1209,8 @@
       "not_enough_material": "Clip too short for this transition."
     },
     "unknown": "Unexpected error.",
-    "unexpected": "Something went wrong.",
-    "panelTitle": "This panel ran into a problem",
+    "unexpected": "Something went wrong. Try again, or restart Bobine.",
+    "panelTitle": "This panel crashed",
     "panelReload": "Reload panel",
     "rootTitle": "The interface ran into a problem",
     "rootReload": "Reload interface",
@@ -1209,7 +1233,7 @@
     "custom": "Custom (based on {{preset}})",
     "start": "Export…",
     "share": "Export and share…",
-    "shareHint": "Renders the video, then uploads it and creates its link",
+    "shareHint": "Exports the video, uploads it online and creates a link to share",
     "cancel": "Cancel export",
     "measuring": "Measuring audio…",
     "progress": "Exporting {{percent}}%",
@@ -1218,7 +1242,7 @@
     "revealMac": "Show in Finder",
     "missing": "The exported file can't be found.",
     "failed": "Export failed:",
-    "detecting": "Detecting encoders…",
+    "detecting": "Looking for export options…",
     "advanced": "Advanced",
     "video": "Video",
     "audio": "Audio",
@@ -1226,15 +1250,15 @@
     "auto": "Auto",
     "hardware": "hardware",
     "notSupported": "not supported",
-    "sequenceValue": "Same as sequence",
+    "sequenceValue": "Same as composition",
     "customValue": "Custom…",
     "mono": "Mono",
     "stereo": "Stereo",
     "adapted": {
-      "summary": "Adjusted for {{encoder}}: {{changes}}",
+      "summary": "Settings adapted to {{encoder}}: {{changes}}",
       "video.b_frames": "no B-frames",
-      "video.rate_control": "a rate control mode it supports",
-      "video.profile": "its default profile"
+      "video.rate_control": "a compatible rate control mode",
+      "video.profile": "the default profile"
     },
     "fileName": "File name",
     "fileNameHint": "Variables: {projet}, {sequence}, {preset}, {date}",
@@ -1339,7 +1363,7 @@
       "clear": "Clear finished",
       "indicatorWaiting": "+{{count}} waiting"
     },
-    "close": "Cancel",
+    "close": "Close",
     "stop": "Stop",
     "rendering": "Rendering {{percent}}%",
     "lufs": "{{value}} LUFS",
@@ -1361,11 +1385,11 @@
     "cancel": "Cancel",
     "apply": "Apply",
     "more": "… and {{count}} more",
-    "reformulate": "Rephrase",
-    "commands": "Proposal commands",
+    "reformulate": "Ask differently",
+    "commands": "Proposed changes",
     "keepCommand": "Keep: {{command}}",
     "showCommand": "Show on the timeline",
-    "outdated": "Proposal outdated. Run it again.",
+    "outdated": "The edit changed since this proposal. Ask Bob again.",
     "viewLabel": "Image preview",
     "before": "Before",
     "after": "After",
@@ -1375,12 +1399,12 @@
     "title": "Remove silences",
     "label": "Remove silences (−{{removed}})",
     "noTarget": "No clip with sound to process.",
-    "nothing": "Nothing to cut with these settings.",
+    "nothing": "No silence to cut with these settings.",
     "failed": "Analysis failed:",
     "minSilence": "Minimum silence",
     "margin": "Margin",
     "detection": "Detection",
-    "vad": "Speech (VAD)",
+    "vad": "Speech detection",
     "rms": "Volume threshold",
     "threshold": "Threshold",
     "hesitations": "Cut hesitations",
@@ -1390,7 +1414,7 @@
     "mode": "Mode",
     "ripple": "Remove and close gaps",
     "disable": "Disable (keep gaps)",
-    "compute": "Compute",
+    "compute": "Analyze",
     "analyzing": "Finding silences…"
   },
   "captions": {
@@ -1420,7 +1444,11 @@
       "word": "Word by word",
       "outline": "White outline",
       "marker": "Highlighter",
-      "soft": "Soft"
+      "soft": "Soft",
+      "podcast": "Podcast",
+      "news": "News",
+      "gaming": "Gaming",
+      "streamer": "Stream"
     },
     "files": {
       "filter": "SRT or VTT subtitles",
@@ -1447,16 +1475,16 @@
     "phrases": "Phrases"
   },
   "models": {
-    "title": "Download a transcription model",
+    "title": "Download a transcription tool",
     "download": "Download ({{size}})",
     "failed": "Download failed:",
     "names": {
-      "whisper_tiny": "Fastest (tiny)",
-      "whisper_base": "Fast (base)",
-      "whisper_small": "Balanced (small, recommended)",
-      "whisper_medium": "Accurate (medium)",
+      "whisper_tiny": "Fastest",
+      "whisper_base": "Fast",
+      "whisper_small": "Balanced (recommended)",
+      "whisper_medium": "Accurate",
       "silero_vad": "Speech detection",
-      "whisper_large_turbo": "Most accurate (large turbo)"
+      "whisper_large_turbo": "Most accurate"
     },
     "installed": "Installed",
     "hints": {
@@ -1464,24 +1492,24 @@
       "whisper_base": "Light, fine for a clear voice.",
       "whisper_small": "The right balance for most videos.",
       "whisper_medium": "More accurate, slower.",
-      "whisper_large_turbo": "Most accurate, barely slower than small."
+      "whisper_large_turbo": "Most accurate, barely slower than the Balanced option."
     }
   },
   "agent": {
     "noProposal": "Bob proposed nothing.",
-    "mcpProposal": "Proposal from an MCP client",
+    "mcpProposal": "Proposal from a connected app",
     "errors": {
-      "missing_key": "Add your API key in the AI settings.",
-      "missing_model": "Choose a model in the AI settings.",
+      "missing_key": "Sign in to use Bob.",
+      "missing_model": "Bob is not ready. Restart Bobine.",
       "network": "No connection. Try again.",
-      "provider": "The AI provider returned an error.",
-      "refused": "The model declined this request.",
+      "provider": "Bob ran into a problem. Try again in a moment.",
+      "refused": "Bob cannot do this request. Rephrase it.",
       "invalid_proposals": "Bob found nothing valid. Rephrase.",
       "unfinished": "Bob didn't finish. Simplify your request.",
       "cancelled": "Request cancelled.",
-      "unavailable": "Bob isn't in this build.",
+      "unavailable": "Bob is not available in this version.",
       "service_down": "Bob is unavailable. Try again later.",
-      "unexpected": "An unexpected error occurred.",
+      "unexpected": "Bob ran into a problem. Try again.",
       "sign_in_required": "Sign in to use Bob.",
       "credits_exhausted": "No credits left for Bob. Buy some to go on."
     },
@@ -1518,7 +1546,7 @@
     },
     "RemoveTrack": "Remove track {{track}}",
     "SetTrackState": "Change track {{track}}",
-    "SetSequenceSettings": "Change the sequence settings",
+    "SetSequenceSettings": "Change the composition settings",
     "AddMarker": "Add a marker at {{at}}: {{label}}",
     "RemoveMarker": "Remove a marker",
     "UpdateMarker": "Change a marker",
@@ -1557,11 +1585,12 @@
     "SetMediaRange": {
       "favorite": "Favorite on {{media}}, from {{start}} to {{end}}",
       "rejected": "Reject on {{media}}, from {{start}} to {{end}}",
-      "marked": "In/out points on {{media}}, from {{start}} to {{end}}"
+      "marked": "In and out points on {{media}}, from {{start}} to {{end}}"
     },
     "RemoveMediaRange": "Remove a range from {{media}}",
     "fadeIn": "{{duration}} fade in",
     "fadeOut": "{{duration}} fade out",
+    "SetBlendMode": "Blend mode “{{mode}}” on {{clips}}",
     "SetClipFade": "Fade on {{clips}}: {{fades}}",
     "AddTransition": "“{{kind}}” transition of {{duration}} after {{clip}}",
     "RemoveTransition_one": "Remove a transition",
@@ -1614,7 +1643,7 @@
     "AddBehavior": "Add the {{kind}} behavior to {{clips}}",
     "SetBehavior": "Adjust a behavior of {{clips}}",
     "RemoveBehavior": "Remove a behavior from {{clips}}",
-    "AddNull": "Add a null at {{at}}",
+    "AddNull": "Add a null object at {{at}}",
     "SetParent": "Attach {{clips}} to {{parent}}",
     "ClearParent": "Detach {{clips}}",
     "AddCamera": "Add a camera at {{at}}",
@@ -1634,14 +1663,15 @@
     "ReverseClip": "Play {{clips}} backwards",
     "UnreverseClip": "Play {{clips}} forwards again",
     "FreezeFrame": "Freeze the frame of {{clip}} at {{at}}",
-    "SetSpeedCurve": "Set the speed ramp of {{clips}}",
+    "SetSpeedCurve": "Set the speed curve of {{clips}}",
     "PinSpeedFrame": "Pin a frame of {{clip}} at {{at}}",
     "UnpinSpeedFrame": "Release a pinned frame of {{clip}}",
     "StretchClip": "Stretch {{clip}} to {{duration}}",
     "PasteClips": "Paste clips at {{at}}",
     "SetMaskPath": "Redraw the mask of {{clip}}",
+    "SetMaskParent": "Link a mask of {{clip}}",
     "SetSvgLayer": "Pick the layer shown for {{clip}}",
-    "SetRetime": "Set the slow motion frames of {{clips}}",
+    "SetRetime": "Set the slow motion smoothness of {{clips}}",
     "PasteAttributes": "Paste the attributes of {{clip}} onto {{clips}}",
     "SetKeyframeTangents": "Smooth some keyframes",
     "media": "Change the project media",
@@ -1672,15 +1702,15 @@
   "aiSettings": {
     "title": "Bob settings",
     "agent": "Agent",
-    "contextClips": "Clips in context",
-    "journal": "Local request log (debug)",
+    "contextClips": "Clips sent to Bob",
+    "journal": "Keep a log of requests to Bob (for troubleshooting)",
     "mcp": "MCP server",
     "mcpHint": "Lets an external AI drive Bobine, on this computer only",
     "mcpEnable": "Enable the MCP server",
     "mcpPort": "Port",
-    "mcpError": "Server not started: {{error}}",
-    "mcpConnected": "MCP client connected: {{client}}",
-    "mcpWaiting": "MCP server waiting on {{url}}",
+    "mcpError": "Cannot connect: {{error}}",
+    "mcpConnected": "{{client}} is connected",
+    "mcpWaiting": "Waiting for a connection ({{url}})",
     "claudeCode": "Claude Code:",
     "claudeDesktop": "Claude Desktop (claude_desktop_config.json):",
     "bridgePath": "path/to/bobine-mcp",
@@ -1709,7 +1739,7 @@
       "export_running": "Wait for the export to finish.",
       "not_ready": "The update is not downloaded yet.",
       "save_failed": "Project not saved: update cancelled.",
-      "install_failed": "Cannot install: {{detail}}"
+      "install_failed": "The update could not be installed: {{detail}}"
     },
     "more": "More choices"
   },
@@ -1717,7 +1747,7 @@
     "undone": "Undone",
     "detail": "Details",
     "undo": "Undo",
-    "notLast": "Undo it from the History.",
+    "notLast": "Undo it from History.",
     "undoFailed": "Cannot undo this edit."
   },
   "agentSidebar": {
@@ -1727,14 +1757,14 @@
     "pill": "Bob",
     "greeting": "What should we change?",
     "examplesTitle": "To get started",
-    "privacyNotice": "Your requests, the project context and up to 6 still images from the timeline (768 px) go through the Bobine API to Anthropic, in the United States. Anthropic keeps them 30 days at most and does not use them to train its models. Never your original files or the sound.",
+    "privacyNotice": "Your requests, the project context and up to 6 still images from the timeline go to Bobine's AI service, in the United States. Never your original files or the sound.",
     "privacyLink": "Privacy policy",
     "privacyOk": "Got it",
     "examples": {
       "silences": "Remove silences longer than one second",
       "cut": "Split the selected clip at the playhead",
       "trim": "Shorten the video to 30 seconds",
-      "question": "How long is the sequence?"
+      "question": "How long is the edit?"
     },
     "hint": "Enter to send, Shift+Enter for a new line",
     "skills": {
@@ -1758,7 +1788,7 @@
     "removeChip": "Remove {{chip}}",
     "mentions": "Elements to mention",
     "placeholder": "Remove the silences, tighten the intro…",
-    "unavailable": "This build of Bobine has no built-in agent.",
+    "unavailable": "Bob is not available in this version of Bobine.",
     "proposalStatus": {
       "pending": "to review",
       "applied": "applied",
@@ -1793,9 +1823,9 @@
     "more": "More options",
     "examplesSignIn": "Sign in to try them",
     "creditsOutOn": "No credits left. They come back on {{date}}.",
-    "creditsTooFew_one": "This request costs ≈ {{estimate}} credits, you have {{n}} left.",
-    "creditsTooFew_other": "This request costs ≈ {{estimate}} credits, you have {{n}} left.",
-    "estimate": "≈ {{n}} credits"
+    "creditsTooFew_one": "This request costs about {{estimate}} credits, you have {{n}} left.",
+    "creditsTooFew_other": "This request costs about {{estimate}} credits, you have {{n}} left.",
+    "estimate": "about {{n}} credits"
   },
   "contextBar": {
     "title": "Quick actions",
@@ -1830,7 +1860,7 @@
     "editing": "Editing"
   },
   "composition": {
-    "defaultName": "Sequence 1",
+    "defaultName": "Composition 1",
     "base": "Composition",
     "copyName": "{{name}} (copy)",
     "title": "Composition settings · {{name}}",
@@ -1868,6 +1898,10 @@
       "squareHint": "1:1 · 1080×1080",
       "portrait": "Instagram",
       "portraitHint": "4:5 · 1080×1350",
+      "threeFour": "Portrait 3:4",
+      "threeFourHint": "3:4 · 1080×1440",
+      "feed": "Mobile feed",
+      "feedHint": "1080×1300 · almost 4:5",
       "cinema": "Cinema",
       "cinemaHint": "2.39:1 · 1920×804"
     },
@@ -1919,7 +1953,7 @@
     "recoveryIgnore": "Dismiss",
     "recoveryFailed": "This backup cannot be opened.",
     "crashTitle": "Bobine stopped last time",
-    "crashHint": "Version, system and crash location.",
+    "crashHint": "Version, system and the step where Bobine stopped.",
     "crashSend": "Send the report",
     "crashIgnore": "Close"
   },
@@ -1936,7 +1970,7 @@
     }
   },
   "search": {
-    "placeholder": "Search a phrase in the rushes",
+    "placeholder": "Search a phrase in your footage",
     "noTranscript": "Nothing transcribed. Right click a media > Transcribe.",
     "hint_one": "{{count}} transcribed media",
     "hint_other": "{{count}} transcribed media",
@@ -1946,7 +1980,7 @@
     "favorite": "Mark this passage as a favorite",
     "unfavorite": "Remove this passage from favorites",
     "searching": "Searching…",
-    "error": "Search failed: {{error}}",
+    "error": "Search failed. Try again.",
     "append": "Add to the end",
     "insert": "Insert at the playhead"
   },
@@ -1968,7 +2002,7 @@
     "quoted": "“{{text}}”"
   },
   "agentSteps": {
-    "get_sequence_summary": "reads the sequence summary",
+    "get_sequence_summary": "reads the composition summary",
     "get_selection": "reads the selection",
     "get_playhead": "reads the playhead position",
     "get_clips_in_range": "reads the clips in this range",
@@ -1976,15 +2010,17 @@
     "get_transcript": "reads the transcript",
     "search_transcripts": "searches the transcripts",
     "get_silences": "detects silences",
-    "describe_commands": "reads the command details",
-    "other": "reads the project",
+    "describe_commands": "prepares its action",
+    "other": "looks at the project",
     "get_outline": "reads the media outline",
+    "get_hits": "finds the hits in the music",
     "get_retakes": "looks for failed takes",
     "look_sequence": "looks at the edit",
     "watch": "watches and listens to a passage",
     "self_review": "checks its proposal",
     "cut_list": "prepares the cuts",
     "add_captions": "times captions on the words",
+    "cut_to_speaker": "cuts the camera to whoever speaks",
     "assemble": "assembles passages in whole sentences",
     "apply_preset": "prepares the animation"
   },
@@ -2018,9 +2054,9 @@
     "listening": "Listening… (Esc to cancel)",
     "transcribing": "Transcribing…",
     "micOpen": "Microphone on · audio stays on this computer",
-    "missingModel": "Pick a transcription model to dictate.",
+    "missingModel": "Install transcription on your computer to dictate.",
     "errors": {
-      "missing_model": "No transcription model installed.",
+      "missing_model": "Transcription isn't installed on this computer.",
       "no_microphone": "No microphone available.",
       "not_listening": "Dictation was not running.",
       "failed": "Dictation failed."
@@ -2089,6 +2125,8 @@
       "backgroundShape": "Shape",
       "box": "Box",
       "pill": "Pill",
+      "lineBox": "Per line",
+      "wordBox": "Per word",
       "padding": "Padding",
       "cornerRadius": "Corners",
       "layout": "Layout",
@@ -2117,7 +2155,7 @@
       "entry": "In",
       "exit": "Out",
       "duration": "Duration",
-      "delay": "Delay per unit",
+      "delay": "Delay between items",
       "none": "None",
       "fade": "Fade",
       "slide": "Slide",
@@ -2159,7 +2197,7 @@
       "ease_out": "Ease out"
     },
     "presets": {
-      "label": "Fade presets",
+      "label": "Presets",
       "none": "No fade",
       "short": "Short",
       "medium": "Medium",
@@ -2177,10 +2215,10 @@
       "wipe": "Wipe",
       "blur": "Blur"
     },
-    "noMaterial": "Cut too short: {{seconds}} s at most.",
+    "noMaterial": "The cut leaves only {{seconds}} s of margin.",
     "shorten": "Shorten to {{seconds}} s",
     "noMaterialAtAll": "Clip too short for this transition.",
-    "noCut": "No cut on the timeline (two clips side by side).",
+    "noCut": "A transition needs two clips side by side.",
     "remove": "Remove the transition",
     "kind": "Type",
     "duration": "Duration",
@@ -2198,7 +2236,7 @@
     "ripple": "Shift what follows",
     "keepDuration": "Keep the length",
     "pin": "Pin the frame",
-    "pinHint": "Pins the frame under the playhead: then drag its mark onto a beat",
+    "pinHint": "Pins a mark on the current frame, then drag it onto a beat",
     "pinPoint": "Frame pinned at {{time}} s",
     "pinPointHint": "Drag to put the frame on a beat, Delete to release it",
     "normal": "Normal speed",
@@ -2211,7 +2249,7 @@
       "impact": "Impact",
       "impactHint": "Fast, slow motion in the middle, fast, sound cut",
       "slow_middle": "Slow middle",
-      "slow_middleHint": "Normal, slow motion in the middle, normal, sound kept",
+      "slow_middleHint": "Normal, slow motion in the middle, normal, sound follows",
       "custom": "Custom",
       "customHint": "A curve to draw: drag the points, double-click to add one",
       "freeze": "Freeze frame",
@@ -2234,8 +2272,16 @@
       "curve": "Ramp"
     }
   },
+  "blend": {
+    "label": "Blend",
+    "normal": "Normal",
+    "screen": "Screen",
+    "add": "Add",
+    "multiply": "Multiply"
+  },
   "frame": {
     "pip": "Picture in picture",
+    "blurFill": "Blurred background",
     "corners": {
       "top_left": "Top left",
       "top_right": "Top right",
@@ -2248,7 +2294,7 @@
     "top": "Crop top",
     "bottom": "Crop bottom",
     "radius": "Rounded corners",
-    "cropInViewer": "Crop in the viewer",
+    "cropInViewer": "Crop on the image",
     "cropHandle": "Drag to crop"
   },
   "keyframes": {
@@ -2273,7 +2319,7 @@
       "perSecond": "{{value}}/s",
       "outHandle": "Outgoing influence",
       "inHandle": "Incoming influence",
-      "influenceHint": "Length: influence · height: speed · Shift: keep the speed · Alt: unlink a smoothed keyframe · double-click: type numbers",
+      "influenceHint": "Length: influence · Height: speed · Shift: keep the speed · Alt: unlink the handle · Double-click: values",
       "numbers": "Speed and influence of {{prop}}",
       "openLane": "{{prop}} curve on the timeline",
       "laneLabel": "{{prop}} curve",
@@ -2281,7 +2327,7 @@
       "influenceField": "Influence (%)",
       "apply": "Apply",
       "smooth": "Smooth",
-      "smoothHint": "Same speed on both sides of the chosen keyframes: no more jolt in the motion. Double-click a keyframe in the graph: same.",
+      "smoothHint": "Keeps the same speed before and after the chosen keyframes, with no jolt. Double-click a keyframe: same effect.",
       "keyMark": "Keyframe at {{time}} s"
     }
   },
@@ -2337,7 +2383,7 @@
       "expoIn": "Expo in",
       "expoInOut": "Expo",
       "backInOut": "Back in-out",
-      "material": "Material",
+      "material": "Standard",
       "springGentle": "Gentle spring",
       "springBouncy": "Bouncy",
       "springElastic": "Elastic",
@@ -2382,7 +2428,7 @@
       "waiting": "Waiting",
       "preparing": "Preparing the sound",
       "transcribing": "Transcribing",
-      "aligning": "Aligning the words",
+      "aligning": "Placing the words",
       "saving": "Saving"
     },
     "remainingSoon": "Almost done",
@@ -2392,33 +2438,33 @@
   },
   "transcribeDialog": {
     "title": "Transcribe {{name}}",
-    "model": "Model",
+    "model": "Quality",
     "downloading": "Downloading",
     "language": "Language",
     "auto": "Automatic",
     "search": "Search a language",
     "noLanguage": "No language found",
-    "languageHelp": "Automatic: Whisper recognizes the language while transcribing. If you know it, pick it: the text is more faithful."
+    "languageHelp": "Automatic: the language is detected while transcribing. If you know it, pick it: the text will be more faithful."
   },
   "feedback": {
     "title": "Send feedback",
     "description": "A bug, an idea, a question",
     "category": "Category",
     "categories": {
-      "bug": "Bug",
+      "bug": "Problem",
       "idea": "Idea",
       "question": "Question",
       "other": "Other"
     },
     "message": "Your message",
     "email": "Email (optional)",
-    "attachLogs": "Attach the app logs",
+    "attachLogs": "Attach the Bobine log",
     "contextTitle": "Sent with your feedback",
     "context": {
       "version": "Version",
       "system": "System",
       "plan": "Plan",
-      "installId": "Installation"
+      "installId": "Installation ID"
     },
     "browserFallback": "Your browser will open the message filled in.",
     "send": "Send",
@@ -2428,12 +2474,11 @@
     "noTarget": "No feedback address in this build."
   },
   "consent": {
-    "title": "Share usage data?",
-    "body": "If you accept, Bobine sends a random installation ID (linked to your account if you are signed in), the version, the system, your plan and usage steps (import, export, errors). Never a path, a file name, a text or any media. Data is hosted by PostHog in the European Union. Nothing is sent without your consent.",
-    "details": "Learn more",
+    "title": "Help improve Bobine?",
+    "body": "Bobine sends our measurement service your version, your system and the features you use (imports, exports, errors), never your files or their names. You can change this in your account.",
+    "details": "What is sent",
     "accept": "Share",
-    "decline": "Don't share",
-    "privacy": "Privacy policy"
+    "decline": "No thanks"
   },
   "account": {
     "title": "Account",
@@ -2443,17 +2488,17 @@
     "emailPlaceholder": "name@domain.com",
     "changeEmail": "Change address",
     "signOut": "Sign out",
-    "loading": "Reading counters…",
-    "usageError": "Counters unavailable.",
+    "loading": "Loading your credits…",
+    "usageError": "Credits unavailable for now.",
     "seePlans": "See plans",
     "plan": "{{plan}} plan",
-    "grace": "offline, still valid for {{days}} d",
+    "grace": "offline: still {{days}} d",
     "plans": {
       "free": "Free",
       "starter": "Starter",
       "pro": "Pro",
       "team": "Enterprise",
-      "founder": "Pre-sale Pack"
+      "founder": "Founder"
     },
     "telemetry": {
       "title": "Usage data",
@@ -2462,27 +2507,27 @@
     },
     "errors": {
       "not_configured": "This build has no account.",
-      "network": "Server unreachable. Try again.",
+      "network": "Can't connect. Check your connection and try again.",
       "refused": "Sign-in refused: link expired or cancelled. Try again.",
       "timeout": "The browser didn't answer. Start signing in again.",
-      "server": "Server problem. Try again.",
+      "server": "The service isn't responding. Try again in a moment.",
       "cancelled": "Sign-in stopped.",
       "unavailable": "Purchases are unavailable right now. Try again later."
     },
     "referral": {
       "title": "Referral",
       "reward": "{{n}} credits each",
-      "hint": "You and your friend each get 250 credits on their first payment: a subscription or at least €20 of credits.",
+      "hint": "You and your friend each get {{n}} credits as soon as they first pay (a subscription, or at least €20 of credits).",
       "copy": "Copy link",
       "copied": "Invite link copied.",
-      "copyFailed": "Couldn't copy. Take the code by hand.",
+      "copyFailed": "Couldn't copy. Copy the code by hand.",
       "more": "See on the website",
       "rewarded_one": "{{count}} friend has paid",
       "rewarded_other": "{{count}} friends have paid"
     },
     "pastDue": {
       "title": "Payment declined",
-      "text": "Payment declined: update your card.",
+      "text": "Your card was declined: update it.",
       "action": "Update my card",
       "dismiss": "Close"
     },
@@ -2496,7 +2541,7 @@
       "sendCode": "Email me a code",
       "sendRefused": "Email not sent: check the address or try again in a minute.",
       "codeTitle": "Check your email",
-      "codeSent": "We sent a code to {{email}}.",
+      "codeSent": "Code sent to {{email}}.",
       "codeLabel": "Code from the email",
       "codePlaceholder": "Code",
       "verify": "Sign in",
@@ -2518,7 +2563,7 @@
       "changePlan": "Change plan",
       "billing": "Subscription and invoices",
       "referral": "Invite a friend",
-      "details": "Account and usage data…"
+      "details": "Account and privacy…"
     },
     "firstName": "First name",
     "firstNamePlaceholder": "Your first name",
@@ -2526,7 +2571,7 @@
       "title": "Credits",
       "month": "This month's credits",
       "used": "{{used}} of {{limit}} used",
-      "unit": "Each request to Bob costs at least 1 credit, depending on its size. Editing, export and transcription stay free.",
+      "unit": "Each request to Bob costs at least 1 credit, depending on its size. Editing, export and transcription on your computer stay free.",
       "balance_one": "{{n}} credit",
       "balance_other": "{{n}} credits",
       "packs_one": "Bought credits: {{n}}",
@@ -2559,13 +2604,12 @@
       "terms": "terms of sale",
       "legalAnd": "and the",
       "privacy": "privacy policy",
-      "allModels": "Work with every model",
+      "allModels": "Work for everything Bob does",
       "pay": "Pay {{amount}}",
       "opening": "Opening checkout…",
       "costSimple": "1 credit",
       "costEveryday": "≈ 5 credits",
-      "costBig": "60 to 100 credits",
-      "neverExpire": "Never expire"
+      "costBig": "60 to 100 credits"
     }
   },
   "keys": {
@@ -2602,10 +2646,11 @@
       "desktop": "Desktop",
       "downloads": "Downloads",
       "music": "Music",
-      "videos": "Videos"
+      "videos": "Videos",
+      "sounds": "Sound effects"
     },
     "addFolder": "Add a folder",
-    "noAccess": "None yet",
+    "noAccess": "No quick access yet",
     "choosePlace": "Choose a location",
     "empty": {
       "title": "Add a folder of sound effects or music"
@@ -2671,7 +2716,7 @@
     "itemCount_other": "{{count}} items",
     "selectedCount": "{{count}} of {{total}} selected",
     "dragCount": "{{count}} files",
-    "truncated": "First 2,000 results. Narrow your search.",
+    "truncated": "Only the first 2,000 results are shown. Narrow your search.",
     "revealFinder": "Show in Finder",
     "revealExplorer": "Show in Explorer",
     "revealFolder": "Show in folder",
@@ -2718,7 +2763,7 @@
       "missingShort": "Not found",
       "remove": "Remove",
       "pickAgain": "Choose the folder",
-      "permissionHint": "Allow Bobine in your privacy settings.",
+      "permissionHint": "Allow Bobine to read this folder in your system privacy settings.",
       "retry": "Try again",
       "noResult": "No file matches",
       "emptyFolder": "This folder is empty"
@@ -2730,14 +2775,14 @@
       "permission_denied": "Bobine isn't allowed to open this folder.",
       "unplugged": "This folder's drive is unplugged.",
       "io": "This folder couldn't be read.",
-      "network": "The marketplace does not answer. Try again.",
-      "unavailable": "The marketplace is not available in this version of Bobine."
+      "network": "The extension catalog does not answer. Try again.",
+      "unavailable": "The extension catalog is not available in this version."
     }
   },
   "prefs": {
     "colorAudio": {
       "targetLufs": "Target loudness (LUFS)",
-      "targetLufsHint": "Used when the export preset sets none. 14 for platforms.",
+      "targetLufsHint": "Applied when the export has no preset. Around −14 for online platforms.",
       "cleanVoice": "Default amount of \"Clean voice\"",
       "cleanVoiceHint": "Above 80%, the voice sounds artificial."
     },
@@ -2763,8 +2808,8 @@
       "qualityQuarter": "¼"
     },
     "agent": {
-      "applyWithoutPreview": "Apply Bob's proposals automatically",
-      "applyWithoutPreviewHint": "No preview, one undo",
+      "applyWithoutPreview": "Apply Bob's proposals without a preview",
+      "applyWithoutPreviewHint": "One Undo reverts the whole proposal",
       "previewInViewer": "Preview in the image before applying",
       "showCursor": "Show Bob's cursor"
     },
@@ -2784,7 +2829,7 @@
       "hoverMotion": "Replay the motion",
       "hoverStill": "Frame at the playhead",
       "hoverOff": "None",
-      "staggerStep": "Stagger step",
+      "staggerStep": "Stagger gap",
       "staggerStepHint": "Offset between two animated clips, rounded to a frame."
     },
     "editing": {
@@ -2815,7 +2860,8 @@
       "playback": "Playback and media",
       "audio": "Sound",
       "shortcuts": "Shortcuts",
-      "agent": "Bob"
+      "agent": "Bob",
+      "brand": "Brand"
     },
     "groups": {
       "updates": "Updates",
@@ -2852,7 +2898,7 @@
         "custom": "Custom"
       },
       "presetNote": "Replaces your changed shortcuts.",
-      "export": "Copy as JSON",
+      "export": "Copy my shortcuts",
       "import": "Import a file",
       "exported": "Shortcuts copied to the clipboard.",
       "exportFailed": "Could not copy.",
@@ -2895,7 +2941,7 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "remove": "Delete the animator",
-    "unit": "Unit",
+    "unit": "Split by",
     "units": {
       "letter": "Letter",
       "word": "Word",
@@ -2918,11 +2964,11 @@
       "random": "Random",
       "from_center": "From the center"
     },
-    "seed": "Draw",
+    "seed": "Variant",
     "easing": "Curve",
-    "rangeUnits": "Range in",
+    "rangeUnits": "Range expressed in",
     "percent": "%",
-    "index": "Units",
+    "index": "Targeted items",
     "fill": "Change the color",
     "fillColor": "Color",
     "params": {
@@ -2973,7 +3019,7 @@
     "shapes": "shapes, vector images and GIFs",
     "nesting": "nested compositions and adjustment layers",
     "effects": "effects, color and masks",
-    "motion": "parenting, pivots and 2D camera",
+    "motion": "parent-child links, pivots and 2D camera",
     "speed": "speed ramps, reverse playback and freeze frames"
   },
   "effects": {
@@ -3012,7 +3058,7 @@
       "glitch": "Glitch",
       "curves": "Curves",
       "lut": "LUT",
-      "chroma_key": "Chroma key",
+      "chroma_key": "Green screen (chroma)",
       "drop_shadow": "Shadow and outline",
       "mosaic": "Mosaic"
     },
@@ -3084,7 +3130,7 @@
       "shadows": "Shadows",
       "vibrance": "Vibrance",
       "color": "Color",
-      "seed": "Seed",
+      "seed": "Variant",
       "tl_x": "Top left, X",
       "tl_y": "Top left, Y",
       "tr_x": "Top right, X",
@@ -3157,7 +3203,7 @@
     "trackDone": "Close",
     "trackEffects": "Track effects",
     "newLayer": "Effect layer",
-    "newLayerHint": "Its effects reach everything below it",
+    "newLayerHint": "Its effects apply to everything below it",
     "dropOnTrack": "On the whole track",
     "categories": {
       "motion": "Motion",
@@ -3197,7 +3243,7 @@
     "choices": {
       "smooth": "Smooth",
       "sharp": "Sharp",
-      "extend": "Solid",
+      "extend": "Extended",
       "transparent": "Transparent",
       "zoom": "Zoom",
       "spin": "Spin",
@@ -3244,7 +3290,7 @@
     "empty": "Continuous motion, no keyframes.",
     "enabled": "On",
     "more": "More options",
-    "reseed": "New draw",
+    "reseed": "New variant",
     "remove": "Delete"
   },
   "shape": {
@@ -3266,8 +3312,8 @@
     "stroke": "Outline",
     "strokeWidth": "Width",
     "solid": "Color",
-    "linear": "Gradient",
-    "radial": "Radial",
+    "linear": "Linear gradient",
+    "radial": "Radial gradient",
     "color": "Color",
     "from": "From",
     "to": "To",
@@ -3297,7 +3343,8 @@
       "slide_down_in": "Drop",
       "slide_left_in": "From right",
       "slide_right_in": "From left",
-      "pop_in": "Pop",
+      "pop_in": "Quick appear",
+      "pop_quick": "Quick pop",
       "zoom_in": "Zoom",
       "spin_in": "Spin",
       "fade_out": "Fade",
@@ -3305,7 +3352,7 @@
       "slide_down_out": "Drop",
       "slide_left_out": "To the left",
       "slide_right_out": "To the right",
-      "pop_out": "Pop",
+      "pop_out": "Quick disappear",
       "zoom_out": "Zoom",
       "spin_out": "Spin",
       "pulse": "Pulse",
@@ -3354,7 +3401,7 @@
       "reserve": "Keeps its place",
       "collapse": "Collapses"
     },
-    "reflow": "Slide",
+    "reflow": "Animated rearrange",
     "frames": "frames",
     "lineGap": "Between lines",
     "item": "In the group",
@@ -3367,6 +3414,11 @@
       "heading": "Groups",
       "button": "Button",
       "tag": "Tag",
+      "nameTag": "Name and role",
+      "placeTag": "Place and date",
+      "productTag": "Product and price",
+      "counter": "Counter",
+      "checklist": "Checklist",
       "bullets": "Bullet list",
       "lowerThird": "Lower third"
     },
@@ -3377,11 +3429,20 @@
       "bullet2": "• Second point",
       "bullet3": "• Third point",
       "name": "Camille Martin",
-      "role": "Director"
+      "role": "Director",
+      "place": "Madrid, Spain",
+      "date": "November 29, 2026",
+      "product": "Rain jacket",
+      "reference": "Rain 100",
+      "price": "€8.99",
+      "counter": "147",
+      "step1": "1. First goal",
+      "step2": "2. Second goal",
+      "step3": "3. Third goal"
     },
     "clip": "Clip content",
     "firstOnTop": "First on top",
-    "baseline": "Align text baselines"
+    "baseline": "Align to the baseline"
   },
   "camera": {
     "presets": {
@@ -3408,8 +3469,8 @@
     }
   },
   "svgLayers": {
-    "done_one": "{{count}} layer split out, attached to a null.",
-    "done_other": "{{count}} layers split out, all attached to a null.",
+    "done_one": "{{count}} layer split out, attached to a parent layer.",
+    "done_other": "{{count}} layers split out, all attached to a parent layer.",
     "layer": "layer {{index}}",
     "errors": {
       "not_svg": "Only a whole SVG image can be split.",
@@ -3427,8 +3488,9 @@
   "masks": {
     "title": "Masks",
     "name": "Mask {{n}}",
+    "follow": "Follows",
     "add": "Add a mask",
-    "empty": "Show only part of the layer.",
+    "empty": "Shows only part of the layer.",
     "emptyAdjustment": "Keep the effects inside an area.",
     "rectangle": "Rectangle",
     "ellipse": "Ellipse",
@@ -3445,7 +3507,7 @@
     "mode": "Mode",
     "inverted": "Invert",
     "enabled": "On",
-    "edit": "Edit the path in the viewer",
+    "edit": "Edit the path on the image",
     "remove": "Remove",
     "more": "More options",
     "moveUp": "Move up",
@@ -3479,7 +3541,7 @@
     "copyFailed": "Couldn't copy. Select the link and copy it by hand.",
     "retry": "Try again",
     "resume": "Resume",
-    "paused": "Uploading “{{name}}” stopped. The parts already sent are kept.",
+    "paused": "Uploading “{{name}}” stopped. What's already sent is kept.",
     "videoFiles": "Videos",
     "task": {
       "label": "Uploading {{plugin}}",
@@ -3490,29 +3552,29 @@
       "not_configured": "This build has no account.",
       "signed_out": "Sign in to share an export.",
       "plan": "Sharing by link needs a paid plan.",
-      "too_large": "This file is bigger than your plan allows (10 GB on Starter, 20 GB on Pro).",
+      "too_large": "This file is bigger than your plan allows.",
       "quota": "Your storage is full. Free up space on genez.app or move to a bigger plan.",
       "quotaOf": "Your storage is full: {{used}} used of {{limit}}. Free up space on genez.app or move to a bigger plan.",
       "links_limit": "You've reached your plan's active links. Revoke a link on genez.app or move to Pro.",
       "consent_required": "To share, first accept Bobine's terms on genez.app.",
       "not_found": "This file or link no longer exists.",
       "invalid": "This file isn't a readable video, or a setting was refused.",
-      "network": "Can't reach the server. Check your connection and try again.",
+      "network": "Can't connect. Check your connection and try again.",
       "cancelled": "Upload stopped.",
       "unavailable": "Sharing is unavailable right now. Try again later.",
-      "refused": "The server refused the request.",
-      "server": "Server problem. Try again.",
+      "refused": "Request refused. Try again, or write to us if it keeps happening.",
+      "server": "The service isn't responding. Try again in a moment.",
       "tooLargeOf": "This file is bigger than your plan allows ({{limit}} per file)."
     },
     "gate": {
       "unconfigured": "This build has no account, so sharing by link isn't available.",
       "signed_out": "To upload an export and share it by link, sign in to your Bobine account.",
-      "free": "Sharing by link comes with paid plans: 10 GB and 3 links on Starter, 200 GB and unlimited links on Pro."
+      "free": "Sharing by link comes with paid plans: 10 GB of storage and 3 links on Starter, 200 GB and unlimited links on Pro."
     },
     "linkReady": "The link for “{{name}}” is ready.",
     "show": "Show",
-    "manage": "Set up and manage on genez.app",
-    "consent": "Accept the terms",
+    "manage": "Manage on genez.app",
+    "consent": "Accept the terms on genez.app",
     "dialog": {
       "title": "Share “{{name}}”",
       "titleBefore": "Export and share"
@@ -3542,6 +3604,97 @@
       "openHint": "Add a password or a list of addresses on genez.app",
       "watermark": "Watermark",
       "watermarkHint": "The viewer's email and the date go over the picture. The watermark deters and traces, it can't stop a screen capture."
+    }
+  },
+  "brandKit": {
+    "empty": "No brand kit yet.",
+    "create": "Create a kit",
+    "add": "New kit",
+    "kits": "Brand kits",
+    "firstName": "My brand",
+    "otherName": "Other brand",
+    "identity": "Identity",
+    "name": "Name",
+    "logo": "Logo",
+    "logoFiles": "Images",
+    "logoSize": "{{width}} × {{height}} px",
+    "chooseLogo": "Choose an image",
+    "replaceLogo": "Change",
+    "removeLogo": "Remove",
+    "font": "Font",
+    "colors": {
+      "primary": "Main color",
+      "accent": "Accent",
+      "text": "Text"
+    },
+    "watermark": "Watermark",
+    "watermarkOn": "Watermark over the whole video",
+    "watermarkKind": "Content",
+    "kinds": {
+      "logo": "Logo",
+      "text": "Text"
+    },
+    "needsLogo": "Choose a logo first",
+    "watermarkText": "Text",
+    "corner": "Corner",
+    "corners": {
+      "top_left": "Top left",
+      "top_right": "Top right",
+      "bottom_left": "Bottom left",
+      "bottom_right": "Bottom right"
+    },
+    "size": "Size",
+    "opacity": "Opacity",
+    "endCard": "End card",
+    "endCardOn": "End card after the last frame",
+    "endCardText": "Text",
+    "duration": "Duration",
+    "captions": "Subtitles",
+    "captionsLook": "Default style",
+    "lookDefault": "Bobine's",
+    "delete": "Delete this kit",
+    "applied": "Brand kit applied.",
+    "nothing": "Nothing to place: turn on the watermark or the end card, or add a title.",
+    "noKit": "Create your brand kit first.",
+    "openSettings": "Open",
+    "errors": {
+      "invalid": "This kit could not be saved.",
+      "limit": "Your plan allows no other kit.",
+      "logo": "This image does not fit: PNG, JPEG, WebP or SVG (no script nor external link), 1 MB and 4096 px at most.",
+      "apply": "The kit cannot be applied to this sequence.",
+      "storage": "The kit could not be written to disk."
+    }
+  },
+  "reframe": {
+    "analysing": "Looking for faces in the video…",
+    "done_one": "Clip reframed on the face",
+    "done_other": "{{count}} clips reframed on the face",
+    "errors": {
+      "not_wider": "The video is not wider than the sequence: switch the sequence to 9:16 before reframing.",
+      "no_face": "No face found in this clip.",
+      "analysis_failed": "Face analysis failed on this media.",
+      "no_video": "Select a video clip to reframe."
+    }
+  },
+  "trackRegion": {
+    "draw": "Draw a box around what to track.",
+    "analysing": "Tracking the region in the video…",
+    "done": "Region tracked: a null follows it. Link a layer (Parent) or a mask (Follows) to it.",
+    "before": {
+      "left_frame": "It enters the frame at {{time}}.",
+      "lost": "Tracking lost before {{time}}."
+    },
+    "after": {
+      "left_frame": "It leaves the frame at {{time}}.",
+      "lost": "Tracking lost at {{time}}: region hidden or too blurred."
+    },
+    "errors": {
+      "no_video": "Select a video clip under the playhead.",
+      "outside": "The playhead is not on this clip.",
+      "too_small": "Box too small: draw it a little larger.",
+      "no_detail": "This region is plain, nothing to track: draw the box on a detail.",
+      "lost_at_once": "The region could not be tracked.",
+      "analysis_failed": "Tracking failed on this media."
     }
   }
 }

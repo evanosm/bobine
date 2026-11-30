@@ -9,11 +9,13 @@ import {
   MASK_MODES,
   MAX_MASKS,
   maskBase,
+  maskParentCommand,
   maskPathAt,
   type QuickMask,
   quickMaskPath,
   toBezierPath,
 } from "../../project/masks";
+import { usePausedPlayhead } from "../../project/playhead";
 import { maskProp } from "../../project/props";
 import { SHAPE_KINDS } from "../../project/shapes";
 import { useProject, useSequence } from "../../project/useProject";
@@ -267,6 +269,7 @@ function MaskRow({
         <Row label={t("masks.params.path")}>
           <PathKey target={target} mask={mask} context={context} />
         </Row>
+        <MaskFollowRow clip={clip} mask={mask} />
         <Row label={t("masks.inverted")}>
           <button
             type="button"
@@ -293,6 +296,43 @@ function MaskRow({
  * Losange du tracé d'un masque : poser une keyframe du tracé à la tête de lecture (le tracé
  * s'anime ensuite point à point, `SetMaskPath`), ou retirer celle qui y est.
  */
+/**
+ * Le nul que suit un masque (2026-11-30, « Suivre une zone ») : choisir garde le masque en place
+ * à la tête de lecture, puis il suit le nul ; « Aucun » le détache sans le déplacer.
+ */
+function MaskFollowRow({ clip, mask }: { clip: string; mask: Mask }) {
+  const { t } = useTranslation();
+  const sequence = useSequence();
+  const { seconds } = usePausedPlayhead();
+  if (!sequence) return null;
+  const nulls = sequence.tracks
+    .flatMap((track) => track.clips)
+    .filter((c) => c.source.type === "null");
+  const current = mask.parent ?? "";
+  if (nulls.length === 0 && !current) return null;
+  const choose = (parent: string) => {
+    const at = secondsToFlicks(snapToFrame(seconds, sequence.fps));
+    void run("history.maskFollow", [maskParentCommand(clip, mask.id, parent || null, at)]);
+  };
+  return (
+    <Row label={t("masks.follow")}>
+      <select
+        aria-label={t("masks.follow")}
+        className="h-field w-full field px-2 text-sm"
+        value={current}
+        onChange={(e) => choose(e.target.value)}
+      >
+        <option value="">{t("inspector.parentNone")}</option>
+        {nulls.map((c, n) => (
+          <option key={c.id} value={c.id}>
+            {t("inspector.parentNull", { n: n + 1 })}
+          </option>
+        ))}
+      </select>
+    </Row>
+  );
+}
+
 function PathKey({
   target,
   mask,

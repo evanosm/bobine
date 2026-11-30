@@ -8,7 +8,7 @@ use crate::transcript::{Transcript, Word};
 use editor_core::Flicks;
 use editor_core::graphics::TextSource;
 use editor_core::keyframes;
-use editor_core::model::{Clip, ClipSource, Project, PropPath};
+use editor_core::model::{Clip, ClipSource, Project, PropPath, TrackKind};
 use editor_core::time::FLICKS_PER_SECOND;
 
 /// Raccords listés au plus (les suspects d'abord).
@@ -284,6 +284,81 @@ fn motion(before: &Project, after: &Project) -> Vec<String> {
     }
     lines
 }
+/// Images regardées au plus pendant l'autocritique : assez pour juger, peu de tokens.
+pub const MAX_LOOKS: usize = 4;
+
+/// Les clips visibles que la proposition ajoute ou dont l'apparence change (source, effets,
+/// transformation, keyframes). Une coupe ou un déplacement ne change pas `props` : il n'est pas
+/// regardé, le rapport textuel suffit.
+fn visual_changes<'a>(before: &Project, after: &'a Project) -> Vec<&'a Clip> {
+    let Some(sequence) = after.active() else {
+        return Vec::new();
+    };
+    let old: Vec<&Clip> = before
+        .active()
+        .map(|s| s.tracks.iter().flat_map(|t| t.clips.iter()).collect())
+        .unwrap_or_default();
+    let mut clips: Vec<&Clip> = sequence
+        .tracks
+        .iter()
+        .filter(|t| t.kind == TrackKind::Video)
+        .flat_map(|t| t.clips.iter())
+        .filter(|clip| clip.enabled)
+        .filter(|clip| match old.iter().find(|c| c.id == clip.id) {
+            None => true,
+            Some(previous) => previous.props != clip.props || previous.source != clip.source,
+        })
+        .collect();
+    clips.sort_by_key(|c| c.timeline_start);
+    clips
+}
+
+/// Instants à regarder pour juger le rendu d'une proposition visuelle (titres, effets,
+/// animations), au plus `MAX_LOOKS`, alignés sur les images de la séquence. Un seul clip :
+/// pendant l'entrée, au milieu, avant la sortie. Deux : l'entrée et le milieu de chacun.
+/// Davantage : le milieu des premiers. Vide si la proposition ne change rien à l'image.
+pub fn look_times(before: &Project, after: &Project) -> Vec<Flicks> {
+    let Some(sequence) = after.active() else {
+        return Vec::new();
+    };
+    let clips = visual_changes(before, after);
+    let fps = sequence.fps;
+    // Un quart de seconde : le milieu d'une entrée typique (0,3 à 0,8 s).
+    let entry = Flicks(FLICKS_PER_SECOND / 4);
+    let mut times = Vec::new();
+    for clip in clips.iter().take(MAX_LOOKS) {
+        let (start, end) = (clip.timeline_start, clip.end());
+        let middle = Flicks(start.0 + clip.duration.0 / 2);
+        let early = Flicks(start.0 + entry.0.min(clip.duration.0 / 4));
+        let late = Flicks(end.0 - entry.0.min(clip.duration.0 / 4));
+        match clips.len() {
+            1 => times.extend([early, middle, late]),
+            2 => times.extend([early, middle]),
+            _ => times.push(middle),
+        }
+    }
+    let last = sequence.duration() - Flicks(1);
+    let mut frames: Vec<i64> = times
+        .into_iter()
+        .filter(|t| *t <= last)
+        .map(|t| t.to_frame_floor(fps))
+        .collect();
+    frames.dedup();
+    frames.truncate(MAX_LOOKS);
+    frames
+        .into_iter()
+        .map(|f| Flicks::from_frame(f, fps))
+        .collect()
+}
+
+/// Ce que Bob vérifie sur les images de sa proposition (en anglais, comme le prompt).
+pub const VISUAL_CHECK: &str = "Look at these images of YOUR proposal as it renders. Check: \
+    every text is fully readable (contrast with the image under it, size, not cut by the frame \
+    edge, inside the safe area: about 5 % from each edge, more at the bottom of a 9:16 for the \
+    app interface); one clear hierarchy (the main element reads first); nothing covers a face or \
+    the subject; effects serve the shot and stay subtle unless asked otherwise; the style fits \
+    the video (colors, mood, format). If something fails, fix it in your corrected proposal.";
+
 /// Rapport envoyé à Bob avec le résultat de sa proposition (en anglais, comme le prompt).
 pub fn report(
     before: &Project,

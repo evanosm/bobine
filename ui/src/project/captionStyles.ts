@@ -1,3 +1,4 @@
+import raw from "../../../presets/captions.json";
 import type {
   CaptionHighlight,
   Command_Deserialize,
@@ -14,10 +15,14 @@ import { createStore } from "../lib/store";
  * mot actif), jamais du code par style. Un clic = UNE commande `SetCaptionStyle` sur toute la
  * piste (une étape d'annulation). Le karaoké est dessiné par le moteur de texte (animateurs de
  * mot), le même au lecteur et à l'export ; ici seulement les valeurs.
+ * Les valeurs sont dans `presets/captions.json` (racine du dépôt), le fichier que lit aussi Bob
+ * (`crates/ai/src/caption_looks.rs`, outil `add_captions`) : `captionLook` et le Rust font le
+ * même calcul (valeurs de référence communes dans les deux tests).
  */
 
-export type CaptionStyleId = "pill" | "karaoke" | "word" | "outline" | "marker" | "soft";
+export type CaptionStyleId = keyof typeof raw;
 
+/** Ordre d'affichage : les styles d'origine, puis ceux tirés de l'étude TikTok (2026-11-30). */
 export const CAPTION_STYLES: CaptionStyleId[] = [
   "pill",
   "karaoke",
@@ -25,10 +30,19 @@ export const CAPTION_STYLES: CaptionStyleId[] = [
   "outline",
   "marker",
   "soft",
+  "podcast",
+  "news",
+  "gaming",
+  "streamer",
 ];
 
 /** Style choisi pour la prochaine génération (le défaut est la pilule noire d'origine). */
 export const captionStyleChoice = createStore<CaptionStyleId>("pill");
+
+/** Mots par sous-titre au plus du style (`words` de `presets/captions.json`), comme `add_captions` de Bob ; `null` : au fil du texte. */
+export function captionWords(id: CaptionStyleId): number | null {
+  return SPECS[id].words ?? null;
+}
 
 export type CaptionLook = {
   style: TextStylePatch_Deserialize;
@@ -44,73 +58,21 @@ type Spec = {
   size: number;
   /** Largeur moyenne d'un caractère, en em : borne la taille pour que deux lignes tiennent entre les marges. */
   em: number;
+  italic?: boolean;
   uppercase?: boolean;
   fill: string;
   stroke?: number;
   strokeColor?: string;
   shadow?: boolean;
-  background?: { color: string; shape: "pill" | "box"; radius?: number };
-  highlight?: { mode: "accent" | "single"; color: string; scale: number };
+  background?: { color: string; shape: string; radius?: number };
+  highlight?: CaptionHighlight;
+  /** Mots par sous-titre au plus (lu par Bob à la génération). */
+  words?: number;
+  /** Centre du bloc en part de la hauteur depuis le haut, en vertical seulement. */
+  y?: number;
 };
 
-const SPECS: Record<CaptionStyleId, Spec> = {
-  pill: {
-    family: "Inter",
-    weight: 700,
-    em: 0.58,
-    size: 1,
-    fill: "#FFFFFF",
-    background: { color: "#000000B3", shape: "pill" },
-  },
-  karaoke: {
-    family: "Montserrat",
-    weight: 900,
-    em: 0.78,
-    size: 1.15,
-    uppercase: true,
-    fill: "#FFFFFF",
-    stroke: 0.1,
-    shadow: true,
-    highlight: { mode: "accent", color: "#FFE600", scale: 1.12 },
-  },
-  word: {
-    family: "Anton",
-    weight: 400,
-    em: 0.5,
-    size: 1.4,
-    uppercase: true,
-    fill: "#FFFFFF",
-    stroke: 0.1,
-    shadow: true,
-    highlight: { mode: "single", color: "#FFE600", scale: 1.1 },
-  },
-  outline: {
-    family: "Poppins",
-    weight: 800,
-    em: 0.64,
-    size: 1.1,
-    fill: "#111111",
-    stroke: 0.16,
-    strokeColor: "#FFFFFF",
-  },
-  marker: {
-    family: "Poppins",
-    weight: 700,
-    em: 0.62,
-    size: 1,
-    fill: "#111111",
-    background: { color: "#FFE600", shape: "box", radius: 0.2 },
-    highlight: { mode: "accent", color: "#E5142B", scale: 1 },
-  },
-  soft: {
-    family: "DM Serif Display",
-    weight: 400,
-    em: 0.5,
-    size: 1.15,
-    fill: "#FFFFFF",
-    shadow: true,
-  },
-};
+const SPECS: Record<CaptionStyleId, Spec> = raw as Record<CaptionStyleId, Spec>;
 
 /** Côté de base des tailles : même formule que la génération (`editor_ai::captions::generate`). */
 function baseSize(sequence: Sequence): number {
@@ -134,7 +96,7 @@ export function captionLook(id: CaptionStyleId, sequence: Sequence): CaptionLook
   const style: TextStylePatch_Deserialize = {
     font_family: spec.family,
     font_weight: spec.weight,
-    italic: false,
+    italic: spec.italic ?? false,
     font_size: size,
     fill: { type: "solid", color: spec.fill },
     stroke: { enabled: stroke > 0, color: spec.strokeColor ?? "#000000", width: stroke },
@@ -155,12 +117,17 @@ export function captionLook(id: CaptionStyleId, sequence: Sequence): CaptionLook
     uppercase: spec.uppercase ?? false,
     max_width: maxWidth,
   };
-  // Le bloc de deux lignes finit à 25 % du bas en vertical (zone sûre des réseaux), à 5,6 % en large.
+  // Le bloc de deux lignes finit à 25 % du bas en vertical (zone sûre des réseaux), à 5,6 % en
+  // large ; un style qui fixe sa hauteur (`y`) la garde en vertical.
   const bottom = h * (vertical ? 0.25 : 0.444);
+  const y =
+    spec.y !== undefined && vertical
+      ? Math.round(spec.y * h - h / 2)
+      : Math.floor(bottom - size * 1.2 - padding - stroke);
   return {
     style,
     highlight: spec.highlight ?? null,
-    position: { x: 0, y: Math.floor(bottom - size * 1.2 - padding - stroke) },
+    position: { x: 0, y },
   };
 }
 

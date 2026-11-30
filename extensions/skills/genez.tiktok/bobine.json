@@ -1,10 +1,10 @@
 {
   "id": "genez.tiktok",
   "kind": "skill",
-  "name": { "fr": "Rythme TikTok", "en": "TikTok pace" },
-  "description": { "fr": "Accroche dès la première seconde, coupes serrées, un changement à l’écran toutes les 2 à 4 s, sous-titres calés sur les mots.", "en": "Hook from the first second, tight cuts, something new on screen every 2 to 4 s, captions timed on the words." },
+  "name": { "fr": "TikTok", "en": "TikTok" },
+  "description": { "fr": "Règles mesurées sur 190 TikToks populaires : accroche lisible dès la première image, montage sobre, texte dans les bonnes zones, effets rares. À combiner avec un style TikTok.", "en": "Rules measured on 190 popular TikToks: a readable hook from the first frame, restrained editing, text in the right areas, rare effects. Combine with a TikTok style." },
   "author": "Genez",
-  "version": "1.1.0",
+  "version": "2.2.0",
   "api": "1",
   "engines": { "bobine": ">=0.4.0" },
   "skill": "skill.md"

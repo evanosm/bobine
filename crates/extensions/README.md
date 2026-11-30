@@ -1,10 +1,10 @@
 # editor-extensions
 
-**Rôle** : plugins, thèmes et skills de Bobine (lot P1 de [docs/plugins/plan-v1.md](../../docs/plugins/plan-v1.md)) :
+**Rôle** : plugins, thèmes et skills de Bobine  :
 manifeste `bobine.json` validé, paquet (dossier ou archive `.bobine-ext`) plafonné et signé, registre des extensions
 installées sur le disque.
 
-**Entrées** : un dossier ou les octets d'une archive zip ; les clés publiques Ed25519 de la marketplace ; la racine du
+**Entrées** : un dossier ou les octets d'une archive zip ; les clés publiques Ed25519 de la boutique d'extensions ; la racine du
 registre (`<données>/extensions`, donnée par l'app).
 **Sorties** : `Manifest`, `Package` (fichiers en mémoire, empreinte, `verify`), `Registry` (installer, lister,
 activer, désinstaller, thème actif, skills actifs), `Theme` (tokens vérifiés), consignes de skill.

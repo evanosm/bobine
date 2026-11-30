@@ -57,6 +57,8 @@ pub fn apply_transaction(project: &Project, tx: &Transaction) -> Result<Applied,
     crate::groups::normalize(project, &mut next);
     // Enfants d'un parent disparu : ils gardent leur image (0.5).
     crate::parenting::normalize(project, &mut next);
+    // Masques qui suivaient un clip disparu : ils gardent leur place.
+    crate::masks::normalize(project, &mut next);
     invariants::check(project, &next)?;
     Ok(Applied {
         project: next,
@@ -89,6 +91,7 @@ fn apply_command(
             remove_range_command(project, &c.tracks, c.start, c.end, &c.id_prefix, false)
         }
         Command::SetClipEnabled(c) => set_clip_enabled(project, c),
+        Command::SetBlendMode(c) => set_blend_mode(project, c),
         Command::SetClipProp(c) => set_clip_prop(project, c),
         Command::SetKeyframe(c) => set_keyframe(project, c),
         Command::RemoveKeyframe(c) => remove_keyframe(project, c),
@@ -180,6 +183,7 @@ fn apply_command(
         Command::RemoveMask(c) => crate::masks::remove_mask(project, c),
         Command::SetMask(c) => crate::masks::set_mask(project, c),
         Command::SetMaskPath(c) => crate::masks::set_mask_path(project, c),
+        Command::SetMaskParent(c) => crate::masks::set_mask_parent(project, c),
         Command::PasteAttributes(c) => crate::paste_attributes::paste_attributes(project, c),
         Command::ImportFonts(c) => {
             for path in &c.paths {
@@ -494,6 +498,7 @@ fn place_copies(
     // Parenté (0.5) : copié avec son parent, un clip suit la copie du parent.
     for (_, copy) in copies.iter_mut() {
         crate::parenting::remap_parent(copy, &renamed);
+        crate::masks::remap_followed(copy, &renamed);
     }
 
     let prefix = format!("{new_id}.e");
@@ -1083,6 +1088,31 @@ fn set_clip_enabled(project: &mut Project, c: &SetClipEnabled) -> Result<(), Com
         for member in link_group(seq, id)? {
             update_clip(seq, &member, |clip| clip.enabled = c.enabled)?;
         }
+    }
+    Ok(())
+}
+
+/// Mode de fusion (P2) : clips des pistes vidéo, hors calque d'effets, caméra et nul (ils ne
+/// dessinent rien qui se mélange). Les liés ne sont pas touchés : le mode est propre au calque.
+fn set_blend_mode(project: &mut Project, c: &SetBlendMode) -> Result<(), CommandError> {
+    let seq = active_mut(project)?;
+    for id in &c.clips {
+        let (track, clip) = locate(seq, id)?;
+        if seq.tracks[track].kind != TrackKind::Video {
+            return Err(CommandError::WrongTrackKind {
+                track: seq.tracks[track].id.clone(),
+            });
+        }
+        if matches!(
+            seq.tracks[track].clips[clip].source,
+            ClipSource::Adjustment | ClipSource::Camera | ClipSource::Null
+        ) {
+            return Err(CommandError::out_of_range(
+                "clips",
+                format!("`{}` draws nothing that can blend", id.0),
+            ));
+        }
+        update_clip(seq, id, |clip| clip.props.blend_mode = c.mode)?;
     }
     Ok(())
 }

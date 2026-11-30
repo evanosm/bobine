@@ -928,7 +928,9 @@
       "type": "string",
       "enum": [
         "box",
-        "pill"
+        "pill",
+        "line",
+        "word"
       ]
     },
     "BackgroundStyle": {
@@ -951,7 +953,7 @@
           "format": "float"
         },
         "shape": {
-          "description": "`box`: one rectangle behind the whole text; `pill`: one rounded shape per line.",
+          "description": "`box`: one rectangle behind the whole text; `pill`: one fully rounded shape per line;\n`line`: one rectangle per line (rounded by `corner_radius`); `word`: one rounded shape\nper word (`corner_radius` large = pills).",
           "$ref": "#/$defs/BackgroundShape"
         }
       },
@@ -1073,6 +1075,16 @@
       },
       "required": [
         "position"
+      ]
+    },
+    "BlendMode": {
+      "description": "Blend mode of a video layer (P2): `normal` covers what is under; `add` and `screen` lighten\n(light leaks, sparks, glows on black); `multiply` darkens (shadows, textures on white).",
+      "type": "string",
+      "enum": [
+        "normal",
+        "add",
+        "screen",
+        "multiply"
       ]
     },
     "CameraLink": {
@@ -1356,6 +1368,10 @@
           "items": {
             "$ref": "#/$defs/Behavior"
           }
+        },
+        "blend_mode": {
+          "description": "How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`.",
+          "$ref": "#/$defs/BlendMode"
         },
         "camera": {
           "description": "How the 2D camera moves this clip (0.6): fixed to the screen or parallax depth. See\n`SetCameraLink`.",
@@ -1811,6 +1827,19 @@
             }
           },
           "$ref": "#/$defs/SetClipEnabled",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "SetBlendMode"
+            }
+          },
+          "$ref": "#/$defs/SetBlendMode",
           "required": [
             "type"
           ]
@@ -3016,6 +3045,19 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "SetMaskParent"
+            }
+          },
+          "$ref": "#/$defs/SetMaskParent",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "PasteAttributes"
             }
           },
@@ -3846,6 +3888,11 @@
           "description": "Mot par mot : seul le mot actif est visible (à sa place dans le texte).",
           "type": "string",
           "const": "single"
+        },
+        {
+          "description": "Mots à venir grisés : les mots pas encore dits prennent la couleur, ils passent à la\ncouleur du texte au moment où ils sont dits (2026-11-30, style Konbini).",
+          "type": "string",
+          "const": "dim"
         }
       ]
     },
@@ -4241,6 +4288,17 @@
         "opacity": {
           "description": "0 to 1.",
           "$ref": "#/$defs/Animatable"
+        },
+        "parent": {
+          "description": "Clip the mask follows (2026-11-30, usually a tracked null, see `SetMaskParent`): its\npath is then in that clip's frame (sequence pixels from its position, turned and scaled\nwith it) and moves with it, whatever the masked layer does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipId"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "path": {
           "description": "Closed path, animated as a whole (`SetMaskPath`).",
@@ -5607,6 +5665,25 @@
         "behavior"
       ]
     },
+    "SetBlendMode": {
+      "description": "Blend mode of video clips (P2): `normal`, `add` and `screen` (lighten: light leaks, sparks,\nglows shot on black), `multiply` (darken: shadows, textures shot on white). Effect layers,\naudio clips and cameras have none.\nExample: `{clips: [\"leak\"], mode: \"screen\"}`.",
+      "type": "object",
+      "properties": {
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClipId"
+          }
+        },
+        "mode": {
+          "$ref": "#/$defs/BlendMode"
+        }
+      },
+      "required": [
+        "clips",
+        "mode"
+      ]
+    },
     "SetCameraLink": {
       "description": "How clips see the camera (0.6): fixed to the screen, or following it at a parallax depth\n(-0.75 to 50; 0 = with the camera, 1 = half as much, negative = foreground). Omitted fields\nare left unchanged. Example, a far background: `{clips: [\"sky\"], screen_fixed: null,\ndepth: 3}`.",
       "type": "object",
@@ -6060,6 +6137,42 @@
           "anyOf": [
             {
               "$ref": "#/$defs/MaskMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "clip",
+        "mask"
+      ]
+    },
+    "SetMaskParent": {
+      "description": "Make a mask follow a tracked null. It then moves with it (a blur on a number plate, a\nhighlight around a product); `parent: null` detaches it. The picture does not move at `at`\n(sequence time, default: the clip start): the mask path is converted. Not a camera nor an\neffect layer, never the clip itself.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Flicks"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "mask": {
+          "$ref": "#/$defs/MaskId"
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipId"
             },
             {
               "type": "null"

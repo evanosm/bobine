@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-stream",
+  "kind": "skill",
+  "name": { "fr": "TikTok : clips de stream", "en": "TikTok: stream clips" },
+  "description": { "fr": "Clips de streamers : facecam en haut et jeu en bas bord à bord, titre sur la jonction, sous-titres seulement sur une longue parole, effets rares.", "en": "Streamer clips: facecam on top and game below edge to edge, title on the seam, captions only over a long monologue, rare effects." },
+  "author": "Genez",
+  "version": "1.3.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

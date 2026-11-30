@@ -68,6 +68,9 @@ describe("réglages de la composition (V1)", () => {
     expect(sizeLabel(3840, 2160)).toBe("4K");
     expect(sizeLabel(1080, 1920)).toBe("1080×1920");
     expect(presetFor(1080, 1920)?.id).toBe("vertical");
+    expect(presetFor(1080, 1440)?.id).toBe("threeFour");
+    expect(presetFor(1080, 1300)?.id).toBe("feed");
+    expect(ratioLabel(1080, 1440)).toBe("3:4");
   });
 
   it("une nouvelle composition prend un nom libre", () => {

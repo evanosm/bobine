@@ -13,10 +13,20 @@ import { activeSequence } from "./useProject";
  * aussi Bob (`crates/ai/src/presets.rs`, outil `apply_preset`) : tailles en pixels d'une séquence
  * 1080 p, ramenées à la hauteur de la séquence.
  */
-export const GROUP_PRESETS = ["button", "tag", "bullets", "lowerThird"] as const;
+export const GROUP_PRESETS = [
+  "button",
+  "tag",
+  "nameTag",
+  "placeTag",
+  "productTag",
+  "counter",
+  "checklist",
+  "bullets",
+  "lowerThird",
+] as const;
 export type GroupPreset = (typeof GROUP_PRESETS)[number];
 
-type Line = { text: string; size: number; weight: number; delay: number };
+type Line = { text: string; size: number; weight: number; delay: number; color?: string };
 
 type Recipe = {
   id: string;
@@ -99,7 +109,11 @@ export function groupPresetCommands(
         at: at + delay,
         duration: duration - delay,
         text: line.text,
-        style: { font_size: Math.round(line.size), font_weight: line.weight },
+        style: {
+          font_size: Math.round(line.size),
+          font_weight: line.weight,
+          ...(line.color ? { fill: { type: "solid" as const, color: line.color } } : {}),
+        },
         position: null,
         mode: null,
       },
@@ -109,4 +123,9 @@ export function groupPresetCommands(
   commands.push({ type: "AddGroup", id: group, track: groupTrack, clips, layout, guess: false });
   if (background) commands.push({ type: "SetGroupBackground", group, background });
   return { commands, group };
+}
+
+/** Toutes les clés de texte des recettes (`name`, `price`…) : un exemple traduit chacune. */
+export function groupSampleKeys(): string[] {
+  return [...new Set(RECIPES.flatMap((r) => r.lines.map((l) => l.text)))];
 }

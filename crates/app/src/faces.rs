@@ -1,0 +1,236 @@
+//! Visages d'un média (recadrage vertical, `editor_ai::faces`) mesurés dans un PROCESSUS ENFANT :
+//! l'app se relance avec `--detect-faces <média> <sortie>` (comme `encoder_probe.rs`). Le média
+//! (hostile) est décodé et YuNet tourne dans l'enfant : un plantage de FFmpeg ou du modèle ne ferme
+//! pas Bobine, un enfant qui dépasse son délai est tué. Le parent relit le JSON écrit (taille
+//! plafonnée) et le garde dans le cache des médias (`ai_tasks::faces_of`).
+
+use editor_ai::faces::{Faces, RATE, Scanner, analysis_size};
+use editor_core::Flicks;
+use editor_core::time::FLICKS_PER_SECOND;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const ARG: &str = "--detect-faces";
+/// Plafond du fichier relu (45 min à 5 i/s avec trois visages ≈ 6 Mo).
+const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
+/// Une analyse à la fois (Bob et le geste de l'app peuvent la demander ensemble).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Appelé par `main` avant tout : si l'app a été lancée pour analyser les visages d'un média,
+/// l'analyse, écrit le résultat et renvoie le code de sortie (0 = écrit). `None` = lancement normal.
+pub fn run_from_args() -> Option<i32> {
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() != Some(ARG) {
+        return None;
+    }
+    let (Some(media), Some(out)) = (args.next(), args.next()) else {
+        return Some(2);
+    };
+    let written = scan(Path::new(&media)).and_then(|faces| {
+        let json = serde_json::to_vec(&faces).map_err(|e| e.to_string())?;
+        std::fs::write(&out, json).map_err(|e| e.to_string())
+    });
+    Some(match written {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    })
+}
+
+/// Dans l'enfant : décode le média, une image tous les 1/5 s, réduite à 320 px en BGR, et la
+/// donne à YuNet.
+fn scan(path: &Path) -> Result<Faces, String> {
+    let mut decoder =
+        editor_media::VideoDecoder::open(path, editor_media::DecoderOptions::default())
+            .map_err(|e| e.to_string())?;
+    let step = Flicks((FLICKS_PER_SECOND as f64 / RATE) as i64);
+    let mut scanner: Option<(Scanner, u32, u32)> = None;
+    let mut next: Option<Flicks> = None;
+    while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
+        let due = *next.get_or_insert(frame.pts);
+        if frame.pts < due {
+            continue;
+        }
+        let frame = frame.into_cpu().map_err(|e| e.to_string())?;
+        if scanner.is_none() {
+            let (dw, dh) = display_size(&frame);
+            let (w, h) = analysis_size(dw, dh);
+            scanner = Some((Scanner::new(w, h, due.0)?, w, h));
+        }
+        let Some((scanner, w, h)) = scanner.as_mut() else {
+            continue;
+        };
+        let bgr = shrink_bgr(&frame, *w, *h);
+        // Une image par pas de temps, même si la vidéo saute (débit variable).
+        let mut at = due;
+        while at <= frame.pts {
+            scanner.push(&bgr)?;
+            at = at + step;
+        }
+        next = Some(at);
+    }
+    scanner
+        .map(|(s, _, _)| s.finish())
+        .ok_or_else(|| "no picture to analyse".to_string())
+}
+
+/// Taille affichée (rotation des vidéos de téléphone appliquée).
+pub(crate) fn display_size(frame: &editor_media::VideoFrame) -> (u32, u32) {
+    if frame.rotation_degrees.rem_euclid(180) == 90 {
+        (frame.height, frame.width)
+    } else {
+        (frame.width, frame.height)
+    }
+}
+
+/// Image BGR `out_w` × `out_h` (taille affichée, rotation appliquée), pixel le plus proche,
+/// couleurs BT.709 en plage limitée (assez juste pour trouver un visage).
+fn shrink_bgr(frame: &editor_media::VideoFrame, out_w: u32, out_h: u32) -> Vec<u8> {
+    let (sw, sh) = (frame.width.max(1) as usize, frame.height.max(1) as usize);
+    let (dw, dh) = display_size(frame);
+    let bytes = frame.layout.bytes_per_sample() as usize;
+    let uv_row = frame.uv_row_bytes() as usize * bytes;
+    // Échantillon 16 bits (P010) : l'octet de poids fort suffit.
+    let sample =
+        |plane: &[u8], at: usize| f32::from(plane.get(at + bytes - 1).copied().unwrap_or(128));
+    let mut out = Vec::with_capacity(out_w as usize * out_h as usize * 3);
+    for oy in 0..out_h as usize {
+        for ox in 0..out_w as usize {
+            // Point de l'image affichée, puis de l'image stockée (rotation horaire inverse).
+            let dx = (ox * dw as usize / out_w as usize).min(dw as usize - 1);
+            let dy = (oy * dh as usize / out_h as usize).min(dh as usize - 1);
+            let (x, y) = match frame.rotation_degrees.rem_euclid(360) {
+                90 => (dy, sh - 1 - dx),
+                180 => (sw - 1 - dx, sh - 1 - dy),
+                270 => (sw - 1 - dy, dx),
+                _ => (dx, dy),
+            };
+            let luma = sample(&frame.y, (y * sw + x) * bytes) - 16.0;
+            let chroma = (y / 2) * uv_row + (x / 2) * 2 * bytes;
+            let u = sample(&frame.uv, chroma) - 128.0;
+            let v = sample(&frame.uv, chroma + bytes) - 128.0;
+            let r = 1.164 * luma + 1.793 * v;
+            let g = 1.164 * luma - 0.213 * u - 0.533 * v;
+            let b = 1.164 * luma + 2.112 * u;
+            // `as u8` après `clamp` : valeur déjà entre 0 et 255.
+            out.extend([b, g, r].map(|c| c.clamp(0.0, 255.0) as u8));
+        }
+    }
+    out
+}
+
+/// Dans le parent : lance l'enfant sur `media`, attend au plus `timeout`, relit `out`.
+pub fn detect_in_child(media: &Path, out: &Path, timeout: Duration) -> Result<Faces, String> {
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let json = run_child(
+        &[ARG.as_ref(), media.as_os_str(), out.as_os_str()],
+        out,
+        timeout,
+        MAX_JSON_BYTES,
+    )
+    .map_err(|e| format!("face analysis {e}"))?;
+    serde_json::from_slice(&json).map_err(|e| e.to_string())
+}
+
+/// Relance l'app avec `args`, attend au plus `timeout` (puis la tue), relit `out` (au plus
+/// `max_bytes`) et l'efface. Partagé par les visages et le suivi d'une zone (`tracking.rs`).
+pub(crate) fn run_child(
+    args: &[&std::ffi::OsStr],
+    out: &Path,
+    timeout: Duration,
+    max_bytes: u64,
+) -> Result<Vec<u8>, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_file(out);
+    let mut command = Command::new(exe);
+    command
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        // Trait d'extension de Windows : drapeaux de création du processus.
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW : pas de console qui clignote pendant l'analyse.
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if started.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("took too long".into());
+            }
+        }
+    };
+    if !status.success() {
+        return Err(format!("failed ({status})"));
+    }
+    let size = std::fs::metadata(out).map_err(|e| e.to_string())?.len();
+    if size > max_bytes {
+        return Err("result too large".into());
+    }
+    let read = std::fs::read(out).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(out);
+    read
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use editor_media::{ColorInfo, PixelLayout, VideoFrame};
+
+    fn frame(width: u32, height: u32, rotation: i32) -> VideoFrame {
+        // Luminance qui monte de gauche à droite, chrominance neutre.
+        let y = (0..height)
+            .flat_map(|_| (0..width).map(move |x| (16 + x * 200 / width) as u8))
+            .collect();
+        VideoFrame {
+            pts: Flicks(0),
+            width,
+            height,
+            layout: PixelLayout::Nv12,
+            y,
+            uv: vec![128; (width.div_ceil(2) * 2 * height.div_ceil(2)) as usize],
+            color: ColorInfo::default(),
+            rotation_degrees: rotation,
+            surface: None,
+        }
+    }
+
+    #[test]
+    fn a_shrunk_frame_is_gray_where_the_chroma_is_neutral() {
+        let bgr = shrink_bgr(&frame(64, 36, 0), 32, 18);
+        assert_eq!(bgr.len(), 32 * 18 * 3);
+        assert!(
+            bgr.as_chunks::<3>()
+                .0
+                .iter()
+                .all(|p| p[0] == p[1] && p[1] == p[2])
+        );
+        // Sombre à gauche, clair à droite.
+        assert!(bgr[0] < bgr[31 * 3]);
+    }
+
+    #[test]
+    fn a_phone_video_is_turned_upright_before_the_analysis() {
+        // Stockée 64 × 36, tournée de 90° : affichée 36 × 64, le gradient va de haut en bas.
+        let f = frame(64, 36, 90);
+        assert_eq!(display_size(&f), (36, 64));
+        let bgr = shrink_bgr(&f, 18, 32);
+        let top = bgr[0];
+        let bottom = bgr[(31 * 18) * 3];
+        assert!(top < bottom, "{top} {bottom}");
+    }
+}

@@ -65,6 +65,7 @@ const EFFECTS = new Set([
   "AddMask",
   "SetMask",
   "SetMaskPath",
+  "SetMaskParent",
   "PasteAttributes",
   "SetRetime",
   "RemoveMask",
@@ -111,6 +112,7 @@ function classify(c: Command_Deserialize): { group: Group; weight: number } {
       return { group: "cuts", weight: 1 };
     case "SetClipProp":
       return { group: c.prop === "volume_db" ? "sound" : "adjusted", weight: 1 };
+    case "SetBlendMode":
     case "SetClipFade":
       return { group: "effects", weight: 1 };
     case "SetKeyframe":

@@ -35,7 +35,11 @@ use specta::Type;
 /// 9 (refonte des effets, FX-0 à FX-4) : nouveaux types d'effets (zoom d'impact, transformer,
 /// flous, lumière, courbes, LUT, composition) qu'une app 0.6.7 ne sait pas lire : elle refuse le
 /// projet proprement (`TooNew`) au lieu d'échouer sur un type inconnu. SEUL passage de la refonte.
-pub const FORMAT_VERSION: u32 = 9;
+/// 10 (manques TikTok, 0.8) : mots à venir grisés des sous-titres (`HighlightMode::Dim`), modes de
+/// fusion (`ClipProps.blend_mode`), fonds de texte par ligne et par mot : une app 0.7 refuse le
+/// projet au lieu d'échouer sur une valeur inconnue. Rien à transformer. Le masque qui suit un nul
+/// (`Mask.parent`, suivi d'une zone, 2026-11-30) y entre en `serde(default)`.
+pub const FORMAT_VERSION: u32 = 10;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.
@@ -453,6 +457,27 @@ pub struct ClipProps {
     /// where its effects apply), combined in order. See `AddMask`. App only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<crate::masks::Mask>,
+    /// How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`.
+    #[serde(default, skip_serializing_if = "BlendMode::is_normal")]
+    pub blend_mode: BlendMode,
+}
+
+/// Blend mode of a video layer (P2): `normal` covers what is under; `add` and `screen` lighten
+/// (light leaks, sparks, glows on black); `multiply` darkens (shadows, textures on white).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum BlendMode {
+    #[default]
+    Normal,
+    Add,
+    Screen,
+    Multiply,
+}
+
+impl BlendMode {
+    pub fn is_normal(&self) -> bool {
+        *self == BlendMode::Normal
+    }
 }
 
 impl Default for ClipProps {
@@ -476,6 +501,7 @@ impl Default for ClipProps {
             layout_item: None,
             svg_layer: None,
             masks: Vec::new(),
+            blend_mode: BlendMode::Normal,
         }
     }
 }

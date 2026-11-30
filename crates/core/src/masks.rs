@@ -23,7 +23,10 @@ use crate::apply::{active_mut, clip, locate, update_clip, upsert_key};
 use crate::error::CommandError;
 use crate::ids::{ClipId, MaskId};
 use crate::keyframes::AnimMut;
-use crate::model::{Animatable, Clip, ClipSource, Easing, Project, PropPath, TrackKind};
+use crate::model::{
+    Animatable, Clip, ClipSource, Easing, Project, PropPath, Sequence, TrackKind, Vec2,
+};
+use crate::parenting::ParentFrame;
 use crate::path::{BezierPath, animated_path_problem, path_problem, same_shape};
 use crate::time::Flicks;
 use schemars::JsonSchema;
@@ -126,6 +129,11 @@ pub struct Mask {
     /// Grows (> 0) or shrinks (< 0) the shape, pixels.
     #[serde(default = "zero", skip_serializing_if = "is_zero")]
     pub expansion: Animatable<f32>,
+    /// Clip the mask follows (2026-11-30, usually a tracked null, see `SetMaskParent`): its
+    /// path is then in that clip's frame (sequence pixels from its position, turned and scaled
+    /// with it) and moves with it, whatever the masked layer does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ClipId>,
 }
 
 impl Mask {
@@ -238,6 +246,9 @@ pub struct MaskFrame {
     pub opacity: f32,
     /// Pixels de séquence.
     pub expansion: f32,
+    /// Repère du clip que le masque suit à cet instant (`Mask.parent`, caméra comprise) : le
+    /// tracé est dans ce repère, `place_followed` le ramène dans celui du calque.
+    pub follow: Option<ParentFrame>,
 }
 
 impl MaskFrame {
@@ -251,6 +262,15 @@ impl MaskFrame {
 
 /// Les masques actifs d'une liste à `local` (temps du clip), dans l'ordre.
 pub fn active_masks(masks: &[Mask], local: Flicks) -> Vec<MaskFrame> {
+    active_masks_following(masks, local, &|_| None)
+}
+
+/// `active_masks` où `follow(parent)` donne le repère du clip suivi par un masque à cet instant.
+pub fn active_masks_following(
+    masks: &[Mask],
+    local: Flicks,
+    follow: &dyn Fn(&ClipId) -> Option<ParentFrame>,
+) -> Vec<MaskFrame> {
     masks
         .iter()
         // Mode « aucun » : le tracé reste, mais ne touche pas à ce qui est visible.
@@ -265,6 +285,7 @@ pub fn active_masks(masks: &[Mask], local: Flicks) -> Vec<MaskFrame> {
                 .expansion
                 .value_at(local)
                 .clamp(-MAX_EXPANSION, MAX_EXPANSION),
+            follow: m.parent.as_ref().and_then(follow),
         })
         .collect()
 }
@@ -399,6 +420,7 @@ pub(crate) fn add_mask(project: &mut Project, c: &AddMask) -> Result<(), Command
         feather: zero(),
         opacity: one(),
         expansion: zero(),
+        parent: None,
     };
     update_clip(seq, &c.clip, |clip| clip.props.masks.push(mask))
 }
@@ -564,6 +586,435 @@ pub(crate) fn split(whole: &[Mask], left: &mut [Mask], right: &mut [Mask], at: F
     }
 }
 
+// ---------------------------------------------------------------------------------------
+// Masque qui suit un clip (2026-11-30, suivi d'une zone)
+// ---------------------------------------------------------------------------------------
+//
+// Un masque lié (`Mask.parent`, le plus souvent le nul d'une zone suivie) a son tracé dans le
+// repère de ce clip : un point `p` du tracé est à l'écran en `N(p)` (`N` = repère du clip suivi,
+// parents et caméra compris), puis ramené dans le repère du calque masqué par l'inverse de son
+// placement `L` (la formule de `render/layout.rs`). Le rendu (lecteur, export, référence) passe
+// par `place_followed` dans `GraphicLayers::prepare_masks` ; l'overlay du viewer dessine le
+// tracé lié dans le repère `N` (`project/masks.ts`, `followSpace`), sans passer par `L`.
+
+/// Placement d'un calque vu par ses masques : de son repère (pixels de séquence à l'échelle 1
+/// depuis son centre) au cadre. `w = parent(position + pivot + R·S·(m − pivot))`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskPlacement {
+    pub position: Vec2,
+    /// Point d'ancrage en pixels de séquence (ancre × ajustement au cadre).
+    pub pivot: Vec2,
+    /// Échelle × étirement, sur chaque axe.
+    pub scale: Vec2,
+    /// Degrés, sens horaire.
+    pub rotation: f32,
+    /// Parents et caméra.
+    pub parent: ParentFrame,
+}
+
+impl MaskPlacement {
+    /// Le repère du cadre lui-même (un calque d'effets : ses masques sont dans le cadre).
+    pub const FRAME: MaskPlacement = MaskPlacement {
+        position: Vec2::ZERO,
+        pivot: Vec2::ZERO,
+        scale: Vec2 { x: 1.0, y: 1.0 },
+        rotation: 0.0,
+        parent: ParentFrame::IDENTITY,
+    };
+
+    /// Le placement d'un calque du rendu ; `fit` : ajustement de sa source au cadre (1 pour un
+    /// texte, une forme).
+    pub fn of_layer(layer: &crate::playback::VideoLayer, fit: f32) -> MaskPlacement {
+        MaskPlacement {
+            position: layer.position,
+            pivot: Vec2 {
+                x: layer.anchor.x * fit,
+                y: layer.anchor.y * fit,
+            },
+            scale: Vec2 {
+                x: layer.scale * layer.scale_xy.x,
+                y: layer.scale * layer.scale_xy.y,
+            },
+            rotation: layer.rotation,
+            parent: layer.parent,
+        }
+    }
+
+    /// Partie linéaire propre (étirement puis rotation), sans les parents.
+    fn own_turn(self, v: Vec2) -> Vec2 {
+        ParentFrame {
+            offset: Vec2::ZERO,
+            scale: 1.0,
+            rotation: self.rotation,
+        }
+        .turn(Vec2 {
+            x: v.x * self.scale.x,
+            y: v.y * self.scale.y,
+        })
+    }
+
+    /// L'inverse de `own_turn`, `None` si une échelle est nulle.
+    fn own_turn_back(self, v: Vec2) -> Option<Vec2> {
+        if self.scale.x.abs() < 1e-6 || self.scale.y.abs() < 1e-6 {
+            return None;
+        }
+        let r = ParentFrame {
+            offset: Vec2::ZERO,
+            scale: 1.0,
+            rotation: -self.rotation,
+        }
+        .turn(v);
+        Some(Vec2 {
+            x: r.x / self.scale.x,
+            y: r.y / self.scale.y,
+        })
+    }
+
+    /// Point du repère du calque → point du cadre.
+    pub fn to_frame(self, m: Vec2) -> Vec2 {
+        let d = self.own_turn(Vec2 {
+            x: m.x - self.pivot.x,
+            y: m.y - self.pivot.y,
+        });
+        self.parent.apply(Vec2 {
+            x: self.position.x + self.pivot.x + d.x,
+            y: self.position.y + self.pivot.y + d.y,
+        })
+    }
+
+    /// Point du cadre → point du repère du calque.
+    pub fn from_frame(self, w: Vec2) -> Option<Vec2> {
+        let own = self.parent.inverse()?.apply(w);
+        let d = self.own_turn_back(Vec2 {
+            x: own.x - self.position.x - self.pivot.x,
+            y: own.y - self.position.y - self.pivot.y,
+        })?;
+        Some(Vec2 {
+            x: d.x + self.pivot.x,
+            y: d.y + self.pivot.y,
+        })
+    }
+
+    /// Une poignée (vecteur) du repère du calque → du cadre.
+    fn turn_to_frame(self, v: Vec2) -> Vec2 {
+        self.parent.turn(self.own_turn(v))
+    }
+
+    /// Une poignée du cadre → du repère du calque.
+    fn turn_from_frame(self, v: Vec2) -> Option<Vec2> {
+        self.own_turn_back(self.parent.inverse()?.turn(v))
+    }
+}
+
+/// Un tracé passé point par point (`point`) et poignée par poignée (`handle`).
+fn map_path(
+    path: &BezierPath,
+    point: impl Fn(Vec2) -> Option<Vec2>,
+    handle: impl Fn(Vec2) -> Option<Vec2>,
+) -> Option<BezierPath> {
+    let mut points = Vec::with_capacity(path.points.len());
+    for p in &path.points {
+        points.push(crate::path::BezierPoint {
+            position: point(p.position)?,
+            in_handle: handle(p.in_handle)?,
+            out_handle: handle(p.out_handle)?,
+        });
+    }
+    Some(BezierPath {
+        points,
+        closed: path.closed,
+    })
+}
+
+/// Tracé du repère d'un clip suivi (`follow`) vers celui du calque (`place`) : `L⁻¹(N(p))`.
+/// `None` si le calque a une échelle nulle (il ne montre rien).
+pub fn followed_to_layer(
+    path: &BezierPath,
+    follow: ParentFrame,
+    place: MaskPlacement,
+) -> Option<BezierPath> {
+    map_path(
+        path,
+        |p| place.from_frame(follow.apply(p)),
+        |h| place.turn_from_frame(follow.turn(h)),
+    )
+}
+
+/// L'inverse : tracé du repère du calque vers celui du clip suivi, `N⁻¹(L(m))`.
+pub fn layer_to_followed(
+    path: &BezierPath,
+    follow: ParentFrame,
+    place: MaskPlacement,
+) -> Option<BezierPath> {
+    let back = follow.inverse()?;
+    map_path(
+        path,
+        |m| Some(back.apply(place.to_frame(m))),
+        |h| Some(back.turn(place.turn_to_frame(h))),
+    )
+}
+
+/// Les masques du rendu d'un calque, ceux qui suivent un clip ramenés dans le repère du calque
+/// (`fit` : ajustement de sa source au cadre ; `frame` : calque d'effets, masques dans le
+/// cadre). Le même appel au lecteur, à l'export et dans `reference_render`.
+pub fn place_followed(
+    layer: &crate::playback::VideoLayer,
+    fit: f32,
+    frame: bool,
+) -> Vec<MaskFrame> {
+    let place = if frame {
+        MaskPlacement::FRAME
+    } else {
+        MaskPlacement::of_layer(layer, fit)
+    };
+    layer
+        .masks
+        .iter()
+        .filter_map(|m| match m.follow {
+            None => Some(m.clone()),
+            Some(follow) => Some(MaskFrame {
+                path: followed_to_layer(&m.path, follow, place)?,
+                follow: None,
+                ..m.clone()
+            }),
+        })
+        .collect()
+}
+
+/// Repère d'un clip vu par un masque qui le suit, à l'instant `time` de la séquence : son
+/// placement, puis ses parents (comme un enfant de ce clip). `None` s'il n'est pas là.
+pub fn follow_frame(sequence: &Sequence, parent: &ClipId, time: Flicks) -> Option<ParentFrame> {
+    let clip = crate::parenting::find_clip(sequence, parent)?;
+    let local = (time - clip.timeline_start).clamp(Flicks::ZERO, clip.duration);
+    Some(ParentFrame::of_clip(clip, local).then(crate::parenting::chain_at(sequence, clip, time)))
+}
+
+/// Placement d'un clip pour ses masques à l'instant `time`, d'après le modèle (transform,
+/// comportements, parents) : pour lier ou délier un masque sans que l'image bouge. Les effets
+/// de mouvement et la caméra n'y sont pas (la caméra s'annule : le clip suivi la reçoit aussi).
+fn model_placement(
+    project: &Project,
+    sequence: &Sequence,
+    clip: &Clip,
+    time: Flicks,
+) -> MaskPlacement {
+    if matches!(clip.source, ClipSource::Adjustment) {
+        return MaskPlacement::FRAME;
+    }
+    let local = (time - clip.timeline_start).clamp(Flicks::ZERO, clip.duration);
+    let t = &clip.props.transform;
+    let m = crate::behaviors::motion_at(clip, local);
+    let fit = crate::parenting::layer_fit(project, sequence, clip);
+    let position = t.position.value_at(local);
+    let scale = t.scale.value_at(local) * m.scale;
+    let stretch = t.scale_xy.value_at(local);
+    MaskPlacement {
+        position: Vec2 {
+            x: position.x + m.dx,
+            y: position.y + m.dy,
+        },
+        pivot: Vec2 {
+            x: t.anchor.x * fit,
+            y: t.anchor.y * fit,
+        },
+        scale: Vec2 {
+            x: scale * stretch.x,
+            y: scale * stretch.y,
+        },
+        rotation: t.rotation.value_at(local) + m.rotation,
+        parent: crate::parenting::chain_at(sequence, clip, time),
+    }
+}
+
+/// Make a mask follow a tracked null. It then moves with it (a blur on a number plate, a
+/// highlight around a product); `parent: null` detaches it. The picture does not move at `at`
+/// (sequence time, default: the clip start): the mask path is converted. Not a camera nor an
+/// effect layer, never the clip itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
+pub struct SetMaskParent {
+    pub clip: ClipId,
+    pub mask: MaskId,
+    pub parent: Option<ClipId>,
+    pub at: Option<Flicks>,
+}
+
+/// Problème du clip suivi par un masque de `clip` (introuvable, sur une piste son, caméra,
+/// calque d'effets, le clip lui-même).
+pub(crate) fn follow_problem(
+    sequence: &Sequence,
+    clip: &ClipId,
+    parent: &ClipId,
+) -> Option<String> {
+    if parent == clip {
+        return Some(format!(
+            "a mask of clip {clip} cannot follow the clip itself"
+        ));
+    }
+    let on_video = sequence
+        .tracks
+        .iter()
+        .any(|t| t.kind == TrackKind::Video && t.clips.iter().any(|c| &c.id == parent));
+    let Some(found) = crate::parenting::find_clip(sequence, parent).filter(|_| on_video) else {
+        return Some(format!(
+            "a mask of clip {clip} follows {parent}, which is not on a video track of its sequence"
+        ));
+    };
+    matches!(found.source, ClipSource::Camera | ClipSource::Adjustment)
+        .then(|| format!("a mask of clip {clip} cannot follow a camera or an effect layer"))
+}
+
+pub(crate) fn set_mask_parent(
+    project: &mut Project,
+    c: &SetMaskParent,
+) -> Result<(), CommandError> {
+    let snapshot = project.clone();
+    let seq = active_mut(project)?;
+    let target = masked_clip(seq, &c.clip)?.clone();
+    let index = index_of(&target, &c.mask)?;
+    if let Some(parent) = &c.parent
+        && let Some(problem) = follow_problem(seq, &c.clip, parent)
+    {
+        return Err(CommandError::out_of_range("parent", problem));
+    }
+    let at = c.at.unwrap_or(target.timeline_start);
+    let place = model_placement(&snapshot, seq, &target, at);
+    let mask = &target.props.masks[index];
+    // Du repère d'avant (le calque, ou l'ancien clip suivi) au cadre, puis au nouveau repère.
+    let before = mask.parent.as_ref().and_then(|p| follow_frame(seq, p, at));
+    let after = match &c.parent {
+        Some(p) => Some(follow_frame(seq, p, at).ok_or_else(|| {
+            CommandError::out_of_range("parent", "the clip to follow is not in the sequence")
+        })?),
+        None => None,
+    };
+    let convert = |path: BezierPath| -> Option<BezierPath> {
+        let in_layer = match before {
+            Some(frame) => followed_to_layer(&path, frame, place)?,
+            None => path,
+        };
+        match after {
+            Some(frame) => layer_to_followed(&in_layer, frame, place),
+            None => Some(in_layer),
+        }
+    };
+    // Toutes les keyframes du tracé passent par le même repère fixe (celui de `at`).
+    // `Cell` : une valeur modifiable depuis une fermeture `Fn`.
+    let failed = std::cell::Cell::new(false);
+    let path = mask.path.mapped(|p| {
+        convert(p.clone()).unwrap_or_else(|| {
+            failed.set(true);
+            p
+        })
+    });
+    if failed.get() {
+        return Err(CommandError::out_of_range(
+            "at",
+            "the layer or the clip to follow has a scale of 0 at this instant",
+        ));
+    }
+    let parent = c.parent.clone();
+    update_clip(seq, &c.clip, |clip| {
+        clip.props.masks[index].path = path;
+        clip.props.masks[index].parent = parent;
+    })
+}
+
+/// Fin de transaction : un masque dont le clip suivi a disparu de sa séquence garde sa place
+/// (son tracé est ramené dans le repère du calque, une keyframe par image au plus 600, avec la
+/// séquence d'AVANT la transaction), puis n'est plus lié.
+pub(crate) fn normalize(before: &Project, after: &mut Project) {
+    let mut orphans: Vec<(usize, Clip)> = Vec::new();
+    for (index, seq) in after.sequences.iter().enumerate() {
+        for clip in seq.tracks.iter().flat_map(|t| t.clips.iter()) {
+            let lost = clip.props.masks.iter().any(|m| {
+                m.parent
+                    .as_ref()
+                    .is_some_and(|p| crate::parenting::find_clip(seq, p).is_none())
+            });
+            if lost {
+                orphans.push((index, clip.clone()));
+            }
+        }
+    }
+    for (index, mut clip) in orphans {
+        let seq = &after.sequences[index];
+        let old = before.sequences.iter().find(|s| s.id == seq.id);
+        // Le calque tel qu'il était avant (sinon tel qu'il est) : sa place à chaque image.
+        let frozen = old
+            .and_then(|o| crate::parenting::find_clip(o, &clip.id))
+            .cloned()
+            .unwrap_or_else(|| clip.clone());
+        for mask in clip.props.masks.iter_mut() {
+            let Some(parent) = mask.parent.clone() else {
+                continue;
+            };
+            if crate::parenting::find_clip(seq, &parent).is_some() {
+                continue;
+            }
+            mask.parent = None;
+            if let Some(old) = old {
+                mask.path = baked(before, old, &frozen, &mask.path, &parent);
+            }
+        }
+        let id = clip.id.clone();
+        let seq = &mut after.sequences[index];
+        if let Ok((track, at)) = locate(seq, &id) {
+            seq.tracks[track].clips.set(at, clip);
+        }
+    }
+}
+
+/// Le tracé lié à `parent` écrit dans le repère du calque à chaque image (au plus 600
+/// keyframes linéaires), d'après `sequence`.
+fn baked(
+    project: &Project,
+    sequence: &Sequence,
+    clip: &Clip,
+    path: &Animatable<BezierPath>,
+    parent: &ClipId,
+) -> Animatable<BezierPath> {
+    let fps = sequence.fps;
+    let frames = clip.duration.to_frame_floor(fps).max(1);
+    let step = (frames + 599) / 600;
+    let mut keys = Vec::new();
+    let mut k = 0;
+    while k <= frames {
+        let local = Flicks::from_frame(k, fps).min(clip.duration);
+        let time = clip.timeline_start + local;
+        let value = path.value_at(local);
+        let placed = follow_frame(sequence, parent, time).and_then(|frame| {
+            followed_to_layer(
+                &value,
+                frame,
+                model_placement(project, sequence, clip, time),
+            )
+        });
+        keys.push(crate::model::Keyframe {
+            tangents: None,
+            time: local,
+            value: placed.unwrap_or(value),
+            easing: Easing::Linear,
+        });
+        k += step;
+    }
+    keys.dedup_by_key(|key| key.time);
+    if keys.len() == 1 {
+        return Animatable::Static(keys.remove(0).value);
+    }
+    Animatable::Keyframed(keys)
+}
+
+/// Copie de séquence : un masque qui suit un clip copié suit la copie.
+pub(crate) fn remap_followed(clip: &mut Clip, renamed: &[(ClipId, ClipId)]) {
+    for mask in clip.props.masks.iter_mut() {
+        if let Some(parent) = &mask.parent
+            && let Some((_, new)) = renamed.iter().find(|(old, _)| old == parent)
+        {
+            mask.parent = Some(new.clone());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -593,6 +1044,7 @@ mod tests {
             feather: zero(),
             opacity: one(),
             expansion: zero(),
+            parent: None,
         }
     }
 

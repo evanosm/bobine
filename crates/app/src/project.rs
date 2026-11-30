@@ -420,7 +420,7 @@ fn run_effects(app: &AppHandle, project: &Project, effects: &[SideEffect]) {
                                 ));
                             }
                             let tx = Transaction {
-                                label: "Analyse du média".into(),
+                                label: "history.analyzeMedia".into(),
                                 origin: Origin::User,
                                 commands,
                             };

@@ -172,7 +172,10 @@ function ReferralView() {
     >
       <div className="flex items-center gap-2">
         <h3 className="text-2xs font-semibold text-fg-muted">{t("account.referral.title")}</h3>
-        <Tooltip label={t("account.referral.hint")} side="top">
+        <Tooltip
+          label={t("account.referral.hint", { n: formatCredits(REFERRAL_CREDITS) })}
+          side="top"
+        >
           <span className="tabular text-2xs text-fg-muted">
             {t("account.referral.reward", { n: formatCredits(REFERRAL_CREDITS) })}
           </span>

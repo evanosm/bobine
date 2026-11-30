@@ -105,6 +105,7 @@ export function commandTarget(
     case "RemoveMediaRange":
       return { refs: [{ kind: "media", media: command.media }], time: null };
     // V4 : fondus, vitesse, recadrage (les clips), transitions (la coupe).
+    case "SetBlendMode":
     case "SetClipFade":
     case "SetClipSpeed":
     case "SetCrop":

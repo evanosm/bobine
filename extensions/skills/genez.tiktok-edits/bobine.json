@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-edits",
+  "kind": "skill",
+  "name": { "fr": "TikTok : edits", "en": "TikTok: edits" },
+  "description": { "fr": "Edits calés sur la musique : intro ralentie puis drop, coupes 0 à 3 images avant l'attaque, flashs, zooms d'impact et courbes de vitesse.", "en": "Edits cut to the music: slowed intro then drop, cuts 0 to 3 frames before the attack, flashes, impact zooms and speed curves." },
+  "author": "Genez",
+  "version": "1.2.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

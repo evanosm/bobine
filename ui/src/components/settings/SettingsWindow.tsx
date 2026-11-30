@@ -20,6 +20,7 @@ import { CloseIcon, ResetIcon } from "../ui/icons";
 import { SearchField } from "../ui/SearchField";
 import { Applied, useApplied } from "./Applied";
 import { BobSettings } from "./BobSettings";
+import { BrandSettings } from "./BrandSettings";
 import {
   EXTRA_KEYS,
   ExportAnimationLine,
@@ -33,15 +34,16 @@ import { ShortcutsSettings } from "./ShortcutsSettings";
 import { closeSettings, openSettings, type SettingsSection, settingsStore } from "./settingsStore";
 import { ThemePicker } from "./ThemePicker";
 
-/** Ordre des rubriques : celles des définitions, les Raccourcis juste avant Bob. */
+/** Ordre des rubriques : celles des définitions, la Marque et les Raccourcis juste avant Bob. */
 const ORDER: SettingsSection[] = [
   ...PREF_SECTIONS.filter((s) => s !== "agent"),
+  "brand",
   "shortcuts",
   "agent",
 ];
 
 function hasContent(section: SettingsSection): boolean {
-  if (section === "shortcuts" || section === "agent") return true;
+  if (section === "shortcuts" || section === "agent" || section === "brand") return true;
   if (Object.values(EXTRA_KEYS).some((s) => s === section)) return true;
   return defsOf(section).length > 0;
 }
@@ -85,9 +87,10 @@ export function SettingsWindow() {
               <RadixDialog.Title className="flex-1 truncate text-md font-semibold">
                 {query.trim() ? t("settings.results") : t(`settings.sections.${section}`)}
               </RadixDialog.Title>
-              {!query.trim() && section !== "shortcuts" && section !== "agent" && (
-                <ResetSection section={section} />
-              )}
+              {!query.trim() &&
+                section !== "shortcuts" &&
+                section !== "agent" &&
+                section !== "brand" && <ResetSection section={section} />}
               <IconButton icon={CloseIcon} label={t("dialogs.close")} onClick={close} />
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 [scrollbar-gutter:stable]">
@@ -184,7 +187,9 @@ function SectionBody({ section }: { section: SettingsSection }) {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: DUR.base, ease: EASE_OUT }}
     >
-      {section === "shortcuts" ? (
+      {section === "brand" ? (
+        <BrandSettings />
+      ) : section === "shortcuts" ? (
         <ShortcutsSettings />
       ) : (
         <div className="flex flex-col gap-5">

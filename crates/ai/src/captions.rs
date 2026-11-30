@@ -4,6 +4,7 @@
 //! lisible. Calculé sur la séquence telle qu'elle sera (après coupes et passage en 9:16) : une
 //! coupe qui retire un mot le retire du sous-titre.
 
+use crate::caption_looks::{self, CaptionLook};
 use crate::llm::ToolDef;
 use crate::transcript::Word;
 use editor_core::Flicks;
@@ -24,19 +25,29 @@ const MAX_SHOWN_S: f64 = 3.5;
 /// Un trou plus court entre deux sous-titres est comblé (pas de clignotement).
 const BRIDGE_S: f64 = 0.4;
 
+/// Retouches du look, décrites en une phrase (une propriété de schéma par champ coûtait ~250
+/// tokens à chaque demande).
+const STYLE_FIELDS: &str = "Optional overrides: font, weight, size (% of height), color, \
+    outline, box (#RRGGBB[AA] or none), active (spoken word: accent | single | dim = upcoming \
+    words in active_color | none), active_color, y (block centre, % from top), words (max per \
+    caption), uppercase, italic.";
+
 pub fn tool_definition() -> ToolDef {
     ToolDef {
         name: ADD_CAPTIONS.into(),
-        description: "Captions on the spoken words of the active sequence, timed on each word \
-            by Bobine (new track, readable style)."
-            .into(),
+        description: format!(
+            "Captions on the spoken words of the active sequence, timed on each word by \
+            Bobine (new track). look: {} (default pill).",
+            caption_looks::names().join(", ")
+        ),
         input_schema: json!({
             "type": "object",
             "properties": {
                 "label": {"type": "string", "description": "Short, in the user's language."},
                 "start_f": {"type": "integer", "description": "Sequence frames; default: start."},
                 "end_f": {"type": "integer", "description": "Default: end of the sequence."},
-                "uppercase": {"type": "boolean", "description": "Default false."}
+                "look": {"type": "string"},
+                "style": {"type": "object", "description": STYLE_FIELDS}
             },
             "required": ["label"]
         }),
@@ -147,7 +158,12 @@ fn placed_words(
 /// Regroupe les mots en sous-titres de `max_chars` caractères au plus (sur 1 ou 2 lignes de
 /// `line_chars`), coupés aux fins de phrase, aux pauses, aux changements de média et à
 /// `MAX_SHOWN_S`.
-fn group(words: &[Placed], max_chars: usize, line_chars: usize) -> Vec<Group> {
+fn group(
+    words: &[Placed],
+    max_chars: usize,
+    line_chars: usize,
+    max_words: Option<usize>,
+) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
     let mut current: Vec<Placed> = Vec::new();
     let flush = |current: &mut Vec<Placed>, out: &mut Vec<Group>| {
@@ -169,7 +185,8 @@ fn group(words: &[Placed], max_chars: usize, line_chars: usize) -> Vec<Group> {
             let pause = seconds(w.start - last.end) > PAUSE_S;
             let shown = seconds(w.end - first.start) > MAX_SHOWN_S;
             let other_media = w.media != first.media;
-            if ends_sentence(&last.text) || too_long || pause || shown || other_media {
+            let full = max_words.is_some_and(|n| current.len() >= n);
+            if ends_sentence(&last.text) || too_long || pause || shown || other_media || full {
                 flush(&mut current, &mut out);
             }
         }
@@ -214,6 +231,17 @@ pub fn default_look(sequence: &Sequence, uppercase: bool) -> (TextStylePatch, Ve
     (style, position)
 }
 
+/// `default_look` sous la forme qu'attend `generate` (sans mise en valeur du mot actif).
+pub fn plain_look(sequence: &Sequence, uppercase: bool) -> CaptionLook {
+    let (style, position) = default_look(sequence, uppercase);
+    CaptionLook {
+        style,
+        highlight: None,
+        position,
+        words: None,
+    }
+}
+
 /// Les sous-titres de la séquence dans `[from, to)` (défaut : toute la séquence), prêts à
 /// être posés : UNE commande `AddCaptions` (piste `track` créée au besoin). 16:9 : 2 lignes de
 /// 36 caractères, en bas ; 9:16 : 2 lignes de 20, au-dessus de la zone des boutons des
@@ -221,7 +249,7 @@ pub fn default_look(sequence: &Sequence, uppercase: bool) -> (TextStylePatch, Ve
 pub fn generate(
     sequence: &Sequence,
     range: Option<(Flicks, Flicks)>,
-    uppercase: bool,
+    look: &CaptionLook,
     track: &TrackId,
     name: &str,
     id_prefix: &str,
@@ -238,8 +266,12 @@ pub fn generate(
                 .into(),
         );
     }
-    let groups = group(&placed, line_chars * captions::MAX_LINES, line_chars);
-    let (style, position) = default_look(sequence, uppercase);
+    let groups = group(
+        &placed,
+        line_chars * captions::MAX_LINES,
+        line_chars,
+        look.words,
+    );
     let frames: Vec<(i64, i64)> = groups
         .iter()
         .map(|g| (g.start.to_frame_nearest(fps), g.end.to_frame_nearest(fps)))
@@ -277,7 +309,7 @@ pub fn generate(
                         end: (p.end - at).max(Flicks::ZERO),
                     })
                     .collect(),
-                highlight: None,
+                highlight: look.highlight.clone(),
             },
         });
     }
@@ -286,8 +318,8 @@ pub fn generate(
         name: Some(name.into()),
         id_prefix: id_prefix.into(),
         items,
-        style: Some(style),
-        position: Some(position),
+        style: Some(look.style.clone()),
+        position: Some(look.position),
     })
 }
 
@@ -302,14 +334,11 @@ pub fn build(
     let frame = |key: &str| input.get(key).and_then(Value::as_i64);
     let from = frame("start_f").map_or(Flicks::ZERO, |f| Flicks::from_frame(f, fps));
     let to = frame("end_f").map_or(sequence.duration(), |f| Flicks::from_frame(f, fps));
-    let uppercase = input
-        .get("uppercase")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let look = caption_looks::from_input(input, sequence)?;
     let command = generate(
         sequence,
         Some((from, to)),
-        uppercase,
+        &look,
         &TrackId(format!("{id_prefix}-captions")),
         "Sous-titres",
         &format!("{id_prefix}-cap"),
@@ -359,10 +388,10 @@ mod tests {
             // Pause de 1 s : nouveau sous-titre.
             placed("maintenant", 2.6, 3.1),
         ];
-        let groups = texts(group(&words, 72, 36));
+        let groups = texts(group(&words, 72, 36, None));
         assert_eq!(groups, vec!["Bonjour à tous.", "On commence", "maintenant"]);
         // Lignes courtes (format vertical) : coupé avant de dépasser.
-        let short = texts(group(&words[3..5], 8, 4));
+        let short = texts(group(&words[3..5], 8, 4, None));
         assert_eq!(short, vec!["On", "commence"]);
     }
 
@@ -376,7 +405,13 @@ mod tests {
             placed("une", 1.45, 1.6),
             placed("vidéo", 1.65, 2.0),
         ];
-        let groups = texts(group(&words, 40, 20));
+        let groups = texts(group(&words, 40, 20, None));
         assert_eq!(groups, vec!["Aujourd'hui nous\nallons monter une vidéo"]);
+        // Un look « mot à mot » coupe au nombre de mots.
+        let short = texts(group(&words, 40, 20, Some(2)));
+        assert_eq!(
+            short,
+            vec!["Aujourd'hui nous", "allons monter", "une vidéo"]
+        );
     }
 }

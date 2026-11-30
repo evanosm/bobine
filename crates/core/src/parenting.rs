@@ -237,7 +237,7 @@ fn on_video_track(sequence: &Sequence, id: &ClipId) -> bool {
 
 /// Ajustement d'un clip au cadre (`fit` de `render/layout.rs`) : le point d'ancrage est en
 /// pixels de la source, il pèse `fit` pixels de séquence. 1 pour un texte ou un nul.
-fn layer_fit(project: &Project, sequence: &Sequence, clip: &Clip) -> f32 {
+pub(crate) fn layer_fit(project: &Project, sequence: &Sequence, clip: &Clip) -> f32 {
     let Some(info) = clip.media().and_then(|m| project.asset(m)?.info.as_ref()) else {
         return 1.0;
     };

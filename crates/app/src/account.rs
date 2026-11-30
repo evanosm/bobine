@@ -393,6 +393,17 @@ pub(crate) fn current_plan() -> editor_account::Plan {
     current_access().plan()
 }
 
+/// Kits de marque permis par le jeton, sinon par l'offre (docs/compte/kit-de-marque.md).
+pub(crate) fn brand_kit_limit() -> u32 {
+    current_access().brand_kits()
+}
+
+/// Services du compte et session à jour, pour la synchronisation des kits de marque. `None` :
+/// pas connecté ou pas de services (le kit reste local).
+pub(crate) fn signed_in_config() -> Option<(AuthConfig, Session)> {
+    Some((config()?, fresh_session()?))
+}
+
 fn require_config() -> Result<AuthConfig, AccountFailure> {
     config().ok_or_else(|| failure(AccountErrorCode::NotConfigured, "no account services"))
 }

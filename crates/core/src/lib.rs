@@ -8,6 +8,7 @@ pub mod animation;
 pub mod apply;
 pub mod autolayout;
 pub mod behaviors;
+pub mod brand;
 pub mod camera;
 pub(crate) mod caption_commands;
 pub mod captions;

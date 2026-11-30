@@ -11,9 +11,12 @@ import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
 import { fadeCurvesFor, fadeSeconds } from "../../project/clipTiming";
 import * as editing from "../../project/editing";
+import { LAYOUTS } from "../../project/layouts";
 import { removeTransition, setFade } from "../../project/retouch";
 import { canDecomposeSelection } from "../../project/svgLayers";
 import { askAgentAbout } from "../ai/askAbout";
+import { canReframe } from "../ai/reframe";
+import { canTrackRegion } from "../ai/trackRegion";
 import { PluginGlyph } from "../plugins/PluginGlyph";
 import { ChevronRightIcon, PluginIcon, TrashIcon } from "../ui/icons";
 import type { MenuTarget } from "./timelineModel";
@@ -91,8 +94,11 @@ export function TimelineMenuContent({
         {/* 0.6-D : seulement sur un SVG entier à plusieurs calques. */}
         {canDecomposeSelection() && <ContextActionItem id="timeline.decomposeSvg" />}
         <ContextMenu.Separator className="my-1 h-px bg-border-strong" />
+        <LayoutItems />
         <PluginItems onClip={splitAt !== null} />
         <ContextActionItem id="ai.removeSilences" />
+        {canReframe() && <ContextActionItem id="ai.reframe" />}
+        {canTrackRegion() && <ContextActionItem id="ai.trackRegion" />}
         <ContextItem
           disabled={!contextRef}
           onSelect={() => contextRef && askAgentAbout(contextRef)}
@@ -142,6 +148,26 @@ const MENU_PANEL =
   "float-in z-50 min-w-52 rounded-lg glass p-1 text-sm shadow-[var(--shadow-float)]";
 const SUB_TRIGGER =
   "flex h-7 items-center gap-2 rounded-md px-2 outline-none data-[highlighted]:bg-pressed data-[state=open]:bg-pressed";
+
+/** « Mise en page » : les mises en page de Bob sur les clips image choisis (2 ou 3 selon la forme). */
+function LayoutItems() {
+  const { t } = useTranslation();
+  return (
+    <ContextMenu.Sub>
+      <ContextMenu.SubTrigger className={SUB_TRIGGER}>
+        <span className="flex-1 truncate pl-6">{t("timeline.layoutMenu")}</span>
+        <ChevronRightIcon size={14} aria-hidden className="text-fg-subtle" />
+      </ContextMenu.SubTrigger>
+      <ContextMenu.Portal>
+        <ContextMenu.SubContent className={MENU_PANEL}>
+          {LAYOUTS.map(({ id }) => (
+            <ContextActionItem key={id} id={`timeline.layout.${id}`} />
+          ))}
+        </ContextMenu.SubContent>
+      </ContextMenu.Portal>
+    </ContextMenu.Sub>
+  );
+}
 
 /**
  * Commandes de plugin déclarées pour ce clic droit (`contributes.menus`) : `timeline` partout,

@@ -66,6 +66,17 @@
       ]
     },
     {
+      "id": "pop_quick",
+      "kind": "entry",
+      "duration": 0.15,
+      "keys": [
+        { "prop": "scale", "at": 0, "value": 0.8, "easing": { "type": "bezier", "x1": 0.34, "y1": 1.4, "x2": 0.64, "y2": 1 } },
+        { "prop": "scale", "at": 1, "value": 1, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0, "value": 0, "easing": { "type": "linear" } },
+        { "prop": "opacity", "at": 0.5, "value": 1, "easing": { "type": "linear" } }
+      ]
+    },
+    {
       "id": "zoom_in",
       "kind": "entry",
       "duration": 0.6,

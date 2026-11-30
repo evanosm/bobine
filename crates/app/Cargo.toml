@@ -13,6 +13,7 @@ tauri-build.workspace = true
 
 [dependencies]
 editor-core.workspace = true
+editor-sounds.workspace = true
 editor-media.workspace = true
 editor-render.workspace = true
 editor-audio.workspace = true

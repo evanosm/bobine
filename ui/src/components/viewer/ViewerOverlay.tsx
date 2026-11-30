@@ -7,11 +7,11 @@ import {
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { Clip, Command_Deserialize, Crop, Sequence, Sizing, Vec2 } from "../../bindings";
+import type { Clip, Command_Deserialize, Crop, Mask, Sequence, Sizing, Vec2 } from "../../bindings";
 import { commands } from "../../bindings";
 import { reportIpcError } from "../../lib/ipc";
 import { createStore, newId, useStore } from "../../lib/store";
-import { activeCamera } from "../../project/camera";
+import { activeCamera, cameraFrame } from "../../project/camera";
 import { run } from "../../project/dispatch";
 import { useGraphicSizes } from "../../project/graphicSizes";
 import {
@@ -25,9 +25,12 @@ import {
 import { useLayoutBoxes } from "../../project/layoutBoxes";
 import {
   addMaskCommand,
+  followFrameAt,
+  followSpace,
   frameSpace,
   maskPathAt,
   reshapeMaskCommands,
+  type Space,
   setMaskPathCommand,
   takesMasks,
   toBezierPath,
@@ -52,6 +55,7 @@ import {
   vecAt,
   viewerLayers,
 } from "../ai/pick/viewerPick";
+import { trackDrawn, trackRegionStore } from "../ai/trackRegion";
 import { addDrawnShape, addPathShape } from "../text/textActions";
 import { CrosshairIcon, KeyframeIcon, KeyframeOutlineIcon } from "../ui/icons";
 import { isStill, miniBarClip, miniBarPlace, rotateHandleBelow, workSurface } from "./barPlacement";
@@ -209,6 +213,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
   const maskEdit = useStore(maskEditStore);
   const tool = useStore(viewerToolStore);
   const outlines = useStore(maskOutlinesStore);
+  const tracking = useStore(trackRegionStore);
   const openEffects = useStore(openEffectsStore);
   const [guides, setGuides] = useState<Guides>(NO_GUIDES);
   const dpr = window.devicePixelRatio;
@@ -791,6 +796,18 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
     return layer ? layerSpace(layer) : null;
   };
   const maskSpace = maskClip ? spaceOf(maskClip) : null;
+  /** Repère d'un masque : celui du calque, ou celui du clip qu'il suit (nul d'une zone suivie). */
+  const spaceOfMask = (mask: Mask): Space | null => {
+    if (!maskClip || !mask.parent) return maskSpace;
+    const track = sequence.tracks.findIndex((t) => t.clips.some((c) => c.id === maskClip.id));
+    const frame = followFrameAt(
+      sequence,
+      mask.parent,
+      nowFlicks,
+      cameraFrame(camera, track, maskClip),
+    );
+    return frame ? followSpace(frame, seqSpace) : maskSpace;
+  };
   // Plume sur un calque qui n'est pas à l'image (hors de la tête de lecture) : une forme libre.
   const penMaskClip =
     pen?.kind === "mask"
@@ -1039,7 +1056,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
               className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
             >
               <path
-                d={screenPath(maskPathAt(m, localTime(maskClip)), maskSpace)}
+                d={screenPath(maskPathAt(m, localTime(maskClip)), spaceOfMask(m) ?? maskSpace)}
                 fill="none"
                 className="stroke-accent/60"
                 strokeDasharray="4 3"
@@ -1049,7 +1066,7 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
       {maskClip && maskSpace && editedMask && !pen && !live && (
         <PathEditor
           path={maskPathAt(editedMask, localTime(maskClip))}
-          space={maskSpace}
+          space={spaceOfMask(editedMask) ?? maskSpace}
           hole={hole}
           onCommit={(path) =>
             void run("history.editMask", [
@@ -1121,7 +1138,17 @@ export function ViewerOverlay({ hole }: { hole: RefObject<HTMLDivElement | null>
           onFinish={finishPen}
         />
       )}
-      {tool !== "select" && !pen && !editing && (
+      {/* « Suivre une zone » : un cadre tracé sur l'image (pixels de séquence). */}
+      {tracking && !pen && !editing && (
+        <ShapeDrawLayer
+          kind="rectangle"
+          space={seqSpace}
+          hole={hole}
+          onFinish={(drawn) => void trackDrawn(tracking, drawn)}
+          onCancel={() => trackRegionStore.set(null)}
+        />
+      )}
+      {tool !== "select" && !tracking && !pen && !editing && (
         <ShapeDrawLayer
           kind={tool}
           space={drawMaskClip && maskSpace ? maskSpace : seqSpace}

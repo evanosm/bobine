@@ -1594,6 +1594,12 @@ fn layer_look(layer: &editor_core::playback::VideoLayer) -> LayerLook {
         corner_radius: crop.radius,
         tint: layer.tint,
         in_transition: layer.in_transition,
+        blend: match layer.blend_mode {
+            editor_core::model::BlendMode::Normal => editor_render::LayerBlend::Normal,
+            editor_core::model::BlendMode::Add => editor_render::LayerBlend::Add,
+            editor_core::model::BlendMode::Screen => editor_render::LayerBlend::Screen,
+            editor_core::model::BlendMode::Multiply => editor_render::LayerBlend::Multiply,
+        },
         clip_boxes: layer
             .clip_boxes
             .iter()

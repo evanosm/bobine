@@ -771,6 +771,29 @@ mod tests {
     }
 }
 
+// --- Mises en page (2026-11-30) ------------------------------------------------------------
+
+/// Les commandes d'une mise en page (`layout.stack2`, `stack3`, `side2`, `facecam`) sur ces clips,
+/// dans l'ordre des cases : le MÊME calcul que l'outil `apply_preset` de Bob (`editor_ai::layouts`).
+/// L'UI les pose dans UNE transaction (annulable). `Err` : message de Bob, non traduit.
+#[tauri::command]
+#[specta::specta]
+pub fn plan_layout(
+    name: String,
+    clips: Vec<ClipId>,
+    id_prefix: String,
+    app: AppHandle,
+) -> Result<Vec<editor_core::command::Command>, String> {
+    let project = project::current_project(&app);
+    let fps = project.active().ok_or("no active sequence")?.fps;
+    let input = serde_json::json!({
+        "preset": format!("layout.{name}"),
+        "clips": clips.iter().map(|c| c.0.clone()).collect::<Vec<_>>(),
+    });
+    let (_, commands, _) = editor_ai::presets::build(&project, &input, &id_prefix, Flicks::ZERO)?;
+    editor_ai::commands::decode(&commands, fps)
+}
+
 // --- Sous-titres (0.6.3) -------------------------------------------------------------------
 
 /// Ce que « Générer les sous-titres » peut faire maintenant : poser `command`, ou d'abord
@@ -795,6 +818,7 @@ pub async fn plan_captions(
     id_prefix: String,
     name: String,
     uppercase: bool,
+    max_words: Option<u32>,
     app: AppHandle,
 ) -> Result<CaptionPlan, String> {
     // Lire les transcripts du cache touche au disque : hors du thread principal.
@@ -834,7 +858,10 @@ pub async fn plan_captions(
         let command = editor_ai::captions::generate(
             sequence,
             None,
-            uppercase,
+            &editor_ai::caption_looks::CaptionLook {
+                words: max_words.map(|n| n.clamp(1, 12) as usize),
+                ..editor_ai::captions::plain_look(sequence, uppercase)
+            },
             &track,
             &name,
             &id_prefix,
@@ -844,6 +871,208 @@ pub async fn plan_captions(
             missing,
             count: command.items.len() as u32,
             command: Some(command),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Visages d'un média (`editor_ai::faces`), gardés à côté de son transcript par empreinte.
+fn faces_path(app: &AppHandle, fingerprint: &str) -> Result<PathBuf, String> {
+    Ok(cache_dir(app)?.join(format!("{}.faces.json", file_key(fingerprint))))
+}
+
+/// Les visages du média : lus dans le cache, sinon mesurés par YuNet dans un processus enfant
+/// (`faces.rs`) et gardés. Bloquant (de l'ordre d'une minute pour 45 min de vidéo) : fait à la
+/// première demande de recadrage (Bob, MCP ou geste de l'app).
+pub fn faces_of(app: &AppHandle, media: &MediaId) -> Result<editor_ai::faces::Faces, String> {
+    let project = project::current_project(app);
+    let asset = project.asset(media).ok_or("unknown media")?.clone();
+    let path = faces_path(app, &asset.fingerprint)?;
+    let saved: Option<editor_ai::faces::Faces> = read_json(&path);
+    if let Some(saved) = saved.filter(|f| f.version == editor_ai::faces::VERSION) {
+        return Ok(saved);
+    }
+    // Délai : une minute plus la durée du média (le décodage va bien plus vite), une heure au plus.
+    let seconds = asset
+        .info
+        .as_ref()
+        .map(|i| i.duration.0 / editor_core::time::FLICKS_PER_SECOND)
+        .unwrap_or(0)
+        .clamp(0, 3600) as u64;
+    let timeout = std::time::Duration::from_secs((60 + seconds).min(3600));
+    let started = std::time::Instant::now();
+    let measured = crate::faces::detect_in_child(
+        Path::new(&asset.path),
+        &path.with_extension("part"),
+        timeout,
+    )
+    .inspect_err(|e| tracing::warn!(error = %e, "visages du média non mesurés"))?;
+    tracing::info!(
+        seconds = started.elapsed().as_secs_f64(),
+        images = measured.frames.len(),
+        "visages du média mesurés"
+    );
+    if let Err(e) = write_json(&path, &measured) {
+        tracing::warn!(error = %e, "visages du média non gardés");
+    }
+    Ok(measured)
+}
+
+/// Le recadrage vertical des clips choisis, prêt à poser en UNE transaction par l'UI.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct ReframePlan {
+    pub commands: Vec<editor_core::command::Command>,
+    /// Clips recadrés.
+    pub count: u32,
+}
+
+/// Prépare le recadrage sur le visage des clips vidéo `clips` de la séquence active (le même
+/// calcul que `apply_preset` `layout.reframe` de Bob, `editor_ai::reframe`). Erreurs rendues
+/// comme des codes pour l'UI : `not_wider`, `no_face`, `analysis_failed`, `no_video`.
+#[tauri::command]
+#[specta::specta]
+pub async fn plan_reframe(clips: Vec<ClipId>, app: AppHandle) -> Result<ReframePlan, String> {
+    // L'analyse décode le média : hors du thread principal.
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = project::current_project(&app);
+        let sequence = project.active().ok_or("no_video")?;
+        let mut commands = Vec::new();
+        let mut count = 0;
+        for id in &clips {
+            let Some(clip) = sequence
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| &c.id == id)
+            else {
+                continue;
+            };
+            let Some(media) = clip.media() else {
+                continue;
+            };
+            let has_picture = project
+                .asset(media)
+                .and_then(|a| a.info.as_ref())
+                .is_some_and(|i| i.width > 0 && i.height > 0);
+            if !has_picture {
+                continue;
+            }
+            let faces = faces_of(&app, media).map_err(|_| "analysis_failed".to_string())?;
+            let (built, _) = editor_ai::reframe::build(
+                sequence,
+                &project,
+                clip,
+                &faces,
+                editor_ai::faces::Follow::Auto,
+                None,
+            )
+            .map_err(|e| {
+                if e.contains("not wider") {
+                    "not_wider".to_string()
+                } else if e.contains("no face") {
+                    "no_face".to_string()
+                } else {
+                    e
+                }
+            })?;
+            for command in built {
+                commands.push(serde_json::from_value(command).map_err(|e| e.to_string())?);
+            }
+            count += 1;
+        }
+        if count == 0 {
+            return Err("no_video".to_string());
+        }
+        Ok(ReframePlan { commands, count })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// --- Suivi d'une zone (2026-11-30) ---------------------------------------------------------
+
+/// Suit une zone d'un média dans un processus enfant (`tracking.rs`). Bloquant (quelques
+/// secondes pour une minute de vidéo) : Bob, le MCP et le geste « Suivre une zone ».
+pub fn track_region(
+    app: &AppHandle,
+    media: &MediaId,
+    request: &editor_ai::track::Request,
+) -> Result<editor_ai::track::Track, String> {
+    let project = project::current_project(app);
+    let asset = project.asset(media).ok_or("unknown media")?.clone();
+    let started = std::time::Instant::now();
+    let track = crate::tracking::track_in_child(Path::new(&asset.path), request, &cache_dir(app)?)
+        .inspect_err(|e| tracing::warn!(error = %e, "zone non suivie"))?;
+    tracing::info!(
+        seconds = started.elapsed().as_secs_f64(),
+        images = track.points.len(),
+        "zone suivie"
+    );
+    Ok(track)
+}
+
+/// Le nul animé qui suit une zone, prêt à poser en UNE transaction par l'UI.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct TrackPlan {
+    pub commands: Vec<editor_core::command::Command>,
+    /// Le nul créé.
+    pub null: ClipId,
+    /// Plage suivie (temps de la séquence).
+    pub start: Flicks,
+    pub end: Flicks,
+    /// Pourquoi le suivi s'arrête de chaque côté.
+    pub before: editor_ai::track::End,
+    pub after: editor_ai::track::End,
+}
+
+/// Prépare « Suivre une zone » : la zone `region` (centre et taille en fractions du cadre de la
+/// séquence) du clip `clip` à l'instant `at` de la séquence, suivie puis rendue en objet nul
+/// animé (le MÊME calcul que `apply_preset` `track` de Bob, `editor_ai::track_null`). Erreurs
+/// rendues comme des codes pour l'UI : `no_video`, `outside`, `too_small`, `no_detail`,
+/// `lost_at_once`, `analysis_failed`.
+#[tauri::command]
+#[specta::specta]
+pub async fn plan_track(
+    clip: ClipId,
+    at: Flicks,
+    region: editor_ai::track::Region,
+    id_prefix: String,
+    app: AppHandle,
+) -> Result<TrackPlan, String> {
+    // Le suivi décode le média : hors du thread principal.
+    tauri::async_runtime::spawn_blocking(move || {
+        let project = project::current_project(&app);
+        let sequence = project.active().ok_or("no_video")?;
+        let target = editor_core::parenting::find_clip(sequence, &clip).ok_or("no_video")?;
+        let media = target.media().ok_or("no_video")?;
+        let request = editor_ai::track_null::request(&project, sequence, target, at, region)
+            .map_err(|e| {
+                if e.contains("outside") {
+                    "outside".to_string()
+                } else {
+                    "no_video".to_string()
+                }
+            })?;
+        let track = track_region(&app, media, &request).map_err(|e| {
+            if e.contains("too small") {
+                "too_small".to_string()
+            } else if e.contains("no detail") {
+                "no_detail".to_string()
+            } else {
+                "analysis_failed".to_string()
+            }
+        })?;
+        let (built, summary) =
+            editor_ai::track_null::build(&project, sequence, target, &track, at, &id_prefix)
+                .map_err(|_| "lost_at_once".to_string())?;
+        Ok(TrackPlan {
+            commands: editor_ai::commands::decode(&built, sequence.fps)?,
+            null: ClipId(summary.null),
+            start: summary.start,
+            end: summary.end,
+            before: summary.before,
+            after: summary.after,
         })
     })
     .await

@@ -317,6 +317,11 @@ pub(crate) fn duplicate_sequence(
             // Parenté (0.5) : le parent est dans la copie, sous son id dérivé.
             clip.props.parent =
                 (clip.props.parent.as_ref()).map(|p| crate::ids::ClipId::new(prefix.derive(p).0));
+            // Masques qui suivent un clip (2026-11-30) : la copie de ce clip.
+            for mask in clip.props.masks.iter_mut() {
+                mask.parent =
+                    (mask.parent.as_ref()).map(|p| crate::ids::ClipId::new(prefix.derive(p).0));
+            }
         }
         // Transitions (V4) : leur id et les clips qu'elles relient suivent la copie.
         for transition in track.transitions.iter_mut() {

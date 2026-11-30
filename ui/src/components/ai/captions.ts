@@ -3,7 +3,7 @@ import i18n from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
 import { createStore, newId } from "../../lib/store";
-import { captionStyleChoice } from "../../project/captionStyles";
+import { captionStyleChoice, captionWords } from "../../project/captionStyles";
 import { generateCommands } from "../../project/captions";
 import { run } from "../../project/dispatch";
 import { activeSequence, projectStore } from "../../project/useProject";
@@ -23,7 +23,13 @@ export async function generateCaptions(): Promise<void> {
   captionsBusy.set(true);
   try {
     const id = `sub-${newId()}`;
-    const plan = await commands.planCaptions(id, `${id}-c`, i18n.t("captions.track"), false);
+    const plan = await commands.planCaptions(
+      id,
+      `${id}-c`,
+      i18n.t("captions.track"),
+      false,
+      captionWords(captionStyleChoice.get()),
+    );
     const first = plan.missing[0];
     if (first) {
       notify("info", i18n.t("captions.needTranscript"), {

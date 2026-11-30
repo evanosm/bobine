@@ -134,7 +134,7 @@ pub async fn relink_media(media: MediaId, path: String, app: AppHandle) -> Resul
         message: e.to_string(),
     })??;
     let transaction = editor_core::Transaction {
-        label: "Relier le média".into(),
+        label: "history.relinkMedia".into(),
         origin: editor_core::Origin::User,
         commands: vec![editor_core::Command::RelinkMedia(
             editor_core::command::RelinkMedia {

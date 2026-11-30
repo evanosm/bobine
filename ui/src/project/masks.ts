@@ -11,6 +11,7 @@ import { newId } from "../lib/store";
 import { mediaOf } from "./clipSource";
 import { drawnPath } from "./maskTools";
 import type { Point } from "./motion";
+import { applyFrame, type ParentFrame, parentFrameAt, thenFrame, turnBack } from "./parenting";
 import { reshapeSteps } from "./pathEdit";
 import { type EvaluatedPath, pathAt, type ShapeKind, shapeBounds, toBezierPath } from "./shapes";
 
@@ -148,4 +149,48 @@ export function maskTarget(sequence: Pick<Sequence, "tracks">, selected: readonl
     if (found) return found;
   }
   return null;
+}
+
+/**
+ * Repère d'un masque qui suit un clip (`Mask.parent`, le nul d'une zone suivie, 2026-11-30) : son
+ * tracé est dans le repère de ce clip (`frame` : sa position, son échelle, sa rotation, parents et
+ * caméra compris, comme `VideoLayer.parent` d'un enfant), lui-même en pixels de séquence du cadre
+ * (`seq`). Rust ramène ce tracé dans le repère du calque pour le rendu (`masks::place_followed`).
+ */
+export function followSpace(frame: ParentFrame, seq: Space): Space {
+  return {
+    toScreen: (p) => seq.toScreen(applyFrame(frame, p)),
+    fromScreen: (p) => {
+      const w = seq.fromScreen(p);
+      return turnBack(frame, { x: w.x - frame.offset.x, y: w.y - frame.offset.y });
+    },
+  };
+}
+
+/**
+ * Repère du clip `parent` vu par un masque qui le suit, à `now` (flicks de la séquence) : son
+ * placement puis ses parents (`masks::follow_frame`), puis `camera` (le repère de caméra du
+ * calque masqué, comme `playback::layer_for`). `null` si le clip n'est plus là.
+ */
+export function followFrameAt(
+  sequence: Sequence,
+  parent: string,
+  now: number,
+  camera: ParentFrame,
+): ParentFrame | null {
+  const followed = sequence.tracks.flatMap((t) => t.clips).find((c) => c.id === parent);
+  if (!followed) return null;
+  // Le repère qu'aurait un enfant de ce clip : `parentFrameAt` d'un clip dont il est le parent.
+  const probe: Clip = { ...followed, props: { ...followed.props, parent } };
+  return thenFrame(parentFrameAt(sequence, probe, now), camera);
+}
+
+/** Lier (ou délier avec `null`) le masque `mask` de `clip` à un clip : l'image reste en place à `at`. */
+export function maskParentCommand(
+  clip: string,
+  mask: string,
+  parent: string | null,
+  at: number | null,
+): Command_Deserialize {
+  return { type: "SetMaskParent", clip, mask, parent, at };
 }

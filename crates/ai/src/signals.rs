@@ -10,7 +10,9 @@ use editor_core::{Flicks, Rational};
 use serde::{Deserialize, Serialize};
 
 /// Version du calcul : des signaux d'une autre version sont refaits.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 3;
+/// Niveaux sonores par seconde (`levels`) : dix par seconde, assez fin pour dire qui parle.
+pub const LEVEL_RATE: u32 = 10;
 /// Images analysées par seconde.
 pub const FRAME_RATE: f64 = 4.0;
 /// Taille des images analysées (niveaux de gris, une ligne après l'autre).
@@ -50,6 +52,14 @@ pub struct Signals {
     /// Passages au rythme régulier (musique, battements).
     #[serde(default)]
     pub beats: Vec<BeatSpan>,
+    /// Attaques fortes du son (secondes, à la milliseconde) : où caler une coupe sur la musique
+    /// (`strong_onsets`, version 2).
+    #[serde(default)]
+    pub onsets: Vec<f64>,
+    /// Volume par dixième de seconde (dBFS, RMS) : sert à savoir qui parle quand chaque personne
+    /// a son micro (`speakers`, version 3). Vide sans son.
+    #[serde(default)]
+    pub levels: Vec<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -126,9 +136,18 @@ pub fn picture(frames: &[Vec<u8>], fps: f64) -> (Vec<f64>, Vec<f32>) {
 
 /// Volume par seconde, en dBFS (RMS), arrondi au dixième.
 pub fn loudness(samples: &[f32], rate: u32) -> Vec<f32> {
-    let rate = rate.max(1) as usize;
+    rms_db(samples, rate.max(1) as usize)
+}
+
+/// Volume par dixième de seconde (`LEVEL_RATE` valeurs par seconde), même mesure que `loudness`.
+pub fn levels(samples: &[f32], rate: u32) -> Vec<f32> {
+    rms_db(samples, (rate / LEVEL_RATE).max(1) as usize)
+}
+
+/// Volume en dBFS (RMS) de chaque tranche de `chunk` échantillons.
+fn rms_db(samples: &[f32], chunk: usize) -> Vec<f32> {
     samples
-        .chunks(rate)
+        .chunks(chunk)
         .map(|chunk| {
             let power = chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len().max(1) as f32;
             let db = 10.0 * power.max(1e-9).log10();
@@ -170,6 +189,53 @@ fn onset_envelope(samples: &[f32], rate: u32) -> Vec<f32> {
         at += hop;
     }
     onset
+}
+
+/// Retard de l'attaque sur la valeur de l'enveloppe qui la voit le plus : la fenêtre de 512
+/// échantillons (32 ms) commence à `k × hop` ; le flux culmine quand l'attaque entre dans sa fin.
+/// Mesuré sur des clics synthétiques (`strong_onsets_land_on_the_attack_within_a_frame`).
+const ONSET_DELAY_S: f64 = 0.02;
+/// Deux attaques fortes sont séparées d'au moins ça (secondes) : un coup et son écho n'en
+/// font qu'une.
+const ONSET_MIN_GAP_S: f64 = 0.1;
+/// Flux sous lequel rien n'est une attaque : une nappe tenue fluctue autour de 1 à 3 (somme sur
+/// 257 bandes de la hausse en log-amplitude), un coup sec dépasse 100.
+const ONSET_FLOOR: f32 = 10.0;
+
+/// Attaques fortes (secondes depuis le début, à la milliseconde) : pics de l'enveloppe
+/// d'attaques nettement au-dessus de leur voisinage (±0,5 s) ET de la moyenne du média. Un
+/// coup de batterie, une note frappée, un claquement ; pas le grain d'une voix tenue.
+pub fn strong_onsets(samples: &[f32], rate: u32) -> Vec<f64> {
+    let env = onset_envelope(samples, rate);
+    if env.len() < 3 {
+        return Vec::new();
+    }
+    let per_second = 100.0;
+    let mean = env.iter().sum::<f32>() / env.len() as f32;
+    // Somme glissante pour la moyenne du voisinage (±50 valeurs).
+    let mut prefix = vec![0.0f64; env.len() + 1];
+    for (i, v) in env.iter().enumerate() {
+        prefix[i + 1] = prefix[i] + *v as f64;
+    }
+    let gap = (ONSET_MIN_GAP_S * per_second) as usize;
+    let mut out: Vec<(usize, f32)> = Vec::new();
+    for k in 1..env.len() - 1 {
+        let v = env[k];
+        let (a, b) = (k.saturating_sub(50), (k + 51).min(env.len()));
+        let local = ((prefix[b] - prefix[a]) / (b - a) as f64) as f32;
+        let (pa, pb) = (k.saturating_sub(gap), (k + gap + 1).min(env.len()));
+        let is_peak = env[pa..pb].iter().all(|w| *w <= v) && env[k - 1] < v;
+        if !is_peak || v < local * 1.6 || v < mean * 1.5 || v < ONSET_FLOOR {
+            continue;
+        }
+        match out.last_mut() {
+            Some((last, _)) if k - *last < gap => {}
+            _ => out.push((k, v)),
+        }
+    }
+    out.into_iter()
+        .map(|(k, _)| ((k as f64 / per_second + ONSET_DELAY_S) * 1000.0).round() / 1000.0)
+        .collect()
 }
 
 /// Passages au rythme régulier : enveloppe d'attaques (`onset_envelope`), puis
@@ -249,6 +315,8 @@ pub fn measure(frames: &[Vec<u8>], samples: &[f32], rate: u32) -> Signals {
         motion,
         loudness: loudness(samples, rate),
         beats: beats(samples, rate),
+        onsets: strong_onsets(samples, rate),
+        levels: levels(samples, rate),
     }
 }
 
@@ -391,7 +459,52 @@ pub fn render(signals: &Signals, fps: Rational) -> String {
             .collect();
         out += &format!("- Steady beat (music): {}\n", list.join(", "));
     }
+    if !signals.onsets.is_empty() {
+        out += &format!(
+            "- Strong sound hits (drum, struck note, impact): {}; their exact frames on the \
+            timeline: `get_hits`.\n",
+            signals.onsets.len()
+        );
+    }
     out
+}
+
+/// Attaques fortes de `onsets` (secondes du média) montrées par `clip` dans `[from, to)` de
+/// la timeline, en images de la séquence : l'image qui CONTIENT l'attaque (arrondi vers le
+/// bas), donc une coupe posée là tombe 0 à 1 image avant le coup, jamais après.
+pub fn hit_frames(
+    onsets: &[f64],
+    clip: &editor_core::model::Clip,
+    fps: Rational,
+    from: Flicks,
+    to: Flicks,
+) -> Vec<i64> {
+    let (material_from, material_to) = clip.material_range();
+    let mut out: Vec<i64> = onsets
+        .iter()
+        .map(|s| Flicks((s * FLICKS_PER_SECOND as f64).round() as i64))
+        .filter(|t| *t >= material_from && *t < material_to)
+        .map(|t| clip.timeline_start + clip.local_at_source(t))
+        .filter(|t| *t >= from && *t < to)
+        .map(|t| t.to_frame_floor(fps))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Chaque image de `near` remplacée par l'attaque la plus proche de `hits` à `tolerance`
+/// images près (sinon gardée) : l'aimant des coupes.
+pub fn snap_to_hits(near: &[i64], hits: &[i64], tolerance: i64) -> Vec<i64> {
+    near.iter()
+        .map(|f| {
+            hits.iter()
+                .copied()
+                .filter(|h| (h - f).abs() <= tolerance)
+                .min_by_key(|h| ((h - f).abs(), *h))
+                .unwrap_or(*f)
+        })
+        .collect()
 }
 
 /// Changement de plan le plus proche de `at` (secondes), à `tolerance` près.
@@ -460,6 +573,35 @@ mod tests {
     }
 
     #[test]
+    fn strong_onsets_land_on_the_attack_within_a_frame() {
+        let rate = 16_000u32;
+        // Une nappe continue (sinus) et des coups secs à des instants irréguliers.
+        let hits = [0.5, 1.237, 1.9, 2.61, 3.333, 4.05];
+        let mut samples: Vec<f32> = (0..rate * 5)
+            .map(|i| 0.1 * (i as f32 * 0.07).sin())
+            .collect();
+        for at in hits {
+            let start = (at * rate as f64) as usize;
+            for (j, s) in samples.iter_mut().skip(start).take(1600).enumerate() {
+                // Bruit qui décroît : un coup de caisse claire.
+                let noise = ((j * 7919 % 113) as f32 / 56.0 - 1.0) * 0.8;
+                *s += noise * (-(j as f32) / 300.0).exp();
+            }
+        }
+        let found = strong_onsets(&samples, rate);
+        assert_eq!(found.len(), hits.len(), "{found:?}");
+        for (got, want) in found.iter().zip(hits) {
+            // À l'image près à 60 i/s (17 ms).
+            assert!((got - want).abs() <= 0.017, "{got} vs {want}");
+        }
+        // Une nappe seule n'a aucune attaque forte.
+        let calm: Vec<f32> = (0..rate * 5)
+            .map(|i| 0.1 * (i as f32 * 0.07).sin())
+            .collect();
+        assert!(strong_onsets(&calm, rate).is_empty());
+    }
+
+    #[test]
     fn the_loudest_seconds_stand_out_from_the_usual_level() {
         let mut l = vec![-30.0f32; 1000];
         l[40] = -20.0;
@@ -486,6 +628,8 @@ mod tests {
                 end: 40.0,
                 bpm: 120.0,
             }],
+            onsets: vec![0.5, 1.0],
+            levels: Vec::new(),
         };
         let text = render(&signals, Rational::new_unchecked(30, 1));
         assert!(
@@ -494,5 +638,18 @@ mod tests {
         );
         assert!(text.contains("1:05 (1950f) +10 dB"), "{text}");
         assert!(text.contains("0:00-0:40 ≈ 120 BPM"), "{text}");
+        assert!(
+            text.contains("Strong sound hits (drum, struck note, impact): 2;"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_cut_near_a_hit_snaps_onto_it_and_a_far_one_stays() {
+        let hits = [30, 45, 61];
+        assert_eq!(
+            snap_to_hits(&[28, 47, 52, 62], &hits, 3),
+            vec![30, 45, 52, 61]
+        );
     }
 }

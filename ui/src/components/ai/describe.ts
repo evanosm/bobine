@@ -168,6 +168,11 @@ export function describeCommands(
       case "UnlinkClips":
         return tk("agentSummary.UnlinkClips", { clips: clipList(c.clips) });
       // V4 : fondus, transitions, vitesse, recadrage.
+      case "SetBlendMode":
+        return tk("agentSummary.SetBlendMode", {
+          clips: clipList(c.clips),
+          mode: tk(`blend.${c.mode}`),
+        });
       case "SetClipFade": {
         const parts = [
           c.fade_in ? tk("agentSummary.fadeIn", { duration: time(c.fade_in.duration) }) : null,
@@ -350,6 +355,7 @@ export function describeCommands(
       case "AddMask":
       case "SetMask":
       case "SetMaskPath":
+      case "SetMaskParent":
       case "RemoveMask":
         return tk(`agentSummary.${c.type}`, { clip: clip(c.clip) });
       case "PasteAttributes":

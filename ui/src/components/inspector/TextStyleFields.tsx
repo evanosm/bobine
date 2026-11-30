@@ -205,6 +205,8 @@ export function TextStyleFields({
             options={[
               { value: "box", label: t("text.inspector.box") },
               { value: "pill", label: t("text.inspector.pill") },
+              { value: "line", label: t("text.inspector.lineBox") },
+              { value: "word", label: t("text.inspector.wordBox") },
             ]}
             onChange={(shape) =>
               set(

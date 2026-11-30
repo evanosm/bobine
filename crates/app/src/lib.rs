@@ -4,6 +4,7 @@ mod account;
 mod agent;
 mod ai_tasks;
 mod bench;
+mod brand_kits;
 mod browser;
 mod cloud_render;
 mod commands;
@@ -17,6 +18,7 @@ mod export_queue;
 mod export_settings;
 mod extension_protocol;
 mod extensions;
+pub mod faces;
 mod feedback;
 mod folder_import;
 mod frame_cache;
@@ -50,6 +52,7 @@ mod svg_import;
 mod svg_layers;
 mod telemetry;
 mod timeline;
+pub mod tracking;
 mod ui_config;
 mod updates;
 mod video_pool;
@@ -156,6 +159,16 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             ai_tasks::transcribe_media,
             ai_tasks::get_transcript,
             ai_tasks::plan_captions,
+            ai_tasks::plan_layout,
+            brand_kits::get_brand_kits,
+            brand_kits::sync_brand_kits,
+            brand_kits::save_brand_kit,
+            brand_kits::delete_brand_kit,
+            brand_kits::set_active_brand_kit,
+            brand_kits::import_brand_logo,
+            brand_kits::plan_brand_kit,
+            ai_tasks::plan_reframe,
+            ai_tasks::plan_track,
             subtitle_files::plan_subtitle_import,
             subtitle_files::export_subtitles,
             ai_tasks::default_silence_params,

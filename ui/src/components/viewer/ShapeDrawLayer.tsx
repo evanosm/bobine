@@ -19,11 +19,14 @@ export function ShapeDrawLayer({
   space,
   hole,
   onFinish,
+  onCancel,
 }: {
   kind: ShapeKind;
   space: Space;
   hole: React.RefObject<HTMLDivElement | null>;
   onFinish: (drawn: Drawn) => void;
+  /** Échap sans glisser en cours ; par défaut, range l'outil de forme. */
+  onCancel?: () => void;
 }) {
   const { t } = useTranslation();
   const start = useRef<Point | null>(null);
@@ -38,12 +41,13 @@ export function ShapeDrawLayer({
         start.current = null;
         setDrawn(null);
       } else {
-        chooseTool("select");
+        if (onCancel) onCancel();
+        else chooseTool("select");
       }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  }, [onCancel]);
 
   const local = (e: ReactPointerEvent): Point => {
     const rect = hole.current?.getBoundingClientRect();

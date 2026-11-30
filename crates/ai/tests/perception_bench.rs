@@ -241,7 +241,12 @@ impl AgentHost for Host {
         SilenceParams::defaults("fr")
     }
     /// Le clip couvre tout le média à 0 : temps de la séquence = temps du média.
-    fn render_sequence(&self, times: &[Flicks], size: u32) -> Result<Vec<ToolImage>, String> {
+    fn render_sequence(
+        &self,
+        _project: &Project,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<ToolImage>, String> {
         let height = (size * 9 / 16) & !1; // pair, comme le demande l'encodeur
         times
             .iter()

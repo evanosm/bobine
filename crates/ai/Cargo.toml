@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 editor-core.workspace = true
+editor-sounds.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -19,6 +20,7 @@ ureq.workspace = true
 ring.workspace = true
 base64.workspace = true
 realfft.workspace = true
+tract-onnx.workspace = true
 
 # Accélération Metal sur macOS (knowledge/06) ; CPU ailleurs pour le POC.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -27,6 +29,7 @@ whisper-rs = { workspace = true, features = ["metal"] }
 [dev-dependencies]
 pretty_assertions.workspace = true
 imbl.workspace = true
+png = "0.18.1"
 
 [lints]
 workspace = true

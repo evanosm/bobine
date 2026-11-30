@@ -54,8 +54,8 @@ pub fn tool_definition() -> ToolDef {
                 },
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Extra commands, same format as in propose_transaction."},
-                "captions": {"type": "boolean",
-                    "description": "Also add captions on the spoken words of what remains (after the cuts and `commands`)."}
+                "captions": {
+                    "description": "true or {look, style} as in add_captions: also caption the spoken words of what remains (after the cuts and `commands`)."}
             },
             "required": ["label", "clips"]
         }),

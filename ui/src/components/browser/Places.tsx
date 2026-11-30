@@ -27,6 +27,7 @@ import {
   FolderIcon,
   type Icon,
   MusicIcon,
+  VolumeIcon,
 } from "../ui/icons";
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger } from "../ui/Menu";
 
@@ -38,6 +39,7 @@ const STANDARD_ICONS: Record<string, Icon> = {
   downloads: DownloadIcon,
   music: MusicIcon,
   videos: FilmIcon,
+  sounds: VolumeIcon,
 };
 
 function placeIcon(place: Place): Icon {

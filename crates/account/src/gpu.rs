@@ -205,20 +205,24 @@ pub fn estimate(
     )
 }
 
-/// `POST /gpu/jobs` : même corps plus `bytes` (réserve les crédits).
+/// `POST /gpu/jobs` : même corps plus `bytes` (réserve les crédits). `billed_ms` : durée du clip dans le fichier
+/// envoyé (recopié depuis l'image clé qui précède) ; le serveur facture sur elle, comme l'estimation.
 pub fn create_job(
     config: &AuthConfig,
     token: &str,
     op: &str,
     params: &Value,
     source: &GpuSource,
+    billed_ms: u64,
     bytes: u64,
 ) -> ApiRequest {
+    let mut declared = json!(source);
+    declared["billed_ms"] = json!(billed_ms.clamp(1, source.duration_ms.max(1)));
     request(
         Method::Post,
         format!("{}/gpu/jobs", trim(&config.api_url)),
         token,
-        Some(json!({ "op": op, "params": params, "source": source, "bytes": bytes })),
+        Some(json!({ "op": op, "params": params, "source": declared, "bytes": bytes })),
     )
 }
 
@@ -638,10 +642,15 @@ mod tests {
             "scaline.upscale",
             &params,
             &source(),
+            3000,
             1234,
         );
         assert_eq!(r.url, "https://genez.app/api/gpu/jobs");
-        assert_eq!(r.body.unwrap()["bytes"], json!(1234));
+        let body = r.body.unwrap();
+        assert_eq!(body["bytes"], json!(1234));
+        // Facturé sur le clip (3 s), le fichier recopié depuis l'image clé dure 4 s.
+        assert_eq!(body["source"]["billed_ms"], json!(3000));
+        assert_eq!(body["source"]["duration_ms"], json!(4000));
         assert_eq!(
             uploaded(&config(), "acc", "j1").url,
             "https://genez.app/api/gpu/jobs/j1/uploaded"

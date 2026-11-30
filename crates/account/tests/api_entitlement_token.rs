@@ -3,6 +3,7 @@
 //! vérifie que l'API produit ce même jeton, octet pour octet. `fixtures/entitlement.json` en est une COPIE : la
 //! remplacer par celle de genez à chaque changement des droits. (2026-11-27 : `credits` ajouté et jeton
 //! re-signé dans ce dépôt avec la clé de test, en attendant la fixture régénérée par l'API.)
+//! (2026-11-30 : `brand_kits` ajouté après `mcp`, re-signé de même ; voir docs/compte/kit-de-marque.md.)
 
 use editor_account::{Access, Plan, Quota, access, decode_public_key, verify};
 
@@ -36,6 +37,8 @@ fn a_token_signed_by_the_api_is_accepted_by_the_app() {
     // Crédits du mois : 2 500 par siège.
     assert_eq!(claims.credits, Plan::Team.default_credits() * 4);
     assert_eq!(claims.exp - claims.iat, 7 * 24 * 3600);
+    // Kits de marque (2026-11-30) : plusieurs pour l'offre Entreprise.
+    assert_eq!(claims.brand_kits, Plan::Team.default_brand_kits());
 }
 
 #[test]

@@ -14,6 +14,50 @@
       "background": { "color": "#1F1F1FCC", "radius": 40 }
     },
     {
+      "id": "nameTag",
+      "lines": [
+        { "text": "name", "size": 40, "weight": 700, "delay": 0, "color": "#111111" },
+        { "text": "role", "size": 28, "weight": 400, "delay": 0, "color": "#111111" }
+      ],
+      "layout": { "direction": "column", "align_cross": "start", "gap": 4, "padding": { "h": 24, "v": 14 } },
+      "background": { "color": "#FFFFFFF2", "radius": 8 }
+    },
+    {
+      "id": "placeTag",
+      "lines": [
+        { "text": "place", "size": 30, "weight": 700, "delay": 0 },
+        { "text": "date", "size": 24, "weight": 400, "delay": 0 }
+      ],
+      "layout": { "direction": "column", "align_cross": "start", "gap": 2 },
+      "background": null
+    },
+    {
+      "id": "productTag",
+      "lines": [
+        { "text": "product", "size": 50, "weight": 800, "delay": 0 },
+        { "text": "reference", "size": 34, "weight": 500, "delay": 0 },
+        { "text": "price", "size": 38, "weight": 800, "delay": 0 }
+      ],
+      "layout": { "direction": "column", "align_cross": "center", "gap": 6 },
+      "background": null
+    },
+    {
+      "id": "counter",
+      "lines": [{ "text": "counter", "size": 52, "weight": 800, "delay": 0, "color": "#1F5A00" }],
+      "layout": { "padding": { "h": 30, "v": 12 } },
+      "background": { "color": "#D7FFB8", "radius": 40 }
+    },
+    {
+      "id": "checklist",
+      "lines": [
+        { "text": "step1", "size": 36, "weight": 700, "delay": 0, "color": "#111111" },
+        { "text": "step2", "size": 36, "weight": 700, "delay": 1, "color": "#111111" },
+        { "text": "step3", "size": 36, "weight": 700, "delay": 2, "color": "#111111" }
+      ],
+      "layout": { "direction": "column", "align_cross": "start", "gap": 10, "padding": { "h": 28, "v": 22 } },
+      "background": { "color": "#FFFFFFF2", "radius": 24 }
+    },
+    {
       "id": "bullets",
       "lines": [
         { "text": "bullet1", "size": 48, "weight": 500, "delay": 0 },

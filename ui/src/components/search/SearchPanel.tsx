@@ -88,7 +88,7 @@ export function SearchPanel() {
           <p className="p-4 text-center text-sm text-fg-muted">{t("search.noTranscript")}</p>
         ) : error != null ? (
           <p role="alert" className="p-4 text-center text-sm text-danger">
-            {t("search.error", { error })}
+            {t("search.error")}
           </p>
         ) : searching && (hits == null || hits.length === 0) ? (
           <p role="status" className="p-4 text-center text-sm text-fg-muted">

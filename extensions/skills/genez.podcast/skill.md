@@ -26,6 +26,7 @@ Sound
 
 Picture
 - Hard cuts between speakers. A 0.5 s `crossfade` only between two segments of the show (after a chapter change).
+- Each guest on their own mic (one audio clip each): `cut_to_speaker` with `mics` (and `cameras` if the video is not linked to the mic) cuts the cameras to whoever speaks, on the new speaker's first word. One mic for everyone: no speaker detection, read the transcript. A 16:9 shot reframed to vertical (`apply_preset` `layout.reframe`) follows the speaker by voice when you give `layout` `mics` (the same audio clips, ordered left to right as the people appear on screen, as many as people); with one mic it follows the lips.
 - A cut between speakers lands on the new speaker's first word or the breath just before, never mid-sentence of the
   previous one.
 - Lower third the first time a guest speaks: text clip of 4 to 5 s on a track above, name then role, bottom left

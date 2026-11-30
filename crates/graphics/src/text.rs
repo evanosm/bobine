@@ -418,6 +418,20 @@ impl Renderer {
                         ctx.fill_path(&rounded(*line, p, r).to_path(0.1));
                     }
                 }
+                // Un rectangle arrondi par ligne (sous-titre « surligné » : chaque ligne a son fond).
+                BackgroundShape::Line => {
+                    let r = f64::from(bg.corner_radius * scale);
+                    for line in prepared.lines.iter().filter(|l| !l.is_empty()) {
+                        ctx.fill_path(&rounded(*line, p, r).to_path(0.1));
+                    }
+                }
+                // Une pastille par mot (banque de mots façon bouton d'application).
+                BackgroundShape::Word => {
+                    let r = f64::from(bg.corner_radius * scale);
+                    for word in word_bounds(&prepared) {
+                        ctx.fill_path(&rounded(word, p, r).to_path(0.1));
+                    }
+                }
             }
         }
 
@@ -1067,6 +1081,21 @@ fn padding(style: &TextStyle, scale: f32) -> [f32; 2] {
     let motion = style.font_size * 0.4;
     let base = stroke + glow + background + motion;
     [(base + shadow[0]) * scale, (base + shadow[1]) * scale]
+}
+
+/// Boîte de chaque mot (union de ses lettres), dans l'ordre du texte ; un mot sans lettre
+/// dessinée est sauté. Un mot coupé sur deux lignes donne une boîte par ligne.
+fn word_bounds(prepared: &Prepared) -> Vec<Bounds> {
+    let mut words: Vec<(usize, usize, Bounds)> = Vec::new();
+    for letter in prepared.letters.iter().filter(|l| !l.bounds.is_empty()) {
+        match words.last_mut() {
+            Some((word, line, b)) if *word == letter.word && *line == letter.line => {
+                b.union(&letter.bounds);
+            }
+            _ => words.push((letter.word, letter.line, letter.bounds)),
+        }
+    }
+    words.into_iter().map(|(_, _, b)| b).collect()
 }
 
 fn rounded(b: Bounds, pad: f64, radius: f64) -> RoundedRect {

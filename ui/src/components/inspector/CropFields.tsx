@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { Clip } from "../../bindings";
 import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
+import { blurFill } from "../../project/blurFill";
 import { type PipCorner, placePip, setCrop } from "../../project/retouch";
 import { Button } from "../ui/Button";
 import { NumberField } from "../ui/NumberField";
@@ -61,7 +62,10 @@ export function CropFields({ clips }: { clips: Clip[] }) {
           </button>
         ))}
       </div>
-      <div className="pb-1 pl-1">
+      <div className="flex gap-1 pb-1 pl-1">
+        <Button variant="secondary" onClick={() => blurFill(ids)}>
+          {t("frame.blurFill")}
+        </Button>
         <Button
           aria-pressed={cropMode}
           variant={cropMode ? "primary" : "secondary"}

@@ -91,6 +91,8 @@ pub struct VideoLayer {
     pub clip_boxes: Vec<ClipBox>,
     /// Calque d'une transition en cours (les deux côtés). Le viewer limite alors l'effet au cadre.
     pub in_transition: bool,
+    /// Mode de fusion avec ce qui est dessous (P2).
+    pub blend_mode: crate::model::BlendMode,
 }
 
 /// Zone d'un groupe « rogner au cadre » (0.6-G) : rectangle centré sur l'origine du repère du
@@ -302,9 +304,15 @@ fn layer_for(at: &LayerContext, clip: &Clip) -> Option<VideoLayer> {
         tint: [0.0; 4],
         blur: 0.0,
         effects,
-        masks: crate::masks::active_masks(&clip.props.masks, local),
+        // Un masque qui suit un clip (nul d'une zone suivie) : le repère de ce clip, caméra
+        // comprise comme pour un enfant de ce clip sur la piste du calque.
+        masks: crate::masks::active_masks_following(&clip.props.masks, local, &|parent| {
+            crate::masks::follow_frame(sequence, parent, time)
+                .map(|f| f.then(camera_frame(at.camera, at.index, clip)))
+        }),
         clip_boxes: Vec::new(),
         in_transition: false,
+        blend_mode: clip.props.blend_mode,
     };
     clip_to_groups(sequence, clip, layouts, time, &mut layer);
     Some(layer)

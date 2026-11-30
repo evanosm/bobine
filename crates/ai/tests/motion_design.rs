@@ -512,6 +512,66 @@ fn the_self_review_of_a_motion_proposal_lists_the_new_layers_and_the_animation_s
 }
 
 #[test]
+fn a_split_screen_fills_each_cell_edge_to_edge_with_a_divider() {
+    let before = project();
+    let (valid, _) = agent::propose_preset(
+        &before,
+        &json!({"label": "Écran partagé", "preset": "layout.stack2", "clips": ["itw1", "itw2"],
+            "gap": 6}),
+        "ai-1",
+        Flicks(0),
+    )
+    .unwrap();
+    let after = applied_in_one_undo_step(&before, &valid.transaction);
+    // Séquence 1920 × 1080, média 1920 × 1080 : chaque moitié garde l'échelle 1 et perd un quart
+    // en haut et en bas, centrée sur sa case.
+    let top = clip(&after, "itw1");
+    assert_eq!(
+        top.props.transform.position,
+        Animatable::Static(Vec2 { x: 0.0, y: -270.0 })
+    );
+    assert_eq!((top.props.crop.top, top.props.crop.bottom), (0.25, 0.25));
+    let bottom = clip(&after, "itw2");
+    assert_eq!(
+        bottom.props.transform.position,
+        Animatable::Static(Vec2 { x: 0.0, y: 270.0 })
+    );
+    // La ligne de séparation, sur le joint, au-dessus des clips.
+    let line = clip(&after, "ai-1-line0");
+    assert!(matches!(line.source, ClipSource::Shape(_)));
+    assert_eq!(after.active().unwrap().tracks[0].id.0, "ai-1-layout");
+}
+
+#[test]
+fn a_facecam_layout_shows_the_chosen_region_of_the_source_on_top() {
+    let (valid, _) = agent::propose_preset(
+        &project(),
+        &json!({"label": "Facecam", "preset": "layout.facecam", "clips": ["itw1", "itw2"],
+            "layout": {"regions": [[0.75, 0.0, 0.25, 0.25], null]}}),
+        "ai-1",
+        Flicks(0),
+    )
+    .unwrap();
+    let c = commands(&valid.transaction);
+    let crop = c
+        .iter()
+        .find(|c| c["type"] == "SetCrop" && c["clips"][0] == "itw1")
+        .unwrap();
+    // Le coin haut droit de la source (la webcam incrustée) remplit la case du haut : rien à
+    // gauche de 75 %, rien sous 25 % de la hauteur (au recadrage près pour couvrir la case).
+    assert!(
+        crop["crop"]["left"].as_f64().unwrap() >= 0.75 - 1e-4,
+        "{crop}"
+    );
+    assert!(
+        crop["crop"]["bottom"].as_f64().unwrap() >= 0.75 - 1e-4,
+        "{crop}"
+    );
+    // Pas de ligne sans `gap`.
+    assert!(!c.iter().any(|c| c["type"] == "AddShape"));
+}
+
+#[test]
 fn the_motion_design_skill_names_every_preset_and_only_known_commands() {
     let skill = include_str!("../../../extensions/skills/genez.motion/skill.md");
     for name in editor_ai::presets::preset_names() {

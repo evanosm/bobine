@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-news",
+  "kind": "skill",
+  "name": { "fr": "TikTok : actu", "en": "TikTok: news" },
+  "description": { "fr": "Vidéo d'actualité : titre en cartouche dès la première image, sous-titres de la voix, étiquettes de nom, de lieu et de date, captures de sources, aucun effet décoratif.", "en": "News video: a title card from the first frame, voice captions, name, place and date labels, source screenshots, no decorative effects." },
+  "author": "Genez",
+  "version": "1.4.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

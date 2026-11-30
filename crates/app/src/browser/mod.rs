@@ -50,6 +50,8 @@ pub enum StandardFolder {
     Downloads,
     Music,
     Videos,
+    /// Les bruitages embarqués, extraits dans le dossier des données.
+    Sounds,
 }
 
 /// Un emplacement de la colonne de gauche.
@@ -105,6 +107,12 @@ pub fn init(app: &AppHandle) {
         && let Ok(text) = std::fs::read_to_string(path)
     {
         *lock(&state.config) = rules::parse_config(&text);
+    }
+    // Les bruitages embarqués apparaissent dans le dossier « Bruitages » (copie réparée si abîmée).
+    if let Ok(dir) = crate::paths::sounds_dir(app)
+        && let Err(e) = editor_sounds::extract_all(&dir)
+    {
+        tracing::warn!(error = %e, "bruitages non extraits");
     }
     let volume = lock(&state.config).preview_volume;
     state.preview.set_volume(volume);
@@ -166,6 +174,11 @@ fn standard_folders(app: &AppHandle) -> Vec<(StandardFolder, PathBuf)> {
     ]
     .into_iter()
     .filter_map(|(kind, path)| Some((kind, path.ok()?)))
+    .chain(
+        crate::paths::sounds_dir(app)
+            .ok()
+            .map(|path| (StandardFolder::Sounds, path)),
+    )
     .filter(|(_, path)| path.is_dir())
     .collect()
 }
@@ -176,6 +189,7 @@ fn standard_id(kind: StandardFolder) -> &'static str {
         StandardFolder::Downloads => "std:downloads",
         StandardFolder::Music => "std:music",
         StandardFolder::Videos => "std:videos",
+        StandardFolder::Sounds => "std:sounds",
     }
 }
 

@@ -218,6 +218,7 @@ fn fullscreen_pipeline(
 struct PlaceGpu {
     layout: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    mixed: Vec<wgpu::RenderPipeline>,
 }
 
 /// Textures d'un calque flouté, réutilisées d'une image à l'autre.
@@ -459,42 +460,58 @@ impl BlurEngine {
                 bind_group_layouts: &[Some(&layout), Some(&self.mask_layout)],
                 immediate_size: 0,
             });
-        let pipeline = self
-            .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("blur place"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_place"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_place"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: self.format,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-        self.place = Some(PlaceGpu { layout, pipeline });
+        let make = |blend: wgpu::BlendState| {
+            self.device
+                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("blur place"),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &module,
+                        entry_point: Some("vs_place"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleStrip,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &module,
+                        entry_point: Some("fs_place"),
+                        compilation_options: Default::default(),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: self.format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+        };
+        let pipeline = make(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+        // Un pipeline par mode de fusion (P2), dans l'ordre de `LayerBlend::MIXED`.
+        let mixed = crate::compositor::LayerBlend::MIXED
+            .iter()
+            .map(|mode| make(mode.state()))
+            .collect();
+        self.place = Some(PlaceGpu {
+            layout,
+            pipeline,
+            mixed,
+        });
     }
 
-    /// Pipeline de placement (après `ensure_place`).
-    pub fn place_pipeline(&self) -> Option<&wgpu::RenderPipeline> {
-        self.place.as_ref().map(|p| &p.pipeline)
+    /// Pipeline de placement (après `ensure_place`) ; `mixed` = place du mode de fusion dans
+    /// `LayerBlend::MIXED` (`None` : Normal).
+    pub fn place_pipeline(&self, mixed: Option<usize>) -> Option<&wgpu::RenderPipeline> {
+        let place = self.place.as_ref()?;
+        match mixed {
+            Some(m) => place.mixed.get(m),
+            None => Some(&place.pipeline),
+        }
     }
 
     // --- Textures d'un calque ---

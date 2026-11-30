@@ -348,6 +348,23 @@ pub fn active_skills(
     .collect()
 }
 
+/// Tous les skills activés et compatibles, pour un client MCP (prompts et `get_skill`), en
+/// anglais : c'est une IA qui les lit. Erreur de lecture = aucun skill, jamais un échec.
+pub fn mcp_skills(app: &AppHandle) -> Vec<editor_ai::mcp::McpSkill> {
+    let state = app.state::<Extensions>();
+    let version = app_version(app);
+    with_registry(app, &state, |registry| registry.enabled_skills(&version))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|s| editor_ai::mcp::McpSkill {
+            name: editor_extensions::manifest::localized(&s.name, "en").to_owned(),
+            description: editor_extensions::manifest::localized(&s.description, "en").to_owned(),
+            id: s.id,
+            instructions: s.text,
+        })
+        .collect()
+}
+
 fn changed(app: &AppHandle) {
     if let Err(e) = ExtensionsChanged.emit(app) {
         tracing::warn!(error = %e, "événement ExtensionsChanged non émis");

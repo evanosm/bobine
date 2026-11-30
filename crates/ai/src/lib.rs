@@ -3,7 +3,11 @@
 //! - `transcript` : transcription locale (whisper.cpp), horodatage au mot ;
 //! - `vad` : détection de la parole (Silero, exécuté par whisper.cpp) ;
 //! - `silences` : passages à couper et transaction de suppression (fonctions pures) ;
+//! - `speakers` : qui parle quand chaque personne a son micro, coupes de caméra (sans modèle) ;
 //! - `retakes` : prises ratées (faux départs) repérées dans le transcript (fonctions pures) ;
+//! - `faces` : visages détectés en local (YuNet par `tract`), qui suivre ; `reframe` : recadrage
+//!   vertical qui les suit (keyframes de position) ;
+//! - `track` : suivi d'une zone choisie (corrélation de motif, sans modèle), rendu en objet nul animé ;
 //! - `models` : téléchargement des modèles au premier usage ;
 //! - `llm` : appels aux LLM en BYOK (Anthropic, OpenAI, API compatibles OpenAI) ;
 //! - `queries` : requêtes en lecture seule sur le projet, pour l'agent ;
@@ -18,12 +22,16 @@
 
 pub mod agent;
 pub mod assemble;
+pub mod brand;
+pub mod caption_looks;
 pub mod captions;
 pub mod commands;
 pub mod context;
 pub mod cut_list;
 pub mod dictation;
+pub mod faces;
 pub mod layering;
+pub mod layouts;
 pub mod llm;
 pub mod look;
 pub mod mcp;
@@ -31,10 +39,15 @@ pub mod models;
 pub mod outline;
 pub mod presets;
 pub mod queries;
+pub mod reframe;
 pub mod retakes;
 pub mod review;
+pub mod sfx;
 pub mod signals;
 pub mod silences;
+pub mod speakers;
+pub mod track;
+pub mod track_null;
 pub mod transcript;
 pub mod vad;
 pub mod watch;

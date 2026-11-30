@@ -235,3 +235,168 @@ fn an_effect_layer_takes_masks() {
     let adj = layers.iter().find(|l| l.is_adjustment()).unwrap();
     assert_eq!(adj.masks.len(), 1);
 }
+
+// --- Masque qui suit un clip (2026-11-30, suivi d'une zone) ---------------------------------
+
+fn command(json: serde_json::Value) -> Command {
+    serde_json::from_value(json).unwrap()
+}
+
+/// `c1` agrandi deux fois, un masque carré de 100 px, et un nul de 4 s qui avance de 200 px
+/// vers la droite (linéaire) sur une piste au-dessus.
+fn editor_with_null() -> editor_core::editor::Editor {
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        command(
+            serde_json::json!({"type": "SetClipProp", "clip": "c1", "prop": "scale", "value": 2.0}),
+        ),
+        add_mask("c1", "m1", square(100.0)),
+        command(serde_json::json!({"type": "AddTrack", "id": "top", "kind": "video", "index": 0})),
+        command(
+            serde_json::json!({"type": "AddNull", "id": "n1", "track": "top", "at": 0,
+            "duration": s(4).0}),
+        ),
+        command(
+            serde_json::json!({"type": "SetKeyframe", "clip": "n1", "prop": "position",
+            "time": 0, "value": {"x": 0, "y": 0}, "easing": {"type": "linear"}}),
+        ),
+        command(
+            serde_json::json!({"type": "SetKeyframe", "clip": "n1", "prop": "position",
+            "time": s(4).0, "value": {"x": 200, "y": 0}, "easing": {"type": "linear"}}),
+        ),
+    ]))
+    .unwrap();
+    e
+}
+
+fn link(parent: Option<&str>, at: Flicks) -> Command {
+    command(
+        serde_json::json!({"type": "SetMaskParent", "clip": "c1", "mask": "m1",
+        "parent": parent, "at": at.0}),
+    )
+}
+
+/// Le tracé du masque tel que le rendu le dessine (repère du calque), à l'instant `t`.
+fn drawn(e: &editor_core::editor::Editor, t: Flicks) -> BezierPath {
+    let sequence = e.project().active().unwrap();
+    let layer = video_layers_at(sequence, t)
+        .into_iter()
+        .find(|l| l.clip.0 == "c1")
+        .unwrap();
+    editor_core::masks::place_followed(&layer, 1.0, false)[0]
+        .path
+        .clone()
+}
+
+fn close(a: &BezierPath, b: &BezierPath) -> bool {
+    a.points.iter().zip(&b.points).all(|(p, q)| {
+        (p.position.x - q.position.x).abs() < 1e-2 && (p.position.y - q.position.y).abs() < 1e-2
+    })
+}
+
+fn shifted(path: &BezierPath, dx: f32) -> BezierPath {
+    let mut out = path.clone();
+    for p in out.points.iter_mut() {
+        p.position.x += dx;
+    }
+    out
+}
+
+#[test]
+fn a_mask_linked_to_a_null_keeps_its_picture_then_moves_with_the_null() {
+    let mut e = editor_with_null();
+    let before = drawn(&e, s(1));
+    e.dispatch(&tx(vec![link(Some("n1"), s(1))])).unwrap();
+    // Rien ne bouge à l'instant du lien.
+    assert!(close(&drawn(&e, s(1)), &before), "{:?}", drawn(&e, s(1)));
+    // 2 s plus tard le nul a avancé de 100 px à l'écran : 50 px dans le repère du calque (×2).
+    assert!(
+        close(&drawn(&e, s(3)), &shifted(&before, 50.0)),
+        "{:?}",
+        drawn(&e, s(3))
+    );
+}
+
+#[test]
+fn unlinking_a_mask_keeps_its_picture_at_that_instant() {
+    let mut e = editor_with_null();
+    e.dispatch(&tx(vec![link(Some("n1"), s(1))])).unwrap();
+    let at3 = drawn(&e, s(3));
+    e.dispatch(&tx(vec![link(None, s(3))])).unwrap();
+    assert!(clip(&e, "c1").props.masks[0].parent.is_none());
+    assert!(close(&drawn(&e, s(3)), &at3));
+    // Plus lié : il ne bouge plus.
+    assert!(close(&drawn(&e, s(1)), &at3));
+}
+
+#[test]
+fn deleting_the_followed_null_keeps_the_mask_where_it_was_at_every_frame() {
+    let mut e = editor_with_null();
+    e.dispatch(&tx(vec![link(Some("n1"), s(0))])).unwrap();
+    let (at1, at3) = (drawn(&e, s(1)), drawn(&e, s(3)));
+    e.dispatch(&tx(vec![command(
+        serde_json::json!({"type": "DeleteClips", "clips": ["n1"], "ripple": false}),
+    )]))
+    .unwrap();
+    let mask = &clip(&e, "c1").props.masks[0];
+    assert!(mask.parent.is_none());
+    assert!(matches!(mask.path, Animatable::Keyframed(_)));
+    assert!(close(&drawn(&e, s(1)), &at1));
+    assert!(close(&drawn(&e, s(3)), &at3));
+}
+
+#[test]
+fn a_mask_cannot_follow_its_own_clip_a_camera_or_a_missing_clip() {
+    let mut e = editor_with_null();
+    assert!(e.dispatch(&tx(vec![link(Some("c1"), s(0))])).is_err());
+    assert!(e.dispatch(&tx(vec![link(Some("nope"), s(0))])).is_err());
+    e.dispatch(&tx(vec![command(
+        serde_json::json!({"type": "AddCamera", "id": "cam", "track": "top", "at": s(5).0}),
+    )]))
+    .unwrap();
+    assert!(e.dispatch(&tx(vec![link(Some("cam"), s(0))])).is_err());
+}
+
+#[test]
+fn the_followed_frame_matches_the_viewer_reference_values() {
+    // Même scène que `ui/src/project/maskFollow.test.ts` : un nul en (100, 50), échelle 2,
+    // tourné de 90°, enfant d'un nul en (10, 0).
+    let mut e = editor_with_interview();
+    e.dispatch(&tx(vec![
+        command(serde_json::json!({"type": "AddTrack", "id": "top", "kind": "video", "index": 0})),
+        command(
+            serde_json::json!({"type": "AddNull", "id": "p", "track": "top", "at": 0,
+            "duration": s(10).0}),
+        ),
+        command(serde_json::json!({"type": "AddTrack", "id": "top2", "kind": "video", "index": 0})),
+        command(
+            serde_json::json!({"type": "AddNull", "id": "n", "track": "top2", "at": 0,
+            "duration": s(10).0}),
+        ),
+        command(
+            serde_json::json!({"type": "SetClipProp", "clip": "p", "prop": "position",
+            "value": {"x": 10, "y": 0}}),
+        ),
+        command(serde_json::json!({"type": "SetParent", "clips": ["n"], "parent": "p", "at": 0})),
+        command(
+            serde_json::json!({"type": "SetClipProp", "clip": "n", "prop": "position",
+            "value": {"x": 100, "y": 50}}),
+        ),
+        command(
+            serde_json::json!({"type": "SetClipProp", "clip": "n", "prop": "scale", "value": 2}),
+        ),
+        command(
+            serde_json::json!({"type": "SetClipProp", "clip": "n", "prop": "rotation",
+            "value": 90}),
+        ),
+    ]))
+    .unwrap();
+    let sequence = e.project().active().unwrap();
+    let frame =
+        editor_core::masks::follow_frame(sequence, &ClipId::new("n"), Flicks::ZERO).unwrap();
+    let p = frame.apply(Vec2 { x: 10.0, y: 0.0 });
+    assert!(
+        (p.x - 110.0).abs() < 1e-3 && (p.y - 70.0).abs() < 1e-3,
+        "{p:?}"
+    );
+}

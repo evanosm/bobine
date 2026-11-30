@@ -12,13 +12,32 @@ use crate::agent::{self, AgentHost, PROPOSE, ToolOutput, ValidProposal};
 use crate::assemble::ASSEMBLE;
 use crate::captions::ADD_CAPTIONS;
 use crate::cut_list::CUT_LIST;
+
 use crate::presets::APPLY_PRESET;
+use crate::sfx::PLACE_SOUND;
+use crate::speakers::CUT_TO_SPEAKER;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use specta::Type;
 
 /// Outil MCP qui applique une transaction.
 pub const APPLY: &str = "apply_transaction";
+/// Outils MCP des skills (2026-11-30) : la liste, puis les consignes d'un skill.
+pub const LIST_SKILLS: &str = "list_skills";
+pub const GET_SKILL: &str = "get_skill";
+/// Outil MCP du kit de marque (2026-11-30) : le kit actif en une ligne (Bob, lui, le lit dans
+/// l'état de l'éditeur).
+pub const GET_BRAND_KIT: &str = "get_brand_kit";
+
+/// Un skill installé dans Bobine, tel qu'un client MCP le voit : prompt MCP (choisi par
+/// l'utilisateur dans son client) ou `get_skill` (chargé par l'IA elle-même).
+#[derive(Debug, Clone, PartialEq)]
+pub struct McpSkill {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub instructions: String,
+}
 
 /// Où en est une transaction appliquée par un client MCP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -62,7 +81,16 @@ pub fn tools() -> Vec<Value> {
                     ),
                     "inputSchema": t.input_schema,
                 })
-            } else if [CUT_LIST, ADD_CAPTIONS, ASSEMBLE, APPLY_PRESET].contains(&t.name.as_str()) {
+            } else if [
+                CUT_LIST,
+                ADD_CAPTIONS,
+                ASSEMBLE,
+                APPLY_PRESET,
+                CUT_TO_SPEAKER,
+                PLACE_SOUND,
+            ]
+            .contains(&t.name.as_str())
+            {
                 json!({
                     "name": t.name,
                     "description": format!(
@@ -77,6 +105,23 @@ pub fn tools() -> Vec<Value> {
         })
         .collect();
     tools.push(json!({
+        "name": LIST_SKILLS,
+        "description": "Editing skills installed in Bobine (style guides: TikTok styles, podcast, \
+            gaming, titles…): id, name and what each is for. Load the one that matches the video \
+            with get_skill before editing in that style.",
+        "inputSchema": {"type": "object", "properties": {}}
+    }));
+    tools.push(json!({
+        "name": GET_SKILL,
+        "description": "Instructions of one editing skill (id from list_skills). Follow them for \
+            the edits in that style: they name the Bobine tools and commands to use, with values.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "string"}},
+            "required": ["id"]
+        }
+    }));
+    tools.push(json!({
         "name": "get_transaction_status",
         "description": "Status of a transaction applied with apply_transaction: `applied` (still in \
             the project) or `undone` (the user undid it).",
@@ -86,11 +131,36 @@ pub fn tools() -> Vec<Value> {
             "required": ["transaction_id"]
         }
     }));
+    tools.push(json!({
+        "name": GET_BRAND_KIT,
+        "description": "The user's active brand kit in one line (logo, font, colors, watermark, \
+            end card, captions look), or none. Use its font and colors for titles; apply it with \
+            apply_preset `brand.apply` (or brand.watermark, brand.end_card, brand.text): Bobine \
+            places the logo itself.",
+        "inputSchema": {"type": "object", "properties": {}}
+    }));
     tools
 }
 
-/// Instructions données au client à l'initialisation (règles de l'agent intégré).
-fn instructions() -> String {
+/// Instructions données au client à l'initialisation (règles de l'agent intégré), avec la liste
+/// des skills installés s'il y en a.
+fn instructions(skills: &[McpSkill]) -> String {
+    let mut text = base_instructions();
+    if !skills.is_empty() {
+        let list: Vec<String> = skills
+            .iter()
+            .map(|s| format!("`{}` ({})", s.id, s.name))
+            .collect();
+        text += &format!(
+            " Editing skills installed in Bobine: {}. When the user's video matches one, call \
+            {GET_SKILL} with its id BEFORE editing and follow it.",
+            list.join(", ")
+        );
+    }
+    text
+}
+
+fn base_instructions() -> String {
     "Bobine is a video editor. Use the read-only tools to inspect the timeline, then apply ONE transaction per request with apply_transaction, or cut_list for an edit made of cuts (ranges to keep or remove per clip), or apply_preset for motion design presets (entries, exits, camera moves, groups). Times you read are frame numbers at the active sequence frame rate (`*_f`). In commands, write a time as \"<frames>f\" (\"125f\") or as integer flicks (1 second = 705600000). New ids must be unique (prefix them with `mcp-`). The commands are listed in apply_transaction; describe_commands gives the exact schema of the ones you name (`all: true` for every command). The transaction is applied immediately; the user sees what was done and can undo it in one click. To check the result visually, call look_sequence: it renders the active sequence (all tracks composited) at the frames you give."
         .to_string()
 }
@@ -136,14 +206,42 @@ pub fn handle(host: &dyn AgentHost, sink: &dyn TransactionSink, message: &Value)
                 &id,
                 json!({
                     "protocolVersion": version,
-                    "capabilities": {"tools": {"listChanged": false}},
+                    "capabilities": {
+                        "tools": {"listChanged": false},
+                        "prompts": {"listChanged": false}
+                    },
                     "serverInfo": {"name": "bobine", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": instructions(),
+                    "instructions": instructions(&host.skills()),
                 }),
             )
         }
         "ping" => result(&id, json!({})),
         "tools/list" => result(&id, json!({"tools": tools()})),
+        // Les skills comme prompts MCP : l'utilisateur en choisit un dans son client (menu ou `/`).
+        "prompts/list" => {
+            let prompts: Vec<Value> = host
+                .skills()
+                .into_iter()
+                .map(|s| json!({"name": s.id, "title": s.name, "description": s.description}))
+                .collect();
+            result(&id, json!({"prompts": prompts}))
+        }
+        "prompts/get" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            match host.skills().into_iter().find(|s| s.id == name) {
+                Some(skill) => result(
+                    &id,
+                    json!({
+                        "description": skill.description,
+                        "messages": [{
+                            "role": "user",
+                            "content": {"type": "text", "text": skill_message(&skill)}
+                        }]
+                    }),
+                ),
+                None => error(&id, -32602, &format!("unknown prompt `{name}`")),
+            }
+        }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let input = params.get("arguments").cloned().unwrap_or(json!({}));
@@ -167,9 +265,21 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
         }
         ADD_CAPTIONS => {
             let prefix = format!("mcp-{}", editor_core::ids::new_id());
-            let proposed = agent::propose_captions(&host.project(), input, &prefix, &|media| {
+            let input = agent::with_brand_look(input, host.brand_kit().as_ref());
+            let proposed = agent::propose_captions(&host.project(), &input, &prefix, &|media| {
                 host.transcript(media).map(|t| t.words())
             });
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        CUT_TO_SPEAKER => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed = agent::propose_speaker_cuts(
+                &host.project(),
+                input,
+                &prefix,
+                &|media| host.signals(media),
+                &|media| host.transcript(media).map(|t| t.words()),
+            );
             apply(sink, proposed.map(|(valid, _)| valid))
         }
         ASSEMBLE => {
@@ -182,9 +292,40 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
         // Préréglages de motion design (0.6-E), construits par Bobine, appliqués directement.
         APPLY_PRESET => {
             let prefix = format!("mcp-{}", editor_core::ids::new_id());
-            let playhead = host.ui_context().playhead;
-            let proposed = agent::propose_preset(&host.project(), input, &prefix, playhead);
+            let proposed = agent::propose_any_preset(host, input, &prefix);
             apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        // Bruitages de la banque embarquée (2026-11-30), posés par Bobine, appliqués directement.
+        PLACE_SOUND => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed =
+                agent::propose_sound(&host.project(), input, &prefix, &|s| host.sound_file(s));
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        GET_BRAND_KIT => tool_result(
+            match host.brand_kit() {
+                Some(kit) => format!("Brand kit: {}", kit.summary()),
+                None => "No brand kit (the user sets one in Settings > Brand).".into(),
+            },
+            false,
+        ),
+        LIST_SKILLS => {
+            let list: Vec<Value> = host
+                .skills()
+                .into_iter()
+                .map(|s| json!({"id": s.id, "name": s.name, "description": s.description}))
+                .collect();
+            tool_result(json!({"skills": list}).to_string(), false)
+        }
+        GET_SKILL => {
+            let wanted = input.get("id").and_then(Value::as_str).unwrap_or("");
+            match host.skills().into_iter().find(|s| s.id == wanted) {
+                Some(skill) => tool_result(skill_message(&skill), false),
+                None => tool_result(
+                    format!("unknown skill `{wanted}`: call {LIST_SKILLS} for the installed ones"),
+                    true,
+                ),
+            }
         }
         "get_transaction_status" => {
             let id = input
@@ -203,6 +344,15 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
             Err(e) => tool_result(e, true),
         },
     }
+}
+
+/// Les consignes d'un skill, annoncées comme telles (prompt MCP et `get_skill`).
+fn skill_message(skill: &McpSkill) -> String {
+    format!(
+        "Editing skill \"{}\" from Bobine. Follow it for the edits in this style, with Bobine's \
+        tools.\n\n{}",
+        skill.name, skill.instructions
+    )
 }
 
 /// Applique une transaction validée (ou rend l'erreur de validation au client).

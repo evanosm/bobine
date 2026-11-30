@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"
@@ -20,6 +20,7 @@ editor-render = { path = "crates/render" }
 editor-audio = { path = "crates/audio" }
 editor-ai = { path = "crates/ai" }
 editor-graphics = { path = "crates/graphics" }
+editor-sounds = { path = "crates/sounds" }
 editor-account = { path = "crates/account" }
 editor-telemetry = { path = "crates/telemetry" }
 editor-extensions = { path = "crates/extensions" }
@@ -86,6 +87,9 @@ ring = "0.17.14"
 base64 = "0.23.1"
 # FFT (signaux de Bob : flux spectral pour le rythme), déjà tirée par d'autres crates.
 realfft = "3.5"
+# Visages (recadrage vertical) : YuNet exécuté en Rust pur, sans bibliothèque native ; sans
+# `transformers` (inutile pour un réseau convolutif, ~1 Mo de moins).
+tract-onnx = { version = "0.23.11", default-features = false }
 form_urlencoded = "1.2.2"
 
 # Extensions (plugins, thèmes, skills) : versions des manifestes et archives `.bobine-ext`.

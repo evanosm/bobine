@@ -247,7 +247,55 @@ export const commands = {
 	 *  (`editor_ai::captions::generate`, le même calcul que l'outil `add_captions` de Bob). L'UI
 	 *  pose `command` dans UNE transaction (annulable).
 	 */
-	planCaptions: (track: TrackId, idPrefix: string, name: string, uppercase: boolean, options?: InvokeOptions) => __TAURI_INVOKE<CaptionPlan_Serialize>("plan_captions", { track, idPrefix, name, uppercase }, options),
+	planCaptions: (track: TrackId, idPrefix: string, name: string, uppercase: boolean, maxWords: number | null, options?: InvokeOptions) => __TAURI_INVOKE<CaptionPlan_Serialize>("plan_captions", { track, idPrefix, name, uppercase, maxWords }, options),
+	/**
+	 *  Les commandes d'une mise en page (`layout.stack2`, `stack3`, `side2`, `facecam`) sur ces clips,
+	 *  dans l'ordre des cases : le MÊME calcul que l'outil `apply_preset` de Bob (`editor_ai::layouts`).
+	 *  L'UI les pose dans UNE transaction (annulable). `Err` : message de Bob, non traduit.
+	 */
+	planLayout: (name: string, clips: ClipId[], idPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Command_Serialize[]>("plan_layout", { name, clips, idPrefix }, options),
+	/**
+	 *  Les kits gardés sur la machine (sans réseau : l'écran s'ouvre tout de suite ; `sync_brand_kits`
+	 *  suit).
+	 */
+	getBrandKits: (options?: InvokeOptions) => __TAURI_INVOKE<BrandKitsView_Serialize>("get_brand_kits", undefined, options),
+	/**
+	 *  Relit les kits du compte et les fusionne avec ceux de la machine (le plus récent gagne, un kit
+	 *  seulement local part au serveur). Sans compte ou sans réponse du serveur : les kits locaux,
+	 *  `synced: false`.
+	 */
+	syncBrandKits: (options?: InvokeOptions) => __TAURI_INVOKE<BrandKitsView_Serialize>("sync_brand_kits", undefined, options),
+	/**
+	 *  Enregistre un kit (nouveau ou modifié). Un nouveau kit au-delà du nombre de l'offre est
+	 *  refusé ; les kits déjà là restent modifiables après un changement d'offre.
+	 */
+	saveBrandKit: (kit: BrandKit_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<BrandKitsView_Serialize>("save_brand_kit", { kit }, options),
+	deleteBrandKit: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BrandKitsView_Serialize>("delete_brand_kit", { id }, options),
+	setActiveBrandKit: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<BrandKitsView_Serialize>("set_active_brand_kit", { id }, options),
+	/**
+	 *  Choisit l'image du logo d'un kit (fichier de l'utilisateur). Le kit n'est pas enregistré :
+	 *  l'UI garde le logo rendu dans le kit qu'elle enregistre ensuite.
+	 */
+	importBrandLogo: (kitId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<BrandLogo_Serialize>("import_brand_logo", { kitId, path }, options),
+	/**
+	 *  Les commandes du kit actif sur la séquence active (geste « Appliquer le kit »), le même calcul
+	 *  que `apply_preset` `brand.*` de Bob. L'UI les envoie en UNE transaction (annulable).
+	 */
+	planBrandKit: (part: string, idPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<Command_Serialize[]>("plan_brand_kit", { part, idPrefix }, options),
+	/**
+	 *  Prépare le recadrage sur le visage des clips vidéo `clips` de la séquence active (le même
+	 *  calcul que `apply_preset` `layout.reframe` de Bob, `editor_ai::reframe`). Erreurs rendues
+	 *  comme des codes pour l'UI : `not_wider`, `no_face`, `analysis_failed`, `no_video`.
+	 */
+	planReframe: (clips: ClipId[], options?: InvokeOptions) => __TAURI_INVOKE<ReframePlan_Serialize>("plan_reframe", { clips }, options),
+	/**
+	 *  Prépare « Suivre une zone » : la zone `region` (centre et taille en fractions du cadre de la
+	 *  séquence) du clip `clip` à l'instant `at` de la séquence, suivie puis rendue en objet nul
+	 *  animé (le MÊME calcul que `apply_preset` `track` de Bob, `editor_ai::track_null`). Erreurs
+	 *  rendues comme des codes pour l'UI : `no_video`, `outside`, `too_small`, `no_detail`,
+	 *  `lost_at_once`, `analysis_failed`.
+	 */
+	planTrack: (clip: ClipId, at: Flicks, region: TrackRegion, idPrefix: string, options?: InvokeOptions) => __TAURI_INVOKE<TrackPlan_Serialize>("plan_track", { clip, at, region, idPrefix }, options),
 	/**  Lit `path` (.srt ou .vtt) et prépare la piste de sous-titres de la séquence active. */
 	planSubtitleImport: (path: string, track: TrackId, idPrefix: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<SubtitleImport_Serialize>("plan_subtitle_import", { path, track, idPrefix, name }, options),
 	/**
@@ -1651,12 +1699,16 @@ export type AutoLayout_Serialize = {
 	clip?: boolean,
 };
 
-export type BackgroundShape = "box" | "pill";
+export type BackgroundShape = "box" | "pill" | "line" | "word";
 
 export type BackgroundStyle = {
 	enabled: boolean,
 	color: string,
-	/**  `box`: one rectangle behind the whole text; `pill`: one rounded shape per line. */
+	/**
+	 *  `box`: one rectangle behind the whole text; `pill`: one fully rounded shape per line;
+	 *  `line`: one rectangle per line (rounded by `corner_radius`); `word`: one rounded shape
+	 *  per word (`corner_radius` large = pills).
+	 */
 	shape: BackgroundShape,
 	/**  Space between the text and the edge of the background, in pixels. */
 	padding: number | null,
@@ -1787,6 +1839,135 @@ export type BezierPoint_Serialize = {
 	position: Vec2,
 	in_handle: Vec2,
 	out_handle: Vec2,
+};
+
+/**
+ *  Blend mode of a video layer (P2): `normal` covers what is under; `add` and `screen` lighten
+ *  (light leaks, sparks, glows on black); `multiply` darkens (shadows, textures on white).
+ */
+export type BlendMode = "normal" | "add" | "screen" | "multiply";
+
+export type BrandColors = {
+	/**  `#RRGGBB` : fond de la carte de fin, boîtes. */
+	primary: string,
+	/**  `#RRGGBB` : mot actif des sous-titres, mises en valeur. */
+	accent: string,
+	/**  `#RRGGBB` : texte des titres et des sous-titres. */
+	text: string,
+};
+
+export type BrandError = {
+	code: BrandErrorCode,
+	detail: string,
+};
+
+/**  Pourquoi une action sur les kits a échoué. Code stable, traduit par l'UI (`brand.errors.*`). */
+export type BrandErrorCode = 
+/**  Kit refusé (champ hors bornes) : ne devrait pas arriver depuis l'UI. */
+"invalid" | 
+/**  Nombre de kits de l'offre atteint. */
+"limit" | 
+/**  Image refusée (type, taille, illisible). */
+"logo" | 
+/**  Rien à appliquer, séquence vide, piste verrouillée… */
+"apply" | 
+/**  Lecture ou écriture du disque. */
+"storage";
+
+/**  Un kit de marque. */
+export type BrandKit = BrandKit_Serialize | BrandKit_Deserialize;
+
+/**  Un kit de marque. */
+export type BrandKit_Deserialize = {
+	/**  Identifiant (ULID), créé par l'app. */
+	id: string,
+	name: string,
+	logo?: BrandLogo_Deserialize | null,
+	/**  Famille de police des titres et des sous-titres (embarquée ou du système). */
+	font: string,
+	colors: BrandColors,
+	watermark: Watermark_Deserialize,
+	end_card: EndCard,
+	/**  Look de sous-titres par défaut (clé de `presets/captions.json`). `None` : celui de Bobine. */
+	captions_look?: string | null,
+	/**  Dernière modification (millisecondes Unix), pour la synchronisation : le plus récent gagne. */
+	updated_at?: number,
+};
+
+/**  Un kit de marque. */
+export type BrandKit_Serialize = {
+	/**  Identifiant (ULID), créé par l'app. */
+	id: string,
+	name: string,
+	logo: BrandLogo_Serialize | null,
+	/**  Famille de police des titres et des sous-titres (embarquée ou du système). */
+	font: string,
+	colors: BrandColors,
+	watermark: Watermark_Serialize,
+	end_card: EndCard,
+	/**  Look de sous-titres par défaut (clé de `presets/captions.json`). `None` : celui de Bobine. */
+	captions_look: string | null,
+	/**  Dernière modification (millisecondes Unix), pour la synchronisation : le plus récent gagne. */
+	updated_at: number,
+};
+
+/**  Ce que voit l'écran Réglages > Marque. */
+export type BrandKitsView = BrandKitsView_Serialize | BrandKitsView_Deserialize;
+
+/**  Ce que voit l'écran Réglages > Marque. */
+export type BrandKitsView_Deserialize = {
+	kits: BrandKit_Deserialize[],
+	active?: string | null,
+	/**  Kits permis par l'offre (au moins 1). */
+	limit: number,
+	/**  Dernière synchronisation réussie avec le compte pendant cet appel. */
+	synced: boolean,
+};
+
+/**  Ce que voit l'écran Réglages > Marque. */
+export type BrandKitsView_Serialize = {
+	kits: BrandKit_Serialize[],
+	active: string | null,
+	/**  Kits permis par l'offre (au moins 1). */
+	limit: number,
+	/**  Dernière synchronisation réussie avec le compte pendant cet appel. */
+	synced: boolean,
+};
+
+/**
+ *  Le logo du kit : une image déjà vérifiée et copiée dans les données de l'app (jamais un
+ *  chemin choisi par Bob ni reçu du serveur tel quel).
+ */
+export type BrandLogo = BrandLogo_Serialize | BrandLogo_Deserialize;
+
+/**
+ *  Le logo du kit : une image déjà vérifiée et copiée dans les données de l'app (jamais un
+ *  chemin choisi par Bob ni reçu du serveur tel quel).
+ */
+export type BrandLogo_Deserialize = {
+	/**  Chemin absolu de la copie locale (`<données>/brand/<empreinte>.<ext>`). */
+	path: string,
+	/**  Empreinte du fichier (`editor_media::fingerprint`), celle de l'import. */
+	fingerprint: string,
+	/**  Sondage de l'image (posé tel quel par `SetMediaInfo` à l'import du logo). */
+	info: MediaInfo,
+	/**  Descriptif d'un logo SVG (posé par `SetMediaVector` à l'import) ; `None` pour une image. */
+	vector?: VectorInfo | null,
+};
+
+/**
+ *  Le logo du kit : une image déjà vérifiée et copiée dans les données de l'app (jamais un
+ *  chemin choisi par Bob ni reçu du serveur tel quel).
+ */
+export type BrandLogo_Serialize = {
+	/**  Chemin absolu de la copie locale (`<données>/brand/<empreinte>.<ext>`). */
+	path: string,
+	/**  Empreinte du fichier (`editor_media::fingerprint`), celle de l'import. */
+	fingerprint: string,
+	/**  Sondage de l'image (posé tel quel par `SetMediaInfo` à l'import du logo). */
+	info: MediaInfo,
+	/**  Descriptif d'un logo SVG (posé par `SetMediaVector` à l'import) ; `None` pour une image. */
+	vector: VectorInfo | null,
 };
 
 export type BrowserConfig = BrowserConfig_Serialize | BrowserConfig_Deserialize;
@@ -2074,6 +2255,11 @@ export type Claims_Deserialize = {
 	 *  `serde(default)` : un jeton émis avant ce champ vaut « non ».
 	 */
 	mcp?: boolean,
+	/**
+	 *  Nombre de kits de marque permis (docs/compte/kit-de-marque.md). `serde(default)` : un jeton
+	 *  émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
+	 */
+	brand_kits?: number,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -2103,6 +2289,11 @@ export type Claims_Serialize = {
 	 *  `serde(default)` : un jeton émis avant ce champ vaut « non ».
 	 */
 	mcp: boolean,
+	/**
+	 *  Nombre de kits de marque permis (docs/compte/kit-de-marque.md). `serde(default)` : un jeton
+	 *  émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
+	 */
+	brand_kits: number,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -2258,6 +2449,8 @@ export type ClipProps_Deserialize = {
 	 *  where its effects apply), combined in order. See `AddMask`. App only.
 	 */
 	masks?: Mask_Deserialize[],
+	/**  How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`. */
+	blend_mode?: BlendMode,
 };
 
 export type ClipProps_Serialize = {
@@ -2326,6 +2519,8 @@ export type ClipProps_Serialize = {
 	 *  where its effects apply), combined in order. See `AddMask`. App only.
 	 */
 	masks?: Mask_Serialize[],
+	/**  How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`. */
+	blend_mode?: BlendMode,
 };
 
 /**  Measured size of a text clip, in sequence pixels (filled by the app). */
@@ -2632,6 +2827,8 @@ export type Command_Deserialize = {
 } & LiftRange | {
 	type: "SetClipEnabled",
 } & SetClipEnabled | {
+	type: "SetBlendMode",
+} & SetBlendMode | {
 	type: "SetClipProp",
 } & SetClipProp | {
 	type: "SetKeyframe",
@@ -2816,6 +3013,8 @@ export type Command_Deserialize = {
 } & SetMask_Deserialize | {
 	type: "SetMaskPath",
 } & SetMaskPath_Deserialize | {
+	type: "SetMaskParent",
+} & SetMaskParent_Deserialize | {
 	type: "PasteAttributes",
 } & PasteAttributes;
 
@@ -2851,6 +3050,8 @@ export type Command_Serialize = {
 } & LiftRange | {
 	type: "SetClipEnabled",
 } & SetClipEnabled | {
+	type: "SetBlendMode",
+} & SetBlendMode | {
 	type: "SetClipProp",
 } & SetClipProp | {
 	type: "SetKeyframe",
@@ -3035,6 +3236,8 @@ export type Command_Serialize = {
 } & SetMask_Serialize | {
 	type: "SetMaskPath",
 } & SetMaskPath_Serialize | {
+	type: "SetMaskParent",
+} & SetMaskParent_Serialize | {
 	type: "PasteAttributes",
 } & PasteAttributes;
 
@@ -3140,6 +3343,9 @@ export type CopiedKeyframe = {
 	value: PropValue,
 	easing: Easing,
 };
+
+/**  Coin du filigrane. */
+export type Corner = "top_left" | "top_right" | "bottom_left" | "bottom_right";
 
 /**  Un compteur du mois : consommé et limite (demandes, secondes de rushes). */
 export type Counter = {
@@ -3699,6 +3905,13 @@ export type EncoderInfo = {
 	ten_bit: boolean,
 	/**  Profils réglables, vide = profil choisi par l'encodeur. */
 	profiles: string[],
+};
+
+export type EndCard = {
+	enabled: boolean,
+	text: string,
+	/**  Durée en millisecondes (`END_CARD_MIN_MS` à `END_CARD_MAX_MS`). */
+	duration_ms: number,
 };
 
 /**  Événements autorisés. Une liste fermée : impossible d'envoyer un nom libre depuis l'UI. */
@@ -4308,7 +4521,12 @@ export type HighlightMode =
 /**  Karaoké : tout le texte reste visible, le mot actif prend la couleur d'accent. */
 "accent" | 
 /**  Mot par mot : seul le mot actif est visible (à sa place dans le texte). */
-"single";
+"single" | 
+/**
+ *  Mots à venir grisés : les mots pas encore dits prennent la couleur, ils passent à la
+ *  couleur du texte au moment où ils sont dits (2026-11-30, style Konbini).
+ */
+"dim";
 
 /**  Une ligne du panneau Historique. */
 export type HistoryEntry = HistoryEntry_Serialize | HistoryEntry_Deserialize;
@@ -4717,6 +4935,12 @@ export type Mask_Deserialize = {
 	opacity?: Animatable_Deserialize<number | null>,
 	/**  Grows (> 0) or shrinks (< 0) the shape, pixels. */
 	expansion?: Animatable_Deserialize<number | null>,
+	/**
+	 *  Clip the mask follows (2026-11-30, usually a tracked null, see `SetMaskParent`): its
+	 *  path is then in that clip's frame (sequence pixels from its position, turned and scaled
+	 *  with it) and moves with it, whatever the masked layer does.
+	 */
+	parent?: ClipId | null,
 };
 
 /**
@@ -4742,6 +4966,12 @@ export type Mask_Serialize = {
 	opacity?: Animatable_Serialize<number | null>,
 	/**  Grows (> 0) or shrinks (< 0) the shape, pixels. */
 	expansion?: Animatable_Serialize<number | null>,
+	/**
+	 *  Clip the mask follows (2026-11-30, usually a tracked null, see `SetMaskParent`): its
+	 *  path is then in that clip's frame (sequence pixels from its position, turned and scaled
+	 *  with it) and moves with it, whatever the masked layer does.
+	 */
+	parent?: ClipId,
 };
 
 /**
@@ -6133,6 +6363,23 @@ export type Reflow = {
 	easing: Easing,
 };
 
+/**  Le recadrage vertical des clips choisis, prêt à poser en UNE transaction par l'UI. */
+export type ReframePlan = ReframePlan_Serialize | ReframePlan_Deserialize;
+
+/**  Le recadrage vertical des clips choisis, prêt à poser en UNE transaction par l'UI. */
+export type ReframePlan_Deserialize = {
+	commands: Command_Deserialize[],
+	/**  Clips recadrés. */
+	count: number,
+};
+
+/**  Le recadrage vertical des clips choisis, prêt à poser en UNE transaction par l'UI. */
+export type ReframePlan_Serialize = {
+	commands: Command_Serialize[],
+	/**  Clips recadrés. */
+	count: number,
+};
+
 /**
  *  Point a media at another file (offline media found again). Clips keep reading the same
  *  media id; the new file is probed again.
@@ -6536,6 +6783,17 @@ export type SetBehavior_Serialize = {
 };
 
 /**
+ *  Blend mode of video clips (P2): `normal`, `add` and `screen` (lighten: light leaks, sparks,
+ *  glows shot on black), `multiply` (darken: shadows, textures shot on white). Effect layers,
+ *  audio clips and cameras have none.
+ *  Example: `{clips: ["leak"], mode: "screen"}`.
+ */
+export type SetBlendMode = {
+	clips: ClipId[],
+	mode: BlendMode,
+};
+
+/**
  *  How clips see the camera (0.6): fixed to the screen, or following it at a parallax depth
  *  (-0.75 to 50; 0 = with the camera, 1 = half as much, negative = foreground). Omitted fields
  *  are left unchanged. Example, a far background: `{clips: ["sky"], screen_fixed: null,
@@ -6902,6 +7160,40 @@ export type SetLayoutItem_Serialize = {
  *  App only.
  */
 export type SetMask = SetMask_Serialize | SetMask_Deserialize;
+
+/**
+ *  Make a mask follow a tracked null. It then moves with it (a blur on a number plate, a
+ *  highlight around a product); `parent: null` detaches it. The picture does not move at `at`
+ *  (sequence time, default: the clip start): the mask path is converted. Not a camera nor an
+ *  effect layer, never the clip itself.
+ */
+export type SetMaskParent = SetMaskParent_Serialize | SetMaskParent_Deserialize;
+
+/**
+ *  Make a mask follow a tracked null. It then moves with it (a blur on a number plate, a
+ *  highlight around a product); `parent: null` detaches it. The picture does not move at `at`
+ *  (sequence time, default: the clip start): the mask path is converted. Not a camera nor an
+ *  effect layer, never the clip itself.
+ */
+export type SetMaskParent_Deserialize = {
+	clip: ClipId,
+	mask: MaskId,
+	parent?: ClipId | null,
+	at?: Flicks | null,
+};
+
+/**
+ *  Make a mask follow a tracked null. It then moves with it (a blur on a number plate, a
+ *  highlight around a product); `parent: null` detaches it. The picture does not move at `at`
+ *  (sequence time, default: the clip start): the mask path is converted. Not a camera nor an
+ *  effect layer, never the clip itself.
+ */
+export type SetMaskParent_Serialize = {
+	clip: ClipId,
+	mask: MaskId,
+	parent: ClipId | null,
+	at: Flicks | null,
+};
 
 /**
  *  Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative
@@ -7982,7 +8274,9 @@ export type StaggerKeyframes = {
 	step: Flicks,
 };
 
-export type StandardFolder = "desktop" | "downloads" | "music" | "videos";
+export type StandardFolder = "desktop" | "downloads" | "music" | "videos" | 
+/**  Les bruitages embarqués, extraits dans le dossier des données. */
+"sounds";
 
 /**
  *  Stretch a media clip (and its linked clips) to `duration` (0.6.5, rate stretch): it keeps
@@ -8493,10 +8787,56 @@ export type TrackDucking = {
 	release: Flicks,
 };
 
+/**  Pourquoi le suivi s'arrête d'un côté. */
+export type TrackEnd = 
+/**  Bout de la plage analysée (le clip) atteint, zone encore suivie. */
+"edge" | 
+/**  La zone est sortie du champ. */
+"left_frame" | 
+/**  La correspondance est tombée (zone cachée, trop floue ou trop changée). */
+"lost";
+
 /**  Track id. */
 export type TrackId = string;
 
 export type TrackKind = "video" | "audio";
+
+/**  Le nul animé qui suit une zone, prêt à poser en UNE transaction par l'UI. */
+export type TrackPlan = TrackPlan_Serialize | TrackPlan_Deserialize;
+
+/**  Le nul animé qui suit une zone, prêt à poser en UNE transaction par l'UI. */
+export type TrackPlan_Deserialize = {
+	commands: Command_Deserialize[],
+	/**  Le nul créé. */
+	null: ClipId,
+	/**  Plage suivie (temps de la séquence). */
+	start: Flicks,
+	end: Flicks,
+	/**  Pourquoi le suivi s'arrête de chaque côté. */
+	before: TrackEnd,
+	after: TrackEnd,
+};
+
+/**  Le nul animé qui suit une zone, prêt à poser en UNE transaction par l'UI. */
+export type TrackPlan_Serialize = {
+	commands: Command_Serialize[],
+	/**  Le nul créé. */
+	null: ClipId,
+	/**  Plage suivie (temps de la séquence). */
+	start: Flicks,
+	end: Flicks,
+	/**  Pourquoi le suivi s'arrête de chaque côté. */
+	before: TrackEnd,
+	after: TrackEnd,
+};
+
+/**  Une zone : centre et taille, en fractions de la largeur et de la hauteur de l'image. */
+export type TrackRegion = {
+	x: number | null,
+	y: number | null,
+	w: number | null,
+	h: number | null,
+};
 
 /**
  *  What a track carries (audit 2026-11-24; `Captions`, 0.6.3, is for video tracks). `Voice` tracks drive the ducking of the
@@ -9100,6 +9440,35 @@ export type VolumeRef = {
 	id: string,
 	/**  Chemin dans le volume, segments séparés par `/`. */
 	relative: string,
+};
+
+export type Watermark = Watermark_Serialize | Watermark_Deserialize;
+
+/**  Ce que montre le filigrane. */
+export type WatermarkKind = "logo" | "text";
+
+export type Watermark_Deserialize = {
+	enabled: boolean,
+	kind: WatermarkKind,
+	/**  Texte du filigrane (`kind: text`), sinon ignoré. */
+	text?: string,
+	corner: Corner,
+	/**  Largeur du logo (ou taille du texte) en % de la largeur de la séquence, 3 à 40. */
+	size: number | null,
+	/**  0,05 à 1. */
+	opacity: number | null,
+};
+
+export type Watermark_Serialize = {
+	enabled: boolean,
+	kind: WatermarkKind,
+	/**  Texte du filigrane (`kind: text`), sinon ignoré. */
+	text: string,
+	corner: Corner,
+	/**  Largeur du logo (ou taille du texte) en % de la largeur de la séquence, 3 à 40. */
+	size: number | null,
+	/**  0,05 à 1. */
+	opacity: number | null,
 };
 
 /**

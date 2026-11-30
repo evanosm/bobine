@@ -58,6 +58,9 @@ pub(crate) fn add_captions(project: &mut Project, c: &AddCaptions) -> Result<(),
         {
             return Err(bad("items", "durations and word times must be positive"));
         }
+        if let Some(problem) = item.caption.highlight.as_ref().and_then(|h| h.problem()) {
+            return Err(bad("items", problem));
+        }
     }
     let seq = active_mut(project)?;
     match seq.tracks.iter().find(|t| t.id == c.track) {

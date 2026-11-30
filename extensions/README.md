@@ -9,13 +9,15 @@ avec son `bobine.json`, installé dans Bobine par « Installer depuis un fichier
 | `themes/genez.sauge` | Sauge : vert sauge, gris verdis, clair et sombre |
 | `themes/genez.minuit` | Minuit : indigo, gris froids, clair et sombre |
 | `skills/genez.podcast` | Podcast filmé : blancs coupés sans hacher la parole, voix nettoyées, noms des invités, chapitres |
-| `skills/genez.tiktok` | Rythme TikTok : accroche, coupes serrées, zooms, mots-clés animés mot par mot |
+| `skills/genez.tiktok` | TikTok (2.0.0, 2026-11-30) : règles communes mesurées sur 190 TikToks populaires ; à cocher avec un style ci-dessous |
+| `skills/genez.tiktok-<style>` | Un style TikTok chacun : `gaming`, `stream`, `lifestyle`, `vlog`, `music`, `edits`, `comedy`, `ad`, `news`, `podcast`. Valeurs tirées de `docs/ia/fiches-style/` |
 | `skills/genez.gaming` | YouTube gaming : temps morts retirés, passages calmes accélérés, réactions, chapitres |
 | `skills/genez.titres` | Titres animés : durées, courbes et style constant d'un titre à l'autre |
 | `skills/genez.motion` | Motion design (0.6) : entrées, sorties, caméra, formes dessinées et groupes par les préréglages (`apply_preset`) |
 
 Un skill = des consignes en anglais pour Bob (`skill.md`, 16 Ko au plus), qui ne citent que ce que Bob sait faire
-(commandes et outils de `crates/ai/src/agent.rs`). Bob ne voit pas l'image : ses repères viennent de la transcription.
+(commandes et outils de `crates/ai/src/agent.rs`). Bob voit l'image par `look_sequence` et, depuis le 2026-11-30, le rendu
+de sa proposition pendant l'autocritique ; ses repères de temps viennent de la transcription.
 
 - Régler un thème : `themes/generate.py` (couleurs en OKLCH, contrastes AA vérifiés), jamais le JSON à la main.
 - Vérifier : `cargo run -p editor-extensions --example check -- extensions/themes/genez.rose`.

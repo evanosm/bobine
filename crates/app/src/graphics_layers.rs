@@ -324,18 +324,21 @@ impl GraphicLayers {
                 continue;
             }
             let (cw, ch) = (canvas.0.max(1) as f32, canvas.1.max(1) as f32);
-            let base = if draw.adjustment {
-                (cw, ch)
+            // Ajustement de la source au cadre (1 pour un texte, une forme) : pour les masques
+            // qui suivent un clip, ramenés dans le repère du calque.
+            let (base, fit) = if draw.adjustment {
+                ((cw, ch), 1.0)
             } else if let Some(px) = draw.pixel_size {
-                (px[0], px[1])
+                ((px[0], px[1]), 1.0)
             } else {
                 let (sw, sh) = (
                     draw.source_size.0.max(1) as f32,
                     draw.source_size.1.max(1) as f32,
                 );
                 let fit = (cw / sw).min(ch / sh);
-                (sw * fit, sh * fit)
+                ((sw * fit, sh * fit), fit)
             };
+            let masks = editor_core::masks::place_followed(layer, fit, draw.adjustment);
             // Échelle arrondie au quart (`raster_scale`) : un zoom animé ne redessine pas à chaque image.
             let wanted = if draw.adjustment {
                 1.0
@@ -343,9 +346,9 @@ impl GraphicLayers {
                 raster_scale(layer.raster_scale())
             };
             let sent = SentMask {
-                masks: layer.masks.clone(),
+                masks: masks.clone(),
                 base,
-                scale: mask_scale(&layer.masks, base, wanted),
+                scale: mask_scale(&masks, base, wanted),
             };
             let key = draw.key.as_str();
             if self.sent_masks.get(key) != Some(&sent) || !upload.has_mask(key) {

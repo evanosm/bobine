@@ -165,6 +165,18 @@ impl AgentHost for AppHost {
         ai_tasks::signals_of(&self.app, &MediaId(media.to_string()))
     }
 
+    fn faces(&self, media: &str) -> Option<editor_ai::faces::Faces> {
+        ai_tasks::faces_of(&self.app, &MediaId(media.to_string())).ok()
+    }
+
+    fn track_region(
+        &self,
+        media: &str,
+        request: &editor_ai::track::Request,
+    ) -> Result<editor_ai::track::Track, String> {
+        ai_tasks::track_region(&self.app, &MediaId(media.to_string()), request)
+    }
+
     fn transcript(&self, media: &str) -> Option<Transcript> {
         ai_tasks::transcript_of(&self.app, &MediaId(media.to_string()))
     }
@@ -179,10 +191,28 @@ impl AgentHost for AppHost {
 
     fn render_sequence(
         &self,
+        project: &Project,
         times: &[Flicks],
         size: u32,
     ) -> Result<Vec<editor_ai::llm::ToolImage>, String> {
-        crate::look::render_sequence(&project::current_project(&self.app), times, size)
+        crate::look::render_sequence(project, times, size)
+    }
+
+    fn sound_file(
+        &self,
+        sound: &editor_sounds::Sound,
+    ) -> Result<editor_ai::sfx::SoundFile, String> {
+        let dir = crate::paths::sounds_dir(&self.app)?;
+        let path = sound.extract(&dir).map_err(|e| e.to_string())?;
+        let fingerprint = editor_media::fingerprint(&path).map_err(|e| e.to_string())?;
+        Ok((path.to_string_lossy().into_owned(), fingerprint))
+    }
+
+    fn skills(&self) -> Vec<editor_ai::mcp::McpSkill> {
+        crate::extensions::mcp_skills(&self.app)
+    }
+    fn brand_kit(&self) -> Option<editor_core::brand::BrandKit> {
+        crate::brand_kits::active_kit(&self.app)
     }
 }
 
@@ -582,6 +612,22 @@ pub fn attach_agent(app: AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn every_sound_of_the_bank_is_read_by_ffmpeg_with_its_duration() {
+        let dir = std::env::temp_dir().join(format!("bobine-bank-{}", std::process::id()));
+        editor_sounds::extract_all(&dir).unwrap();
+        for sound in &editor_sounds::BANK {
+            let path = sound.extract(&dir).unwrap();
+            let info = editor_media::probe(&path).unwrap();
+            assert!(info.video.is_none(), "{}", sound.id);
+            let seconds = info.duration.0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64;
+            let expected = f64::from(sound.duration_ms) / 1000.0;
+            assert!((seconds - expected).abs() < 0.03, "{} {seconds}", sound.id);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_402_from_the_credits_proxy_means_credits_exhausted_not_a_provider_error() {

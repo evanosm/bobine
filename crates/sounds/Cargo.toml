@@ -1,0 +1,11 @@
+[package]
+name = "editor-sounds"
+description = "Banque de bruitages CC0 embarquée (whoosh, pop, ding…), posée par Bob au temps près."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

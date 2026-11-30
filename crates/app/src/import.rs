@@ -97,7 +97,7 @@ pub fn import_and_append_with(
     }));
 
     Transaction {
-        label: "Importer et placer".into(),
+        label: "history.importAndPlace".into(),
         origin: Origin::User,
         commands,
     }

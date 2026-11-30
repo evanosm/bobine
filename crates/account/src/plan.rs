@@ -45,6 +45,17 @@ impl Plan {
         }
     }
 
+    /// Kits de marque d'un compte quand le jeton n'en dit rien (décision du 2026-11-30 : UN kit
+    /// pour Gratuit et Starter, 10 pour Pro et Fondateur, 50 pour Entreprise : confirmé le 2026-11-30,
+    /// docs/compte/kit-de-marque.md). Le serveur reste seul juge.
+    pub fn default_brand_kits(self) -> u32 {
+        match self {
+            Plan::Free | Plan::Starter => 1,
+            Plan::Pro | Plan::Founder => 10,
+            Plan::Team => 50,
+        }
+    }
+
     /// Quota d'un compte (ou d'un siège pour `Team`) quand le serveur n'a rien dit d'autre.
     pub fn default_quota(self) -> Quota {
         match self {
@@ -120,6 +131,18 @@ mod tests {
         assert_eq!(Plan::Pro.default_credits(), 1_500);
         assert_eq!(Plan::Team.default_credits(), 2_500);
         assert_eq!(Plan::Founder.default_credits(), 600);
+    }
+
+    #[test]
+    fn free_and_starter_get_one_brand_kit_pro_and_team_several() {
+        assert_eq!(Plan::Free.default_brand_kits(), 1);
+        assert_eq!(Plan::Starter.default_brand_kits(), 1);
+        assert!(Plan::Pro.default_brand_kits() > 1);
+        assert_eq!(
+            Plan::Founder.default_brand_kits(),
+            Plan::Pro.default_brand_kits()
+        );
+        assert!(Plan::Team.default_brand_kits() > 1);
     }
 
     #[test]

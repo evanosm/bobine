@@ -50,6 +50,40 @@ fn an_outline_and_a_shadow_add_ink_around_the_letters() {
 }
 
 #[test]
+fn a_word_background_leaves_the_gap_between_words_that_a_line_background_fills() {
+    let mut renderer = Renderer::new();
+    let with = |shape| TextStyle {
+        background: BackgroundStyle {
+            enabled: true,
+            color: "#FFFFFF".into(),
+            shape,
+            padding: 4.0,
+            corner_radius: 8.0,
+        },
+        ..TextStyle::default()
+    };
+    let text = "Mot          mot";
+    let none = ink(&render(&mut renderer, text, &TextStyle::default(), &[]));
+    let words = ink(&render(
+        &mut renderer,
+        text,
+        &with(BackgroundShape::Word),
+        &[],
+    ));
+    let line = ink(&render(
+        &mut renderer,
+        text,
+        &with(BackgroundShape::Line),
+        &[],
+    ));
+    assert!(words > none, "chaque mot a son fond : {none} {words}");
+    assert!(
+        line > words,
+        "la ligne remplit l'espace entre les mots : {words} {line}"
+    );
+}
+
+#[test]
 fn a_heavier_weight_of_a_variable_font_draws_thicker_letters() {
     let mut renderer = Renderer::new();
     let light = TextStyle {

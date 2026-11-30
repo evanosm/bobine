@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-gaming",
+  "kind": "skill",
+  "name": { "fr": "TikTok : gaming", "en": "TikTok: gaming" },
+  "description": { "fr": "Clips de jeu avec facecam, sketchs et réactions : sous-titres mot à mot sous la facecam, rythme léger, effets rares calés sur un événement.", "en": "Game clips with a facecam, sketches and reactions: word captions under the facecam, light pacing, rare effects tied to an event." },
+  "author": "Genez",
+  "version": "1.3.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

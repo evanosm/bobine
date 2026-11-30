@@ -115,6 +115,11 @@ fn motion_design_problem(
     }
     crate::behaviors::list_problem(&clip.props.behaviors)
         .or_else(|| crate::masks::clip_problem(on_video, clip))
+        .or_else(|| {
+            (clip.props.masks.iter())
+                .filter_map(|m| m.parent.as_ref())
+                .find_map(|p| crate::masks::follow_problem(seq, &clip.id, p))
+        })
         .or_else(|| crate::camera::clip_problem(seq, track, clip))
         .or_else(|| crate::layer_effects::adjustment_problem(clip))
 }

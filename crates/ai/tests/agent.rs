@@ -586,7 +586,10 @@ fn mcp_exposes_the_agent_queries_plus_apply_and_status() {
             }
         })
         .collect();
+    expected.push(mcp::LIST_SKILLS.into());
+    expected.push(mcp::GET_SKILL.into());
     expected.push("get_transaction_status".into());
+    expected.push(mcp::GET_BRAND_KIT.into());
     assert_eq!(names, expected);
 }
 
@@ -639,6 +642,100 @@ fn mcp_clients_cannot_call_the_preview_only_agent_tool() {
     assert!(sink.applied.borrow().is_empty());
 }
 
+/// Hôte avec un skill installé, comme l'app quand un skill est activé.
+struct SkillHost(Host);
+
+impl AgentHost for SkillHost {
+    fn project(&self) -> Project {
+        self.0.project()
+    }
+    fn ui_context(&self) -> UiContext {
+        self.0.ui_context()
+    }
+    fn transcript(&self, media: &str) -> Option<Transcript> {
+        self.0.transcript(media)
+    }
+    fn silences(&self, clips: &[ClipId], p: &SilenceParams) -> Result<SilencePlan, String> {
+        self.0.silences(clips, p)
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        self.0.default_silence_params()
+    }
+    fn skills(&self) -> Vec<mcp::McpSkill> {
+        vec![mcp::McpSkill {
+            id: "genez.tiktok-news".into(),
+            name: "TikTok: news".into(),
+            description: "News on TikTok".into(),
+            instructions: "Hook card on frame 0.".into(),
+        }]
+    }
+}
+
+#[test]
+fn mcp_clients_get_installed_skills_as_prompts_and_tools() {
+    let host = SkillHost(Host { project: project() });
+    let sink = Sink::default();
+    let init = mcp::handle(&host, &sink, &rpc("initialize", json!({}))).unwrap();
+    assert!(init["result"]["capabilities"]["prompts"].is_object());
+    let instructions = init["result"]["instructions"].as_str().unwrap();
+    assert!(instructions.contains("genez.tiktok-news"), "{instructions}");
+
+    let prompts = mcp::handle(&host, &sink, &rpc("prompts/list", json!({}))).unwrap();
+    assert_eq!(prompts["result"]["prompts"][0]["name"], "genez.tiktok-news");
+    let prompt = mcp::handle(
+        &host,
+        &sink,
+        &rpc("prompts/get", json!({"name": "genez.tiktok-news"})),
+    )
+    .unwrap();
+    let text = prompt["result"]["messages"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(text.contains("Hook card on frame 0."));
+    let unknown = mcp::handle(&host, &sink, &rpc("prompts/get", json!({"name": "nope"}))).unwrap();
+    assert_eq!(unknown["error"]["code"], -32602);
+
+    let call = |name: &str, args: Value| {
+        mcp::handle(
+            &host,
+            &sink,
+            &rpc("tools/call", json!({"name": name, "arguments": args})),
+        )
+        .unwrap()
+    };
+    let list = call("list_skills", json!({}));
+    assert!(
+        list["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("TikTok: news")
+    );
+    let skill = call("get_skill", json!({"id": "genez.tiktok-news"}));
+    assert_eq!(skill["result"]["isError"], false);
+    assert!(
+        skill["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Hook card")
+    );
+    assert_eq!(
+        call("get_skill", json!({"id": "nope"}))["result"]["isError"],
+        true
+    );
+}
+
+#[test]
+fn an_mcp_client_without_installed_skills_gets_no_skill_line() {
+    let host = Host { project: project() };
+    let init = mcp::handle(&host, &Sink::default(), &rpc("initialize", json!({}))).unwrap();
+    assert!(
+        !init["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("skills installed")
+    );
+}
+
 #[test]
 fn mcp_read_only_tools_answer_with_project_data() {
     let host = Host { project: project() };
@@ -661,6 +758,8 @@ fn mcp_read_only_tools_answer_with_project_data() {
 struct LookHost {
     project: Project,
     rendered: RefCell<Vec<(Vec<Flicks>, u32)>>,
+    /// Nombre de clips de la séquence rendue, par rendu : dit QUEL projet a été rendu.
+    rendered_clips: RefCell<Vec<usize>>,
 }
 
 impl LookHost {
@@ -668,8 +767,15 @@ impl LookHost {
         LookHost {
             project: project(),
             rendered: RefCell::new(Vec::new()),
+            rendered_clips: RefCell::new(Vec::new()),
         }
     }
+}
+
+fn clip_count(project: &Project) -> usize {
+    project
+        .active()
+        .map_or(0, |s| s.tracks.iter().map(|t| t.clips.len()).sum())
 }
 
 impl AgentHost for LookHost {
@@ -688,13 +794,99 @@ impl AgentHost for LookHost {
     fn default_silence_params(&self) -> SilenceParams {
         SilenceParams::defaults("fr")
     }
-    fn render_sequence(&self, times: &[Flicks], size: u32) -> Result<Vec<ToolImage>, String> {
+    fn render_sequence(
+        &self,
+        project: &Project,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<ToolImage>, String> {
         self.rendered.borrow_mut().push((times.to_vec(), size));
+        self.rendered_clips.borrow_mut().push(clip_count(project));
         Ok(times
             .iter()
             .map(|_| ToolImage::png(size, size * 9 / 16, &[137; 600]))
             .collect())
     }
+}
+
+/// Un titre de 3 s posé à 1 s sur une nouvelle piste vidéo.
+fn title_proposal() -> Value {
+    json!({"label": "Titre", "commands": [
+        {"type": "AddTrack", "id": "v9", "kind": "video", "index": 0},
+        {"type": "AddTextClip", "id": "t9", "track": "v9", "at": Flicks::from_seconds(1).0,
+            "duration": Flicks::from_seconds(3).0, "text": "Épisode 4"}
+    ]})
+}
+
+fn run_reviewed_on(host: &LookHost, transport: &Recorded) -> agent::AgentOutcome {
+    let request = AgentRequest {
+        self_review: true,
+        ..request("Ajoute un titre")
+    };
+    agent::run(
+        &anthropic(),
+        &request,
+        host,
+        transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn self_review_of_a_title_shows_bob_its_proposal_rendered_at_entry_middle_and_exit() {
+    let host = LookHost::new();
+    let before = clip_count(&host.project);
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", title_proposal()),
+        anthropic_text("Titre ajouté."),
+    ]);
+    let outcome = run_reviewed_on(&host, &transport);
+    assert!(outcome.proposal.is_some());
+    // Rendu de la PROPOSITION (un clip de plus), pas du projet courant.
+    assert_eq!(*host.rendered_clips.borrow(), vec![before + 1]);
+    let rendered = host.rendered.borrow();
+    let times = &rendered[0].0;
+    assert_eq!(times.len(), 3, "{times:?}");
+    assert!(times[0] > Flicks::from_seconds(1) && times[0] < Flicks::from_seconds(2));
+    assert!(times[2] > Flicks::from_seconds(3) && times[2] < Flicks::from_seconds(4));
+    let requests = transport.requests.borrow();
+    let result = &requests[1].body["messages"][2]["content"][0];
+    let text = serde_json::to_string(result).unwrap();
+    assert!(
+        text.contains("SELF-REVIEW") && text.contains("fully readable"),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"image\""),
+        "the images go to the model: {text}"
+    );
+}
+
+#[test]
+fn self_review_of_a_volume_change_renders_no_image() {
+    let host = LookHost::new();
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_text("La musique est à −18 dB."),
+    ]);
+    run_reviewed_on(&host, &transport);
+    assert!(host.rendered.borrow().is_empty());
+}
+
+#[test]
+fn look_sequence_during_self_review_renders_the_proposal() {
+    let host = LookHost::new();
+    let before = clip_count(&host.project);
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", title_proposal()),
+        anthropic_tool("t2", "look_sequence", json!({"frames": [60]})),
+        anthropic_text("Titre ajouté."),
+    ]);
+    run_reviewed_on(&host, &transport);
+    assert_eq!(*host.rendered_clips.borrow(), vec![before + 1, before + 1]);
 }
 
 #[test]
@@ -1571,6 +1763,35 @@ fn captions_show_the_spoken_words_from_the_first_word_to_the_last() {
 }
 
 #[test]
+fn bob_picks_a_caption_look_and_retouches_it_in_the_same_call() {
+    let (valid, _) = agent::propose_captions(
+        &cut_project(),
+        &json!({"label": "Sous-titres", "look": "news",
+            "style": {"words": 2, "active_color": "#777777"}}),
+        "ai-1",
+        &game_words,
+    )
+    .unwrap();
+    let commands = serde_json::to_value(&valid.transaction.commands).unwrap();
+    let add = &commands[0];
+    assert_eq!(add["style"]["font_family"], "Montserrat");
+    assert_eq!(add["style"]["background"]["enabled"], true);
+    let items = add["items"].as_array().unwrap();
+    // Deux mots au plus par sous-titre ; les mots à venir grisés dans la couleur demandée.
+    assert_eq!(items[0]["text"], "Les puces");
+    assert_eq!(items[0]["caption"]["highlight"]["mode"], "dim");
+    assert_eq!(items[0]["caption"]["highlight"]["color"], "#777777");
+    // Un look inconnu revient à Bob avec la liste.
+    let unknown = agent::propose_captions(
+        &cut_project(),
+        &json!({"label": "x", "look": "neon"}),
+        "ai-1",
+        &game_words,
+    );
+    assert!(unknown.unwrap_err().contains("podcast"));
+}
+
+#[test]
 fn captions_asked_with_cuts_follow_what_remains() {
     let (valid, text) = agent::propose_cuts_on_words(
         &cut_project(),
@@ -1821,6 +2042,8 @@ impl AgentHost for LongHost {
             editor_ai::signals::Signals {
                 duration: 1200.0,
                 loudness,
+                // Deux coups dans les 60 s du clip, un au-delà.
+                onsets: vec![1.0, 2.51, 70.0],
                 ..Default::default()
             }
         })
@@ -1876,6 +2099,24 @@ fn the_outline_tool_gives_the_summary_and_parts() {
         text.contains("Un podcast.") && text.contains("Tout"),
         "{text}"
     );
+}
+
+#[test]
+fn get_hits_gives_the_frame_holding_each_hit_and_snaps_planned_cuts() {
+    let host = LongHost { project: project() };
+    let fps = host.project.active().unwrap().fps;
+    let frame = |s: f64| (s * fps.num as f64 / fps.den as f64).floor() as i64;
+    let hits = agent::run_query(&host, "get_hits", &json!({"clip": "m1"})).unwrap();
+    // L'image qui contient le coup : la coupe tombe au plus une image AVANT, jamais après.
+    assert_eq!(hits["hits_f"], json!([frame(1.0), frame(2.51)]));
+    let planned = [frame(2.51) - 2, frame(2.51) + 20];
+    let snapped =
+        agent::run_query(&host, "get_hits", &json!({"clip": "m1", "near": planned})).unwrap();
+    assert_eq!(snapped["snapped"], json!([frame(2.51), frame(2.51) + 20]));
+    let text = agent::run_tool(&host, "get_outline", &json!({"media": "music"}))
+        .unwrap()
+        .text;
+    assert!(text.contains("Strong sound hits"), "{text}");
 }
 
 #[test]

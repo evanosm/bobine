@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type HistoryEntry_Serialize } from "../../bindings";
+import { tk } from "../../i18n";
 import { reportIpcError } from "../../lib/ipc";
 import { useProject } from "../../project/useProject";
 import { BobIcon, PluginIcon, UserIcon } from "../ui/icons";
@@ -17,7 +18,7 @@ const HISTORY_REFRESH_MS = 100;
  * les états suivants restent disponibles pour « refaire ».
  */
 export function HistoryPanel() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const project = useProject();
   const [entries, setEntries] = useState<HistoryEntry_Serialize[]>([]);
   const listRef = useRef<HTMLOListElement>(null);
@@ -84,7 +85,13 @@ export function HistoryPanel() {
         const index = start + i;
         const current = entry.current;
         const undone = index > currentIndex;
-        const label = entry.label ?? t("history.initial");
+        // Les entrées créées côté Rust portent une clé de traduction, les autres un texte déjà traduit.
+        const label =
+          entry.label == null
+            ? t("history.initial")
+            : i18n.exists(entry.label)
+              ? tk(entry.label)
+              : entry.label;
         return (
           <li key={entry.snapshot}>
             <button

@@ -30,7 +30,13 @@ pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     }
 }
 
-/// Rendus des plugins (Scaline) : `<Vidéos>/Bobine/Rendus`, repli `<données>/Rendus`. Sous
+/// Bruitages embarqués (`editor-sounds`), extraits ici au démarrage : dossier « Bruitages » du
+/// navigateur de fichiers, et fichiers que Bob importe par `place_sound`.
+pub fn sounds_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(data_dir(app)?.join("sounds"))
+}
+
+/// Rendus des plugins (Scaline) :`<Vidéos>/Bobine/Rendus`, repli `<données>/Rendus`. Sous
 /// `EDITOR_CONFIG_DIR`, `<dossier>/renders` : un essai n'écrit rien dans les vidéos de l'utilisateur.
 pub fn renders_dir(app: &AppHandle) -> Result<PathBuf, String> {
     if let Some(dir) = isolated("renders") {

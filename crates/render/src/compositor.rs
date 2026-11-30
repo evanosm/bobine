@@ -118,6 +118,57 @@ pub struct LayerLook {
     /// (fondu, volet, flou...) reste dans le cadre : hors cadre, le calque n'est pas dessiné.
     /// L'export, coupé au cadre, n'en tient pas compte.
     pub in_transition: bool,
+    /// Mode de fusion avec ce qui est dessous (P2). Sans effet sur un calque d'effets.
+    pub blend: LayerBlend,
+}
+
+/// Mode de fusion d'un calque (P2). Le shader sort des couleurs PRÉMULTIPLIÉES par l'alpha
+/// (opacité comprise) : le mode est l'équation de fusion du pipeline, sans passe de plus.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LayerBlend {
+    #[default]
+    Normal,
+    Add,
+    Screen,
+    Multiply,
+}
+
+impl LayerBlend {
+    /// Les modes qui ont leur propre pipeline, dans l'ordre de `index`.
+    pub const MIXED: [LayerBlend; 3] = [LayerBlend::Add, LayerBlend::Screen, LayerBlend::Multiply];
+
+    /// Place dans `MIXED` (`None` : Normal).
+    pub fn index(self) -> Option<usize> {
+        Self::MIXED.iter().position(|m| *m == self)
+    }
+
+    /// Équation de fusion, couleurs prémultipliées (S = calque, D = dessous) :
+    /// - Normal : S + D (1 - Sa) ;
+    /// - Add : S + D ;
+    /// - Screen : S + D (1 - S) = 1 - (1 - S)(1 - D) ;
+    /// - Multiply : S D + D (1 - Sa) (un calque transparent laisse le dessous intact).
+    pub fn state(self) -> wgpu::BlendState {
+        use wgpu::BlendFactor::{Dst, One, OneMinusSrc, OneMinusSrcAlpha};
+        let alpha = wgpu::BlendComponent {
+            src_factor: One,
+            dst_factor: OneMinusSrcAlpha,
+            operation: wgpu::BlendOperation::Add,
+        };
+        let (src_factor, dst_factor) = match self {
+            LayerBlend::Normal => (One, OneMinusSrcAlpha),
+            LayerBlend::Add => (One, One),
+            LayerBlend::Screen => (One, OneMinusSrc),
+            LayerBlend::Multiply => (Dst, OneMinusSrcAlpha),
+        };
+        wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor,
+                dst_factor,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha,
+        }
+    }
 }
 
 /// Zones de rognage par calque (une par groupe ancêtre qui rogne ; 8 niveaux de groupes au plus).
@@ -142,6 +193,7 @@ impl Default for LayerLook {
             tint: [0.0; 4],
             clip_boxes: Vec::new(),
             in_transition: false,
+            blend: LayerBlend::Normal,
         }
     }
 }
@@ -345,6 +397,8 @@ pub struct Compositor {
     device: wgpu::Device,
     queue: wgpu::Queue,
     yuv_pipeline: wgpu::RenderPipeline,
+    /// Pipelines des modes de fusion autres que Normal, dans l'ordre de `LayerBlend::MIXED` : (yuv, rgba).
+    blend_pipelines: Vec<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     rgba_pipeline: wgpu::RenderPipeline,
     yuv_layout: wgpu::BindGroupLayout,
     rgba_layout: wgpu::BindGroupLayout,
@@ -442,45 +496,57 @@ impl Compositor {
         });
 
         // Les deux pipelines ne diffèrent que par l'entrée du fragment shader et ses textures.
-        let make_pipeline = |label, layout: &wgpu::BindGroupLayout, fragment| {
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some(label),
-                bind_group_layouts: &[Some(layout), Some(&mask_layout)],
-                immediate_size: 0,
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleStrip,
-                    ..Default::default()
-                },
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some(fragment),
-                    compilation_options: Default::default(),
-                    // Les calques sont mélangés dans la texture intermédiaire linéaire.
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: COMPOSE_FORMAT,
-                        // Le shader sort des couleurs prémultipliées par l'alpha.
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
+        let make_pipeline =
+            |label, layout: &wgpu::BindGroupLayout, fragment, blend: wgpu::BlendState| {
+                let pipeline_layout =
+                    device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                        label: Some(label),
+                        bind_group_layouts: &[Some(layout), Some(&mask_layout)],
+                        immediate_size: 0,
+                    });
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(label),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: &shader,
+                        entry_point: Some("vs_main"),
+                        compilation_options: Default::default(),
+                        buffers: &[],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleStrip,
+                        ..Default::default()
+                    },
+                    depth_stencil: None,
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: Some(wgpu::FragmentState {
+                        module: &shader,
+                        entry_point: Some(fragment),
+                        compilation_options: Default::default(),
+                        // Les calques sont mélangés dans la texture intermédiaire linéaire.
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: COMPOSE_FORMAT,
+                            // Le shader sort des couleurs prémultipliées par l'alpha.
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            };
+        let normal = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
+        let yuv_pipeline = make_pipeline("yuv", &yuv_layout, "fs_yuv", normal);
+        let rgba_pipeline = make_pipeline("rgba", &rgba_layout, "fs_rgba", normal);
+        let blend_pipelines = LayerBlend::MIXED
+            .iter()
+            .map(|mode| {
+                (
+                    make_pipeline("yuv blend", &yuv_layout, "fs_yuv", mode.state()),
+                    make_pipeline("rgba blend", &rgba_layout, "fs_rgba", mode.state()),
+                )
             })
-        };
-        let yuv_pipeline = make_pipeline("yuv", &yuv_layout, "fs_yuv");
-        let rgba_pipeline = make_pipeline("rgba", &rgba_layout, "fs_rgba");
+            .collect();
 
         // Passe finale : texture linéaire → cible (encodage sRGB dans le shader).
         let present_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -555,6 +621,7 @@ impl Compositor {
             device: device.clone(),
             queue: queue.clone(),
             yuv_pipeline,
+            blend_pipelines,
             rgba_pipeline,
             yuv_layout,
             rgba_layout,
@@ -1139,7 +1206,7 @@ impl Compositor {
         let (Some(bind_group), Some(pipeline)) = (
             self.blur
                 .place_bind_group(key, result, &FULL_FRAME, [0.0; 4], plan.opacity, [0.0; 2]),
-            self.blur.place_pipeline(),
+            self.blur.place_pipeline(None),
         ) else {
             return;
         };
@@ -1229,12 +1296,17 @@ impl Compositor {
             let Some(layer) = self.layers.get(&draw.key) else {
                 continue;
             };
-            let pipeline = match layer.planes {
-                Planes::Yuv { .. } => &self.yuv_pipeline,
-                Planes::Rgba(_) => &self.rgba_pipeline,
+            let mixed = draw.look.blend.index();
+            let pipeline = match (&layer.planes, mixed) {
+                (Planes::Yuv { .. }, None) => &self.yuv_pipeline,
+                (Planes::Rgba(_), None) => &self.rgba_pipeline,
+                (Planes::Yuv { .. }, Some(m)) => &self.blend_pipelines[m].0,
+                (Planes::Rgba(_), Some(m)) => &self.blend_pipelines[m].1,
             };
             let place = places.get(i).and_then(Option::as_ref);
-            if let (Some(bind_group), Some(place_pipeline)) = (place, self.blur.place_pipeline()) {
+            if let (Some(bind_group), Some(place_pipeline)) =
+                (place, self.blur.place_pipeline(mixed))
+            {
                 pass.set_pipeline(place_pipeline);
                 pass.set_bind_group(0, bind_group, &[]);
                 pass.set_bind_group(1, &self.no_mask, &[]);

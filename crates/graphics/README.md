@@ -1,9 +1,9 @@
 # editor-graphics
 
-**Rôle** : dessiner sur le CPU ce que Bobine crée lui-même : texte (V3) et formes (0.6-B). Mise en page
+**Rôle** : dessiner sur le CPU ce que Bobine crée lui-même : texte et formes. Mise en page
 avec **Parley** (HarfRust pour la mise en forme des glyphes, polices système), rastérisation
-vectorielle avec **Vello CPU**. Choix tranché par le spike de V3 ([docs/milestones/V3.md](../../docs/milestones/V3.md)).
-Brief : [knowledge/12-milestones-v1.md](../../knowledge/12-milestones-v1.md), section V3.
+vectorielle avec **Vello CPU**. Choix validé par un essai comparatif.
+
 
 **Entrées** : un texte et son `TextStyle` du modèle (`editor-core`),
 l'apparence de chaque unité (mot ou lettre) à l'instant voulu, une échelle de rastérisation.
@@ -67,7 +67,7 @@ remplissage (contours supplémentaires = anneaux autour du principal).
   un tracé.
 - Planche à l'œil : `cargo run -p editor-graphics --release --example textanim -- <dossier>`.
 
-## Formes (0.6-B)
+## Formes
 
 `ShapeRenderer::new().render(&frame, scale)` dessine une `editor_core::shapes::ShapeFrame` (venue de
 `shape_at` : tout est déjà un `BezierPath`, le moteur ne connaît pas le type de forme). Moteur à part,
@@ -95,5 +95,5 @@ du système (fontique) et celles importées dans le projet (`FontLibrary::regist
 
 ```sh
 cargo test -p editor-graphics
-cargo run -p editor-graphics --release --example spike -- out.png   # critère du spike de V3
+cargo run -p editor-graphics --release --example spike -- out.png   # essai comparatif de la mise en page
 ```

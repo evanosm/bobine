@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useStore } from "../../lib/store";
 import { Tooltip } from "../ui/Tooltip";
 import { voiceLevelStore } from "./agentView";
@@ -33,18 +34,41 @@ export function mouthOpen(level: number): number {
   return 0.25 + Math.max(0, Math.min(1, level)) * 0.75;
 }
 
-/** Bouche de Bob selon l'état (l'écoute est une ellipse à part, ouverte par le micro). */
-const MOUTHS: Record<Exclude<AgentButtonState, "listening">, string> = {
-  idle: "M9 15.2q3 2.2 6 0",
-  thinking: "M10 16h4",
-  ready: "M8.4 14.6q3.6 3.4 7.2 0",
-};
+/**
+ * Le regard suit le pointeur (`--lx` / `--ly`, de -1 à 1, course pleine à partir de 320 px). Aucun coût tant que le
+ * pointeur ne bouge pas.
+ */
+function useGaze() {
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let frame = 0;
+    const look = (e: PointerEvent) => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = el.getBoundingClientRect();
+        const dx = e.clientX - (box.left + box.width / 2);
+        const dy = e.clientY - (box.top + box.height / 2);
+        const k = 1 / Math.max(Math.hypot(dx, dy), 320);
+        el.style.setProperty("--lx", (dx * k).toFixed(3));
+        el.style.setProperty("--ly", (dy * k).toFixed(3));
+      });
+    };
+    window.addEventListener("pointermove", look, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", look);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return ref;
+}
 
 /**
- * Bob, l'agent : la tuile au dégradé est sa tête, deux yeux et une bouche en blanc. Animé en
- * transform seulement (`.bob-*` dans `index.css`, coupé en mouvement réduit et pendant la
- * lecture) : il cligne au repos, regarde de côté quand il réfléchit, ouvre la bouche au rythme
- * du micro, sourit les yeux plissés quand une proposition attend.
+ * Bob, l'agent : une boule au dégradé de l'IA et deux yeux blancs qui suivent le pointeur (la même
+ * que sur le site). Animé en transform seulement (`.bob-*` dans `index.css`, coupé en mouvement
+ * réduit et pendant la lecture) : il cligne au repos ; quand il réfléchit, la matière tourne ; il
+ * ouvre la bouche au rythme du micro et sourit les yeux plissés quand une proposition attend.
  */
 function BobFace({ state, px }: { state: AgentButtonState; px: number }) {
   const level = useStore(voiceLevelStore);
@@ -87,7 +111,7 @@ function BobFace({ state, px }: { state: AgentButtonState; px: number }) {
           </>
         )}
       </g>
-      {state === "listening" ? (
+      {state === "listening" && (
         <ellipse
           className="bob-mouth"
           cx="12"
@@ -98,9 +122,8 @@ function BobFace({ state, px }: { state: AgentButtonState; px: number }) {
           stroke="none"
           style={{ transform: `scaleY(${mouthOpen(level).toFixed(3)})` }}
         />
-      ) : (
-        <path className="bob-mouth" d={MOUTHS[state]} />
       )}
+      {state === "ready" && <path className="bob-mouth" d="M8.4 14.6q3.6 3.4 7.2 0" />}
     </svg>
   );
 }
@@ -117,11 +140,13 @@ export function AgentGlyph({
   size?: "sm" | "md";
 }) {
   const box = size === "sm" ? "h-6 w-6" : "h-8 w-8";
+  const gaze = useGaze();
   return (
     <span
+      ref={gaze}
       aria-hidden
       data-state={state}
-      className={`bob-head relative flex ${box} shrink-0 items-center justify-center rounded-[34%] text-white ${agentButtonClass(state)}`}
+      className={`bob-head relative flex ${box} shrink-0 items-center justify-center rounded-full text-white ${agentButtonClass(state)}`}
     >
       <BobFace state={state} px={size === "sm" ? 20 : 26} />
       {state === "ready" && (

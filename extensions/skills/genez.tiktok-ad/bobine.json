@@ -1,0 +1,11 @@
+{
+  "id": "genez.tiktok-ad",
+  "kind": "skill",
+  "name": { "fr": "TikTok : pub de marque", "en": "TikTok: brand ad" },
+  "description": { "fr": "Pub qui ne ressemble pas à une pub : mème, mascotte, sketch, parcours produit avec prix, extrait de film. Texte dès la première image, marque en signe, logo seulement à la fin, aucun appel à acheter. À combiner avec le skill TikTok.", "en": "An ad that does not look like an ad: meme, mascot, sketch, product walkthrough with prices, film excerpt. Text from the first frame, the brand as a sign, a logo only at the end, no call to buy. Combine with the TikTok skill." },
+  "author": "Genez",
+  "version": "1.2.0",
+  "api": "1",
+  "engines": { "bobine": ">=0.4.0" },
+  "skill": "skill.md"
+}

@@ -44,7 +44,7 @@ pub fn tool_definition() -> ToolDef {
                 "media": {"type": "string"},
                 "passages": {"type": "array", "items": range},
                 "place": {"type": "string", "enum": ["start", "new_sequence"]},
-                "captions": {"type": "boolean"},
+                "captions": {"description": "true or {look, style} as in add_captions."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Extra commands, same format as in propose_transaction."}
             },

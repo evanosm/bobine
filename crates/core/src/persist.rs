@@ -681,6 +681,11 @@ fn migrate(project: &mut Project, from: u32) {
     if from < 9 {
         project.format_version = 9;
     }
+    // 9 → 10 (manques TikTok, 0.8) : mots grisés, modes de fusion, fonds par ligne et par mot ;
+    // nouveaux choix seulement, rien à transformer.
+    if from < 10 {
+        project.format_version = 10;
+    }
 }
 
 /// Une action de l'utilisateur ou de l'IA, telle qu'enregistrée dans le journal.
