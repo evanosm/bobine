@@ -23,6 +23,7 @@ use crate::llm::{
     parse_response, without_image_data,
 };
 use crate::look::{self, LOOK_SEQUENCE};
+use crate::look_media::{self, LOOK_MEDIA};
 use crate::outline::{self, Outline};
 use crate::presets::{self, APPLY_PRESET};
 use crate::queries::{self, ClipFilter};
@@ -79,6 +80,18 @@ pub trait AgentHost {
     ) -> Result<Vec<ToolImage>, String> {
         let _ = (project, times, size);
         Err("rendering is not available here".into())
+    }
+    /// Images du média lui-même (pas du montage) à ces instants du média, le plus grand côté à
+    /// `size` pixels, en JPEG (`look_media`). Une image fixe : une seule image, `times` = `[0]`.
+    /// Bloquant (décodage). Par défaut : indisponible.
+    fn render_media(
+        &self,
+        media: &editor_core::model::MediaAsset,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<ToolImage>, String> {
+        let _ = (media, times, size);
+        Err("looking at media is not available here".into())
     }
     /// Sommaire du média (`outline`), fait une fois et gardé par l'hôte. Par défaut : aucun.
     fn outline(&self, media: &str) -> Option<Outline> {
@@ -145,6 +158,15 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
     if name == LOOK_SEQUENCE {
         return look_at(host, &host.project(), input);
     }
+    if name == LOOK_MEDIA {
+        let project = host.project();
+        let request = look_media::parse(&project, input)?;
+        let images = host.render_media(&request.media, &request.times, request.size)?;
+        return Ok(ToolOutput {
+            text: look_media::describe(&project, &request, &images).to_string(),
+            images,
+        });
+    }
     if name == WATCH {
         let project = host.project();
         let sequence = project.active().ok_or("no active sequence")?;
@@ -185,8 +207,8 @@ fn drop_last_images(turns: &mut [Turn]) -> bool {
             for result in results.iter_mut().filter(|r| !r.images.is_empty()) {
                 result.images.clear();
                 result.content.push_str(
-                    "\n[The images were dropped: the request was too large. Ask look_sequence \
-                    again for fewer instants or a smaller size.]",
+                    "\n[The images were dropped: the request was too large. Ask again for \
+                    fewer instants or a smaller size.]",
                 );
                 dropped = true;
             }
@@ -400,6 +422,7 @@ pub fn tool_definitions() -> Vec<ToolDef> {
             input_schema: object(json!({"clips": clips}), &["clips"]),
         },
         look::tool_definition(),
+        look_media::tool_definition(),
         cut_list::tool_definition(),
         captions::tool_definition(),
         speakers::tool_definition(),
@@ -1249,6 +1272,8 @@ choosing them, one call per moment; never offer to watch instead of doing it.
 - `{LOOK_SEQUENCE}` renders the active sequence at the few frames you ask for. Before placing a \
 title, effect or animation, look at the shot it goes on (one image): colors, free space, faces. \
 Your self-review then shows your proposal rendered.
+- Media the user mentions (\"look at my rushes\", \"which one is best lit\"): look at them with \
+`{LOOK_MEDIA}`; never say you cannot see them.
 - \"Lower the music under the voice\" (ducking) is a TRACK setting, computed live while playing \
 and exporting: it follows every later edit, never write volume keyframes for it. ONE transaction: \
 `SetTrackState` with `role: \"voice\"` on each voice track whose `role` is not already voice (the \
@@ -1305,8 +1330,10 @@ else.
 applied. If the new request amends it (\"and also lower the voice\", \"no, 2 seconds\"), propose \
 ONE new complete transaction that replaces it (the pending commands, adjusted, plus the new \
 ones). If the new request is unrelated, propose only the new commands.
-- If the request cannot be done with the available commands, or is ambiguous, do not propose \
-anything: answer in one or two sentences in {language} and ask what is missing.
+- Act, don't ask: when a request is ambiguous but a reasonable choice exists, make it (check the \
+media, sequence or transcript with your tools), propose, and state your choice in one sentence. \
+Ask only if it truly cannot be decided, or before an edit that cannot be undone. If no command \
+can do it, say so briefly in {language}.
 - After a successful proposal, answer with one short sentence in {language}.
 - You have no access to files, network or system. You cannot import media."
     )

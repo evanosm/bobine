@@ -198,6 +198,15 @@ impl AgentHost for AppHost {
         crate::look::render_sequence(project, times, size)
     }
 
+    fn render_media(
+        &self,
+        media: &editor_core::model::MediaAsset,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<editor_ai::llm::ToolImage>, String> {
+        crate::look::render_media(media, times, size)
+    }
+
     fn sound_file(
         &self,
         sound: &editor_sounds::Sound,

@@ -291,6 +291,16 @@ pub fn query_targets(name: &str, input: &Value, project: &Project) -> Vec<Contex
                     }]
                 })
         }
+        // Un média regardé : le curseur va sur lui dans le panneau Médias.
+        "look_media" => input
+            .get("media")
+            .and_then(Value::as_str)
+            .map(|media| {
+                vec![ContextRef::Media {
+                    media: MediaId(media.to_string()),
+                }]
+            })
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }

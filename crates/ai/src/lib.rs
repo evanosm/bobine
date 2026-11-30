@@ -12,6 +12,7 @@
 //! - `llm` : appels aux LLM en BYOK (Anthropic, OpenAI, API compatibles OpenAI) ;
 //! - `queries` : requêtes en lecture seule sur le projet, pour l'agent ;
 //! - `look` : `look_sequence`, images composées de la séquence à quelques instants (rendues par l'app) ;
+//! - `look_media` : images d'un média du projet, sur la timeline ou non (décodées par l'app) ;
 //! - `commands` : catalogue des commandes, schéma exact à la demande (`describe_commands`), décodage ;
 //! - `cut_list` : transaction de coupes construite à partir de plages en images (PE-1) ;
 //! - `layering` : ordre des pistes des clips graphiques que Bob ajoute (jamais cachés sous une vidéo) ;
@@ -34,6 +35,7 @@ pub mod layering;
 pub mod layouts;
 pub mod llm;
 pub mod look;
+pub mod look_media;
 pub mod mcp;
 pub mod models;
 pub mod outline;

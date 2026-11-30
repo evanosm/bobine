@@ -2016,6 +2016,7 @@
     "get_hits": "finds the hits in the music",
     "get_retakes": "looks for failed takes",
     "look_sequence": "looks at the edit",
+    "look_media": "looks at the media",
     "watch": "watches and listens to a passage",
     "self_review": "checks its proposal",
     "cut_list": "prepares the cuts",

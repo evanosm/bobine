@@ -376,7 +376,10 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// (+13 : « mics (reframe: audio clips, left to right) » ; la règle complète est dans les skills), plafond 9 620.
 /// Suivi d'une zone (2026-11-30) : +34 avec le préréglage `track` (une phrase dans `apply_preset`, `region` dans
 /// `layout`), +18 avec `SetMaskParent` au catalogue. Fusion avec « qui parle » : 9 661 mesurés, plafond 9 680.
-const BASE_REQUEST_CEILING: usize = 9_680;
+/// `look_media` (2026-12-01, voir un média hors de la timeline) : +144, 9 805 mesurés, plafond 9 820.
+/// Bob agit au lieu de demander (2026-12-01) : règle « Act, don't ask » et ligne `look_media` du prompt, +74,
+/// 9 879 mesurés, plafond 9 890.
+const BASE_REQUEST_CEILING: usize = 9_890;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

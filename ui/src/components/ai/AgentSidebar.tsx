@@ -28,6 +28,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { AgentButton, AgentGlyph, agentButtonState } from "./AgentButton";
 import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
+import { BobText } from "./BobText";
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage } from "./conversation";
 import { hostedNoticeSeen, markHostedNoticeSeen } from "./hostedNotice";
@@ -220,13 +221,12 @@ const Message = memo(function Message({
           {t("agentCursor.thinking")}
         </p>
       )}
-      {message.text && (
-        <p
-          className={`selectable text-sm whitespace-pre-wrap ${message.error ? "text-danger" : "text-fg"}`}
-        >
-          {message.text}
-        </p>
-      )}
+      {message.text &&
+        (message.error ? (
+          <p className="selectable text-sm whitespace-pre-wrap text-danger">{message.text}</p>
+        ) : (
+          <BobText text={message.text} className="text-fg" />
+        ))}
       {message.detail && (
         <details className="text-2xs text-fg-subtle">
           <summary className="cursor-default">{t("agentSidebar.errorDetail")}</summary>

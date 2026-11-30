@@ -810,6 +810,111 @@ impl AgentHost for LookHost {
             .map(|_| ToolImage::png(size, size * 9 / 16, &vec![137; self.image_bytes]))
             .collect())
     }
+    fn render_media(
+        &self,
+        _media: &editor_core::model::MediaAsset,
+        times: &[Flicks],
+        size: u32,
+    ) -> Result<Vec<ToolImage>, String> {
+        self.rendered.borrow_mut().push((times.to_vec(), size));
+        Ok(times
+            .iter()
+            .map(|_| ToolImage::jpeg(size, size * 9 / 16, &[0xFF, 0xD8]))
+            .collect())
+    }
+}
+
+/// `LookHost` dont le projet a aussi une vidéo `rush` de 10 s qui n'est PAS sur la timeline.
+fn host_with_a_rush_off_the_timeline() -> LookHost {
+    let tx = Transaction {
+        label: "rush".into(),
+        origin: Origin::User,
+        commands: vec![
+            Command::ImportMedia(ImportMedia {
+                assets: vec![ImportedAsset {
+                    id: MediaId("rush".into()),
+                    path: "C:/rushs/plan 2.mov".into(),
+                    fingerprint: "r".into(),
+                }],
+            }),
+            Command::SetMediaInfo(SetMediaInfo {
+                media: MediaId("rush".into()),
+                info: MediaInfo {
+                    kind: MediaKind::Video,
+                    duration: Flicks::from_seconds(10),
+                    width: 1920,
+                    height: 1080,
+                    fps: Rational::new_unchecked(25, 1),
+                    audio_streams: 1,
+                },
+            }),
+        ],
+    };
+    let host = LookHost::new();
+    LookHost {
+        project: apply_transaction(&host.project, &tx).unwrap().project,
+        ..host
+    }
+}
+
+#[test]
+fn bob_looks_at_a_media_that_is_not_on_the_timeline() {
+    let host = host_with_a_rush_off_the_timeline();
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "look_media", json!({"media": "rush", "frames": [60]})),
+        anthropic_text("Le plan 2 est bien éclairé."),
+    ]);
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Regarde mon rush"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    assert!(outcome.proposal.is_none());
+    assert_eq!(
+        *host.rendered.borrow(),
+        vec![(vec![Flicks::from_seconds(2)], 768)]
+    );
+    let requests = transport.requests.borrow();
+    let tools = serde_json::to_string(&requests[0].body["tools"]).unwrap();
+    assert!(tools.contains("\"look_media\""), "Bob has the tool");
+    let result = serde_json::to_string(&requests[1].body["messages"][2]).unwrap();
+    assert!(
+        result.contains("plan 2.mov") && result.contains("\"image\""),
+        "{result}"
+    );
+}
+
+#[test]
+fn mcp_look_media_returns_the_pictures_and_refuses_an_audio_file_without_decoding() {
+    let host = host_with_a_rush_off_the_timeline();
+    let call = |arguments: Value| {
+        rpc(
+            "tools/call",
+            json!({"name": "look_media", "arguments": arguments}),
+        )
+    };
+    let reply = mcp::handle(&host, &Sink::default(), &call(json!({"media": "rush"}))).unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    let content = reply["result"]["content"].as_array().unwrap();
+    // Sans instant : quatre images réparties, en planche à 512 px.
+    assert_eq!(content.len(), 5);
+    assert_eq!(content[1]["mimeType"], "image/jpeg");
+    assert_eq!(host.rendered.borrow()[0].1, 512);
+
+    let reply = mcp::handle(&host, &Sink::default(), &call(json!({"media": "music"}))).unwrap();
+    assert_eq!(reply["result"]["isError"], true);
+    let error = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(error.contains("audio file"), "{error}");
+    assert_eq!(
+        host.rendered.borrow().len(),
+        1,
+        "nothing decoded for the audio"
+    );
 }
 
 #[test]
@@ -1614,6 +1719,15 @@ fn active_skills_are_given_to_bob_after_the_rules() {
         "the skill comes after the rules, it never replaces them"
     );
     assert!(body.contains("au-delà de 0,8 s"));
+}
+
+#[test]
+fn the_prompt_makes_bob_act_on_a_reasonable_choice_and_look_at_media_instead_of_asking() {
+    let prompt = agent::system_prompt("fr");
+    assert!(prompt.contains("Act, don't ask"));
+    assert!(prompt.contains("state your choice in one sentence"));
+    assert!(prompt.contains("`look_media`"));
+    assert!(!prompt.contains("ask what is missing"));
 }
 
 #[test]

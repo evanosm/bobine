@@ -112,16 +112,20 @@ pub(crate) fn parse_timecode(text: &str, fps: Rational) -> Result<i64, String> {
 
 /// Nombre d'images de la séquence (la dernière commence avant la fin).
 fn frame_count(sequence: &Sequence) -> i64 {
-    let duration = sequence.duration();
+    frames_in(sequence.duration(), sequence.fps)
+}
+
+/// Nombre d'images d'une durée à cette cadence (la dernière commence avant la fin).
+pub(crate) fn frames_in(duration: Flicks, fps: Rational) -> i64 {
     if duration <= Flicks::ZERO {
         return 0;
     }
-    (duration - Flicks(1)).to_frame_floor(sequence.fps) + 1
+    (duration - Flicks(1)).to_frame_floor(fps) + 1
 }
 
-/// Lit et borne la demande. `Err` : message pour le modèle (que corriger).
-pub fn parse(sequence: &Sequence, input: &Value) -> Result<LookRequest, String> {
-    let fps = sequence.fps;
+/// Les instants demandés (`frames` puis `timecodes`), dans l'ordre, sans les borner. Partagé avec
+/// `look_media`.
+pub(crate) fn requested_frames(input: &Value, fps: Rational) -> Result<Vec<i64>, String> {
     let mut frames = Vec::new();
     if let Some(list) = input.get("frames").and_then(Value::as_array) {
         for value in list {
@@ -138,14 +142,38 @@ pub fn parse(sequence: &Sequence, input: &Value) -> Result<LookRequest, String> 
             frames.push(parse_timecode(text, fps)?);
         }
     }
-    if frames.is_empty() {
-        return Err("give at least one instant in `frames` or `timecodes`".into());
-    }
     if frames.len() > MAX_IMAGES {
         return Err(format!(
             "at most {MAX_IMAGES} instants per call, {} asked",
             frames.len()
         ));
+    }
+    Ok(frames)
+}
+
+/// Taille demandée (`size`), sinon celle par défaut pour `count` images, bornée et jamais plus
+/// grande que `longest_side` (la séquence ou le média). Partagé avec `look_media`.
+pub(crate) fn requested_size(input: &Value, count: usize, longest_side: u32) -> u32 {
+    let default = if count == 1 {
+        DEFAULT_SIZE
+    } else {
+        DEFAULT_SHEET_SIZE
+    };
+    let asked = input
+        .get("size")
+        .and_then(Value::as_u64)
+        .map_or(default, |s| {
+            s.clamp(u64::from(MIN_SIZE), u64::from(MAX_SIZE)) as u32
+        });
+    asked.min(longest_side).max(1)
+}
+
+/// Lit et borne la demande. `Err` : message pour le modèle (que corriger).
+pub fn parse(sequence: &Sequence, input: &Value) -> Result<LookRequest, String> {
+    let fps = sequence.fps;
+    let frames = requested_frames(input, fps)?;
+    if frames.is_empty() {
+        return Err("give at least one instant in `frames` or `timecodes`".into());
     }
     let count = frame_count(sequence);
     if count == 0 {
@@ -159,19 +187,8 @@ pub fn parse(sequence: &Sequence, input: &Value) -> Result<LookRequest, String> 
             timecode(count - 1, fps)
         ));
     }
-    let default = if frames.len() == 1 {
-        DEFAULT_SIZE
-    } else {
-        DEFAULT_SHEET_SIZE
-    };
-    let asked = input
-        .get("size")
-        .and_then(Value::as_u64)
-        .map_or(default, |s| {
-            s.clamp(u64::from(MIN_SIZE), u64::from(MAX_SIZE)) as u32
-        });
     // Jamais agrandie au-delà de la taille de la séquence.
-    let size = asked.min(sequence.width.max(sequence.height)).max(1);
+    let size = requested_size(input, frames.len(), sequence.width.max(sequence.height));
     let times = frames.iter().map(|f| Flicks::from_frame(*f, fps)).collect();
     Ok(LookRequest {
         frames,
