@@ -74,3 +74,28 @@ fn a_scanned_face_that_moves_is_followed_as_one_person() {
     assert!(picks.iter().all(|p| p.is_some_and(|s| s.person == 0)));
     assert!(picks[9].unwrap().face.x > picks[0].unwrap().face.x + 0.3);
 }
+
+/// Banc (ignoré) : `BOBINE_FACES_JSON=<sortie de --detect-faces>` : combien de personnes et
+/// d'images suivies le recadrage trouve sur une vraie analyse.
+#[test]
+#[ignore]
+fn follow_on_a_real_analysis() {
+    let Ok(path) = std::env::var("BOBINE_FACES_JSON") else {
+        return;
+    };
+    let faces: editor_ai::faces::Faces =
+        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let people = editor_ai::faces::people(&faces);
+    let count = people
+        .iter()
+        .flatten()
+        .map(|(p, _)| p + 1)
+        .max()
+        .unwrap_or(0);
+    let picks = follow(&faces, Follow::Auto, None);
+    let followed = picks.iter().filter(|p| p.is_some()).count();
+    println!(
+        "{} images, {count} personnes, {followed} images suivies",
+        picks.len()
+    );
+}

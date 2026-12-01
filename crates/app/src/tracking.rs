@@ -163,6 +163,7 @@ pub fn track_in_child(media: &Path, request: &Request, dir: &Path) -> Result<Tra
         &out,
         timeout,
         MAX_JSON_BYTES,
+        None,
     );
     let _ = std::fs::remove_file(&asked);
     let json = read.map_err(|e| format!("tracking {e}"))?;

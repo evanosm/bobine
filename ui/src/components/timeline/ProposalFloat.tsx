@@ -19,7 +19,7 @@ import { commandTarget } from "../ai/commandTargets";
 import { summarizeCommands } from "../ai/summary";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
-import { AdjustIcon, BobIcon, ChatIcon, CheckIcon, CloseIcon, ListIcon } from "../ui/icons";
+import { AdjustIcon, BobIcon, CheckIcon, CloseIcon, ListIcon } from "../ui/icons";
 import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
 import { removedSeconds } from "./proposalPreview";
@@ -114,19 +114,6 @@ export function ProposalFloat({ fps }: { fps: Rational }) {
           {proposal.adjust && (
             <Button variant="ghost" icon={AdjustIcon} onClick={proposal.adjust}>
               {t("proposal.adjust")}
-            </Button>
-          )}
-          {proposal.reformulate && (
-            <Button
-              variant="ghost"
-              icon={ChatIcon}
-              onClick={() => {
-                const reformulate = proposal.reformulate;
-                cancelProposal();
-                reformulate?.();
-              }}
-            >
-              {t("proposal.reformulate")}
             </Button>
           )}
           <Tooltip label={t("actions.ai.rejectProposal")} actionId="ai.rejectProposal">

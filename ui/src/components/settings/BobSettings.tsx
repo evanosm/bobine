@@ -82,11 +82,6 @@ export function BobSettings() {
           <Applied shown={saved} />
         </div>
         <Toggle
-          label={t("aiSettings.askBeforeApply")}
-          checked={!draft.auto_apply}
-          onChange={(ask) => void change({ auto_apply: !ask })}
-        />
-        <Toggle
           label={t("aiSettings.voiceAutoSend")}
           checked={draft.voice_auto_send}
           onChange={(v) => void change({ voice_auto_send: v })}

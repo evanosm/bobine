@@ -18,6 +18,7 @@ import { selectClips, useSelection } from "../../state/selection";
 import { themeVersionStore } from "../../styles/theme";
 import { flicksToSeconds } from "../../time";
 import { agentStore } from "../ai/agent";
+import { BobDoneBar } from "../ai/BobDoneBar";
 import { registerPickSurface } from "../ai/pick/picker";
 import { pickTimeline, type Rect, timelineRectOf } from "../ai/pick/timelinePick";
 import { silenceBusy } from "../ai/silences";
@@ -88,6 +89,10 @@ export function TimelinePanel() {
     <div className="relative flex min-h-0 flex-1 flex-col">
       <ModeHandle />
       {mode === "band" ? <BandView /> : <TracksView />}
+      {/* Modification de Bob déjà appliquée : bilan et « Annuler », dans les deux modes. */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
+        <BobDoneBar />
+      </div>
     </div>
   );
 }

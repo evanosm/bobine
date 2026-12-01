@@ -76,15 +76,12 @@ export function creditsText(credits: number | null | undefined): string | undefi
   return tk("agent.credits.charged", { count: credits, n: formatCredits(credits) });
 }
 
-/** Montre une transaction proposée (agent ou client MCP) en prévisualisation. */
+/** Montre une transaction proposée (plugin) en prévisualisation. */
 export function showProposal(options: {
   label: string;
   list: Command_Deserialize[];
   diff: PreviewDiff;
-  cost?: string;
-  reformulate?: () => void;
   onResolved?: (applied: boolean) => void;
-  messageId?: string;
   /** Qui propose : l'agent (défaut) ou un plugin (historique, icône). */
   origin?: Origin;
 }): void {
@@ -102,10 +99,7 @@ export function showProposal(options: {
     adjust: null,
     unchecked: [],
     error: null,
-    ...(options.reformulate ? { reformulate: options.reformulate } : {}),
-    ...(options.cost ? { cost: options.cost } : {}),
     ...(options.onResolved ? { onResolved: options.onResolved } : {}),
-    ...(options.messageId ? { messageId: options.messageId } : {}),
   });
 }
 

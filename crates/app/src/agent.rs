@@ -162,11 +162,32 @@ impl AgentHost for AppHost {
     }
 
     fn signals(&self, media: &str) -> Option<editor_ai::signals::Signals> {
-        ai_tasks::signals_of(&self.app, &MediaId(media.to_string()))
+        ai_tasks::signals_now(&self.app, &MediaId(media.to_string()))
     }
 
-    fn faces(&self, media: &str) -> Option<editor_ai::faces::Faces> {
-        ai_tasks::faces_of(&self.app, &MediaId(media.to_string())).ok()
+    fn signals_eta(&self, media: &str) -> Option<u32> {
+        ai_tasks::signals_eta(&self.app, &MediaId(media.to_string()))
+    }
+
+    fn faces(
+        &self,
+        media: &str,
+        range: (Flicks, Flicks),
+    ) -> Result<editor_ai::faces::Faces, String> {
+        let mut report = |fraction: f32| {
+            // L'étape en cours de Bob montre l'avancement (« cherche les visages… 40 % »).
+            let progress = AgentProgress::StepProgress { fraction };
+            if let Err(e) = (AgentProgressEvent { progress }).emit(&self.app) {
+                tracing::warn!(error = %e, "avancement de l'étape non émis");
+            }
+        };
+        ai_tasks::faces_of(
+            &self.app,
+            &MediaId(media.to_string()),
+            range,
+            true,
+            &mut report,
+        )
     }
 
     fn track_region(

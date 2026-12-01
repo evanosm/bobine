@@ -2,7 +2,8 @@
 //! extrait) en PHRASES ENTIÈRES. Bob donne des plages approximatives (tirées du sommaire) ; Rust
 //! recale chaque début sur le début de sa phrase et chaque fin sur la fin de la sienne, d'après
 //! les mots du transcript, puis construit les commandes. Avant la vidéo (`start`, la vidéo reste
-//! entière) ou dans une nouvelle séquence (`new_sequence`, l'original n'est pas touché).
+//! entière), dans une nouvelle séquence (`new_sequence`, l'original n'est pas touché) ou dans une
+//! séquence PAR passage (`sequences`, 2026-12-01 : « 5 extraits TikTok » = 5 séquences).
 
 use crate::llm::ToolDef;
 use crate::look::parse_timecode;
@@ -34,8 +35,9 @@ pub fn tool_definition() -> ToolDef {
     ToolDef {
         name: ASSEMBLE.into(),
         description: "Passages of ONE media end to end, snapped by Bobine to whole sentences \
-            (approximate bounds are enough). `place`: `start` (before the video, kept whole) or \
-            `new_sequence`. `commands` are applied after (e.g. 9:16)."
+            (approximate bounds are enough). `place`: `start` (before the video, kept whole), \
+            `new_sequence`, or `sequences` (one new sequence per passage: separate clips). `commands` \
+            are applied after (e.g. 9:16), in each new sequence."
             .into(),
         input_schema: json!({
             "type": "object",
@@ -43,7 +45,7 @@ pub fn tool_definition() -> ToolDef {
                 "label": {"type": "string", "description": "Short, in the user's language."},
                 "media": {"type": "string"},
                 "passages": {"type": "array", "items": range},
-                "place": {"type": "string", "enum": ["start", "new_sequence"]},
+                "place": {"type": "string", "enum": ["start", "new_sequence", "sequences"]},
                 "captions": {"description": "true or {look, style} as in add_captions."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Extra commands, same format as in propose_transaction."}
@@ -178,6 +180,53 @@ pub fn build(
         ));
         passages.push((first, frames));
     }
+    let extra: Vec<Value> = input
+        .get("commands")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let total: i64 = passages.iter().map(|(_, frames)| frames).sum();
+    let summary = format!(
+        "Passages snapped to whole sentences ({} frames in all, {:.1} s):\n{}",
+        total,
+        total as f64 * fps.den as f64 / fps.num as f64,
+        lines.join("\n")
+    );
+    if place == "sequences" {
+        // Une séquence par passage (chacune devient active à sa création : ses commandes et
+        // celles de Bob la visent), au format de la séquence active.
+        let mut values = Vec::new();
+        for (n, (source_in, frames)) in passages.iter().enumerate() {
+            let id = SequenceId(format!("{id_prefix}-seq{n}"));
+            let group = [
+                Command::CreateSequence(CreateSequence {
+                    id: id.clone(),
+                    name: format!("{label} {}", n + 1),
+                    width: Some(sequence.width),
+                    height: Some(sequence.height),
+                    fps: Some(fps),
+                }),
+                Command::AddClip(AddClip {
+                    id: ClipId(format!("{id_prefix}-as.{n}")),
+                    media: MediaId(media.to_string()),
+                    track: TrackId(id.derive("v1").0),
+                    at: Flicks::ZERO,
+                    source_in: Some(*source_in),
+                    duration: Some(Flicks::from_frame(*frames, fps)),
+                    mode: Some(EditMode::Insert),
+                }),
+            ];
+            for command in group {
+                values.push(serde_json::to_value(command).map_err(|e| e.to_string())?);
+            }
+            values.extend(extra.iter().cloned());
+        }
+        let summary = format!(
+            "{} new sequence(s), one per passage. {summary}",
+            passages.len()
+        );
+        return Ok((label, values, summary));
+    }
     let mut commands: Vec<Command> = Vec::new();
     let track = match place {
         "start" => sequence
@@ -205,7 +254,7 @@ pub fn build(
         }
         other => {
             return Err(format!(
-                "unknown place `{other}`: `start` or `new_sequence`"
+                "unknown place `{other}`: `start`, `new_sequence` or `sequences`"
             ));
         }
     };
@@ -226,15 +275,7 @@ pub fn build(
         .into_iter()
         .map(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
         .collect::<Result<Vec<_>, _>>()?;
-    if let Some(extra) = input.get("commands").and_then(Value::as_array) {
-        values.extend(extra.iter().cloned());
-    }
-    let summary = format!(
-        "Passages snapped to whole sentences ({} frames in all, {:.1} s):\n{}",
-        at,
-        at as f64 * fps.den as f64 / fps.num as f64,
-        lines.join("\n")
-    );
+    values.extend(extra);
     Ok((label, values, summary))
 }
 

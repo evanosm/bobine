@@ -85,7 +85,11 @@ fn reframed(measured: Faces, layout: serde_json::Value) -> (Project, String) {
             "layout": layout}),
         "ai-1",
         Flicks(0),
-        &|media| (media == "itw").then(|| measured.clone()),
+        &|media, _| {
+            (media == "itw")
+                .then(|| measured.clone())
+                .ok_or_else(|| "no faces".to_string())
+        },
         &|_| None,
     )
     .unwrap();
@@ -178,7 +182,7 @@ fn reframing_without_a_face_is_refused_with_a_reason() {
         &json!({"label": "Recadrage", "preset": "layout.reframe", "clips": ["itw1"]}),
         "ai-1",
         Flicks(0),
-        &|_| Some(faces(|_| Vec::new())),
+        &|_, _| Ok(faces(|_| Vec::new())),
         &|_| None,
     )
     .unwrap_err();
@@ -191,7 +195,7 @@ fn reframing_without_a_face_is_refused_with_a_reason() {
         Flicks(0),
     )
     .unwrap_err();
-    assert!(error.contains("could not be measured"), "{error}");
+    assert!(error.contains("faces are not measured here"), "{error}");
 }
 
 /// Le projet avec deux micros (un clip audio par personne, mêmes 10 s que la vidéo) : A sur la
@@ -249,7 +253,11 @@ fn reframed_by_voice(layout: serde_json::Value) -> (Project, String) {
             "layout": layout}),
         "ai-1",
         Flicks(0),
-        &|media| (media == "itw").then(|| measured.clone()),
+        &|media, _| {
+            (media == "itw")
+                .then(|| measured.clone())
+                .ok_or_else(|| "no faces".to_string())
+        },
         &mic_levels,
     )
     .unwrap();
@@ -286,4 +294,32 @@ fn with_a_single_mic_the_lips_still_decide() {
         panic!("two speakers give keyframes")
     };
     assert!((on_screen(itw, keys[0].value, (0.75, 0.35)).0 - 0.5).abs() < 0.02);
+}
+
+#[test]
+fn only_the_material_of_the_reframed_clip_is_analysed_with_one_second_around() {
+    let before = project();
+    let shown = clip(&before, "itw1");
+    let (from, to) = shown.material_range();
+    let asked = std::cell::RefCell::new(Vec::new());
+    let measured = faces(|_| Vec::new());
+    let _ = agent::propose_preset_seen(
+        &before,
+        &json!({"label": "Recadrage", "preset": "layout.reframe", "clips": ["itw1"]}),
+        "ai-1",
+        Flicks(0),
+        &|media, range| {
+            asked.borrow_mut().push((media.to_string(), range));
+            Ok(measured.clone())
+        },
+        &|_| None,
+    );
+    let second = Flicks::from_seconds(1);
+    assert_eq!(
+        asked.into_inner(),
+        [(
+            "itw".to_string(),
+            ((from - second).max(Flicks::ZERO), to + second)
+        )]
+    );
 }

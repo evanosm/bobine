@@ -30,6 +30,8 @@ whisper-rs = { workspace = true, features = ["metal"] }
 pretty_assertions.workspace = true
 imbl.workspace = true
 png = "0.18.1"
+# Banc de Bob (`tests/bob_bench`) : textes dessinés par le moteur de l'app dans ses images.
+editor-graphics.workspace = true
 
 [lints]
 workspace = true

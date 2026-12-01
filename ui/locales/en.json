@@ -1393,6 +1393,8 @@
     "viewLabel": "Image preview",
     "before": "Before",
     "after": "After",
+    "doneRegion": "Bob's change",
+    "undone": "Change undone",
     "undo": "Undo"
   },
   "silences": {
@@ -1505,7 +1507,7 @@
       "provider": "Bob ran into a problem. Try again in a moment.",
       "refused": "Bob cannot do this request. Rephrase it.",
       "invalid_proposals": "Bob found nothing valid. Rephrase.",
-      "unfinished": "Bob didn't finish. Simplify your request.",
+      "unfinished": "Bob stopped before the end. Ask him to continue.",
       "cancelled": "Request cancelled.",
       "unavailable": "Bob is not available in this version.",
       "service_down": "Bob is unavailable. Try again later.",
@@ -1718,7 +1720,6 @@
     "save": "Save",
     "saveFailed": "Settings not saved:",
     "clipsUnit": "clips",
-    "askBeforeApply": "Confirm each change",
     "voiceAutoSend": "Send the dictation as soon as it is transcribed",
     "voiceDetectLanguage": "Detect the dictation language",
     "mcpShort": "MCP"
@@ -1811,6 +1812,13 @@
     },
     "retry": "Try again",
     "errorDetail": "Technical detail",
+    "stepsSummary_one": "{{count}} step",
+    "stepsSummary_other": "{{count}} steps",
+    "stepCount": "{{step}} ({{count}})",
+    "stepWaiting": "not transcribed yet",
+    "transcribe": "Transcribe {{name}}",
+    "transcribing": "Transcribing {{name}}…",
+    "resume": "Resume my request",
     "thread": "Conversation with Bob",
     "newMessage": "New message",
     "signIn": "Sign in to use Bob.",
@@ -2024,6 +2032,19 @@
     "cut_to_speaker": "cuts the camera to whoever speaks",
     "assemble": "assembles passages in whole sentences",
     "apply_preset": "prepares the animation"
+  },
+  "agentRunning": {
+    "analyze": "{{agent}} is analyzing {{name}}…",
+    "readTranscript": "{{agent}} is reading the transcript of {{name}}…",
+    "lookMedia_one": "{{agent}} is looking at {{count}} frame of {{name}}…",
+    "lookMedia_other": "{{agent}} is looking at {{count}} frames of {{name}}…",
+    "lookSequence": "{{agent}} is looking at the edit…",
+    "faces": "{{agent}} is looking for faces…",
+    "track": "{{agent}} is tracking the area…",
+    "generic": "{{agent}} {{step}}…",
+    "percent": "{{n}}%",
+    "seconds": "{{s}}s",
+    "minutes": "{{m}} min {{s}}s"
   },
   "agentCursor": {
     "thinking": "thinking…",
@@ -2809,8 +2830,6 @@
       "qualityQuarter": "¼"
     },
     "agent": {
-      "applyWithoutPreview": "Apply Bob's proposals without a preview",
-      "applyWithoutPreviewHint": "One Undo reverts the whole proposal",
       "previewInViewer": "Preview in the image before applying",
       "showCursor": "Show Bob's cursor"
     },

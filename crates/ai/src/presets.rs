@@ -448,7 +448,14 @@ pub fn build(
     id_prefix: &str,
     playhead: Flicks,
 ) -> Result<(String, Vec<Value>, String), String> {
-    build_seen(project, input, id_prefix, playhead, &|_| None, &|_| None)
+    build_seen(
+        project,
+        input,
+        id_prefix,
+        playhead,
+        &|_, _| Err("faces are not measured here".into()),
+        &|_| None,
+    )
 }
 
 /// `build` avec les visages mesurés de chaque média (`layout.reframe`), donnés par l'hôte.
@@ -457,7 +464,7 @@ pub fn build_seen(
     input: &Value,
     id_prefix: &str,
     playhead: Flicks,
-    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    faces: &crate::faces::FacesOf<'_>,
     levels: &dyn Fn(&str) -> Option<Vec<f32>>,
 ) -> Result<(String, Vec<Value>, String), String> {
     // `commands` d'abord (un titre ajouté, puis animé) : le préréglage se calcule après eux.
@@ -485,7 +492,7 @@ fn build_on(
     input: &Value,
     id_prefix: &str,
     playhead: Flicks,
-    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    faces: &crate::faces::FacesOf<'_>,
     levels: &dyn Fn(&str) -> Option<Vec<f32>>,
 ) -> Result<(String, Vec<Value>, String), String> {
     let ask = read_ask(sequence, input, playhead)?;
@@ -604,7 +611,7 @@ fn reframe_build(
     sequence: &Sequence,
     ask: &Ask,
     input: &Value,
-    faces: &dyn Fn(&str) -> Option<crate::faces::Faces>,
+    faces: &crate::faces::FacesOf<'_>,
     levels: &dyn Fn(&str) -> Option<Vec<f32>>,
 ) -> Result<(Vec<Value>, String), String> {
     let clips = targets(sequence, &ask.clips)?;
@@ -633,22 +640,41 @@ fn reframe_build(
     let voice = crate::speakers::voice_of(sequence, &mics, levels)?;
     let mut commands = Vec::new();
     let mut lines = Vec::new();
+    let several = clips.len() > 1;
     for clip in clips {
         let media = clip
             .media()
             .ok_or_else(|| format!("clip `{}` is not a video", clip.id.0))?;
-        let measured = faces(&media.0).ok_or_else(|| {
-            format!(
-                "faces of clip `{}` could not be measured (no picture, or the analysis failed)",
-                clip.id.0
-            )
-        })?;
+        // Seule la matière du clip est analysée (une seconde de marge de chaque côté), jamais
+        // tout le média : 45 min de podcast prenaient 5 min 30.
+        let (from, to) = clip.material_range();
+        let margin = Flicks::from_seconds(1);
+        let range = ((from - margin).max(Flicks::ZERO), to + margin);
+        let measured =
+            faces(&media.0, range).map_err(|e| format!("faces of clip `{}`: {e}", clip.id.0))?;
         let (built, summary) =
-            crate::reframe::build(sequence, project, clip, &measured, mode, voice.as_ref())?;
+            match crate::reframe::build(sequence, project, clip, &measured, mode, voice.as_ref()) {
+                Ok(done) => done,
+                // Un clip sans visage reste tel quel (cadrage centré) : les autres sont recadrés.
+                Err(e) if e.contains("no face found") && several => {
+                    lines.push(format!(
+                        "`{}`: no face found, left as it is (centered)",
+                        clip.id.0
+                    ));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
         commands.extend(built);
         lines.push(format!(
             "`{}`: {} person(s) followed, {} cut(s), {} move(s)",
             clip.id.0, summary.people, summary.cuts, summary.moves
+        ));
+    }
+    if commands.is_empty() {
+        return Err(format!(
+            "no face found in any clip: nothing to follow ({})",
+            lines.join("; ")
         ));
     }
     let text = format!(

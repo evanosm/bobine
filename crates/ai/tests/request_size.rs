@@ -379,7 +379,11 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// `look_media` (2026-12-01, voir un média hors de la timeline) : +144, 9 805 mesurés, plafond 9 820.
 /// Bob agit au lieu de demander (2026-12-01) : règle « Act, don't ask » et ligne `look_media` du prompt, +74,
 /// 9 879 mesurés, plafond 9 890.
-const BASE_REQUEST_CEILING: usize = 9_890;
+/// Média pas encore transcrit (2026-12-01) : règle « A media not transcribed yet » (un bouton de l'app, jamais un
+/// libellé de l'interface cité par Bob), +56, 9 935 mesurés, plafond 9 950.
+/// Plusieurs séquences (`assemble` `place: sequences`, une ligne du prompt) et `look_media` en UN appel (+71) :
+/// 10 006 mesurés, plafond 10 020.
+const BASE_REQUEST_CEILING: usize = 10_020;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

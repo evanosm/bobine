@@ -4,7 +4,6 @@ import { extensionsStore, openExtensions } from "../../extensions/extensions";
 import { setAgentCollapsed } from "../../layout/store";
 import { reportIpcError } from "../../lib/ipc";
 import { createStore } from "../../lib/store";
-import { undo } from "../../project/dispatch";
 import { seekTo } from "../../project/playhead";
 import {
   activeCommands,
@@ -19,8 +18,10 @@ import { selectionStore } from "../../state/selection";
 import { flicksToSeconds } from "../../time";
 import { accountStore, openAccount, openBuyCredits, usageStore } from "../account/account";
 import { creditsStage, exceedsBalance, shownEstimate } from "../account/credits";
+import { baseName } from "../search/searchIndex";
 import { agentStore, aiSettingsOpen, aiSettingsStore, cancelAgent, mcpStatusStore } from "./agent";
 import { type AgentAccess, agentAccess, creditsLeft } from "./agentAccess";
+import { bobLastStepStore, undoBobDone } from "./bobDone";
 import { commandTarget } from "./commandTargets";
 import {
   addChip,
@@ -42,8 +43,11 @@ import {
 } from "./conversation";
 import { cursorStore, pointAt, skipReplay } from "./cursor";
 import { estimateStore } from "./estimate";
+import { aiStatusesStore, transcribe } from "./models";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
 import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
+import { type TranscriptOffer, transcriptOffers } from "./stepGroups";
+import { runningLabel } from "./stepLabel";
 import { summarizeCommands } from "./summary";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
 
@@ -61,6 +65,13 @@ export type AgentView = {
   /** La sélection courante proposée d'office en puce (retirable d'un clic). */
   selection: Chip | null;
   running: boolean;
+  /**
+   * Étape en cours du message de Bob (libellé calculé ici, la fenêtre détachée n'a pas le
+   * projet) ; `null` entre deux outils (« réflexion… »).
+   */
+  currentStep: { label: string; startedAt: number; progress: number | null } | null;
+  /** Boutons « Transcrire » par message (id), d'après les tâches de transcription. */
+  transcripts: Record<string, TranscriptOffer[]>;
   /** Sans le niveau du micro, publié à part (`voiceLevelStore`). */
   voice: Omit<VoiceState, "level">;
   /** Texte du champ (la dictée y écrit). */
@@ -93,8 +104,8 @@ export type AgentView = {
   blocked: boolean;
   /** La barre Appliquer de la timeline est affichée : le panneau ne la répète pas (sauf détaché). */
   barShown: boolean;
-  /** Le dernier changement du projet peut s'annuler (ligne « Annuler » sous la proposition appliquée). */
-  canUndo: boolean;
+  /** Message de Bob dont la modification est encore la dernière du projet (« Annuler » dessous). */
+  undoable: string | null;
   mcpClient: string | null;
   detached: boolean;
   /** Skills qu'on peut cocher (installés, activés, compatibles) et ceux qui sont cochés (ids). */
@@ -128,7 +139,8 @@ export type AgentAction =
   | { type: "undo" }
   | { type: "buyCredits" }
   | { type: "toggleSkill"; id: string }
-  | { type: "findSkills" };
+  | { type: "findSkills" }
+  | { type: "transcribe"; media: string };
 
 /** Demande tapée sans compte : renvoyée d'elle-même dès que la connexion aboutit (audit P1-4). */
 export const pendingAsk = createStore<string | null>(null);
@@ -148,8 +160,30 @@ export function buildView(): AgentView {
   const proposal = proposalStore.get();
   const voice = voiceStore.get();
   const cursor = cursorStore.get();
+  const conversation = currentConversation(state);
+  const nameOf = (id: string): string | null => {
+    const path = project?.media.find((m) => m.id === id)?.path;
+    return path ? baseName(path) : null;
+  };
+  const streaming = conversation.messages.at(-1);
+  const running =
+    streaming?.role === "agent" && streaming.streaming ? streaming.running : undefined;
+  const statuses = aiStatusesStore.get();
+  const transcripts: Record<string, TranscriptOffer[]> = {};
+  for (const m of conversation.messages) {
+    if (m.role === "agent" && m.needsTranscript?.length)
+      transcripts[m.id] = transcriptOffers(m.needsTranscript, statuses, (id) => nameOf(id) ?? id);
+  }
   return {
-    conversation: currentConversation(state),
+    conversation,
+    currentStep: running
+      ? {
+          label: runningLabel(running, nameOf),
+          startedAt: running.startedAt,
+          progress: running.progress ?? null,
+        }
+      : null,
+    transcripts,
     history: state.list
       .slice(0, -1)
       .filter((c) => c.messages.length > 0)
@@ -181,7 +215,7 @@ export function buildView(): AgentView {
     estimate: shownEstimate(estimate),
     blocked: exceedsBalance(estimate, credits, usage.state === "ready" ? usage.usage.plan : null),
     barShown: proposalBarStore.get() > 0,
-    canUndo: projectStore.get().status?.can_undo === true,
+    undoable: bobLastStepStore.get(),
     mcpClient: mcpStatusStore.get().client ?? null,
     detached: agentDetachedStore.get(),
     skills: {
@@ -200,7 +234,15 @@ export const agentViewStore = createStore<AgentView>(buildView());
 export const voiceLevelStore = createStore(0);
 
 /** Champs de la vue reconstruits à chaque fois : comparés par valeur, les autres par identité. */
-const BY_VALUE: (keyof AgentView)[] = ["history", "selection", "voice", "proposal", "skills"];
+const BY_VALUE: (keyof AgentView)[] = [
+  "history",
+  "selection",
+  "voice",
+  "proposal",
+  "skills",
+  "currentStep",
+  "transcripts",
+];
 
 /** Deux vues identiques : inutile de re-rendre la sidebar ni de la renvoyer. */
 export function sameView(a: AgentView, b: AgentView): boolean {
@@ -316,7 +358,7 @@ export function runAgentAction(action: AgentAction): void {
       openAccount();
       return;
     case "undo":
-      void undo();
+      void undoBobDone();
       return;
     case "buyCredits":
       openBuyCredits("agent");
@@ -326,6 +368,9 @@ export function runAgentAction(action: AgentAction): void {
       return;
     case "findSkills":
       openExtensions("browse", "skill");
+      return;
+    case "transcribe":
+      void transcribe(action.media);
       return;
   }
 }
@@ -393,6 +438,8 @@ export function startAgentViewSync(): void {
     agentStore,
     inputStore,
     extensionsStore,
+    aiStatusesStore,
+    bobLastStepStore,
   ] as { subscribe: (l: () => void) => () => void }[]) {
     store.subscribe(refresh);
   }

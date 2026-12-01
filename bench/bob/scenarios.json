@@ -1,0 +1,181 @@
+{
+  "media": {
+    "podcast": {
+      "path": "perception/media/podcast-live.mp4",
+      "transcript": "perception/media/podcast-live.json",
+      "outline": "perception/media/podcast-live.outline.json"
+    },
+    "musique": { "path": "perception/media/motion-wesur/musique.mp3" },
+    "photo-ciel": { "path": "perception/media/motion-wesur/ciel-sourire.webp" },
+    "photo-cles": { "path": "perception/media/motion-wesur/cles-sol.webp" },
+    "photo-parents": { "path": "perception/media/motion-wesur/parents-famille.webp" },
+    "photo-retraite": { "path": "perception/media/motion-wesur/retraite-rire.webp" },
+    "photo-voiture": { "path": "perception/media/motion-wesur/voiture-famille.webp" },
+    "photo-portrait": { "path": "perception/media/motion-wesur/rose-portrait-1600.webp" }
+  },
+  "scenarios": [
+    {
+      "id": "question-intro",
+      "prompt": "Combien dure l'intro ?",
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": false,
+        "reply_contains_any": ["0:5", "52 s", "51 s", "53 s", "50 s", "52 secondes", "environ 50", "moins d'une minute"],
+        "max_steps": 4
+      }
+    },
+    {
+      "id": "question-sponsor",
+      "prompt": "Où commence et où finit le passage sponsorisé ?",
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": false,
+        "reply_contains_any": ["1:5", "1:59", "2:00", "1:58"],
+        "max_steps": 5
+      }
+    },
+    {
+      "id": "podcast-5-tiktok",
+      "prompt": "Condense cette vidéo en 5 séquences TikTok.",
+      "skills": ["genez.tiktok", "genez.tiktok-podcast"],
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [5, 5],
+        "duration_s": [15, 90],
+        "vertical": true,
+        "captions": true,
+        "max_steps": 10
+      }
+    },
+    {
+      "id": "podcast-extrait-45",
+      "prompt": "Fais un extrait de 45 s sur le meilleur moment.",
+      "skills": ["genez.tiktok", "genez.tiktok-podcast"],
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 1],
+        "duration_s": [35, 60],
+        "vertical": true,
+        "captions": true,
+        "max_steps": 8
+      }
+    },
+    {
+      "id": "silences-hesitations",
+      "prompt": "Supprime les silences et les hésitations.",
+      "skills": ["genez.podcast"],
+      "project": { "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 300 }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 0],
+        "duration_s": [200, 295],
+        "max_steps": 6
+      }
+    },
+    {
+      "id": "sous-titres-karaoke",
+      "prompt": "Ajoute des sous-titres style karaoké.",
+      "project": { "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 117 }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 0],
+        "captions": true,
+        "caption_looks": ["karaoke"],
+        "max_steps": 5
+      }
+    },
+    {
+      "id": "recadrage-vertical",
+      "prompt": "Passe la vidéo en 9:16 et garde le visage de celui qui parle dans le cadre.",
+      "project": { "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 117 }] },
+      "expect": {
+        "proposal": true,
+        "vertical": true,
+        "reframed": true,
+        "max_steps": 6
+      }
+    },
+    {
+      "id": "titre-accroche",
+      "prompt": "Ajoute un titre d'accroche au début.",
+      "skills": ["genez.titres"],
+      "project": { "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 117 }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 0],
+        "titles_min": 1,
+        "title_within_s": 2,
+        "max_steps": 6
+      }
+    },
+    {
+      "id": "non-transcrit",
+      "prompt": "Coupe les hésitations.",
+      "project": {
+        "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 117 }],
+        "transcribed": false
+      },
+      "expect": {
+        "reply_contains_any": ["transcri"],
+        "max_steps": 5
+      }
+    },
+    {
+      "id": "ambigu-dynamique",
+      "prompt": "Rends ça plus dynamique.",
+      "project": { "timeline": [{ "media": "podcast", "in_s": 793, "dur_s": 117 }] },
+      "expect": {
+        "proposal": true,
+        "reply_contains_any": ["j'ai", "je l'ai", "j’ai"],
+        "max_steps": 8
+      }
+    },
+    {
+      "id": "style-news",
+      "prompt": "Fais une vidéo news de 40 s sur la puce française dont ils parlent.",
+      "skills": ["genez.tiktok", "genez.tiktok-news"],
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 1],
+        "duration_s": [25, 60],
+        "vertical": true,
+        "captions": true,
+        "titles_min": 1,
+        "max_steps": 10
+      }
+    },
+    {
+      "id": "style-drole",
+      "prompt": "Monte les trois moments les plus drôles en 45 s maximum.",
+      "skills": ["genez.tiktok", "genez.tiktok-comedy"],
+      "project": { "timeline": [{ "media": "podcast" }] },
+      "expect": {
+        "proposal": true,
+        "new_sequences": [0, 1],
+        "duration_s": [15, 47],
+        "vertical": true,
+        "captions": true,
+        "max_steps": 10
+      }
+    },
+    {
+      "id": "edit-musique",
+      "prompt": "Fais un edit de 15 s en 9:16 avec ces photos sur la musique, coupes sur les temps.",
+      "skills": ["genez.tiktok", "genez.tiktok-edits"],
+      "project": {
+        "bin": ["musique", "photo-ciel", "photo-cles", "photo-parents", "photo-retraite", "photo-voiture", "photo-portrait"]
+      },
+      "expect": {
+        "proposal": true,
+        "duration_s": [12, 18],
+        "vertical": true,
+        "visual_clips_min": 5,
+        "audio": true,
+        "max_steps": 10
+      }
+    }
+  ]
+}

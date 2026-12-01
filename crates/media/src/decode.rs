@@ -270,6 +270,20 @@ impl VideoDecoder {
         }
     }
 
+    /// Première frame suivante dont l'instant est à `from` ou après, ou `None` à la fin du
+    /// fichier. Les frames d'avant sont décodées (il le faut) mais jamais copiées du GPU ni
+    /// converties : une analyse à quelques images par seconde ne paie que ce qu'elle lit.
+    pub fn next_frame_from(&mut self, from: Flicks) -> Result<Option<VideoFrame>, MediaError> {
+        while let Some(decoded) = self.next_decoded()? {
+            // Sans instant, seule `convert` sait l'extrapoler : la frame est rendue.
+            let timed = decoded.timestamp().or(decoded.pts()).is_some();
+            if !timed || self.pts_of(&decoded) >= from {
+                return self.convert(&decoded).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
     /// Va à la frame affichée à l'instant `time` (temps du média) et la renvoie.
     /// FFmpeg saute à la keyframe précédente ; on décode ensuite SANS convertir jusqu'à la
     /// frame visée : seule celle-ci passe par la copie GPU → CPU et la conversion NV12.

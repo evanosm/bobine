@@ -1474,9 +1474,12 @@ fn a_question_gets_an_answer_without_any_transaction() {
     assert!(outcome.proposal.is_none());
     assert!(outcome.message.contains("8 secondes"));
     // L'étape de lecture est montrée au fil de l'eau, avec ce qu'elle regarde (curseur).
+    assert!(
+        matches!(&steps[0], AgentProgress::StepStarted { tool, .. } if tool == "get_clips_in_range")
+    );
     let AgentProgress::Step {
         tool, ok, targets, ..
-    } = &steps[0]
+    } = &steps[1]
     else {
         panic!("étape attendue : {steps:?}");
     };
@@ -2276,5 +2279,178 @@ fn agent_can_add_a_lut_effect_but_never_choose_its_file() {
         !agent::proposal_schema()
             .to_string()
             .contains("SetEffectLut")
+    );
+}
+
+/// Média pas encore analysé : ni transcript, ni signaux (mesure en cours chez l'hôte). Le journal
+/// suit l'ordre de ce qui arrive : étapes émises et appels de l'hôte.
+struct MeasuringHost {
+    project: Project,
+    log: RefCell<Vec<String>>,
+}
+
+impl AgentHost for MeasuringHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        None
+    }
+    fn signals(&self, _media: &str) -> Option<editor_ai::signals::Signals> {
+        self.log.borrow_mut().push("host.signals".into());
+        None
+    }
+    fn signals_eta(&self, _media: &str) -> Option<u32> {
+        Some(150)
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+#[test]
+fn the_outline_of_an_unmeasured_media_answers_at_once_with_what_is_known() {
+    let host = MeasuringHost {
+        project: project(),
+        log: RefCell::new(Vec::new()),
+    };
+    let text = agent::run_tool(&host, "get_outline", &json!({"media": "music"}))
+        .unwrap()
+        .text;
+    assert!(text.contains("Musique.mp3"), "{text}");
+    assert!(text.contains("1:00 long (1800f)"), "{text}");
+    assert!(text.contains(agent::NOT_TRANSCRIBED), "{text}");
+    assert!(text.contains("ready in about 3 min"), "{text}");
+}
+
+#[test]
+fn each_step_is_announced_before_its_tool_runs_and_a_missing_transcript_is_not_an_error() {
+    let host = MeasuringHost {
+        project: project(),
+        log: RefCell::new(Vec::new()),
+    };
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "get_outline", json!({"media": "music"})),
+        anthropic_tool("t2", "get_transcript", json!({"media": "music"})),
+        anthropic_text("Musique.mp3 n'est pas encore transcrit."),
+    ]);
+    let mut steps: Vec<AgentProgress> = Vec::new();
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Fais 5 extraits TikTok"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |p| {
+            let entry = match &p {
+                AgentProgress::StepStarted { tool, .. } => format!("started {tool}"),
+                AgentProgress::Step { tool, .. } => format!("done {tool}"),
+                _ => "other".into(),
+            };
+            host.log.borrow_mut().push(entry);
+            steps.push(p);
+        },
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(
+        host.log.borrow()[..3],
+        ["started get_outline", "host.signals", "done get_outline"]
+    );
+    let waiting: Vec<(bool, bool)> = steps
+        .iter()
+        .filter_map(|p| match p {
+            AgentProgress::Step { ok, waiting, .. } => Some((*ok, *waiting)),
+            _ => None,
+        })
+        .collect();
+    // Le sommaire répond (ok), la lecture du transcript échoue : les deux sont « en attente ».
+    assert_eq!(waiting, [(true, true), (false, true)]);
+    assert_eq!(outcome.needs_transcript, ["music"]);
+}
+
+#[test]
+fn at_the_step_limit_bob_is_warned_then_his_last_words_are_returned_instead_of_a_failure() {
+    let replies: Vec<Value> = (0..25)
+        .map(|n| {
+            let mut reply = anthropic_tool(
+                &format!("t{n}"),
+                "get_clips_in_range",
+                json!({"start_s": 0.0, "end_s": 1.0}),
+            );
+            reply["content"].as_array_mut().unwrap().insert(
+                0,
+                json!({"type": "text", "text": format!("J'ai regardé {n} plages.")}),
+            );
+            reply
+        })
+        .collect();
+    let transport = Recorded::new(replies);
+    let host = Host { project: project() };
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Regarde tout"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    assert_eq!(outcome.message, "J'ai regardé 24 plages.");
+    let requests = transport.requests.borrow();
+    assert_eq!(requests.len(), 25);
+    let warned = |r: &HttpRequest| r.body.to_string().contains("model call(s) left");
+    assert!(!warned(&requests[21]));
+    assert!(warned(&requests[22]) && warned(&requests[24]));
+}
+
+#[test]
+fn several_extracts_become_one_sequence_each_with_their_own_captions_in_one_proposal() {
+    let project = cut_project();
+    let (valid, text) = agent::propose_assembly(
+        &project,
+        &json!({"label": "TikTok", "media": "game", "passages": [[40, 55], [180, 200]],
+            "place": "sequences", "captions": true}),
+        "ai-1",
+        &game_words,
+    )
+    .unwrap();
+    assert!(text.contains("2 new sequence(s)"), "{text}");
+    let after = apply_transaction(&project, &valid.transaction)
+        .unwrap()
+        .project;
+    let created: Vec<_> = after
+        .sequences
+        .iter()
+        .filter(|s| s.id.0.starts_with("ai-1-seq"))
+        .collect();
+    assert_eq!(created.len(), 2);
+    assert_eq!(created[0].name, "TikTok 1");
+    for sequence in created {
+        let clips: Vec<_> = sequence
+            .tracks
+            .iter()
+            .flat_map(|t| t.clips.iter())
+            .collect();
+        assert!(clips.iter().any(|c| c.id.0.starts_with("ai-1-as.")));
+    }
+    // Les sous-titres du premier extrait sont dans SA séquence.
+    let first = after
+        .sequences
+        .iter()
+        .find(|s| s.id.0 == "ai-1-seq0")
+        .unwrap();
+    assert!(
+        first
+            .tracks
+            .iter()
+            .any(|t| t.role == editor_core::model::TrackRole::Captions)
     );
 }

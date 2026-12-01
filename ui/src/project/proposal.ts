@@ -10,9 +10,10 @@ import { run, translateCommandError } from "./dispatch";
 import { activeSequence, projectStore } from "./useProject";
 
 /**
- * Transaction PROPOSÉE (suppression des silences, agent IA, client MCP) : affichée en
+ * Transaction PROPOSÉE (suppression des silences, plugin) : affichée en
  * prévisualisation sur la timeline, appliquée seulement si l'utilisateur clique « Appliquer »
- * (knowledge/06 : « l'IA propose, l'utilisateur dispose »). Annuler ne touche à rien.
+ * (knowledge/06). Annuler ne touche à rien. Bob et les clients MCP appliquent directement
+ * (`components/ai/bobDone.ts`, `McpActivity.tsx`), avec « Annuler » ensuite.
  */
 export type Proposal = {
   /** Libellé de l'historique (déjà traduit). */
@@ -30,8 +31,6 @@ export type Proposal = {
   summary: string[];
   /** « Ajuster » : rouvre les réglages et recalcule sans refaire l'analyse. */
   adjust: (() => void) | null;
-  /** « Reformuler » (agent) : rouvre la palette avec la demande, pour la modifier. */
-  reformulate?: () => void;
   /** Tokens et coût estimé de la demande (agent), affichés dans la barre. */
   cost?: string;
   /** Les trous se referment avec un ressort une fois appliquée (suppression des silences, V0). */
@@ -45,8 +44,6 @@ export type Proposal = {
   unchecked?: number[];
   /** Le dry-run sans les commandes décochées a échoué (une commande dépendait d'une autre). */
   error?: string | null;
-  /** Message de l'agent qui a fait cette proposition (conversation suivie). */
-  messageId?: string;
 };
 
 export const proposalStore = createStore<Proposal | null>(null);
@@ -99,11 +96,6 @@ export function propose(proposal: Proposal): void {
   proposalStore.set(proposal);
   // Proposition prête pendant qu'on fait autre chose (US-10.7) : notification du système.
   void tellWhenAway(i18n.t("attention.proposal"), proposal.label);
-  // Habitué : une demande de Bob s'applique seule (un Ctrl+Z la défait). Pas les silences,
-  // dont la proposition se règle d'abord (`adjust`).
-  if (proposal.messageId && !proposal.adjust && pref<boolean>("agent.applyWithoutPreview")) {
-    void applyProposal();
-  }
 }
 
 /** Les commandes cochées, dans l'ordre. */

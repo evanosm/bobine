@@ -1393,6 +1393,8 @@
     "viewLabel": "Aperçu de l'image",
     "before": "Avant",
     "after": "Après",
+    "doneRegion": "Modification de Bob",
+    "undone": "Modification annulée",
     "undo": "Annuler"
   },
   "silences": {
@@ -1505,7 +1507,7 @@
       "provider": "Bob a rencontré un problème. Réessaie dans un instant.",
       "refused": "Bob ne peut pas faire cette demande. Reformule-la.",
       "invalid_proposals": "Bob n'a rien trouvé de valide. Reformule.",
-      "unfinished": "Bob n'a pas fini. Simplifie ta demande.",
+      "unfinished": "Bob s'est arrêté avant la fin. Demande-lui de continuer.",
       "cancelled": "Demande annulée.",
       "unavailable": "Bob n'est pas disponible dans cette version.",
       "service_down": "Bob est indisponible. Réessaie plus tard.",
@@ -1718,7 +1720,6 @@
     "save": "Enregistrer",
     "saveFailed": "Réglages non enregistrés :",
     "clipsUnit": "clips",
-    "askBeforeApply": "Valider chaque modification",
     "voiceAutoSend": "Envoyer la dictée dès qu'elle est transcrite",
     "voiceDetectLanguage": "Détecter la langue de la dictée",
     "mcpShort": "MCP",
@@ -1812,6 +1813,13 @@
     },
     "retry": "Réessayer",
     "errorDetail": "Détail technique",
+    "stepsSummary_one": "{{count}} étape",
+    "stepsSummary_other": "{{count}} étapes",
+    "stepCount": "{{step}} ({{count}})",
+    "stepWaiting": "pas encore transcrit",
+    "transcribe": "Transcrire {{name}}",
+    "transcribing": "Transcription de {{name}}…",
+    "resume": "Reprendre ma demande",
     "thread": "Conversation avec Bob",
     "newMessage": "Nouveau message",
     "signIn": "Connecte-toi pour utiliser Bob.",
@@ -2025,6 +2033,19 @@
     "cut_to_speaker": "coupe la caméra sur celui qui parle",
     "assemble": "monte les passages en phrases entières",
     "apply_preset": "prépare l'animation"
+  },
+  "agentRunning": {
+    "analyze": "{{agent}} analyse {{name}}…",
+    "readTranscript": "{{agent}} lit la transcription de {{name}}…",
+    "lookMedia_one": "{{agent}} regarde {{count}} image de {{name}}…",
+    "lookMedia_other": "{{agent}} regarde {{count}} images de {{name}}…",
+    "lookSequence": "{{agent}} regarde le montage…",
+    "faces": "{{agent}} cherche les visages…",
+    "track": "{{agent}} suit la zone…",
+    "generic": "{{agent}} {{step}}…",
+    "percent": "{{n}} %",
+    "seconds": "{{s}} s",
+    "minutes": "{{m}} min {{s}} s"
   },
   "agentCursor": {
     "thinking": "réflexion…",
@@ -2810,8 +2831,6 @@
       "qualityQuarter": "¼"
     },
     "agent": {
-      "applyWithoutPreview": "Appliquer les propositions de Bob sans aperçu",
-      "applyWithoutPreviewHint": "Un seul Annuler défait toute la proposition",
       "previewInViewer": "Aperçu dans l'image avant d'appliquer",
       "showCursor": "Afficher le curseur de Bob"
     },

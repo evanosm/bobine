@@ -743,7 +743,7 @@ fn v7_checks_reject_the_unedited_project() {
 // 20 demandes des étapes 3 à 6 du parcours principal (docs/socle/user-stories.md, section 1),
 // sur le projet de test dont l'interview est coupée à 1:00 et 2:00, avec un fondu enchaîné de
 // 0,5 s à 2:00. Critère de la v1 : 16 sur 20 au premier essai. Rejoué à chaque version
-// (`just bench-bob`, en local avec ANTHROPIC_API_KEY).
+// (`just bench-bob-live`, en local avec ANTHROPIC_API_KEY).
 
 /// Le projet de test, interview coupée à 60 s (`itw2`) et 120 s (`itw3`), fondu à 120 s.
 fn main_path_project() -> Project {

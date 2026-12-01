@@ -1,8 +1,10 @@
 //! Visages d'un média (recadrage vertical, `editor_ai::faces`) mesurés dans un PROCESSUS ENFANT :
-//! l'app se relance avec `--detect-faces <média> <sortie>` (comme `encoder_probe.rs`). Le média
-//! (hostile) est décodé et YuNet tourne dans l'enfant : un plantage de FFmpeg ou du modèle ne ferme
-//! pas Bobine, un enfant qui dépasse son délai est tué. Le parent relit le JSON écrit (taille
-//! plafonnée) et le garde dans le cache des médias (`ai_tasks::faces_of`).
+//! l'app se relance avec `--detect-faces <média> <sortie> <début> <fin> <avancement>` (comme
+//! `encoder_probe.rs`). Le média (hostile) est décodé et YuNet tourne dans l'enfant : un plantage
+//! de FFmpeg ou du modèle ne ferme pas Bobine, un enfant qui dépasse son délai est tué. Seule la
+//! plage demandée est analysée (la matière des clips, 2026-12-01). L'enfant écrit son avancement
+//! dans un petit fichier que le parent relit ; le parent relit le JSON écrit (taille plafonnée) et
+//! le garde dans le cache des médias (`ai_tasks::faces_of`).
 
 use editor_ai::faces::{Faces, RATE, Scanner, analysis_size};
 use editor_core::Flicks;
@@ -25,10 +27,17 @@ pub fn run_from_args() -> Option<i32> {
     if args.next().as_deref() != Some(ARG) {
         return None;
     }
-    let (Some(media), Some(out)) = (args.next(), args.next()) else {
+    let (Some(media), Some(out), Some(from), Some(to), Some(progress)) = (
+        args.next(),
+        args.next(),
+        args.next().and_then(|v| v.parse().ok()),
+        args.next().and_then(|v| v.parse().ok()),
+        args.next(),
+    ) else {
         return Some(2);
     };
-    let written = scan(Path::new(&media)).and_then(|faces| {
+    let range = (Flicks(from), Flicks(to));
+    let written = scan(Path::new(&media), range, Path::new(&progress)).and_then(|faces| {
         let json = serde_json::to_vec(&faces).map_err(|e| e.to_string())?;
         std::fs::write(&out, json).map_err(|e| e.to_string())
     });
@@ -41,19 +50,41 @@ pub fn run_from_args() -> Option<i32> {
     })
 }
 
-/// Dans l'enfant : décode le média, une image tous les 1/5 s, réduite à 320 px en BGR, et la
-/// donne à YuNet.
-fn scan(path: &Path) -> Result<Faces, String> {
-    let mut decoder =
-        editor_media::VideoDecoder::open(path, editor_media::DecoderOptions::default())
-            .map_err(|e| e.to_string())?;
+/// Dans l'enfant : décode la plage `range` du média, une image tous les 1/5 s, réduite à 320 px
+/// en BGR, et la donne à YuNet. L'avancement (0 à 1) est écrit dans `progress`.
+fn scan(path: &Path, range: (Flicks, Flicks), progress: &Path) -> Result<Faces, String> {
+    let (from, to) = range;
+    // Logiciel multi-thread, comme les signaux : plus rapide que VideoToolbox pour tout décoder.
+    let options = editor_media::DecoderOptions {
+        hardware: false,
+        ..editor_media::DecoderOptions::default()
+    };
+    let mut decoder = editor_media::VideoDecoder::open(path, options).map_err(|e| e.to_string())?;
     let step = Flicks((FLICKS_PER_SECOND as f64 / RATE) as i64);
+    let total = ((to - from).0 as f64 / step.0 as f64).max(1.0);
     let mut scanner: Option<(Scanner, u32, u32)> = None;
+    // La première image est celle montrée à `from` ; les suivantes, la première à chaque pas.
+    let mut shown = if from > Flicks::ZERO {
+        decoder.seek(from).map_err(|e| e.to_string())?
+    } else {
+        None
+    };
     let mut next: Option<Flicks> = None;
-    while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
-        let due = *next.get_or_insert(frame.pts);
-        if frame.pts < due {
-            continue;
+    let mut reported = Instant::now();
+    loop {
+        let frame = match shown.take() {
+            Some(frame) => frame,
+            None => match decoder
+                .next_frame_from(next.unwrap_or(from))
+                .map_err(|e| e.to_string())?
+            {
+                Some(frame) => frame,
+                None => break,
+            },
+        };
+        let due = next.unwrap_or(from);
+        if due > to {
+            break;
         }
         let frame = frame.into_cpu().map_err(|e| e.to_string())?;
         if scanner.is_none() {
@@ -65,13 +96,22 @@ fn scan(path: &Path) -> Result<Faces, String> {
             continue;
         };
         let bgr = shrink_bgr(&frame, *w, *h);
-        // Une image par pas de temps, même si la vidéo saute (débit variable).
+        // Une image par pas de temps, même si la vidéo saute (débit variable) ; la première
+        // (montrée à `from`) compte au moins une fois.
         let mut at = due;
-        while at <= frame.pts {
+        loop {
             scanner.push(&bgr)?;
             at = at + step;
+            if at > frame.pts.max(due) || at > to {
+                break;
+            }
         }
         next = Some(at);
+        if reported.elapsed() > Duration::from_millis(300) {
+            let done = (at - from).0 as f64 / step.0 as f64 / total;
+            let _ = std::fs::write(progress, format!("{:.3}", done.clamp(0.0, 1.0)));
+            reported = Instant::now();
+        }
     }
     scanner
         .map(|(s, _, _)| s.finish())
@@ -122,27 +162,46 @@ fn shrink_bgr(frame: &editor_media::VideoFrame, out_w: u32, out_h: u32) -> Vec<u
     }
     out
 }
-
-/// Dans le parent : lance l'enfant sur `media`, attend au plus `timeout`, relit `out`.
-pub fn detect_in_child(media: &Path, out: &Path, timeout: Duration) -> Result<Faces, String> {
+/// Dans le parent : lance l'enfant sur la plage `range` de `media`, attend au plus `timeout`,
+/// relit `out`. `on_progress` reçoit l'avancement (0 à 1) au fil de l'analyse.
+pub fn detect_in_child(
+    media: &Path,
+    range: (Flicks, Flicks),
+    out: &Path,
+    timeout: Duration,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<Faces, String> {
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let progress = out.with_extension("progress");
+    let (from, to) = (range.0.0.to_string(), range.1.0.to_string());
     let json = run_child(
-        &[ARG.as_ref(), media.as_os_str(), out.as_os_str()],
+        &[
+            ARG.as_ref(),
+            media.as_os_str(),
+            out.as_os_str(),
+            from.as_ref(),
+            to.as_ref(),
+            progress.as_os_str(),
+        ],
         out,
         timeout,
         MAX_JSON_BYTES,
+        Some((&progress, on_progress)),
     )
     .map_err(|e| format!("face analysis {e}"))?;
     serde_json::from_slice(&json).map_err(|e| e.to_string())
 }
 
 /// Relance l'app avec `args`, attend au plus `timeout` (puis la tue), relit `out` (au plus
-/// `max_bytes`) et l'efface. Partagé par les visages et le suivi d'une zone (`tracking.rs`).
+/// `max_bytes`) et l'efface. `progress` : fichier où l'enfant écrit son avancement (un nombre de 0
+/// à 1), relu pendant l'attente et donné au rappel. Partagé par les visages et le suivi d'une zone
+/// (`tracking.rs`).
 pub(crate) fn run_child(
     args: &[&std::ffi::OsStr],
     out: &Path,
     timeout: Duration,
     max_bytes: u64,
+    mut progress: Option<(&Path, &mut dyn FnMut(f32))>,
 ) -> Result<Vec<u8>, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let _ = std::fs::remove_file(out);
@@ -159,13 +218,27 @@ pub(crate) fn run_child(
         // CREATE_NO_WINDOW : pas de console qui clignote pendant l'analyse.
         command.creation_flags(0x0800_0000);
     }
+    if let Some((file, _)) = &progress {
+        let _ = std::fs::remove_file(file);
+    }
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     let started = Instant::now();
+    let mut last = -1.0f32;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if started.elapsed() < timeout => {
-                std::thread::sleep(Duration::from_millis(50))
+                std::thread::sleep(Duration::from_millis(50));
+                // `as_mut` : emprunte le rappel sans sortir le couple de l'`Option`.
+                if let Some((file, report)) = progress.as_mut()
+                    && let Some(done) = std::fs::read_to_string(*file)
+                        .ok()
+                        .and_then(|text| text.trim().parse::<f32>().ok())
+                    && done > last
+                {
+                    last = done;
+                    report(done);
+                }
             }
             _ => {
                 let _ = child.kill();
@@ -183,6 +256,9 @@ pub(crate) fn run_child(
     }
     let read = std::fs::read(out).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(out);
+    if let Some((file, _)) = &progress {
+        let _ = std::fs::remove_file(file);
+    }
     read
 }
 

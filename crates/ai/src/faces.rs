@@ -65,6 +65,10 @@ pub struct Faces {
     pub frames: Vec<Vec<Face>>,
 }
 
+/// Les visages d'une plage d'un média (instants du média), donnés par l'hôte : `Err` = message pour Bob.
+pub type FacesOf<'a> =
+    dyn Fn(&str, (editor_core::Flicks, editor_core::Flicks)) -> Result<Faces, String> + 'a;
+
 /// Taille de l'image d'analyse pour un média `width` × `height` : plus grand côté à
 /// `ANALYSIS_SIZE`, proportions gardées, côtés pairs.
 pub fn analysis_size(width: u32, height: u32) -> (u32, u32) {
@@ -361,7 +365,10 @@ const SWITCH_AFTER: usize = 3;
 const TALK_WINDOW: usize = 2;
 
 /// Range chaque visage dans une personne : le visage d'une image est la suite du visage le
-/// plus proche d'une image récente, s'il n'a pas bougé de plus que sa largeur.
+/// plus proche d'une image récente, s'il n'a pas bougé de plus que sa largeur. Sinon, celui d'une
+/// personne vue plus tôt AU MÊME ENDROIT (2026-12-01) : un podcast filmé revient sans cesse aux
+/// mêmes plans, et chaque retour faisait une personne de plus (onze en une minute de
+/// `podcast-live.mp4`, des centaines en 45 min : aucune ne « comptait » et rien n'était suivi).
 pub fn people(faces: &Faces) -> Vec<Vec<(usize, Face)>> {
     // Dernière image et dernier visage de chaque personne.
     let mut last: Vec<(usize, Face)> = Vec::new();
@@ -370,21 +377,24 @@ pub fn people(faces: &Faces) -> Vec<Vec<(usize, Face)>> {
         let mut taken = vec![false; last.len()];
         let mut here = Vec::new();
         for face in frame {
-            let best = last
-                .iter()
-                .enumerate()
-                .filter(|(p, (seen, _))| !taken[*p] && n - seen <= TRACK_GAP)
-                .map(|(p, (_, f))| {
-                    (
-                        p,
-                        ((f.x - face.x).powi(2) + (f.y - face.y).powi(2)).sqrt(),
-                        f,
-                    )
-                })
-                .filter(|(_, d, f)| *d < f.w.max(face.w))
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            let person = match best {
-                Some((p, _, _)) => p,
+            // La personne la plus proche (à moins d'une largeur de visage) parmi celles-là.
+            let nearest = |recent: bool| {
+                last.iter()
+                    .enumerate()
+                    .filter(|(p, (seen, _))| !taken[*p] && (!recent || n - seen <= TRACK_GAP))
+                    .map(|(p, (_, f))| {
+                        (
+                            p,
+                            ((f.x - face.x).powi(2) + (f.y - face.y).powi(2)).sqrt(),
+                            f.w.max(face.w),
+                        )
+                    })
+                    .filter(|(_, d, w)| d < w)
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(p, _, _)| p)
+            };
+            let person = match nearest(true).or_else(|| nearest(false)) {
+                Some(p) => p,
                 None => {
                     last.push((n, *face));
                     taken.push(false);
@@ -453,12 +463,13 @@ pub fn follow(faces: &Faces, mode: Follow, voiced: Option<&Voiced>) -> Vec<Optio
     let voiced = voiced.filter(|v| v.mics == present.len() && present.len() >= 2);
     let at = |n: usize, p: usize| frames[n].iter().find(|(q, _)| *q == p).map(|(_, f)| *f);
     if !speaker {
-        return (0..frames.len())
+        let picks = (0..frames.len())
             .map(|n| {
                 let p = main?;
                 at(n, p).map(|face| Subject { person: p, face })
             })
             .collect();
+        return or_biggest(&frames, picks);
     }
     // Parole lissée de chaque personne à chaque image (moyenne sur ±TALK_WINDOW images).
     let talk = |n: usize, p: usize| {
@@ -526,7 +537,27 @@ pub fn follow(faces: &Faces, mode: Follow, voiced: Option<&Voiced>) -> Vec<Optio
         since += 1;
         out.push(current.and_then(|p| at(n, p).map(|face| Subject { person: p, face })));
     }
-    out
+    or_biggest(&frames, out)
+}
+
+/// Une image où personne n'est suivi alors qu'un visage s'y voit (un autre plan de la même
+/// personne, une personne qui ne « compte » pas sur toute la plage) suit le plus grand visage :
+/// jamais de cadrage perdu quand quelqu'un est à l'image.
+fn or_biggest(frames: &[Vec<(usize, Face)>], picks: Vec<Option<Subject>>) -> Vec<Option<Subject>> {
+    picks
+        .into_iter()
+        .zip(frames)
+        .map(|(pick, here)| {
+            pick.or_else(|| {
+                here.iter()
+                    .max_by(|a, b| (a.1.w * a.1.h).total_cmp(&(b.1.w * b.1.h)))
+                    .map(|(person, face)| Subject {
+                        person: *person,
+                        face: *face,
+                    })
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -560,6 +591,26 @@ mod tests {
         assert_eq!(analysis_size(1920, 1080), (320, 180));
         assert_eq!(analysis_size(1080, 1920), (180, 320));
         assert_eq!(analysis_size(640, 480), (320, 240));
+    }
+
+    #[test]
+    fn a_person_back_at_the_same_place_after_another_shot_is_the_same_person() {
+        // Plan A (0,3), plan B sur une autre personne (0,7) pendant 20 images, retour au plan A.
+        let mut frames = vec![vec![face(0.3, 0.0)]; 10];
+        frames.extend(vec![vec![face(0.7, 0.0)]; 20]);
+        frames.extend(vec![vec![face(0.31, 0.0)]; 10]);
+        let people = people(&faces(frames));
+        assert_eq!(people[35][0].0, people[0][0].0);
+    }
+
+    #[test]
+    fn a_visible_face_is_always_followed_even_when_its_person_does_not_count() {
+        // Une personne principale, puis un plan court sur une autre (moins de 15 % de la place).
+        let mut frames = vec![vec![face(0.3, 0.0)]; 40];
+        frames.extend(vec![vec![face(0.7, 0.0)]; 3]);
+        let picks = follow(&faces(frames), Follow::Main, None);
+        assert!(picks.iter().all(Option::is_some));
+        assert_eq!(picks[41].map(|s| s.face.x), Some(0.7));
     }
 
     #[test]

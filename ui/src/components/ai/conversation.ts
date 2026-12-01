@@ -9,7 +9,6 @@ import i18n, { tk } from "../../i18n";
 import { warnConfigNotSaved } from "../../lib/ipc";
 import { createStore, newId } from "../../lib/store";
 import { track } from "../../lib/track";
-import { activeCommands, applyProposal, proposalStore } from "../../project/proposal";
 import { projectStore } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { loadAccount, loadUsage, usageStore } from "../account/account";
@@ -17,14 +16,13 @@ import {
   agentDraft,
   agentStore,
   aiSettingsOpen,
-  aiSettingsStore,
   creditsText,
   isFailure,
   readLabel,
   replayCommands,
-  showProposal,
 } from "./agent";
 import { agentAccess } from "./agentAccess";
+import { applyAgentProposal } from "./bobDone";
 import {
   chipsStore,
   clearChips,
@@ -49,7 +47,24 @@ import { currentSkills } from "./skills";
  * cours : la nouvelle proposition la remplace. « Nouvelle conversation » repart d'un contexte
  * vide. Texte et étapes arrivent au fil de l'eau (événement `AgentProgressEvent`).
  */
-export type ChatStep = { tool: string; input: string; result: string; ok: boolean };
+export type ChatStep = {
+  tool: string;
+  input: string;
+  result: string;
+  ok: boolean;
+  /** Rien trouvé faute de transcript : état neutre, pas une erreur (absent des anciennes conversations). */
+  waiting?: boolean | undefined;
+};
+
+/** Outil en cours d'exécution (`step_started`), effacé par l'étape suivante ou la fin. */
+export type RunningStep = {
+  tool: string;
+  input: string;
+  /** `Date.now()` au démarrage (même horloge dans la fenêtre détachée). */
+  startedAt: number;
+  /** Avancement de 0 à 1, quand l'hôte le connaît. */
+  progress?: number | undefined;
+};
 
 export type ProposalStatus = "pending" | "applied" | "cancelled" | "replaced";
 
@@ -79,7 +94,48 @@ export type ChatMessage =
       proposal: { label: string; count: number; status: ProposalStatus } | null;
       /** Crédits décomptés par le serveur pour cette demande (absent des anciennes conversations). */
       credits?: number | null | undefined;
+      /** Étape en cours pendant que Bob travaille. */
+      running?: RunningStep | undefined;
+      /** Médias (ids) qu'un outil n'a pas pu lire faute de transcript : boutons « Transcrire ». */
+      needsTranscript?: string[] | undefined;
     };
+
+type AgentMessage = Extract<ChatMessage, { role: "agent" }>;
+
+/**
+ * Applique un événement de l'agent au message en cours. Fonction pure : `step_started` pose
+ * l'étape en cours, `step_progress` son avancement, `step`, `text` et `retry` l'effacent.
+ */
+export function withProgress(m: AgentMessage, progress: AgentProgress, now: number): AgentMessage {
+  switch (progress.type) {
+    case "text":
+      return {
+        ...m,
+        text: m.text ? `${m.text}\n${progress.text}` : progress.text,
+        running: undefined,
+      };
+    case "step_started":
+      return {
+        ...m,
+        running: { tool: progress.tool, input: progress.input, startedAt: now },
+      };
+    case "step_progress":
+      if (!m.running || progress.fraction === null) return m;
+      return { ...m, running: { ...m.running, progress: progress.fraction } };
+    case "step": {
+      const step: ChatStep = {
+        tool: progress.tool,
+        input: progress.input,
+        result: progress.result,
+        ok: progress.ok,
+        ...(progress.waiting ? { waiting: true } : {}),
+      };
+      return { ...m, steps: [...m.steps, step], running: undefined };
+    }
+    case "retry":
+      return { ...m, running: undefined };
+  }
+}
 
 export type Conversation = { id: string; createdAt: number; messages: ChatMessage[] };
 
@@ -138,8 +194,8 @@ export function conversationTitle(c: Conversation): string {
 /** Ce qu'est devenue une proposition, en texte pour le modèle (historique). */
 const STATUS_TEXT: Record<ProposalStatus, string> = {
   pending: "still in preview, not applied",
-  applied: "applied by the user",
-  cancelled: "cancelled by the user",
+  applied: "applied",
+  cancelled: "undone by the user",
   replaced: "replaced by a later proposal",
 };
 
@@ -216,29 +272,11 @@ let streamingId: string | null = null;
 function onProgress(progress: AgentProgress): void {
   const id = streamingId;
   if (!id) return;
-  if (progress.type === "text") {
-    updateMessage(id, (m) =>
-      m.role === "agent"
-        ? { ...m, text: m.text ? `${m.text}\n${progress.text}` : progress.text }
-        : m,
-    );
-  } else if (progress.type === "step") {
-    const step: ChatStep = {
-      tool: progress.tool,
-      input: progress.input,
-      result: progress.result,
-      ok: progress.ok,
-    };
-    updateMessage(id, (m) => (m.role === "agent" ? { ...m, steps: [...m.steps, step] } : m));
-    if (progress.targets.length > 0) cursorRead(progress.targets, readLabel(progress.tool));
-  }
-}
-
-/** La proposition de l'agent en prévisualisation, pour une relance. */
-function pendingAgentProposal() {
-  const proposal = proposalStore.get();
-  if (!proposal?.messageId) return null;
-  return { label: proposal.label, origin: proposal.origin, commands: activeCommands(proposal) };
+  const now = Date.now();
+  updateMessage(id, (m) => (m.role === "agent" ? withProgress(m, progress, now) : m));
+  // Le curseur désigne ce que l'outil regarde dès qu'il démarre.
+  if (progress.type === "step_started" && progress.targets.length > 0)
+    cursorRead(progress.targets, readLabel(progress.tool));
 }
 
 /** La demande telle qu'elle partirait maintenant (puces, sélection, conversation, skills). */
@@ -251,7 +289,7 @@ function askFor(text: string): AgentAsk {
     language: i18n.language,
     references: referencesToSend(chipsStore.get(), shownSelection),
     history: historyOf(currentConversation().messages),
-    pending: pendingAgentProposal(),
+    pending: null,
     skills: currentSkills().map((s) => s.id),
   };
 }
@@ -285,7 +323,6 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
   const chips = chipsStore.get();
   const references = referencesToSend(chips, shownSelection);
   const history = historyOf(currentConversation().messages);
-  const pending = pendingAgentProposal();
   const skills = currentSkills();
 
   const userMessage: ChatMessage = {
@@ -321,7 +358,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       language: i18n.language,
       references,
       history,
-      pending,
+      pending: null,
       skills: skills.map((s) => s.id),
     });
     if (agentStore.get().cancelled) {
@@ -338,6 +375,9 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
             text: outcome.message || (proposal ? "" : tk("agent.noProposal")),
             streaming: false,
             credits: outcome.credits ?? null,
+            ...(outcome.needs_transcript.length > 0
+              ? { needsTranscript: outcome.needs_transcript }
+              : {}),
             proposal: proposal
               ? {
                   label: proposal.transaction.label || text,
@@ -349,23 +389,22 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
         : m,
     );
     if (proposal) {
-      // L'ancienne proposition de l'agent, encore en prévisualisation, est remplacée.
-      const previous = proposalStore.get()?.messageId;
-      if (previous) setProposalStatus(previous, "replaced");
+      // Appliquée d'office (2026-12-01), comme une transaction MCP : « Annuler » la défait.
       const list = proposal.transaction.commands;
-      showProposal({
+      const applied = await applyAgentProposal({
+        messageId: agentId,
         label: proposal.transaction.label || text,
         list,
         diff: proposal.diff,
-        ...(cost ? { cost } : {}),
-        messageId: agentId,
+        cost,
+        onStatus: (status) => setProposalStatus(agentId, status),
         reformulate: () => agentDraft.set({ open: true, text }),
-        // Appliquée ou annulée ; « remplacée » a déjà été notée si une relance l'a remplacée.
-        onResolved: (applied) =>
-          setProposalStatusIfPending(agentId, applied ? "applied" : "cancelled"),
       });
-      replayCommands(list);
-      if (aiSettingsStore.get()?.auto_apply) void applyProposal();
+      if (applied) replayCommands(list);
+      else {
+        setProposalStatus(agentId, "cancelled");
+        hideCursor();
+      }
     } else {
       hideCursor();
     }
@@ -404,6 +443,10 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       aiSettingsOpen.set(true);
     return false;
   } finally {
+    // Succès, erreur ou arrêt : plus d'étape en cours.
+    updateMessage(agentId, (m) =>
+      m.role === "agent" && m.running ? { ...m, running: undefined } : m,
+    );
     streamingId = null;
     agentStore.set((s) => ({ ...s, running: false }));
     scheduleSave();
@@ -454,15 +497,6 @@ function finish(id: string, text: string, error: boolean): void {
 function setProposalStatus(id: string, status: ProposalStatus): void {
   updateMessage(id, (m) =>
     m.role === "agent" && m.proposal ? { ...m, proposal: { ...m.proposal, status } } : m,
-  );
-  scheduleSave();
-}
-
-function setProposalStatusIfPending(id: string, status: ProposalStatus): void {
-  updateMessage(id, (m) =>
-    m.role === "agent" && m.proposal?.status === "pending"
-      ? { ...m, proposal: { ...m.proposal, status } }
-      : m,
   );
   scheduleSave();
 }

@@ -16,6 +16,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
+  ClockIcon,
   CloseIcon,
   CrosshairIcon,
   MicIcon,
@@ -30,10 +31,12 @@ import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
 import { BobText } from "./BobText";
 import { type Chip, mentionCandidates } from "./context";
-import type { ChatMessage } from "./conversation";
+import type { ChatMessage, ChatStep } from "./conversation";
 import { hostedNoticeSeen, markHostedNoticeSeen } from "./hostedNotice";
 import { ProposalCard } from "./ProposalCard";
 import { SkillPicker } from "./SkillPicker";
+import { canResume, foldSteps, type StepGroup, type TranscriptOffer } from "./stepGroups";
+import { runningDetail, stepVerb } from "./stepLabel";
 import { tapAgent } from "./useAgentActions";
 
 /**
@@ -147,19 +150,82 @@ export function focusAgentInput(): boolean {
 }
 
 /**
- * Une étape de Bob (« lit le transcript », « prépare les coupes »), en une ligne : jamais le nom
- * de l'outil ni ses arguments. Un échec se dit en rouge d'alerte.
+ * Une ligne d'étapes de Bob (« lit la transcription (5) »), jamais le nom de l'outil ni ses
+ * arguments. Un échec se dit en rouge d'alerte ; un média pas encore transcrit reste neutre.
  */
-function Step({ step }: { step: { tool: string; input: string; result: string; ok: boolean } }) {
-  const { t, i18n } = useTranslation();
-  const key = `agentSteps.${step.tool}`;
-  const label = i18n.exists(key) ? t(key as "agentSteps.other") : t("agentSteps.other");
+function StepLine({ group }: { group: StepGroup }) {
+  const { t } = useTranslation();
+  const verb = stepVerb(group.tool);
+  const label =
+    group.count > 1 ? t("agentSidebar.stepCount", { step: verb, count: group.count }) : verb;
+  const Icon = group.state === "waiting" ? ClockIcon : CheckIcon;
   return (
     <p
-      className={`flex items-center gap-1.5 text-2xs ${step.ok ? "text-fg-muted" : "text-danger"}`}
+      className={`flex items-center gap-1.5 text-2xs ${group.state === "failed" ? "text-danger" : "text-fg-muted"}`}
     >
-      <CheckIcon size={11} aria-hidden className="shrink-0" />
-      <span className="min-w-0 truncate">{label}</span>
+      <Icon size={11} aria-hidden className="shrink-0" />
+      <span className="min-w-0 truncate">
+        {label}
+        {group.state === "waiting" && ` · ${t("agentSidebar.stepWaiting")}`}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Les étapes d'une réponse : regroupées par outil, repliées au-delà de trois lignes en un
+ * résumé qu'on déplie au clic (`stepGroups.ts`).
+ */
+function StepList({ steps }: { steps: ChatStep[] }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const { summary, lines } = foldSteps(steps, expanded);
+  return (
+    <>
+      {summary !== null && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="press -ml-0.5 flex w-fit items-center gap-1 rounded-sm text-2xs text-fg-muted hover:text-fg"
+        >
+          <ChevronRightIcon
+            size={11}
+            aria-hidden
+            data-open={expanded}
+            className="shrink-0 transition-transform duration-(--dur-fast) ease-(--ease-out) data-[open=true]:rotate-90"
+          />
+          {t("agentSidebar.stepsSummary", { count: summary })}
+        </button>
+      )}
+      {lines.map((group, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: les lignes ne font que s'ajouter
+        <StepLine key={i} group={group} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * L'étape en cours, tout de suite (« Bob analyse interview.mp4… »), puis « · 40 % » si
+ * l'avancement est connu, sinon le temps écoulé après 3 s.
+ */
+function RunningLine({ step }: { step: NonNullable<AgentView["currentStep"]> }) {
+  const [now, setNow] = useState(() => Date.now());
+  // Texte seulement, sans mouvement : une mise à jour par seconde suffit.
+  useEffect(() => {
+    if (step.progress !== null) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [step.progress]);
+  const detail = runningDetail(step.progress, now - step.startedAt);
+  return (
+    <p className="flex items-center gap-2 text-2xs text-fg-muted">
+      <span className="agent-thinking w-6" aria-hidden />
+      <span className="tabular min-w-0 truncate">
+        {step.label}
+        {detail && ` · ${detail}`}
+      </span>
     </p>
   );
 }
@@ -170,8 +236,19 @@ const Message = memo(function Message({
   onRetry,
   onBuy,
   onUndo,
+  current,
+  offers,
+  onTranscribe,
+  onResume,
 }: {
   message: ChatMessage;
+  /** Étape en cours (dernier message seulement, pendant que Bob travaille). */
+  current?: AgentView["currentStep"] | undefined;
+  /** Médias pas encore transcrits que Bob aurait voulu lire. */
+  offers?: TranscriptOffer[] | undefined;
+  onTranscribe: (media: string) => void;
+  /** « Reprendre ma demande » : tout est transcrit, dernier message, Bob libre. */
+  onResume?: (() => void) | undefined;
   /** « Annuler » sous la dernière proposition appliquée (même geste que Ctrl+Z). */
   onUndo?: (() => void) | undefined;
   /** Plus de crédits : une action, en acheter. */
@@ -211,11 +288,9 @@ const Message = memo(function Message({
   }
   return (
     <div className="float-in mr-4 flex flex-col gap-1">
-      {message.steps.map((step, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: les étapes ne font que s'ajouter
-        <Step key={i} step={step} />
-      ))}
-      {message.streaming && !message.text && (
+      <StepList steps={message.steps} />
+      {message.streaming && current && <RunningLine step={current} />}
+      {message.streaming && !message.text && !current && (
         <p className="flex items-center gap-2.5 text-sm text-fg-subtle">
           <span className="agent-thinking" aria-hidden />
           {t("agentCursor.thinking")}
@@ -244,6 +319,33 @@ const Message = memo(function Message({
         <div>
           <Button variant="secondary" onClick={() => onRetry(message.retry ?? "")}>
             {t("agentSidebar.retry")}
+          </Button>
+        </div>
+      )}
+      {offers?.some((o) => o.state !== "done") && (
+        <div className="flex flex-wrap gap-1.5">
+          {offers
+            .filter((o) => o.state !== "done")
+            .map((o) => (
+              <Button
+                key={o.media}
+                variant="secondary"
+                disabled={o.state === "running"}
+                onClick={() => onTranscribe(o.media)}
+              >
+                <span className="max-w-56 truncate">
+                  {o.state === "running"
+                    ? t("agentSidebar.transcribing", { name: o.name })
+                    : t("agentSidebar.transcribe", { name: o.name })}
+                </span>
+              </Button>
+            ))}
+        </div>
+      )}
+      {onResume && (
+        <div>
+          <Button variant="secondary" onClick={onResume}>
+            {t("agentSidebar.resume")}
           </Button>
         </div>
       )}
@@ -358,7 +460,10 @@ export function AgentPanel({
   // relire une réponse n'est pas interrompu, une pastille signale la suite.
   const count = view.conversation.messages.length;
   const last = view.conversation.messages.at(-1);
-  const lastSize = last ? last.text.length + (last.role === "agent" ? last.steps.length : 0) : 0;
+  // L'étape en cours (une ligne de plus) fait aussi défiler.
+  const lastSize =
+    (last ? last.text.length + (last.role === "agent" ? last.steps.length : 0) : 0) +
+    (view.currentStep ? 1 : 0);
   const atBottom = useRef(true);
   // Défilement doux en cours : ses événements de scroll ne veulent pas dire « l'utilisateur remonte ».
   const autoScrolling = useRef(false);
@@ -396,6 +501,7 @@ export function AgentPanel({
   };
   const undoLast = useCallback(() => act({ type: "undo" }), [act]);
   const retry = useCallback((prompt: string) => act({ type: "send", text: prompt }), [act]);
+  const transcribeMedia = useCallback((media: string) => act({ type: "transcribe", media }), [act]);
 
   const [mentionIndex, setMentionIndex] = useState(0);
   const change = (value: string) => {
@@ -606,15 +712,31 @@ export function AgentPanel({
               </ol>
             </>
           ) : (
-            view.conversation.messages.map((m) => (
-              <Message
-                key={m.id}
-                message={m}
-                onRetry={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
-                onBuy={buy}
-                onUndo={m === last && view.canUndo ? undoLast : undefined}
-              />
-            ))
+            view.conversation.messages.map((m, i, all) => {
+              const offers = view.transcripts[m.id];
+              const asked = all[i - 1];
+              const resume =
+                offers &&
+                asked?.role === "user" &&
+                canAsk &&
+                !signedOut &&
+                canResume(offers, m === last, view.running)
+                  ? () => retry(asked.text)
+                  : undefined;
+              return (
+                <Message
+                  key={m.id}
+                  message={m}
+                  onRetry={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
+                  onBuy={buy}
+                  onUndo={view.undoable === m.id ? undoLast : undefined}
+                  current={m === last ? view.currentStep : undefined}
+                  offers={offers}
+                  onTranscribe={transcribeMedia}
+                  onResume={resume}
+                />
+              );
+            })
           )}
           {view.mcpClient && (
             <p className="text-2xs text-fg-subtle">

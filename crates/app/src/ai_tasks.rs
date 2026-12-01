@@ -74,6 +74,62 @@ pub struct AiState {
     cancel: Arc<AtomicBool>,
     /// Annulation du téléchargement de modèle en cours (un seul à la fois, depuis l'UI).
     download_cancel: Arc<AtomicBool>,
+    /// Mesures des signaux en arrière-plan, par empreinte du média.
+    measures: BackgroundJobs,
+}
+
+/// Une mesure longue en cours : quand elle a commencé, combien de temps elle devrait prendre.
+#[derive(Clone, Copy)]
+struct Job {
+    started: std::time::Instant,
+    expected: std::time::Duration,
+}
+
+/// Mesures longues faites en arrière-plan (2026-12-01) : UNE seule à la fois par clé, et
+/// personne ne les attend (Bob répond avec ce qui est connu et le temps qu'il reste).
+#[derive(Default)]
+pub struct BackgroundJobs(Arc<Mutex<HashMap<String, Job>>>);
+
+impl BackgroundJobs {
+    /// Lance `work` dans un thread, sauf si une mesure de `key` tourne déjà. `true` : lancée.
+    pub fn start_once(
+        &self,
+        key: &str,
+        expected: std::time::Duration,
+        work: impl FnOnce() + Send + 'static,
+    ) -> bool {
+        {
+            let mut running = lock(&self.0);
+            if running.contains_key(key) {
+                return false;
+            }
+            let started = std::time::Instant::now();
+            running.insert(key.to_string(), Job { started, expected });
+        }
+        let jobs = Arc::clone(&self.0);
+        let done = key.to_string();
+        let spawned = std::thread::Builder::new()
+            .name("measure".into())
+            .spawn(move || {
+                work();
+                lock(&jobs).remove(&done);
+            });
+        if spawned.is_err() {
+            lock(&self.0).remove(key);
+            return false;
+        }
+        true
+    }
+
+    /// Temps qu'il reste, à peu près, à la mesure de `key` (une seconde au moins) ; `None` : aucune
+    /// en cours.
+    pub fn remaining(&self, key: &str) -> Option<std::time::Duration> {
+        lock(&self.0).get(key).map(|job| {
+            job.expected
+                .saturating_sub(job.started.elapsed())
+                .max(std::time::Duration::from_secs(1))
+        })
+    }
 }
 
 impl AiState {
@@ -377,8 +433,8 @@ pub fn transcribe_media(
                         "transcription terminée"
                     );
                     set_status(&app, &media, TaskState::Ready);
-                    // Signaux mesurés d'avance (même thread de fond) : Bob les trouve prêts.
-                    signals_of(&app, &media);
+                    // Signaux mesurés d'avance (en arrière-plan, une fois) : Bob les trouve prêts.
+                    signals_now(&app, &media);
                 }
                 // Arrêtée par l'utilisateur (`cancel_transcription`) : pas une erreur.
                 Err(_) if stop.load(Ordering::SeqCst) => {
@@ -617,43 +673,76 @@ fn shrink_luma(frame: &editor_media::VideoFrame) -> Vec<u8> {
 }
 
 /// Décode le média une fois (image à `signals::FRAME_RATE` par seconde, son en 16 kHz) et mesure
-/// ses signaux. Un média sans image ou sans son garde l'autre moitié.
+/// ses signaux. Un média sans image ou sans son garde l'autre moitié. Le son se décode dans un
+/// thread à part pendant l'image ; l'image passe par le décodeur matériel quand il y en a un
+/// (VideoToolbox sous macOS) et seules les images gardées sont copiées et converties.
 fn measure_signals(path: &Path) -> Result<editor_ai::signals::Signals, String> {
     use editor_ai::signals;
-    let samples = decode_speech_audio(path, 0).unwrap_or_default();
-    let mut frames: Vec<Vec<u8>> = Vec::new();
-    if let Ok(mut decoder) =
-        editor_media::VideoDecoder::open(path, editor_media::DecoderOptions::default())
-    {
-        let step = editor_core::Flicks(
-            (editor_core::time::FLICKS_PER_SECOND as f64 / signals::FRAME_RATE) as i64,
-        );
-        let mut next: Option<editor_core::Flicks> = None;
-        while let Some(frame) = decoder.next_frame().map_err(|e| e.to_string())? {
-            let due = *next.get_or_insert(frame.pts);
-            if frame.pts < due {
-                continue;
-            }
-            let frame = frame.into_cpu().map_err(|e| e.to_string())?;
-            let small = shrink_luma(&frame);
-            // Une image par pas de temps, même si la vidéo saute (débit variable).
-            let mut at = due;
-            while at <= frame.pts {
-                frames.push(small.clone());
-                at = at + step;
-            }
-            next = Some(at);
-        }
-    }
+    // `thread::scope` : le thread du son peut emprunter `path`, il est attendu avant la sortie.
+    let (samples, frames) = std::thread::scope(|scope| {
+        let sound = scope.spawn(|| decode_speech_audio(path, 0).unwrap_or_default());
+        let frames = shrunk_frames(path);
+        (sound.join().unwrap_or_default(), frames)
+    });
+    let frames = frames?;
     if frames.is_empty() && samples.is_empty() {
         return Err("no picture nor sound to measure".into());
     }
     Ok(signals::measure(&frames, &samples, SAMPLE_RATE))
 }
 
-/// Les signaux du média : lus dans le cache, sinon mesurés (en local, sans modèle) et gardés.
-/// Bloquant (environ une minute pour 45 min de vidéo) : fait d'avance après la transcription.
-pub fn signals_of(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signals::Signals> {
+/// Les images du média réduites (`shrink_luma`), une par pas de `signals::FRAME_RATE` ; aucune
+/// sans flux vidéo.
+fn shrunk_frames(path: &Path) -> Result<Vec<Vec<u8>>, String> {
+    let mut frames: Vec<Vec<u8>> = Vec::new();
+    // Logiciel multi-thread, PAS VideoToolbox : pour TOUT décoder d'un bout à l'autre, les cœurs
+    // vont bien plus vite (8 min de 1080p30 H.264 : 60 s en matériel, ~8 s en logiciel sur 8 cœurs).
+    let options = editor_media::DecoderOptions {
+        hardware: false,
+        ..editor_media::DecoderOptions::default()
+    };
+    let Ok(mut decoder) = editor_media::VideoDecoder::open(path, options) else {
+        return Ok(frames);
+    };
+    let step = editor_core::Flicks(
+        (editor_core::time::FLICKS_PER_SECOND as f64 / editor_ai::signals::FRAME_RATE) as i64,
+    );
+    let mut next: Option<editor_core::Flicks> = None;
+    let from = |next: Option<editor_core::Flicks>| next.unwrap_or(editor_core::Flicks(i64::MIN));
+    while let Some(frame) = decoder
+        .next_frame_from(from(next))
+        .map_err(|e| e.to_string())?
+    {
+        let due = next.unwrap_or(frame.pts);
+        let frame = frame.into_cpu().map_err(|e| e.to_string())?;
+        let small = shrink_luma(&frame);
+        // Une image par pas de temps, même si la vidéo saute (débit variable).
+        let mut at = due;
+        while at <= frame.pts {
+            frames.push(small.clone());
+            at = at + step;
+        }
+        next = Some(at);
+    }
+    Ok(frames)
+}
+
+/// Durée attendue de la mesure des signaux (`measure_signals`), dix secondes au moins. Mesuré
+/// sur 8 cœurs (2026-12-01) : 8 min de 1080p30 en 13 s, 2 min de 4K30 en 13 s ; d'où 0,02 s par
+/// seconde de média, plus 0,02 par seconde et par image de 1080p (en pixels).
+fn expected_signals_time(info: Option<&editor_core::model::MediaInfo>) -> std::time::Duration {
+    let Some(info) = info else {
+        return std::time::Duration::from_secs(10);
+    };
+    let seconds = info.duration.0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64;
+    let pictures = f64::from(info.width) * f64::from(info.height) / (1920.0 * 1080.0);
+    std::time::Duration::from_secs_f64((seconds * (0.02 + 0.02 * pictures)).max(10.0))
+}
+
+/// Les signaux du média s'ils sont déjà mesurés ; sinon `None`, et la mesure (en local, sans
+/// modèle) est lancée en arrière-plan, une seule fois par média, puis gardée. Ne bloque JAMAIS :
+/// Bob, le sommaire et la fin d'une transcription passent tous par ici.
+pub fn signals_now(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signals::Signals> {
     let project = project::current_project(app);
     let asset = project.asset(media)?.clone();
     let path = signals_path(app, &asset.fingerprint).ok()?;
@@ -661,19 +750,38 @@ pub fn signals_of(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signals
     if let Some(saved) = saved.filter(|s| s.version == editor_ai::signals::VERSION) {
         return Some(saved);
     }
-    let started = std::time::Instant::now();
-    let measured = measure_signals(Path::new(&asset.path))
-        .inspect_err(|e| tracing::warn!(error = %e, "signaux du média non mesurés"))
-        .ok()?;
-    tracing::info!(
-        seconds = started.elapsed().as_secs_f64(),
-        shots = measured.shots.len(),
-        "signaux du média mesurés"
-    );
-    if let Err(e) = write_json(&path, &measured) {
-        tracing::warn!(error = %e, "signaux du média non gardés");
-    }
-    Some(measured)
+    let expected = expected_signals_time(asset.info.as_ref());
+    app.state::<AiState>()
+        .measures
+        .start_once(&asset.fingerprint, expected, move || {
+            let started = std::time::Instant::now();
+            let measured = match measure_signals(Path::new(&asset.path)) {
+                Ok(measured) => measured,
+                Err(e) => {
+                    tracing::warn!(error = %e, "signaux du média non mesurés");
+                    return;
+                }
+            };
+            tracing::info!(
+                seconds = started.elapsed().as_secs_f64(),
+                shots = measured.shots.len(),
+                "signaux du média mesurés"
+            );
+            if let Err(e) = write_json(&path, &measured) {
+                tracing::warn!(error = %e, "signaux du média non gardés");
+            }
+        });
+    None
+}
+
+/// Secondes qu'il reste à la mesure des signaux du média en arrière-plan ; `None` : aucune en cours.
+pub fn signals_eta(app: &AppHandle, media: &MediaId) -> Option<u32> {
+    let project = project::current_project(app);
+    let asset = project.asset(media)?;
+    app.state::<AiState>()
+        .measures
+        .remaining(&asset.fingerprint)
+        .map(|left| left.as_secs().min(u64::from(u32::MAX)) as u32)
 }
 
 /// Sommaire d'un média (`editor_ai::outline`), gardé à côté de son transcript par empreinte.
@@ -698,7 +806,8 @@ pub fn outline_of(
     let transcript = transcript_of(app, media)?;
     let transport = editor_ai::llm::HttpTransport::new(std::time::Duration::from_secs(120));
     let config = config?;
-    let measured = signals_of(app, media);
+    // Pas encore mesurés : le sommaire se fait sans les moments forts (jamais d'attente).
+    let measured = signals_now(app, media);
     let (outline, _) =
         editor_ai::outline::generate(config, &transport, &transcript, measured.as_ref())
             .inspect_err(|e| tracing::warn!(error = %e, "sommaire du média non fait"))
@@ -714,6 +823,64 @@ pub fn outline_of(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_background_measure_runs_once_per_media_until_it_ends() {
+        let jobs = BackgroundJobs::default();
+        let runs = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let (finished, ended) = std::sync::mpsc::channel::<()>();
+        let expected = std::time::Duration::from_secs(120);
+        let counted = Arc::clone(&runs);
+        assert!(jobs.start_once("media", expected, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = wait.recv();
+            let _ = finished.send(());
+        }));
+        // Demandée de nouveau pendant la mesure : rien de lancé, le temps restant est connu.
+        let counted = Arc::clone(&runs);
+        assert!(!jobs.start_once("media", expected, move || {
+            counted.fetch_add(1, Ordering::SeqCst);
+        }));
+        let left = jobs.remaining("media").expect("mesure en cours");
+        assert!(left > std::time::Duration::from_secs(100), "{left:?}");
+        assert_eq!(jobs.remaining("other"), None);
+        release.send(()).expect("thread de mesure");
+        ended.recv().expect("fin de la mesure");
+        // Le thread retire la clé juste après : on lui laisse un instant.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while jobs.remaining("media").is_some() && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        assert_eq!(jobs.remaining("media"), None);
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    /// Banc (ignoré) : `BOBINE_SIGNALS_MEDIA=<vidéo> cargo test -p bobine signals_measure_speed --
+    /// --ignored --nocapture` donne la durée de la mesure des signaux d'un média long.
+    #[test]
+    #[ignore]
+    fn signals_measure_speed() {
+        let Ok(path) = std::env::var("BOBINE_SIGNALS_MEDIA") else {
+            return;
+        };
+        let part = std::time::Instant::now();
+        let frames = shrunk_frames(Path::new(&path)).expect("images");
+        println!("images seules : {:.1} s", part.elapsed().as_secs_f64());
+        let part = std::time::Instant::now();
+        let samples = decode_speech_audio(Path::new(&path), 0).expect("son");
+        println!("son seul : {:.1} s", part.elapsed().as_secs_f64());
+        let part = std::time::Instant::now();
+        let _ = editor_ai::signals::measure(&frames, &samples, SAMPLE_RATE);
+        println!("calcul seul : {:.1} s", part.elapsed().as_secs_f64());
+        let started = std::time::Instant::now();
+        let measured = measure_signals(Path::new(&path)).expect("signaux");
+        println!(
+            "signaux de {:.0} s mesurés en {:.1} s",
+            measured.duration,
+            started.elapsed().as_secs_f64()
+        );
+    }
 
     #[test]
     fn a_frame_is_shrunk_to_the_signal_size_by_averaging_its_luma() {
@@ -877,46 +1044,105 @@ pub async fn plan_captions(
     .map_err(|e| e.to_string())?
 }
 
-/// Visages d'un média (`editor_ai::faces`), gardés à côté de son transcript par empreinte.
-fn faces_path(app: &AppHandle, fingerprint: &str) -> Result<PathBuf, String> {
-    Ok(cache_dir(app)?.join(format!("{}.faces.json", file_key(fingerprint))))
+/// Visages d'un média (`editor_ai::faces`), gardés à côté de son transcript par empreinte : tout
+/// le média (ancien cache, avant le 2026-12-01) ou une plage en secondes entières.
+fn faces_path(
+    app: &AppHandle,
+    fingerprint: &str,
+    range: Option<(i64, i64)>,
+) -> Result<PathBuf, String> {
+    let key = file_key(fingerprint);
+    Ok(cache_dir(app)?.join(match range {
+        Some((from, to)) => format!("{key}.faces-{from}-{to}.json"),
+        None => format!("{key}.faces.json"),
+    }))
 }
 
-/// Les visages du média : lus dans le cache, sinon mesurés par YuNet dans un processus enfant
-/// (`faces.rs`) et gardés. Bloquant (de l'ordre d'une minute pour 45 min de vidéo) : fait à la
-/// première demande de recadrage (Bob, MCP ou geste de l'app).
-pub fn faces_of(app: &AppHandle, media: &MediaId) -> Result<editor_ai::faces::Faces, String> {
+/// Au-delà de cette durée estimée, l'analyse des visages demandée par Bob part en arrière-plan.
+const FACES_WAIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Durée estimée de l'analyse des visages de `seconds` de média : YuNet à 5 images par seconde
+/// (~25 ms l'image) plus le décodage, deux secondes de lancement.
+fn expected_faces_time(seconds: f64) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(2.0 + seconds * 0.15)
+}
+
+/// Les visages de la plage `range` du média (instants du média, arrondie à la seconde vers
+/// l'extérieur) : lus dans le cache (tout le média ou cette plage), sinon mesurés par YuNet dans
+/// un processus enfant (`faces.rs`) et gardés. `on_progress` reçoit l'avancement. Avec
+/// `background`, une analyse estimée à plus de `FACES_WAIT_LIMIT` part en arrière-plan (une
+/// seule par plage) et l'erreur dit à Bob quand elle sera prête (Bob et le MCP n'attendent pas).
+pub fn faces_of(
+    app: &AppHandle,
+    media: &MediaId,
+    range: (Flicks, Flicks),
+    background: bool,
+    on_progress: &mut dyn FnMut(f32),
+) -> Result<editor_ai::faces::Faces, String> {
     let project = project::current_project(app);
     let asset = project.asset(media).ok_or("unknown media")?.clone();
-    let path = faces_path(app, &asset.fingerprint)?;
-    let saved: Option<editor_ai::faces::Faces> = read_json(&path);
-    if let Some(saved) = saved.filter(|f| f.version == editor_ai::faces::VERSION) {
+    let fresh = |f: &editor_ai::faces::Faces| f.version == editor_ai::faces::VERSION;
+    let whole: Option<editor_ai::faces::Faces> =
+        read_json(&faces_path(app, &asset.fingerprint, None)?);
+    if let Some(saved) = whole.filter(fresh) {
         return Ok(saved);
     }
-    // Délai : une minute plus la durée du média (le décodage va bien plus vite), une heure au plus.
-    let seconds = asset
-        .info
-        .as_ref()
-        .map(|i| i.duration.0 / editor_core::time::FLICKS_PER_SECOND)
-        .unwrap_or(0)
-        .clamp(0, 3600) as u64;
-    let timeout = std::time::Duration::from_secs((60 + seconds).min(3600));
-    let started = std::time::Instant::now();
-    let measured = crate::faces::detect_in_child(
-        Path::new(&asset.path),
-        &path.with_extension("part"),
-        timeout,
-    )
-    .inspect_err(|e| tracing::warn!(error = %e, "visages du média non mesurés"))?;
-    tracing::info!(
-        seconds = started.elapsed().as_secs_f64(),
-        images = measured.frames.len(),
-        "visages du média mesurés"
+    let second = editor_core::time::FLICKS_PER_SECOND;
+    let seconds = (
+        range.0.0.div_euclid(second),
+        (range.1.0 + second - 1).div_euclid(second),
     );
-    if let Err(e) = write_json(&path, &measured) {
-        tracing::warn!(error = %e, "visages du média non gardés");
+    let path = faces_path(app, &asset.fingerprint, Some(seconds))?;
+    let saved: Option<editor_ai::faces::Faces> = read_json(&path);
+    if let Some(saved) = saved.filter(fresh) {
+        return Ok(saved);
     }
-    Ok(measured)
+    let range = (Flicks(seconds.0 * second), Flicks(seconds.1 * second));
+    let length = (seconds.1 - seconds.0).max(0) as f64;
+    let expected = expected_faces_time(length);
+    let key = format!("{}.faces-{}-{}", asset.fingerprint, seconds.0, seconds.1);
+    let measures = &app.state::<AiState>().measures;
+    let later = |left: std::time::Duration| {
+        format!(
+            "this part of the media ({} s) is being analysed in the background, ready in about \
+            {} min: say so in one sentence; the user asks again once it is done",
+            length,
+            left.as_secs().div_ceil(60).max(1)
+        )
+    };
+    if let Some(left) = measures.remaining(&key) {
+        return Err(later(left));
+    }
+    let measure = move |on_progress: &mut dyn FnMut(f32)| {
+        // Délai : une minute plus deux fois la durée estimée, une heure au plus.
+        let timeout = (std::time::Duration::from_secs(60) + expected * 2)
+            .min(std::time::Duration::from_secs(3600));
+        let started = std::time::Instant::now();
+        let measured = crate::faces::detect_in_child(
+            Path::new(&asset.path),
+            range,
+            &path.with_extension("part"),
+            timeout,
+            on_progress,
+        )
+        .inspect_err(|e| tracing::warn!(error = %e, "visages du média non mesurés"))?;
+        tracing::info!(
+            seconds = started.elapsed().as_secs_f64(),
+            images = measured.frames.len(),
+            "visages du média mesurés"
+        );
+        if let Err(e) = write_json(&path, &measured) {
+            tracing::warn!(error = %e, "visages du média non gardés");
+        }
+        Ok::<_, String>(measured)
+    };
+    if background && expected > FACES_WAIT_LIMIT {
+        measures.start_once(&key, expected, move || {
+            let _ = measure(&mut |_| {});
+        });
+        return Err(later(expected));
+    }
+    measure(on_progress)
 }
 
 /// Le recadrage vertical des clips choisis, prêt à poser en UNE transaction par l'UI.
@@ -958,7 +1184,12 @@ pub async fn plan_reframe(clips: Vec<ClipId>, app: AppHandle) -> Result<ReframeP
             if !has_picture {
                 continue;
             }
-            let faces = faces_of(&app, media).map_err(|_| "analysis_failed".to_string())?;
+            // La matière du clip seulement, une seconde autour (comme `layout.reframe` de Bob).
+            let (from, to) = clip.material_range();
+            let margin = Flicks::from_seconds(1);
+            let range = ((from - margin).max(Flicks::ZERO), to + margin);
+            let faces = faces_of(&app, media, range, false, &mut |_| {})
+                .map_err(|_| "analysis_failed".to_string())?;
             let (built, _) = editor_ai::reframe::build(
                 sequence,
                 &project,

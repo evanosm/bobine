@@ -1418,6 +1418,11 @@ export type AgentOutcome_Deserialize = {
 	credits_remaining?: number | null,
 	/**  Propositions refusées par la validation avant la bonne. */
 	failed_attempts: number,
+	/**
+	 *  Médias (ids) qu'un outil n'a pas pu lire faute de transcript : l'UI offre un bouton
+	 *  « Transcrire » pour chacun (Bob ne lance jamais la transcription lui-même).
+	 */
+	needs_transcript: string[],
 };
 
 /**  Résultat d'une demande. */
@@ -1433,6 +1438,11 @@ export type AgentOutcome_Serialize = {
 	credits_remaining: number | null,
 	/**  Propositions refusées par la validation avant la bonne. */
 	failed_attempts: number,
+	/**
+	 *  Médias (ids) qu'un outil n'a pas pu lire faute de transcript : l'UI offre un bouton
+	 *  « Transcrire » pour chacun (Bob ne lance jamais la transcription lui-même).
+	 */
+	needs_transcript: string[],
 };
 
 /**
@@ -1442,12 +1452,26 @@ export type AgentOutcome_Serialize = {
 export type AgentProgress = 
 /**  Texte du modèle (un message entre deux appels d'outils). */
 { type: "text"; text: string } | 
+/**
+ *  Un outil va s'exécuter (2026-12-01) : l'UI montre l'étape en cours tout de suite, puis la
+ *  remplace par `Step` (lecture) ou par la proposition.
+ */
+{ type: "step_started"; tool: string; 
+/**  Arguments, en JSON texte. */
+input: string; targets: ContextRef[] } | 
+/**  Avancement (0 à 1) de l'étape en cours, quand l'hôte le connaît (visages d'un média). */
+{ type: "step_progress"; fraction: number | null } | 
 /**  Une requête en lecture seule (étape dépliable, « lit le transcript de interview.mp4 »). */
 { type: "step"; tool: string; 
 /**  Arguments, en JSON texte. */
 input: string; 
 /**  Début du résultat (ou l'erreur), pour le détail déplié. */
 result: string; ok: boolean; 
+/**
+ *  Rien trouvé parce que le média n'est pas encore transcrit (`NOT_TRANSCRIBED`) : un
+ *  état neutre, pas une erreur.
+ */
+waiting: boolean; 
 /**  Ce que la requête regarde : le curseur de l'agent le désigne. */
 targets: ContextRef[] } | 
 /**  Une proposition refusée par la validation (le modèle va la corriger). */

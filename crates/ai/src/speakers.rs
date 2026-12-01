@@ -181,7 +181,8 @@ fn level_grid(
         let media = mic.media().ok_or("a mic clip has no media")?;
         let measured = levels(&media.0).filter(|l| !l.is_empty()).ok_or_else(|| {
             format!(
-                "no sound measured for the media of `{}` yet: ask the user to transcribe it first",
+                "the sound of the media of `{}` is still being measured in the background \
+                (about 30 s per 10 min of HD media): say so; the user asks again once it is done",
                 mic.id
             )
         })?;
