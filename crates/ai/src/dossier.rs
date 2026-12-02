@@ -160,6 +160,13 @@ fn prompt(from: f64, to: f64) -> String {
 
 /// Le dossier d'un média : celui gardé par l'hôte s'il est à jour, sinon le modèle vidéo le
 /// fait (une demande par tranche) et l'hôte le garde.
+/// Le dossier déjà fait d'un média, sans rien demander au modèle vidéo (`None` s'il n'existe pas).
+pub fn saved(host: &dyn AgentHost, media: &str) -> Option<Dossier> {
+    host.note(media, NOTE_KEY)
+        .and_then(|text| serde_json::from_str::<Dossier>(&text).ok())
+        .filter(|d| d.version == VERSION)
+}
+
 pub fn get_or_make(host: &dyn AgentHost, media: &str) -> Result<Dossier, String> {
     if let Some(saved) = host
         .note(media, NOTE_KEY)

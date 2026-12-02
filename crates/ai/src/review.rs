@@ -825,6 +825,26 @@ pub fn unsafe_texts(before: &Project, after: &Project) -> Vec<String> {
 /// Corrige en Rust ce que Bob a laissé hors de la zone sûre 9:16 (banc du 2026-12-01 : il ignorait
 /// l'avertissement) : largeur ramenée à 70 % du cadre, texte recentré, bloc ramené entre 17 et
 /// 73 % de la hauteur. Mêmes estimations que `unsafe_texts`. Rien si tout est déjà dans la zone.
+/// Les clips de média si courts qu'ils passent en un éclair (moins de `MIN_CLIP_S`), retirés en
+/// ripple à la livraison avec leurs clips liés (essai 4 du 2026-12-02 : un clip vide de 0,06 s
+/// signalé mais laissé par Bob).
+pub fn flash_fixes(after: &Project) -> Vec<editor_core::command::Command> {
+    use editor_core::command::{Command, DeleteClips};
+    let shortest = Flicks((MIN_CLIP_S * FLICKS_PER_SECOND as f64) as i64);
+    let clips: Vec<editor_core::ids::ClipId> = media_clips(after)
+        .into_iter()
+        .filter(|c| c.duration < shortest)
+        .map(|c| c.id.clone())
+        .collect();
+    if clips.is_empty() {
+        return Vec::new();
+    }
+    vec![Command::DeleteClips(DeleteClips {
+        clips,
+        ripple: true,
+    })]
+}
+
 pub fn safe_zone_fixes(before: &Project, after: &Project) -> Vec<editor_core::command::Command> {
     use editor_core::command::{Command, SetClipProp, SetTextStyle};
     use editor_core::model::{Animatable, PropPath, PropValue, Vec2};
@@ -1331,6 +1351,25 @@ mod tests {
     fn a_clip_too_short_to_be_seen_is_flagged() {
         let text = report_for(&[(1.0, 1.9), (2.1, 10.0)]);
         assert!(text.contains("clip flashes by"), "{text}");
+    }
+
+    #[test]
+    fn a_clip_too_short_to_be_seen_is_removed_at_delivery() {
+        let (_, after) = projects(&[(1.0, 1.9), (2.1, 10.0)]);
+        let tx = Transaction {
+            label: "x".into(),
+            origin: Origin::Ai,
+            commands: flash_fixes(&after),
+        };
+        assert_eq!(tx.commands.len(), 1);
+        let fixed = apply_transaction(&after, &tx).unwrap().project;
+        let shortest = media_clips(&fixed)
+            .iter()
+            .map(|c| c.duration)
+            .min()
+            .unwrap();
+        assert!(shortest >= Flicks(s(MIN_CLIP_S)), "{shortest:?}");
+        assert!(flash_fixes(&fixed).is_empty());
     }
 
     #[test]

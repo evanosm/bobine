@@ -25,6 +25,9 @@ const FAR_SHIFT_S: f64 = 10.0;
 /// mot voisin.
 const LEAD_S: f64 = 0.15;
 const TAIL_S: f64 = 0.3;
+/// Silence gardé après la dernière phrase d'un montage (secondes) : la vidéo ne s'arrête pas
+/// sur le dernier mot.
+const END_HOLD_S: f64 = 0.6;
 /// Une phrase qui en prolonge une autre (« Donc… ») commence moins de 0,6 s après elle ; au-delà,
 /// c'est une pause : l'idée est finie.
 const THOUGHT_GAP_S: f64 = 0.6;
@@ -420,6 +423,24 @@ pub fn build(
             let frames = ((t - f) * fps.num as f64 / fps.den as f64).round().max(1.0) as i64;
             passages.push((media.clone(), first, frames));
         }
+    }
+    // Là où le montage se termine (dernier passage d'une nouvelle séquence, chaque passage d'une
+    // séquence à lui), la dernière phrase garde une respiration (essai 4 du 2026-12-02 : « fin
+    // abrupte »), jamais jusqu'au mot suivant du média. Pas avant la vidéo (`start`) : elle suit.
+    let ending = match place {
+        "sequences" => 0..passages.len(),
+        "start" => 0..0,
+        _ => passages.len().saturating_sub(1)..passages.len(),
+    };
+    for (media, first, frames) in &mut passages[ending] {
+        let spoken = &spoken_of[media.as_str()];
+        let start = first.0 as f64 / FLICKS_PER_SECOND as f64;
+        let end = start + *frames as f64 * fps.den as f64 / fps.num as f64;
+        let room = spoken
+            .iter()
+            .find(|w| w.start >= end)
+            .map_or(END_HOLD_S, |w| (w.start - end - 0.05).max(0.0));
+        *frames += (END_HOLD_S.min(room) * fps.num as f64 / fps.den as f64).round() as i64;
     }
     let media = bounds[0].0.clone();
     let mut lines = Vec::new();

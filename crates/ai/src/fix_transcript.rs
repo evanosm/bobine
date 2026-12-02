@@ -7,7 +7,7 @@
 //! fait 4 mots au plus et en ajoute 2 au plus.
 
 use crate::llm::{self, LlmConfig, ToolDef, Transport, Turn, Usage};
-use crate::transcript::{Transcript, Word};
+use crate::transcript::{Transcript, Word, spoken_text};
 use serde_json::{Value, json};
 
 pub const FIX_TRANSCRIPTS: &str = "fix_transcripts";
@@ -163,7 +163,7 @@ pub fn apply(transcript: &Transcript, fixes: &[Fix]) -> (Transcript, usize) {
         let changed = apply_to_words(&mut segment.words, fixes);
         if changed > 0 {
             count += changed;
-            segment.text = segment.words.iter().map(|w| w.text.as_str()).collect();
+            segment.text = spoken_text(&segment.words);
         }
     }
     (out, count)

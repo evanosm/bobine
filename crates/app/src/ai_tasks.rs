@@ -460,7 +460,15 @@ pub fn get_transcript(media: MediaId, app: AppHandle) -> Option<Transcript> {
 pub fn transcript_of(app: &AppHandle, media: &MediaId) -> Option<Transcript> {
     let project = project::current_project(app);
     let asset = project.asset(media)?;
-    read_json(&transcript_path(app, &asset.fingerprint).ok()?)
+    let path = transcript_path(app, &asset.fingerprint).ok()?;
+    let mut transcript: Transcript = read_json(&path)?;
+    // Segments collés par la correction des noms de la 0.8.8 : réparés et réécrits une fois.
+    if transcript.heal()
+        && let Err(e) = write_json(&path, &transcript)
+    {
+        tracing::warn!(error = %e, "transcript réparé non gardé");
+    }
+    Some(transcript)
 }
 
 /// Remplace le transcript d'un média par sa version corrigée (`fix_transcripts` de Bob). La

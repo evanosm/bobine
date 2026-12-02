@@ -2087,6 +2087,29 @@ fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
 }
 
 #[test]
+fn a_new_edit_does_not_stop_on_its_last_word() {
+    let project = cut_project();
+    let length = |place: &str| {
+        let (valid, _) = agent::propose_assembly(
+            &project,
+            &json!({"label": "x", "media": "game", "passages": [[40, 55]], "place": place}),
+            "ai-1",
+            &game_words,
+        )
+        .unwrap();
+        let after = apply_transaction(&project, &valid.transaction)
+            .unwrap()
+            .project;
+        after.active().unwrap().duration().0
+    };
+    // Avant la vidéo : 59 images, rien de plus. En séquence à part : une respiration en plus
+    // (0,6 s au plus, bornée par le mot suivant du média).
+    let teaser = length("start") - frames(250);
+    assert_eq!(teaser, frames(59));
+    assert!(length("new_sequence") > teaser, "pas de respiration de fin");
+}
+
+#[test]
 fn a_cut_list_can_end_with_other_commands_on_the_shortened_timeline() {
     let (valid, _) = agent::propose_cuts(
         &cut_project(),

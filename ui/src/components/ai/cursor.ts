@@ -78,13 +78,73 @@ function reducedMotion(): boolean {
   );
 }
 
-/** Premier rectangle trouvé parmi les références. */
+/**
+ * La partie visible d'une cible : rognée au panneau qui la contient (sinon à la fenêtre), pour que
+ * le contour ne passe jamais sur un autre élément (2026-12-02). `null` si presque rien ne se voit.
+ */
+function visiblePart(rect: Rect): Rect | null {
+  if (typeof document === "undefined" || typeof window === "undefined") return rect;
+  let bounds = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+  if (typeof document.elementFromPoint === "function") {
+    const under = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    const panel = under?.closest(".panel-card");
+    if (panel) bounds = panel.getBoundingClientRect();
+  }
+  const left = Math.max(rect.x, bounds.left);
+  const top = Math.max(rect.y, bounds.top);
+  const right = Math.min(rect.x + rect.width, bounds.right);
+  const bottom = Math.min(rect.y + rect.height, bounds.bottom);
+  if (right - left < 4 || bottom - top < 4) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/** Premier rectangle visible trouvé parmi les références. */
 function firstRect(refs: ContextRef[], resolve: Resolve): Rect | null {
   for (const ref of refs) {
     const rect = resolve(ref);
-    if (rect) return rect;
+    const shown = rect && visiblePart(rect);
+    if (shown) return shown;
   }
   return null;
+}
+
+/**
+ * La cible suivie : tant que le curseur en montre une, sa place est recalculée à chaque image
+ * d'écran (zoom, défilement ou recadrage de la timeline pendant que Bob travaille, 2026-12-02).
+ * Rien ne tourne quand le curseur est caché ou réfléchit.
+ */
+let followed: { refs: ContextRef[]; resolve: Resolve } | null = null;
+let followFrame: number | null = null;
+
+function follow(refs: ContextRef[], resolve: Resolve): void {
+  followed = { refs, resolve };
+  if (followFrame !== null || typeof requestAnimationFrame !== "function") return;
+  const tick = () => {
+    followFrame = null;
+    if (!followed) return;
+    const rect = firstRect(followed.refs, followed.resolve);
+    cursorStore.set((s) => {
+      const same =
+        rect !== null &&
+        s.highlight !== null &&
+        Math.abs(rect.x - s.highlight.x) < 0.5 &&
+        Math.abs(rect.y - s.highlight.y) < 0.5 &&
+        Math.abs(rect.width - s.highlight.width) < 0.5 &&
+        Math.abs(rect.height - s.highlight.height) < 0.5;
+      if (same || (rect === null && s.highlight === null)) return s;
+      return { ...s, highlight: rect, ...(rect ? tipOf(rect) : {}) };
+    });
+    followFrame = requestAnimationFrame(tick);
+  };
+  followFrame = requestAnimationFrame(tick);
+}
+
+function unfollow(): void {
+  followed = null;
+  if (followFrame !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(followFrame);
+  }
+  followFrame = null;
 }
 
 /** Pointe du curseur sur une cible : son coin haut-gauche, légèrement à l'intérieur. */
@@ -107,6 +167,7 @@ function anchor(): { x: number; y: number } | null {
 /** Attente du modèle : le curseur ne bouge pas, il affiche « réflexion… ». */
 export function cursorThinking(name = AGENT_NAME): void {
   clearTimers();
+  unfollow();
   cursorStore.set((s) => {
     const start = s.x === 0 && s.y === 0 ? anchor() : null;
     return {
@@ -130,6 +191,7 @@ export function cursorRead(
 ): void {
   clearTimers();
   const rect = firstRect(refs, resolve);
+  if (rect) follow(refs, resolve);
   cursorStore.set((s) => ({
     ...s,
     status: "reading",
@@ -179,7 +241,8 @@ export function replay(
     hideCursor();
     return;
   }
-  const show = (s: (typeof visible)[number], status: CursorStatus) =>
+  const show = (s: (typeof visible)[number], status: CursorStatus) => {
+    follow(s.refs, resolve);
     cursorStore.set((c) => ({
       ...c,
       status,
@@ -189,6 +252,7 @@ export function replay(
       highlight: s.rect,
       ...(s.rect ? tipOf(s.rect) : {}),
     }));
+  };
   if (reduced) {
     const last = visible.at(-1);
     if (last) show(last, "done");
@@ -220,6 +284,7 @@ export function pointAt(
   clearTimers();
   const rect = firstRect(refs, resolve);
   if (!rect) return;
+  follow(refs, resolve);
   cursorStore.set((s) => ({
     ...s,
     status: "done",
@@ -234,6 +299,7 @@ export function pointAt(
 
 export function hideCursor(): void {
   clearTimers();
+  unfollow();
   cursorStore.set((s) => ({ ...HIDDEN, x: s.x, y: s.y }));
 }
 

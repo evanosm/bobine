@@ -89,7 +89,7 @@ export function AgentCursor() {
           >
             {/* Une onde part de la pointe à chaque nouvelle cible (et à l'apparition). */}
             <m.span
-              key={`${Math.round(cursor.x)},${Math.round(cursor.y)}`}
+              key={`${cursor.step ?? "r"}-${cursor.label ?? ""}`}
               aria-hidden
               className="agent-cursor-ring absolute -top-5 -left-5 h-10 w-10 rounded-full"
               initial={{ scale: 0.2, opacity: 0.9 }}

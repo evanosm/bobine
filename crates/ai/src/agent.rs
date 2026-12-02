@@ -2348,7 +2348,8 @@ voice; never retake, failed, off_script, reads or whisper lines unless asked. Se
 per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
 passages from any rushes; with several takes, `compare_takes` on your passages first and assemble the takes it \
 picks; never place spoken clips by hand. \
-A promo of a brand or product: hook, what it is and what it brings, then the whole call to action.
+A promo of a brand or product: hook, what it is and what it brings, then the whole call to action and \
+the sign-off when the rushes have one. Prefer takes said to the camera, never read from a screen.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -2877,6 +2878,7 @@ pub fn run(
         };
         if let Ok(applied) = apply_transaction(&base, &tx) {
             commands.extend(review::safe_zone_fixes(&base, &applied.project));
+            commands.extend(review::flash_fixes(&applied.project));
         }
         validate_commands(&base, &label, commands).ok()
     };

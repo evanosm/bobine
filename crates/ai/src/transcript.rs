@@ -58,7 +58,34 @@ pub struct Transcript {
     pub segments: Vec<Segment>,
 }
 
+/// Le texte d'un segment refait depuis ses mots, séparés par une espace (les mots recalés n'en
+/// portent pas toujours : « Etc'estexactement… » après une correction, 0.8.8).
+pub fn spoken_text(words: &[Word]) -> String {
+    let joined = words
+        .iter()
+        .map(|w| w.text.trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(" {joined}")
+}
+
 impl Transcript {
+    /// Répare les segments collés par la 0.8.8 (texte sans espace pour plusieurs mots) : rendu
+    /// vrai si quelque chose a changé.
+    pub fn heal(&mut self) -> bool {
+        let mut changed = false;
+        for segment in &mut self.segments {
+            let glued =
+                segment.words.len() > 1 && !segment.text.trim().contains(char::is_whitespace);
+            if glued {
+                segment.text = spoken_text(&segment.words);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Les mots DITS : les bruits que whisper transcrit (« *Bruit de la porte* », « [Musique] »,
     /// « (rires) ») n'en sont pas, ni pour couper ni pour sous-titrer (essai du 2026-12-02 : un
     /// sous-titre « *Bruit » laissé à l'écran).
@@ -445,6 +472,34 @@ mod tests {
         );
         let words = said("Bonjour *Bruit*. Ça va ?");
         assert_eq!(kept(without_sound_tags(words)), "Bonjour Ça va ?");
+    }
+
+    #[test]
+    fn a_segment_glued_by_a_name_fix_gets_its_spaces_back() {
+        // Mots recalés sans espace devant (cas réel), texte collé par la 0.8.8.
+        let words: Vec<Word> = ["Et", "c'est", "Wesur."]
+            .iter()
+            .enumerate()
+            .map(|(i, w)| Word {
+                text: (*w).into(),
+                start: i as f64,
+                end: i as f64 + 0.5,
+                probability: 1.0,
+            })
+            .collect();
+        let mut t = Transcript {
+            language: "fr".into(),
+            model: "test".into(),
+            segments: vec![Segment {
+                text: "Etc'estWesur.".into(),
+                start: 0.0,
+                end: 2.5,
+                words,
+            }],
+        };
+        assert!(t.heal());
+        assert_eq!(t.segments[0].text.trim(), "Et c'est Wesur.");
+        assert!(!t.heal(), "un transcript sain ne change pas");
     }
 
     #[test]
