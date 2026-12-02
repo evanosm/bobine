@@ -88,6 +88,8 @@ fn media_clips(project: &Project) -> Vec<&Clip> {
 /// Matière retirée au plus entre deux clips du même média pour que leur raccord soit un
 /// resserrement DANS la phrase (hésitation, blanc), pas un saut (secondes).
 const TIGHTENED_S: f64 = 2.5;
+/// Un clip monté plus court que ça passe en un éclair (secondes).
+const MIN_CLIP_S: f64 = 0.3;
 
 /// La phrase (au sens de `transcript::sentences`) qui contient le mot `index`.
 fn sentence_of(words: &[Word], index: usize) -> &[Word] {
@@ -108,15 +110,19 @@ fn opening_hint(words: &[Word], at: f64) -> String {
     let split = words.partition_point(|w| w.start < at);
     let sentence = sentence_of(words, split.min(words.len().saturating_sub(1)));
     let missing: Vec<&Word> = sentence.iter().filter(|w| w.start < at).collect();
-    match missing.first() {
-        Some(first) => format!(
+    let media_clock = |s: f64| clock(Flicks((s * FLICKS_PER_SECOND as f64) as i64));
+    match (missing.first(), missing.last()) {
+        (Some(first), Some(last)) => format!(
             "starts mid-sentence: the sentence opens {:.1} s earlier in the media with «{}» \
-            (media {}): start there or pick another take",
+            (media {}); the word just before the cut is «{}» (media {}): start at one of them \
+            or pick another take",
             at - first.start,
             joined(&missing),
-            clock(Flicks((first.start * FLICKS_PER_SECOND as f64) as i64)),
+            media_clock(first.start),
+            last.text.trim(),
+            media_clock(last.start),
         ),
-        None => "starts mid-sentence".into(),
+        _ => "starts mid-sentence".into(),
     }
 }
 
@@ -151,15 +157,30 @@ fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> 
         let follows = previous.is_some_and(|p| p.end() == clip.timeline_start);
         // Même média, un peu plus loin : seule une hésitation ou un blanc est retiré, la phrase
         // continue (« la maison, | l'arrivée des enfants » n'est pas un défaut).
+        // Seulement si la phrase CONTINUE à travers le raccord (le clip d'avant ne finit pas
+        // sa phrase) : « …l'IA. | vrai courtier augmenté » a perdu son « Un » (2026-12-02).
         let tightened = follows
             && previous.is_some_and(|p| {
                 let p_to = seconds(p.material_range().1);
+                let p_ends_sentence = edge(&words, p_to)
+                    .before
+                    .last()
+                    .is_some_and(|w| ends_sentence(&w.text));
                 p.media() == clip.media()
+                    && !p_ends_sentence
                     && p_to <= seconds(from) + WORD_MARGIN
                     && seconds(from) - p_to <= TIGHTENED_S
             });
+        // Un clip si court qu'il passe en un éclair (« ? » seul, 0,18 s, 2026-12-02).
+        let flash = clip.duration < Flicks((MIN_CLIP_S * FLICKS_PER_SECOND as f64) as i64);
         let start = edge(&words, seconds(from));
         let mut flags = Vec::new();
+        if flash {
+            flags.push(format!(
+                "a {:.1} s clip flashes by: remove it or make it longer",
+                seconds(clip.duration)
+            ));
+        }
         if let Some(w) = start.inside {
             flags.push(format!("starts inside the word «{}»", w.text.trim()));
         }
@@ -433,20 +454,23 @@ const NOT_NAMES: [&str; 9] = [
 /// transcript les écrit sans doute autrement (« oui sûr »). Ligne d'avertissement pour Bob, vide
 /// sinon (2026-12-01 : marque mal écrite dans les sous-titres de la pub).
 pub fn missing_names(prompt: &str, after: &Project) -> String {
+    // La séquence montée seulement : une autre séquence du projet qui écrit déjà le nom
+    // cachait la faute (« Wissure » laissé le 2026-12-02).
     let texts: Vec<String> = after
-        .sequences
-        .iter()
+        .active()
+        .into_iter()
         .flat_map(|s| s.tracks.iter())
         .flat_map(|t| t.clips.iter())
         .filter_map(|c| match &c.source {
-            ClipSource::Text(t) => Some(t.text.to_lowercase()),
+            ClipSource::Text(t) => Some(t.text.clone()),
             _ => None,
         })
         .collect();
     if texts.is_empty() {
         return String::new();
     }
-    let all = texts.join(" ");
+    let written_texts = texts.join(" ");
+    let all = written_texts.to_lowercase();
     let mut missing: Vec<String> = Vec::new();
     let mut sentence_start = true;
     for raw in prompt.split_whitespace() {
@@ -463,18 +487,85 @@ pub fn missing_names(prompt: &str, after: &Project) -> String {
         }
         sentence_start = raw.ends_with(['.', '!', '?', ':']);
     }
-    if missing.is_empty() {
-        return String::new();
+    let mut out = String::new();
+    if !missing.is_empty() {
+        out += &format!(
+            "⚠ The request names {} but no text of the proposal writes it: the transcript may spell \
+            it otherwise; fix the captions with `style.spelling`.\n",
+            missing
+                .iter()
+                .map(|m| format!("«{m}»"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
     }
-    format!(
-        "⚠ The request names {} but no text of the proposal writes it: the transcript may spell it \
-        otherwise; fix the captions with `style.spelling`.\n",
-        missing
-            .iter()
-            .map(|m| format!("«{m}»"))
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
+    // Même en minuscules dans la demande (« wesur ») : un texte qui l'écrit autrement, avec les
+    // mêmes consonnes (« Wissure »), est une faute.
+    let mut misspelled: Vec<(String, String)> = Vec::new();
+    for asked in prompt.split_whitespace().map(bare_word) {
+        if asked.chars().count() < 4 || NOT_NAMES.contains(&asked.to_lowercase().as_str()) {
+            continue;
+        }
+        for written in written_texts.split_whitespace().map(bare_word) {
+            if sounds_like(&asked, &written)
+                && !misspelled
+                    .iter()
+                    .any(|(_, w)| w.eq_ignore_ascii_case(&written))
+            {
+                misspelled.push((asked.clone(), written));
+            }
+        }
+    }
+    for (asked, written) in misspelled {
+        out += &format!(
+            "⚠ Texts write «{written}» where the request writes «{asked}»: fix it with \
+            `style.spelling` ({{\"{written}\": \"{asked}\"}}, the user's spelling).\n"
+        );
+    }
+    out
+}
+
+/// Le mot sans la ponctuation autour (« Wesur, » → « Wesur »).
+fn bare_word(raw: &str) -> String {
+    raw.trim_matches(|c: char| !c.is_alphanumeric()).to_string()
+}
+
+/// Deux orthographes du même nom : écrites autrement, mais même première lettre et mêmes
+/// consonnes (doublées comptées une fois, accents ignorés), trois au moins : « wesur » et
+/// « Wissure » (w-s-r), pas « wesur » et « Wichur » (w-ch-r).
+fn sounds_like(a: &str, b: &str) -> bool {
+    let plain = |w: &str| -> String {
+        w.to_lowercase()
+            .chars()
+            .map(|c| match c {
+                'à' | 'â' | 'ä' => 'a',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'î' | 'ï' => 'i',
+                'ô' | 'ö' => 'o',
+                'ù' | 'û' | 'ü' => 'u',
+                'ç' => 'c',
+                c => c,
+            })
+            .collect()
+    };
+    let consonants = |w: &str| -> String {
+        let mut out = String::new();
+        for c in w
+            .chars()
+            .filter(|c| c.is_alphabetic() && !"aeiouy".contains(*c))
+        {
+            if !out.ends_with(c) {
+                out.push(c);
+            }
+        }
+        out
+    };
+    let (a, b) = (plain(a), plain(b));
+    a != b
+        && b.chars().count() >= 4
+        && a.chars().next() == b.chars().next()
+        && consonants(&a).chars().count() >= 3
+        && consonants(&a) == consonants(&b)
 }
 /// Grille PAR ACTION de Bob v2 (2026-12-01) : la même pour la relecture vidéo du brouillon et
 /// pour le juge du banc. Clé, et ce qu'un monteur pro y regarde.
@@ -543,24 +634,53 @@ pub fn video_review_schema() -> serde_json::Value {
 }
 
 /// La relecture vidéo telle que Bob la lit, après le rapport.
-pub fn describe_video_review(json: &serde_json::Value) -> String {
+pub fn describe_video_review(json: &serde_json::Value, draft: &Project) -> String {
     let mut out = String::from("VIDEO REVIEW (a video model watched and heard your draft):\n");
+    // Une note hors de 0 à 10 est une erreur du modèle (« text 384/10 » vu le 2026-12-02) : tue.
     let scores: Vec<String> = ACTIONS
         .iter()
-        .filter_map(|(k, _)| json["scores"][k].as_f64().map(|n| format!("{k} {n:.0}/10")))
+        .filter_map(|(k, _)| {
+            let n = json["scores"][k].as_f64()?;
+            (0.0..=10.0).contains(&n).then(|| format!("{k} {n:.0}/10"))
+        })
         .collect();
-    out += &format!("Scores: {}\n", scores.join(", "));
+    if !scores.is_empty() {
+        out += &format!("Scores: {}\n", scores.join(", "));
+    }
     for p in json["problems"].as_array().into_iter().flatten().take(6) {
-        let at = p["at_s"].as_f64().unwrap_or(0.0);
+        let at = Flicks((p["at_s"].as_f64().unwrap_or(0.0) * FLICKS_PER_SECOND as f64) as i64);
         out += &format!(
-            "- ⚠ {} at {}: {} Fix: {}\n",
+            "- ⚠ {} at {}{}: {} Fix: {}\n",
             p["action"].as_str().unwrap_or("?"),
-            clock(Flicks((at * FLICKS_PER_SECOND as f64) as i64)),
+            clock(at),
+            source_at(draft, at),
             p["problem"].as_str().unwrap_or(""),
             p["fix"].as_str().unwrap_or("")
         );
     }
     out
+}
+
+/// Le clip montré à `at` et l'instant de son média : Bob retrouve ce que la relecture vidéo
+/// signale (« un noir vers 0:29 » qu'il n'avait pas su situer le 2026-12-02).
+fn source_at(project: &Project, at: Flicks) -> String {
+    let clip = media_clips(project)
+        .into_iter()
+        .find(|c| c.timeline_start <= at && at < c.end());
+    let Some(clip) = clip else {
+        return String::new();
+    };
+    let Some(media) = clip.media() else {
+        return String::new();
+    };
+    let name = project
+        .media
+        .iter()
+        .find(|m| m.id == *media)
+        .and_then(|m| std::path::Path::new(&m.path).file_name())
+        .map_or(media.0.clone(), |n| n.to_string_lossy().into_owned());
+    let local = clip.source_time_at(at - clip.timeline_start);
+    format!(" (clip `{}`, {name} at {})", clip.id, clock(local))
 }
 
 /// Ce que Bob vérifie sur les images de sa proposition (en anglais, comme le prompt).
@@ -1046,6 +1166,34 @@ mod tests {
     }
 
     #[test]
+    fn a_name_asked_in_lowercase_but_written_otherwise_is_flagged() {
+        let (_, whole) = projects(&[(5.0, 5.5)]);
+        let tx = Transaction {
+            label: "t".into(),
+            origin: Origin::User,
+            commands: vec![
+                serde_json::from_value(
+                    json!({"type": "AddTrack", "id": "t", "kind": "video", "index": 0}),
+                )
+                .unwrap(),
+                serde_json::from_value(json!({"type": "AddTextClip", "id": "x", "track": "t",
+                    "at": 0, "duration": s(2.0), "text": "Ce qu'on veut chez Wissure, c'est"}))
+                .unwrap(),
+            ],
+        };
+        let after = apply_transaction(&whole, &tx).unwrap().project;
+        let warning = missing_names("fais 1 tiktok pour présenter wesur", &after);
+        assert!(
+            warning.contains("Texts write «Wissure» where the request writes «wesur»"),
+            "{warning}"
+        );
+        // Un autre nom (Wichur : w-ch-r) et des mots ordinaires ne sont pas des fautes.
+        assert!(!sounds_like("wesur", "Wichur"));
+        assert!(!sounds_like("tiktok", "tiktok"));
+        assert!(!sounds_like("présenter", "présente"));
+    }
+
+    #[test]
     fn a_title_placed_under_the_app_interface_of_a_vertical_video_is_flagged() {
         let (_, whole) = projects(&[(5.0, 5.5)]);
         let tx = |y: f64| Transaction {
@@ -1155,6 +1303,39 @@ mod tests {
             text.contains("the sentence opens 0.4 s earlier in the media with «On» (media 0:02)"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_sentence_that_lost_its_first_word_after_a_full_stop_is_flagged() {
+        // « …tous. | commence la vidéo. » : la phrase d'avant est finie, celle-ci a perdu « On ».
+        let text = report_for(&[(1.6, 2.35)]);
+        assert!(text.contains("starts mid-sentence"), "{text}");
+        assert!(
+            text.contains("the word just before the cut is «On»"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_clip_too_short_to_be_seen_is_flagged() {
+        let text = report_for(&[(1.0, 1.9), (2.1, 10.0)]);
+        assert!(text.contains("clip flashes by"), "{text}");
+    }
+
+    #[test]
+    fn the_video_review_drops_impossible_scores_and_locates_each_problem() {
+        let (_, after) = projects(&[(1.6, 2.35)]);
+        let json = serde_json::json!({
+            "scores": {"takes": 4, "text": 384},
+            "problems": [{"action": "takes", "at_s": 0.5, "problem": "Dark.", "fix": "Cut it."}]
+        });
+        let text = describe_video_review(&json, &after);
+        assert!(
+            text.contains("takes 4/10") && !text.contains("384"),
+            "{text}"
+        );
+        assert!(text.contains("at 0:01 (clip `"), "{text}");
+        assert!(text.contains("a.mp4 at 0:01)"), "{text}");
     }
 
     #[test]

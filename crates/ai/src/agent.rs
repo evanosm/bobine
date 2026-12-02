@@ -141,6 +141,12 @@ pub trait AgentHost {
         let _ = (project, clip);
         Err("SVG decomposition is not available here".into())
     }
+    /// Remplace le transcript d'un média par sa version corrigée (`fix_transcripts`), en gardant
+    /// l'original à côté. Par défaut : indisponible.
+    fn replace_transcript(&self, media: &str, transcript: &Transcript) -> Result<(), String> {
+        let _ = (media, transcript);
+        Err("fixing transcripts is not available here".into())
+    }
     /// Réponse d'un modèle vidéo (Gemini) qui a regardé et écouté `[start, end)` de la séquence
     /// active (`watch`). Par défaut : indisponible (le passage par le proxy de crédits reste à
     /// faire).
@@ -248,6 +254,104 @@ pub fn with_media_ids(project: &Project, input: &Value) -> Value {
     }
 }
 
+/// `fix_transcripts` : un appel au petit modèle pour tous les transcripts visés, corrections
+/// appliquées en Rust puis gardées par l'hôte. Les noms donnés par Bob (demande, kit de marque)
+/// passent avant les devinettes des sommaires.
+fn fix_transcripts(
+    host: &dyn AgentHost,
+    config: &LlmConfig,
+    transport: &dyn Transport,
+    input: &Value,
+) -> Result<ToolOutput, String> {
+    let project = host.project();
+    let asked: Vec<String> = input
+        .get("media")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let ids: Vec<String> = if asked.is_empty() {
+        let mut ids: Vec<String> = Vec::new();
+        for clip in project
+            .active()
+            .into_iter()
+            .flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter()))
+        {
+            if let Some(m) = clip.media()
+                && !ids.contains(&m.0)
+            {
+                ids.push(m.0.clone());
+            }
+        }
+        ids
+    } else {
+        asked
+    };
+    let name_of = |id: &str| {
+        project
+            .media
+            .iter()
+            .find(|m| m.id.0 == id)
+            .and_then(|m| std::path::Path::new(&m.path).file_name())
+            .map_or(id.to_string(), |n| n.to_string_lossy().into_owned())
+    };
+    let transcripts: Vec<(String, Transcript)> = ids
+        .iter()
+        .filter_map(|id| Some((id.clone(), host.transcript(id)?)))
+        .collect();
+    if transcripts.is_empty() {
+        return Err(format!("{NOT_TRANSCRIBED}: no transcribed media to fix"));
+    }
+    let names: Vec<String> = input
+        .get("names")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let guessed: Vec<String> = transcripts
+        .iter()
+        .filter_map(|(id, _)| host.outline(id))
+        .flat_map(|o| o.names)
+        .collect();
+    let named: Vec<(String, &Transcript)> =
+        transcripts.iter().map(|(id, t)| (name_of(id), t)).collect();
+    let (fixes, _) = crate::fix_transcript::ask(
+        config,
+        transport,
+        crate::fix_transcript::prompt(&names, &guessed, &named),
+    )?;
+    let mut lines = Vec::new();
+    for (id, t) in &transcripts {
+        let (fixed, count) = crate::fix_transcript::apply(t, &fixes);
+        if count > 0 {
+            host.replace_transcript(id, &fixed)?;
+            lines.push(format!("{}: {count} fix(es)", name_of(id)));
+        }
+    }
+    let text = if lines.is_empty() {
+        "Transcripts checked: nothing to fix.".to_string()
+    } else {
+        format!(
+            "Transcripts fixed ({}): {}. Every tool now reads the fixed words; tell the user in \
+            one short sentence which names you fixed.",
+            lines.join(", "),
+            crate::fix_transcript::describe(&fixes)
+        )
+    };
+    Ok(ToolOutput {
+        text,
+        images: Vec::new(),
+    })
+}
+
 /// Exécute un outil en lecture seule (requêtes et `look_sequence`). `Err` : message pour le
 /// modèle.
 pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolOutput, String> {
@@ -287,10 +391,25 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
                 ids
             }
         };
+        // Un média raté ne fait plus perdre les autres (2026-12-02 : un seul échec, et Bob a
+        // monté un rush sans l'avoir fait regarder). Tous ratés : l'erreur du premier.
         let mut text = String::new();
-        for m in media {
-            text += &crate::dossier::describe(&crate::dossier::get_or_make(host, &m)?);
-            text += "\n";
+        let mut first_error: Option<String> = None;
+        for m in &media {
+            match crate::dossier::get_or_make(host, m) {
+                Ok(dossier) => text += &(crate::dossier::describe(&dossier) + "\n"),
+                Err(error) if media.len() == 1 => return Err(error),
+                Err(error) => {
+                    text += &format!(
+                        "No dossier for `{m}` ({error}): ask `get_dossier` for it alone again, \
+                        or work from its transcript and `look_media`.\n"
+                    );
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+        if let Some(error) = first_error.filter(|_| !text.contains("Dossier of")) {
+            return Err(error);
         }
         return Ok(ToolOutput {
             text,
@@ -1385,7 +1504,7 @@ fn video_review(host: &dyn AgentHost, request: &str, after: &Project) -> String 
         fps: 2.0,
     };
     match host.ask_video(&ask) {
-        Ok(answer) => review::describe_video_review(&answer.json) + "\n",
+        Ok(answer) => review::describe_video_review(&answer.json, after) + "\n",
         Err(_) => String::new(),
     }
 }
@@ -2177,7 +2296,8 @@ model saw and heard, per line) and edit with `keep_lines`: final or single takes
 voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
 per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
 passages from any rushes, the LAST complete take of each sentence; never place spoken clips by hand. \
-A promo of a brand or product: hook, what it is and what it brings, then the whole call to action.
+A promo of a brand or product: hook, what it is and what it brings, then the whole call to action. \
+Before editing speech that names people or brands: `fix_transcripts` once (`names` as the user writes them).
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -2274,7 +2394,9 @@ words) and the media is not transcribed, say so in one sentence and stop: the ap
 the request again. Never name a button or menu of the interface.
 - Never leave the user a fix a command can do (\"remove it by hand\"); before calling a cut impossible, look for \
 the sentence in the other takes (`search_transcripts`).
-- After a proposal, ALWAYS end with 1 to 3 sentences in {language} saying what you did. Times \
+- After a proposal, ALWAYS end with a short reply in {language} for someone who did not watch you work: \
+what the video now is (length, parts), your main choices, and at most ONE thing to check, with its time. \
+Never mention your tools, draft, reviews or checks; a defect you know of is fixed, not reported. Times \
 for the user (answers too) are m:ss, never frame numbers.
 - You have no access to files, network or system. You cannot import media."
     )
@@ -2494,6 +2616,8 @@ fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost)
     let mut tools = tool_definitions();
     // Questions à choix : à Bob seulement (un client MCP pose ses questions lui-même).
     tools.push(questions::tool_definition());
+    // Correction des transcripts par le petit modèle : à Bob seulement (il faut son transport).
+    tools.push(crate::fix_transcript::tool_definition());
     if request.watch {
         tools.push(watch::tool_definition());
     }
@@ -3006,6 +3130,9 @@ pub fn run(
                         look_at(host, proposed, &call.input)
                     }
                     _ if call.name == USE_MEDIA => stage_found(&staged, &call.input),
+                    _ if call.name == crate::fix_transcript::FIX_TRANSCRIPTS => {
+                        fix_transcripts(host, config, transport, &call.input)
+                    }
                     _ => run_tool(host, &call.name, &call.input),
                 };
                 let text = match &result {

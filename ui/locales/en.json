@@ -2048,6 +2048,7 @@
     "keep_lines": "edits the best takes",
     "add_accents": "adds the zooms and sound effects",
     "study_style": "studies the style of the reference video",
+    "fix_transcripts": "fixes the names in the transcript",
     "apply_preset": "prepares the animation",
     "draw": "draws an illustration",
     "find_media": "searches free media online",

@@ -2797,3 +2797,88 @@ fn a_media_named_by_its_file_is_found_like_its_id() {
         json!({"media": "music", "clips": ["Musique.mp3"], "other": {"media": "inconnu.mov"}});
     assert_eq!(agent::with_media_ids(&p, &kept), kept);
 }
+
+/// Hôte dont le transcript écrit mal la marque, et qui garde la version corrigée.
+struct MisspelledHost {
+    project: Project,
+    saved: RefCell<Option<Transcript>>,
+}
+
+impl AgentHost for MisspelledHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        if let Some(saved) = self.saved.borrow().clone() {
+            return Some(saved);
+        }
+        let words: Vec<editor_ai::transcript::Word> = ["Bienvenue", "chez", "Wissure."]
+            .iter()
+            .enumerate()
+            .map(|(i, w)| editor_ai::transcript::Word {
+                text: format!(" {w}"),
+                start: i as f64,
+                end: i as f64 + 0.5,
+                probability: 0.9,
+            })
+            .collect();
+        Some(Transcript {
+            language: "fr".into(),
+            model: "test".into(),
+            segments: vec![editor_ai::transcript::Segment {
+                text: " Bienvenue chez Wissure.".into(),
+                start: 0.0,
+                end: 2.5,
+                words,
+            }],
+        })
+    }
+    fn replace_transcript(&self, _media: &str, transcript: &Transcript) -> Result<(), String> {
+        *self.saved.borrow_mut() = Some(transcript.clone());
+        Ok(())
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+#[test]
+fn bob_has_the_small_model_fix_the_brand_in_the_transcript_and_the_fix_is_kept() {
+    let host = MisspelledHost {
+        project: project(),
+        saved: RefCell::new(None),
+    };
+    let transport = Recorded::new(vec![
+        anthropic_tool(
+            "t1",
+            "fix_transcripts",
+            json!({"media": ["music"], "names": ["Wesur"]}),
+        ),
+        anthropic_text(r#"{"fixes": [{"heard": "Wissure", "fixed": "Wesur"}]}"#),
+        anthropic_text("Transcription corrigée : Wissure devient Wesur."),
+    ]);
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Fais un TikTok pour présenter wesur"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let saved = host.saved.borrow().clone().expect("transcript kept");
+    assert_eq!(saved.segments[0].text.trim(), "Bienvenue chez Wesur.");
+    // Le petit modèle a reçu le nom tel que l'utilisateur l'écrit, et Bob le bilan.
+    let requests = transport.requests.borrow();
+    assert_eq!(requests[1].body["model"], "bobine-light");
+    assert!(requests[1].body.to_string().contains("Names as the user writes them: Wesur"));
+    assert!(requests[2].body.to_string().contains("Transcripts fixed"));
+    assert!(outcome.message.contains("Wesur"));
+}

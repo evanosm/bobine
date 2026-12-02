@@ -216,6 +216,14 @@ impl AgentHost for AppHost {
             .map_err(|e| crate::svg_import::decompose_error_text(&e))
     }
 
+    fn replace_transcript(
+        &self,
+        media: &str,
+        transcript: &editor_ai::transcript::Transcript,
+    ) -> Result<(), String> {
+        ai_tasks::replace_transcript(&self.app, &MediaId(media.to_string()), transcript)
+    }
+
     fn transcript(&self, media: &str) -> Option<Transcript> {
         ai_tasks::transcript_of(&self.app, &MediaId(media.to_string()))
     }

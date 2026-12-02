@@ -404,8 +404,9 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// Médias sans parole (gameplay, musique, sport) montés sur l'image et le son, jamais en attente de mots (2026-12-02) :
 /// +69, 10 538 mesurés, plafond 10 550. Dérush de l'essai du 2026-12-02 (passages de plusieurs rushes par
 /// `assemble`, dernière prise complète, contenu d'une promo, rien laissé à la main, transcription relancée par
-/// l'app) : +106, 10 644 mesurés, plafond 10 660.
-const BASE_REQUEST_CEILING: usize = 10_660;
+/// l'app) : +106, 10 644 mesurés, plafond 10 660. Correction des transcripts par Haiku (`fix_transcripts`, outil
+/// propre à Bob) et réponse écrite pour l'utilisateur (2026-12-02) : +211, 10 855 mesurés, plafond 10 870.
+const BASE_REQUEST_CEILING: usize = 10_870;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

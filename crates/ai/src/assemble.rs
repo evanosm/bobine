@@ -412,6 +412,10 @@ pub fn build(
     for (media, from, to) in &bounds {
         let unstuttered = without_stutters(&spoken_of[media], &[(*from, *to)]);
         for (f, t) in without_blanks(&spoken_of[media], &unstuttered) {
+            // Un morceau de moins de 0,3 s (« ? » seul) passerait en un éclair : écarté.
+            if t - f < 0.3 {
+                continue;
+            }
             let first = Flicks((f * FLICKS_PER_SECOND as f64).round() as i64);
             let frames = ((t - f) * fps.num as f64 / fps.den as f64).round().max(1.0) as i64;
             passages.push((media.clone(), first, frames));

@@ -2049,6 +2049,7 @@
     "keep_lines": "monte les meilleures prises",
     "add_accents": "ajoute les zooms et les bruitages",
     "study_style": "étudie le style de la vidéo de référence",
+    "fix_transcripts": "corrige les noms dans la transcription",
     "apply_preset": "prépare l'animation",
     "draw": "dessine une illustration",
     "find_media": "cherche des médias libres en ligne",

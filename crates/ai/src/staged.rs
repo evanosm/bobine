@@ -178,6 +178,13 @@ impl AgentHost for Staged<'_> {
     ) -> Result<Vec<editor_core::Command>, String> {
         self.inner.decompose_svg(project, clip)
     }
+    fn replace_transcript(
+        &self,
+        media: &str,
+        transcript: &crate::transcript::Transcript,
+    ) -> Result<(), String> {
+        self.inner.replace_transcript(media, transcript)
+    }
     fn watch(&self, start: Flicks, end: Flicks, question: &str) -> Result<String, String> {
         self.inner.watch(start, end, question)
     }

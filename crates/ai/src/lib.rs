@@ -34,6 +34,7 @@ pub mod dictation;
 pub mod dossier;
 pub mod draw;
 pub mod faces;
+pub mod fix_transcript;
 pub mod found;
 pub mod joins;
 pub mod layering;

@@ -218,7 +218,9 @@ pub fn get_or_make(host: &dyn AgentHost, media: &str) -> Result<Dossier, String>
             schema: schema(),
             fps: 1.0,
         };
-        let answer = host.ask_video(&ask)?;
+        // Une réponse illisible (JSON coupé) arrive parfois : une seconde demande suffit en
+        // général (2026-12-02 : un rush entier perdu pour une tranche).
+        let answer = host.ask_video(&ask).or_else(|_| host.ask_video(&ask))?;
         dossier.usd += answer.usd;
         merge(&mut dossier, &answer.json, from, to, &words);
         from = to;

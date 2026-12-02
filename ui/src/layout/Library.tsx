@@ -175,7 +175,7 @@ export function Library() {
           aria-orientation="vertical"
           aria-label={t("rail.title")}
           onKeyDown={onKeyDown}
-          className="flex min-h-0 flex-1 flex-col items-stretch gap-1.5 overflow-y-auto px-1.5 pt-3"
+          className="flex min-h-0 flex-1 flex-col items-stretch gap-1.5 overflow-x-hidden overflow-y-auto px-1.5 pt-3 [scrollbar-width:none]"
         >
           {tabs.map((entry, index) => (
             <Fragment key={entry.panel}>
@@ -196,6 +196,9 @@ export function Library() {
               />
             </Fragment>
           ))}
+          {/* Colonne étroite : `overflow-y-auto` rendait aussi l'axe x défilant, et la barre
+            verticale (souris branchée) faisait déborder les onglets en largeur, d'où une barre
+            horizontale (2026-12-02). Ni l'une ni l'autre : la molette et le clavier font défiler. */}
           {/* Marge du bas DANS la zone qui défile (WebKit ignore le padding de fin d’un conteneur
             flex qui défile) : le dernier onglet n’est jamais rogné par l’angle de la carte. */}
           <span aria-hidden className="h-4 shrink-0" />

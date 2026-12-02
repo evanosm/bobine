@@ -463,6 +463,26 @@ pub fn transcript_of(app: &AppHandle, media: &MediaId) -> Option<Transcript> {
     read_json(&transcript_path(app, &asset.fingerprint).ok()?)
 }
 
+/// Remplace le transcript d'un média par sa version corrigée (`fix_transcripts` de Bob). La
+/// version de whisper est gardée une fois, à côté (`<clé>.transcript.orig.json`), pour revenir
+/// en arrière ; le panneau Transcription relit le transcript à l'événement de statut.
+pub fn replace_transcript(
+    app: &AppHandle,
+    media: &MediaId,
+    transcript: &Transcript,
+) -> Result<(), String> {
+    let project = project::current_project(app);
+    let asset = project.asset(media).ok_or("unknown media")?;
+    let path = transcript_path(app, &asset.fingerprint)?;
+    let original = path.with_extension("orig.json");
+    if !original.exists() {
+        std::fs::copy(&path, &original).map_err(|e| e.to_string())?;
+    }
+    write_json(&path, transcript)?;
+    emit_statuses(app);
+    Ok(())
+}
+
 /// Cherche une phrase dans les transcripts de tous les médias du projet (layout Dérush, V1).
 /// Les temps sont ceux des médias ; cliquer un résultat ouvre le média à ce mot.
 #[tauri::command]
