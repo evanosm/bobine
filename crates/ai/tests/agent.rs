@@ -2783,3 +2783,17 @@ fn a_request_on_a_media_without_speech_never_asks_for_a_transcript() {
     .unwrap();
     assert!(outcome.needs_transcript.is_empty());
 }
+
+#[test]
+fn a_media_named_by_its_file_is_found_like_its_id() {
+    let p = project();
+    let input = json!({"media": "musique.MP3", "passages": [{"media": "Musique.mp3", "from": 0, "to": 10}]});
+    assert_eq!(
+        agent::with_media_ids(&p, &input),
+        json!({"media": "music", "passages": [{"media": "music", "from": 0, "to": 10}]})
+    );
+    // Un id connu ou un nom inconnu ne change pas : l'outil dit lui-même ce qui ne va pas.
+    let kept =
+        json!({"media": "music", "clips": ["Musique.mp3"], "other": {"media": "inconnu.mov"}});
+    assert_eq!(agent::with_media_ids(&p, &kept), kept);
+}

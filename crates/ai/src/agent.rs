@@ -21,8 +21,8 @@ use crate::draw::{self, DRAW};
 use crate::found::{self, FIND_MEDIA, USE_MEDIA};
 use crate::layering;
 use crate::llm::{
-    CreditReceipt, DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage,
-    ToolResult, Transport, Turn, Usage, build_request, demand_usage, estimate_credits,
+    CreditReceipt, DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolCall, ToolDef,
+    ToolImage, ToolResult, Transport, Turn, Usage, build_request, demand_usage, estimate_credits,
     parse_response, without_image_data,
 };
 use crate::look::{self, LOOK_SEQUENCE};
@@ -209,6 +209,43 @@ pub trait AgentHost {
 pub struct ToolOutput {
     pub text: String,
     pub images: Vec<ToolImage>,
+}
+
+/// Un média nommé par son fichier (`C0008.MP4`, comme dans le panneau) devient son id, partout
+/// dans l'entrée d'un outil (`media`, passages `{media, …}`) : Bob s'y trompait à chaque demande
+/// sur des rushes (essai du 2026-12-02). Un id connu ou un nom inconnu ne change pas.
+pub fn with_media_ids(project: &Project, input: &Value) -> Value {
+    let id_of = |text: &str| -> Option<String> {
+        if project.media.iter().any(|m| m.id.0 == text) {
+            return None;
+        }
+        project
+            .media
+            .iter()
+            .find(|m| {
+                std::path::Path::new(&m.path)
+                    .file_name()
+                    .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(text))
+            })
+            .map(|m| m.id.0.clone())
+    };
+    match input {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, value)| {
+                    let value = match (key.as_str(), value.as_str()) {
+                        ("media", Some(text)) => id_of(text).map_or(value.clone(), Value::String),
+                        _ => with_media_ids(project, value),
+                    };
+                    (key.clone(), value)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|v| with_media_ids(project, v)).collect())
+        }
+        _ => input.clone(),
+    }
 }
 
 /// Exécute un outil en lecture seule (requêtes et `look_sequence`). `Err` : message pour le
@@ -2138,7 +2175,9 @@ as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. Aft
 list each one in your answer as removed « … » / kept « … ». Raw rushes: read `get_dossier` (what a video \
 model saw and heard, per line) and edit with `keep_lines`: final or single takes at the camera in a normal \
 voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
-per extract (each makes its own sequence). Without a dossier: `get_retakes`.
+per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
+passages from any rushes, the LAST complete take of each sentence; never place spoken clips by hand. \
+A promo of a brand or product: hook, what it is and what it brings, then the whole call to action.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -2231,8 +2270,10 @@ checked style guides call for; a short for social media is never a bare cut. The
 - Many media have no speech (gameplay, music, sport, b-roll): edit them from picture and sound \
 (shots, motion, loud moments, `get_hits` for beats, `look_media`, `get_dossier` moments), never \
 wait for words. Only when the request needs words (extracts on what is said, captions, cuts on \
-words) and the media is not transcribed, say so in one sentence; the app shows the user a button \
-to transcribe it. Never name a button or menu of the interface.
+words) and the media is not transcribed, say so in one sentence and stop: the app transcribes it and sends \
+the request again. Never name a button or menu of the interface.
+- Never leave the user a fix a command can do (\"remove it by hand\"); before calling a cut impossible, look for \
+the sentence in the other takes (`search_transcripts`).
 - After a proposal, ALWAYS end with 1 to 3 sentences in {language} saying what you did. Times \
 for the user (answers too) are m:ss, never frame numbers.
 - You have no access to files, network or system. You cannot import media."
@@ -2776,6 +2817,10 @@ pub fn run(
         // Erreur de la proposition refusée dans ce tour (une seule tentative par tour).
         let mut rejected: Option<String> = None;
         for call in &reply.calls {
+            let call = &ToolCall {
+                input: with_media_ids(&host.project(), &call.input),
+                ..call.clone()
+            };
             // L'étape s'affiche AVANT l'outil : une mesure ou un rendu long ne laisse jamais
             // l'utilisateur devant « réflexion… » sans rien.
             progress(AgentProgress::StepStarted {

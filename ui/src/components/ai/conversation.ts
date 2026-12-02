@@ -39,6 +39,7 @@ import {
   estimateStore,
   recordDemand,
 } from "./estimate";
+import { transcribeForBob } from "./models";
 import { currentSkills } from "./skills";
 
 /**
@@ -166,6 +167,9 @@ export const conversationsStore = createStore<ConversationsState>({
 
 /** Texte en cours de saisie dans le champ de l'agent (la dictée y écrit aussi). */
 export const inputStore = createStore("");
+
+/** Demande à relancer quand les médias que Bob voulait lire seront transcrits (lancés seuls). */
+export const autoResume = createStore<{ message: string; prompt: string } | null>(null);
 
 export function currentConversation(state = conversationsStore.get()): Conversation {
   return state.list.at(-1) ?? emptyConversation();
@@ -367,6 +371,11 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
     if (agentStore.get().cancelled) {
       finish(agentId, tk("agent.errors.cancelled"), true);
       return true;
+    }
+    // Bob a besoin des mots : l'app transcrit elle-même puis relance la demande (`agentView`).
+    if (outcome.needs_transcript.length > 0) {
+      autoResume.set({ message: agentId, prompt: text });
+      for (const media of outcome.needs_transcript) void transcribeForBob(media);
     }
     const cost = creditsText(outcome.credits);
     recordDemand(estimated, outcome.credits ?? null);

@@ -249,6 +249,7 @@ pub fn handle(host: &dyn AgentHost, sink: &dyn TransactionSink, message: &Value)
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let input = params.get("arguments").cloned().unwrap_or(json!({}));
+            let input = agent::with_media_ids(&host.project(), &input);
             result(&id, call_tool(host, sink, name, &input))
         }
         _ => error(&id, -32601, "method not found"),

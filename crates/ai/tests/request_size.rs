@@ -402,8 +402,10 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// tangentes, coller les attributs, style des sous-titres ouverts à Bob (2026-12-02) : 10 440 mesurés, plafond 10 460.
 /// `svg.decompose` dans `apply_preset` (Bob décompose un SVG en calques, 2026-12-02) : +29, 10 469 mesurés, plafond 10 480.
 /// Médias sans parole (gameplay, musique, sport) montés sur l'image et le son, jamais en attente de mots (2026-12-02) :
-/// +69, 10 538 mesurés, plafond 10 550.
-const BASE_REQUEST_CEILING: usize = 10_550;
+/// +69, 10 538 mesurés, plafond 10 550. Dérush de l'essai du 2026-12-02 (passages de plusieurs rushes par
+/// `assemble`, dernière prise complète, contenu d'une promo, rien laissé à la main, transcription relancée par
+/// l'app) : +106, 10 644 mesurés, plafond 10 660.
+const BASE_REQUEST_CEILING: usize = 10_660;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

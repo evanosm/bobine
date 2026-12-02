@@ -85,6 +85,57 @@ fn media_clips(project: &Project) -> Vec<&Clip> {
     clips
 }
 
+/// Matière retirée au plus entre deux clips du même média pour que leur raccord soit un
+/// resserrement DANS la phrase (hésitation, blanc), pas un saut (secondes).
+const TIGHTENED_S: f64 = 2.5;
+
+/// La phrase (au sens de `transcript::sentences`) qui contient le mot `index`.
+fn sentence_of(words: &[Word], index: usize) -> &[Word] {
+    let mut first = 0;
+    for sentence in crate::transcript::sentences(words) {
+        if index < first + sentence.len() {
+            return sentence;
+        }
+        first += sentence.len();
+    }
+    &[]
+}
+
+/// Ce qui manque à un clip qui commence au milieu d'une phrase : où elle commence dans le média.
+/// Bob prétendait la phrase « impossible à récupérer » alors qu'elle était entière une seconde
+/// plus tôt (essai du 2026-12-02).
+fn opening_hint(words: &[Word], at: f64) -> String {
+    let split = words.partition_point(|w| w.start < at);
+    let sentence = sentence_of(words, split.min(words.len().saturating_sub(1)));
+    let missing: Vec<&Word> = sentence.iter().filter(|w| w.start < at).collect();
+    match missing.first() {
+        Some(first) => format!(
+            "starts mid-sentence: the sentence opens {:.1} s earlier in the media with «{}» \
+            (media {}): start there or pick another take",
+            at - first.start,
+            joined(&missing),
+            clock(Flicks((first.start * FLICKS_PER_SECOND as f64) as i64)),
+        ),
+        None => "starts mid-sentence".into(),
+    }
+}
+
+/// Pareil pour une fin : où la phrase se termine dans le média.
+fn ending_hint(words: &[Word], at: f64, who: &str) -> String {
+    let split = words.partition_point(|w| w.start < at);
+    let sentence = sentence_of(words, split.saturating_sub(1));
+    let missing: Vec<&Word> = sentence.iter().filter(|w| w.start >= at).collect();
+    match missing.last() {
+        Some(last) => format!(
+            "{who} mid-sentence: the sentence goes on with «{}» until media {}: end there or \
+            pick another take",
+            joined(&missing),
+            clock(Flicks((last.end * FLICKS_PER_SECOND as f64) as i64)),
+        ),
+        None => format!("{who} mid-sentence"),
+    }
+}
+
 fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> Vec<Line> {
     let clips = media_clips(project);
     let mut lines = Vec::new();
@@ -98,13 +149,22 @@ fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> 
         let previous = i.checked_sub(1).map(|p| clips[p]);
         // Raccord : ce clip suit directement le précédent sur la timeline.
         let follows = previous.is_some_and(|p| p.end() == clip.timeline_start);
+        // Même média, un peu plus loin : seule une hésitation ou un blanc est retiré, la phrase
+        // continue (« la maison, | l'arrivée des enfants » n'est pas un défaut).
+        let tightened = follows
+            && previous.is_some_and(|p| {
+                let p_to = seconds(p.material_range().1);
+                p.media() == clip.media()
+                    && p_to <= seconds(from) + WORD_MARGIN
+                    && seconds(from) - p_to <= TIGHTENED_S
+            });
         let start = edge(&words, seconds(from));
         let mut flags = Vec::new();
         if let Some(w) = start.inside {
             flags.push(format!("starts inside the word «{}»", w.text.trim()));
         }
-        if start.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
-            flags.push("starts mid-sentence".into());
+        if !tightened && start.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
+            flags.push(opening_hint(&words, seconds(from)));
         }
         if follows && let Some(p) = previous {
             let (_, p_to) = p.material_range();
@@ -117,8 +177,8 @@ fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> 
                         w.text.trim()
                     ));
                 }
-                if end.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
-                    flags.push("previous clip ends mid-sentence".into());
+                if !tightened && end.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
+                    flags.push(ending_hint(p_words, seconds(p_to), "previous clip ends"));
                 }
                 lines.push(Line {
                     at: clip.timeline_start,
@@ -144,7 +204,7 @@ fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> 
                 flags.push(format!("ends inside the word «{}»", w.text.trim()));
             }
             if end.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
-                flags.push("ends mid-sentence".into());
+                flags.push(ending_hint(&words, seconds(to), "ends"));
             } else if let Some(next) = end.after.first()
                 && crate::assemble::continues(&next.text)
                 && end.before.last().is_some_and(|w| next.start - w.end < 0.6)
@@ -1079,6 +1139,22 @@ mod tests {
         };
         let text = report(&before, &after, &carried);
         assert!(text.contains("ends mid-thought"), "{text}");
+    }
+
+    #[test]
+    fn a_hesitation_removed_inside_a_sentence_raises_no_warning() {
+        let text = report_for(&[(2.31, 2.39)]);
+        assert!(text.contains("On» | «commence la vidéo.…»"), "{text}");
+        assert!(!text.contains('⚠'), "{text}");
+    }
+
+    #[test]
+    fn a_clip_opening_mid_sentence_says_where_the_sentence_starts() {
+        let text = report_for(&[(0.0, 2.35)]);
+        assert!(
+            text.contains("the sentence opens 0.4 s earlier in the media with «On» (media 0:02)"),
+            "{text}"
+        );
     }
 
     #[test]

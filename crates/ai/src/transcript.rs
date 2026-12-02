@@ -59,9 +59,69 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    /// Les mots DITS : les bruits que whisper transcrit (« *Bruit de la porte* », « [Musique] »,
+    /// « (rires) ») n'en sont pas, ni pour couper ni pour sous-titrer (essai du 2026-12-02 : un
+    /// sous-titre « *Bruit » laissé à l'écran).
     pub fn words(&self) -> Vec<Word> {
-        self.segments.iter().flat_map(|s| s.words.clone()).collect()
+        without_sound_tags(self.segments.iter().flat_map(|s| s.words.clone()))
     }
+}
+
+/// Un silence plus long que ça entre deux mots sépare deux phrases, même sans ponctuation
+/// (prises successives : whisper n'en met pas toujours).
+const SENTENCE_PAUSE_S: f64 = 1.0;
+
+/// Les mots regroupés en PHRASES : après un mot qui finit une phrase (`ends_sentence`) ou avant
+/// une pause. Jamais les segments de whisper, qui chevauchent deux prises (« …wesur.fr, bah. Si
+/// tu veux comparer tes assurances, rendez-vous » : Bob croyait la phrase commencée ailleurs).
+pub fn sentences(words: &[Word]) -> Vec<&[Word]> {
+    let mut out = Vec::new();
+    let mut first = 0;
+    for i in 0..words.len() {
+        let pause = words
+            .get(i + 1)
+            .is_some_and(|next| next.start - words[i].end > SENTENCE_PAUSE_S);
+        if i + 1 == words.len() || ends_sentence(&words[i].text) || pause {
+            out.push(&words[first..=i]);
+            first = i + 1;
+        }
+    }
+    out
+}
+
+/// Retire les mots compris entre `*…*`, `[…]` ou `(…)`, même étalés sur plusieurs mots.
+pub fn without_sound_tags(words: impl IntoIterator<Item = Word>) -> Vec<Word> {
+    let mut out = Vec::new();
+    // Le caractère qui ferme le bruit en cours (`None` : on est dans la parole).
+    let mut closing: Option<char> = None;
+    for word in words {
+        let text = word.text.trim();
+        if closing.is_none() {
+            closing = match text.chars().next() {
+                Some('*') => Some('*'),
+                Some('[') => Some(']'),
+                Some('(') => Some(')'),
+                _ => None,
+            };
+            if closing.is_none() {
+                out.push(word);
+                continue;
+            }
+        }
+        // Le mot qui porte le caractère fermant clôt le bruit (« *Bruit* » tient en un mot).
+        let rest = text.trim_end_matches(|c: char| c.is_ascii_punctuation() && !"*])".contains(c));
+        let body = rest.get(1..).unwrap_or("");
+        let opens_here = text.starts_with(['*', '[', '(']);
+        let closes = match closing {
+            Some(c) if opens_here => body.ends_with(c),
+            Some(c) => rest.ends_with(c),
+            None => true,
+        };
+        if closes {
+            closing = None;
+        }
+    }
+    out
 }
 
 /// Durée analysée pour reconnaître la langue : la fenêtre d'entrée de Whisper.
@@ -353,6 +413,63 @@ pub fn align_to_speech(transcript: &mut Transcript, speech: &[crate::silences::S
 mod tests {
     use super::*;
     use crate::silences::Span;
+
+    fn said(text: &str) -> Vec<Word> {
+        text.split(' ')
+            .enumerate()
+            .map(|(i, w)| Word {
+                text: format!(" {w}"),
+                start: i as f64,
+                end: i as f64 + 0.5,
+                probability: 1.0,
+            })
+            .collect()
+    }
+
+    fn kept(words: Vec<Word>) -> String {
+        words
+            .iter()
+            .map(|w| w.text.trim())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn transcribed_noises_are_not_words_said() {
+        let words = said(
+            "*Bruit de la porte* Ton contrat d'assurance, [Musique] tu l'as lu ? (rires) Non.",
+        );
+        assert_eq!(
+            kept(without_sound_tags(words)),
+            "Ton contrat d'assurance, tu l'as lu ? Non."
+        );
+        let words = said("Bonjour *Bruit*. Ça va ?");
+        assert_eq!(kept(without_sound_tags(words)), "Bonjour Ça va ?");
+    }
+
+    #[test]
+    fn sentences_follow_the_words_not_the_segments_of_whisper() {
+        let mut words = said("wesur.fr, bah. Si tu veux comparer tes assurances, rendez-vous");
+        // Une pause de 2 s, puis la suite de la phrase sans majuscule.
+        words.extend(said("sur wesur.fr. Merci").into_iter().map(|mut w| {
+            w.start += 20.0;
+            w.end += 20.0;
+            w
+        }));
+        let texts: Vec<String> = sentences(&words)
+            .into_iter()
+            .map(|s| kept(s.to_vec()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                "wesur.fr, bah.",
+                "Si tu veux comparer tes assurances, rendez-vous",
+                "sur wesur.fr.",
+                "Merci"
+            ]
+        );
+    }
 
     #[test]
     fn words_left_hanging_do_not_end_a_sentence() {

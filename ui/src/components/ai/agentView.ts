@@ -32,6 +32,7 @@ import {
   selectionChip,
 } from "./context";
 import {
+  autoResume,
   type Conversation,
   conversationsStore,
   conversationTitle,
@@ -46,7 +47,7 @@ import { estimateStore } from "./estimate";
 import { aiStatusesStore, transcribe } from "./models";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
 import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
-import { type TranscriptOffer, transcriptOffers } from "./stepGroups";
+import { canResume, type TranscriptOffer, transcriptOffers } from "./stepGroups";
 import { runningLabel } from "./stepLabel";
 import { summarizeCommands } from "./summary";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
@@ -396,6 +397,23 @@ let started = false;
  * Fenêtre principale : tient `agentViewStore` à jour et, quand la sidebar est détachée,
  * l'envoie à l'autre fenêtre et exécute les gestes qu'elle renvoie.
  */
+/**
+ * Les médias que Bob voulait lire sont transcrits : sa demande repart seule, une fois. Un
+ * autre message entre-temps (l'utilisateur est passé à autre chose) l'annule.
+ */
+function resumeWhenTranscribed(view: AgentView): void {
+  const pending = autoResume.get();
+  if (!pending || view.running) return;
+  if (view.conversation.messages.at(-1)?.id !== pending.message) {
+    autoResume.set(null);
+    return;
+  }
+  const offers = view.transcripts[pending.message];
+  if (!offers || !canResume(offers, true, false)) return;
+  autoResume.set(null);
+  void sendToAgent(pending.prompt);
+}
+
 export function startAgentViewSync(): void {
   if (started) return;
   started = true;
@@ -407,6 +425,7 @@ export function startAgentViewSync(): void {
     queueMicrotask(() => {
       scheduled = false;
       const view = buildView();
+      resumeWhenTranscribed(view);
       if (sameView(agentViewStore.get(), view)) return;
       agentViewStore.set(view);
       if (view.detached) void emit(VIEW_EVENT, view);

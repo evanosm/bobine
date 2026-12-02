@@ -374,11 +374,31 @@ pub fn transcript_on_timeline(
     }
     // Média → timeline, selon la vitesse du clip (V4).
     let on_timeline = |clip: &Clip, at: Flicks| clip.timeline_start + clip.local_at_source(at);
-    let sentences: Vec<Value> = transcript
-        .segments
-        .iter()
-        .map(|segment| {
-            let (start, end) = (flicks(segment.start), flicks(segment.end));
+    // Un segment sans mots horodatés (import ancien) compte comme un seul mot.
+    let words_said =
+        crate::transcript::without_sound_tags(transcript.segments.iter().flat_map(|s| {
+            match s.words.is_empty() {
+                true => vec![crate::transcript::Word {
+                    text: s.text.clone(),
+                    start: s.start,
+                    end: s.end,
+                    probability: 1.0,
+                }],
+                false => s.words.clone(),
+            }
+        }));
+    let sentences: Vec<Value> = crate::transcript::sentences(&words_said)
+        .into_iter()
+        .map(|sentence| {
+            let (Some(first_word), Some(last_word)) = (sentence.first(), sentence.last()) else {
+                return Value::Null;
+            };
+            let (start, end) = (flicks(first_word.start), flicks(last_word.end));
+            let text = sentence
+                .iter()
+                .map(|w| w.text.trim())
+                .collect::<Vec<_>>()
+                .join(" ");
             let placed: Vec<(&Clip, Flicks, Flicks)> = clips
                 .iter()
                 .filter_map(|c| {
@@ -388,7 +408,7 @@ pub fn transcript_on_timeline(
                 })
                 .collect();
             let mut out = json!({
-                "text": segment.text.trim(),
+                "text": text,
                 "media_f": [frames(start, fps), frames(end, fps)],
             });
             if !placed.is_empty() {
@@ -399,8 +419,7 @@ pub fn transcript_on_timeline(
             }
             if words {
                 let first = placed.first().map(|(c, _, _)| *c);
-                out["words"] = segment
-                    .words
+                out["words"] = sentence
                     .iter()
                     .map(|w| {
                         let (a, b) = (flicks(w.start), flicks(w.end));
@@ -730,10 +749,10 @@ mod tests {
             ],
         };
         let out = transcript_on_timeline(&project(), "m", &transcript, false);
-        // 1 s du média, clip posé à 2 s : de 3 s à 4 s sur la timeline (images 75 à 100).
+        // Du premier mot (1 s du média) à la fin du dernier (1,9 s) ; clip posé à 2 s.
         assert_eq!(
             out["sentences"][0],
-            json!({"text": "bon alors", "media_f": [25, 50], "on": [{"clip": "c1", "f": [75, 100]}]})
+            json!({"text": "bon alors", "media_f": [25, 48], "on": [{"clip": "c1", "f": [75, 98]}]})
         );
         // À 20 s : hors du média monté, pas de `on`.
         assert!(out["sentences"][1].get("on").is_none());

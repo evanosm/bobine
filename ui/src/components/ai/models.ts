@@ -14,6 +14,7 @@ import { notify } from "../../lib/notifications";
 import { createStore } from "../../lib/store";
 import { projectStore } from "../../project/useProject";
 import { baseName } from "../search/searchIndex";
+import { readPreferredLanguage } from "./languages";
 import { type Estimate, nextEstimate } from "./transcribeProgress";
 
 /**
@@ -174,6 +175,20 @@ export function waitForDownload(model: ModelId): Promise<boolean> {
 export function transcribe(media: string): Promise<void> {
   transcribePrompt.set({ media });
   return Promise.resolve();
+}
+
+/**
+ * Transcrit sans fenêtre quand Bob a besoin des mots (essai du 2026-12-02 : l'utilisateur
+ * devait cliquer puis redemander). Modèle retenu, sinon le plus précis installé ; langue du
+ * dernier essai. Aucun modèle installé : la fenêtre s'ouvre (téléchargement à accepter).
+ */
+export async function transcribeForBob(media: string): Promise<void> {
+  const models = await commands.getAiModels().catch(() => [] as ModelInfo[]);
+  const installed = (id: ModelId) => models.some((m) => m.id === id && m.installed);
+  const saved = preferredModel.get();
+  const model = saved && installed(saved) ? saved : [...WHISPER_MODELS].reverse().find(installed);
+  if (!model) return transcribe(media);
+  await startTranscription(media, model, readPreferredLanguage());
 }
 
 export async function startTranscription(

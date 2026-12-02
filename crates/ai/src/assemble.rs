@@ -33,16 +33,13 @@ const MIN_PASSAGE_S: f64 = 3.0;
 
 pub fn tool_definition() -> ToolDef {
     let range = json!({
-        "type": "array",
-        "items": {"type": ["integer", "string"]},
-        "minItems": 2,
-        "maxItems": 2,
-        "description": "[start, end): MEDIA frames (`media_f`, as in the outline and transcript) or timecodes."
+        "type": ["array", "object"],
+        "description": "[start, end) or {media, from, to}: MEDIA frames (`media_f`, as in the outline and transcript) or timecodes."
     });
     ToolDef {
         name: ASSEMBLE.into(),
-        description: "Passages of ONE media end to end, snapped by Bobine to whole sentences \
-            (approximate bounds are enough). `place`: `start` (before the video, kept whole), \
+        description: "Passages end to end, snapped by Bobine to whole sentences (approximate \
+            bounds are enough); `{media, from, to}` items mix several rushes. `place`: `start` (before the video, kept whole), \
             `new_sequence`, or `sequences` (one new sequence per passage: separate clips). `commands` \
             are applied after (e.g. 9:16), in each new sequence."
             .into(),
