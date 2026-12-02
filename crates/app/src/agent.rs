@@ -438,6 +438,46 @@ struct Session {
     token: String,
 }
 
+/// Transport du proxy de crédits qui reprend le jeton de session À CHAQUE appel (renouvelé s'il
+/// arrive à expiration) : une longue demande de Bob, avec les dossiers vidéo, dépassait la vie du
+/// jeton lu au début et finissait en « HTTP 401: missing or invalid token » (2026-12-02).
+pub(crate) struct FreshTokenTransport {
+    inner: HttpTransport,
+    /// Le jeton écrit dans la configuration de la demande, remplacé par le jeton du moment.
+    stale: String,
+}
+
+impl FreshTokenTransport {
+    pub(crate) fn new(timeout: Duration, stale: Option<String>) -> FreshTokenTransport {
+        FreshTokenTransport {
+            inner: HttpTransport::new(timeout),
+            stale: stale.unwrap_or_default(),
+        }
+    }
+}
+
+impl editor_ai::llm::Transport for FreshTokenTransport {
+    fn send(
+        &self,
+        request: &editor_ai::llm::HttpRequest,
+    ) -> Result<Value, editor_ai::llm::LlmError> {
+        let fresh = (!self.stale.is_empty())
+            .then(read_session)
+            .flatten()
+            .filter(|s| s.token != self.stale);
+        let Some(fresh) = fresh else {
+            return self.inner.send(request);
+        };
+        let mut request = request.clone();
+        for (_, value) in &mut request.headers {
+            if value.contains(&self.stale) {
+                *value = value.replace(&self.stale, &fresh.token);
+            }
+        }
+        self.inner.send(&request)
+    }
+}
+
 /// Peut renouveler la session sur le réseau : à appeler hors du runtime async.
 fn read_session() -> Option<Session> {
     // `?` sur une Option : renvoie None dès qu'une des deux valeurs manque.
@@ -526,7 +566,7 @@ pub async fn ask_agent(
             }),
         };
         // Un modèle de pointe peut réfléchir plusieurs dizaines de secondes par appel.
-        let transport = HttpTransport::new(Duration::from_secs(300));
+        let transport = FreshTokenTransport::new(Duration::from_secs(300), config.api_key.clone());
         let journal_on = settings.journal;
         let mut journal = |kind: &str, data: &Value| {
             if journal_on {

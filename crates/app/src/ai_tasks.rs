@@ -832,8 +832,11 @@ pub fn outline_of(
         return Some(saved);
     }
     let transcript = transcript_of(app, media)?;
-    let transport = editor_ai::llm::HttpTransport::new(std::time::Duration::from_secs(120));
     let config = config?;
+    let transport = crate::agent::FreshTokenTransport::new(
+        std::time::Duration::from_secs(120),
+        config.api_key.clone(),
+    );
     // Pas encore mesurés : le sommaire se fait sans les moments forts (jamais d'attente).
     let measured = signals_now(app, media);
     let (outline, _) =
