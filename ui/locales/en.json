@@ -1845,8 +1845,7 @@
     "examplesSignIn": "Sign in to try them",
     "creditsOutOn": "No credits left. They come back on {{date}}.",
     "creditsTooFew_one": "This request costs about {{estimate}} credits, you have {{n}} left.",
-    "creditsTooFew_other": "This request costs about {{estimate}} credits, you have {{n}} left.",
-    "estimate": "about {{n}} credits"
+    "creditsTooFew_other": "This request costs about {{estimate}} credits, you have {{n}} left."
   },
   "contextBar": {
     "title": "Quick actions",
@@ -2049,6 +2048,7 @@
     "add_accents": "adds the zooms and sound effects",
     "study_style": "studies the style of the reference video",
     "fix_transcripts": "fixes the names in the transcript",
+    "compare_takes": "compares the takes of each sentence",
     "apply_preset": "prepares the animation",
     "draw": "draws an illustration",
     "find_media": "searches free media online",

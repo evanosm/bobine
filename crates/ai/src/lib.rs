@@ -58,6 +58,7 @@ pub mod silences;
 pub mod speakers;
 pub mod staged;
 pub mod style;
+pub mod takes;
 pub mod titles;
 pub mod track;
 pub mod track_null;

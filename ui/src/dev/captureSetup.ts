@@ -1188,6 +1188,28 @@ async function captureAgentStates(open: string): Promise<void> {
     import("../i18n"),
   ]);
   await nextFrames(30);
+  if (open === "agent:cursor" || open === "agent:cursor:thinking") {
+    // Curseur de Bob posé au milieu de la fenêtre, une cible surlignée à côté (lit) ou rien
+    // (réfléchit). Reposé toutes les 2 s : le curseur se cache seul après la dernière étape.
+    const { cursorStore, AGENT_NAME } = await import("../components/ai/cursor");
+    const show = () => {
+      const x = Math.round(window.innerWidth * 0.42);
+      const y = Math.round(window.innerHeight * 0.38);
+      const reading = open === "agent:cursor";
+      cursorStore.set({
+        status: reading ? "reading" : "thinking",
+        name: AGENT_NAME,
+        x,
+        y,
+        highlight: reading ? { x: x - 140, y: y - 40, width: 120, height: 28 } : null,
+        label: reading ? "lit la transcription de C0008" : null,
+        step: null,
+      });
+    };
+    show();
+    setInterval(show, 2000);
+    return;
+  }
   if (open === "agent:mcp") {
     const base = { added: 0, modified: 0, removed: 0, deltaSeconds: 0, state: "applied" } as const;
     const items = () => [

@@ -297,7 +297,7 @@ pub fn fit_to(words: &[Word], bounds: &mut [(f64, f64)], max: f64) -> Result<(),
 }
 
 /// Une borne : images du média (entier) ou timecode.
-fn media_seconds(value: &Value, fps: Rational) -> Result<f64, String> {
+pub fn media_seconds(value: &Value, fps: Rational) -> Result<f64, String> {
     let frame = match (value.as_i64(), value.as_str()) {
         (Some(n), _) => n,
         (None, Some(text)) => parse_timecode(text, fps)?,

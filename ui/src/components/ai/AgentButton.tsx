@@ -137,9 +137,9 @@ export function AgentGlyph({
   size = "md",
 }: {
   state: AgentButtonState;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
 }) {
-  const box = size === "sm" ? "h-6 w-6" : "h-8 w-8";
+  const box = size === "xs" ? "h-4 w-4" : size === "sm" ? "h-6 w-6" : "h-8 w-8";
   const gaze = useGaze();
   return (
     <span
@@ -148,7 +148,7 @@ export function AgentGlyph({
       data-state={state}
       className={`bob-head relative flex ${box} shrink-0 items-center justify-center rounded-full text-white ${agentButtonClass(state)}`}
     >
-      <BobFace state={state} px={size === "sm" ? 20 : 26} />
+      <BobFace state={state} px={size === "xs" ? 13 : size === "sm" ? 20 : 26} />
       {state === "ready" && (
         <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-(--ticket-bg) bg-accent-solid" />
       )}

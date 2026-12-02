@@ -1846,8 +1846,7 @@
     "examplesSignIn": "Connecte-toi pour les essayer",
     "creditsOutOn": "Plus de crédits. Ils reviennent le {{date}}.",
     "creditsTooFew_one": "Cette demande coûte environ {{estimate}} crédits, il t'en reste {{n}}.",
-    "creditsTooFew_other": "Cette demande coûte environ {{estimate}} crédits, il t'en reste {{n}}.",
-    "estimate": "environ {{n}} crédits"
+    "creditsTooFew_other": "Cette demande coûte environ {{estimate}} crédits, il t'en reste {{n}}."
   },
   "contextBar": {
     "title": "Actions rapides",
@@ -2050,6 +2049,7 @@
     "add_accents": "ajoute les zooms et les bruitages",
     "study_style": "étudie le style de la vidéo de référence",
     "fix_transcripts": "corrige les noms dans la transcription",
+    "compare_takes": "compare les prises de chaque phrase",
     "apply_preset": "prépare l'animation",
     "draw": "dessine une illustration",
     "find_media": "cherche des médias libres en ligne",

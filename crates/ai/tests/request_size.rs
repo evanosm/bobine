@@ -406,7 +406,9 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// `assemble`, dernière prise complète, contenu d'une promo, rien laissé à la main, transcription relancée par
 /// l'app) : +106, 10 644 mesurés, plafond 10 660. Correction des transcripts par Haiku (`fix_transcripts`, outil
 /// propre à Bob) et réponse écrite pour l'utilisateur (2026-12-02) : +211, 10 855 mesurés, plafond 10 870.
-const BASE_REQUEST_CEILING: usize = 10_870;
+/// `compare_takes` (prises d'une même phrase arbitrées par le modèle vidéo) et correction des noms faite
+/// d'office (consigne retirée) : +105, 10 960 mesurés, plafond 10 970.
+const BASE_REQUEST_CEILING: usize = 10_970;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

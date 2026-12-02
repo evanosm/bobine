@@ -437,7 +437,7 @@ pub fn look_times(before: &Project, after: &Project) -> Vec<Flicks> {
 }
 
 /// Plateformes et noms de l'app : cités dans une demande sans devoir être écrits à l'image.
-const NOT_NAMES: [&str; 9] = [
+pub(crate) const NOT_NAMES: [&str; 9] = [
     "tiktok",
     "youtube",
     "instagram",
@@ -473,6 +473,13 @@ pub fn missing_names(prompt: &str, after: &Project) -> String {
     let all = written_texts.to_lowercase();
     let mut missing: Vec<String> = Vec::new();
     let mut sentence_start = true;
+    // Les mots d'un nom de séquence (« TikTok - 8.8 w/ Gemini ») ne sont pas des noms à sous-titrer.
+    let sequence_words: String = after
+        .sequences
+        .iter()
+        .map(|s| s.name.to_lowercase())
+        .collect::<Vec<_>>()
+        .join(" ");
     for raw in prompt.split_whitespace() {
         let word: String = raw.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
         let upper_inside = word.chars().skip(1).any(char::is_uppercase);
@@ -482,10 +489,12 @@ pub fn missing_names(prompt: &str, after: &Project) -> String {
             && !NOT_NAMES.contains(&word.to_lowercase().as_str())
             && !all.contains(&word.to_lowercase())
             && !missing.contains(&word)
+            && !sequence_words.contains(&word.to_lowercase())
         {
             missing.push(word);
         }
-        sentence_start = raw.ends_with(['.', '!', '?', ':']);
+        // « & », « - » : une nouvelle consigne commence (« oublie tout & Fait 1 tiktok »).
+        sentence_start = raw.ends_with(['.', '!', '?', ':', '&', '-']);
     }
     let mut out = String::new();
     if !missing.is_empty() {
@@ -526,14 +535,14 @@ pub fn missing_names(prompt: &str, after: &Project) -> String {
 }
 
 /// Le mot sans la ponctuation autour (« Wesur, » → « Wesur »).
-fn bare_word(raw: &str) -> String {
+pub(crate) fn bare_word(raw: &str) -> String {
     raw.trim_matches(|c: char| !c.is_alphanumeric()).to_string()
 }
 
 /// Deux orthographes du même nom : écrites autrement, mais même première lettre et mêmes
 /// consonnes (doublées comptées une fois, accents ignorés), trois au moins : « wesur » et
 /// « Wissure » (w-s-r), pas « wesur » et « Wichur » (w-ch-r).
-fn sounds_like(a: &str, b: &str) -> bool {
+pub(crate) fn sounds_like(a: &str, b: &str) -> bool {
     let plain = |w: &str| -> String {
         w.to_lowercase()
             .chars()
@@ -1163,6 +1172,8 @@ mod tests {
         // Écrit comme demandé : rien à signaler ; sans texte : rien non plus.
         assert!(missing_names("Une pub pour ouisure", &after).is_empty());
         assert!(missing_names("Une pub pour WeSur", &whole).is_empty());
+        // Une consigne qui repart après « & » n'est pas un nom (« oublie tout & Fait 1 tiktok »).
+        assert!(!missing_names("oublie tout & Fait une pub pour ouisure", &after).contains("Fait"));
     }
 
     #[test]

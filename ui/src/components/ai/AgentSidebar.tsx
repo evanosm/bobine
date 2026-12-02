@@ -951,13 +951,10 @@ export function AgentPanel({
             />
             <SkillPicker skills={view.skills} act={act} disabled={view.running} />
             {/* Le solde est sur la bande du haut ; l'aide du clavier, sur « Envoyer » (la place va
-                au sélecteur de skills). Une demande lourde montre son coût estimé avant l'envoi. */}
+                au sélecteur de skills). Plus d'estimation pendant la frappe (2026-12-02 : l'écart
+                avec le coût réel d'une demande de montage la rendait fausse). */}
             <span className="tabular min-w-0 flex-1 truncate text-right text-2xs text-fg-subtle">
-              {listening
-                ? t("voice.micOpen")
-                : view.estimate !== null && !view.running && canSend
-                  ? t("agentSidebar.estimate", { n: formatCredits(view.estimate) })
-                  : null}
+              {listening ? t("voice.micOpen") : null}
             </span>
             {view.running ? (
               <Button variant="ghost" onClick={() => act({ type: "cancel" })}>

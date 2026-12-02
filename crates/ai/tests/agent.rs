@@ -2848,12 +2848,56 @@ impl AgentHost for MisspelledHost {
     }
 }
 
-#[test]
-fn bob_has_the_small_model_fix_the_brand_in_the_transcript_and_the_fix_is_kept() {
-    let host = MisspelledHost {
+fn misspelled() -> MisspelledHost {
+    MisspelledHost {
         project: project(),
         saved: RefCell::new(None),
-    };
+    }
+}
+
+fn run_on(host: &MisspelledHost, prompt: &str, transport: &Recorded) -> agent::AgentOutcome {
+    agent::run(
+        &anthropic(),
+        &request(prompt),
+        host,
+        transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_name_the_transcript_spells_otherwise_is_fixed_before_bob_reads_a_word() {
+    let host = misspelled();
+    let transport = Recorded::new(vec![
+        anthropic_text(r#"{"fixes": [{"heard": "Wissure", "fixed": "wesur"}]}"#),
+        anthropic_text("Transcription corrigée : Wissure devient wesur."),
+    ]);
+    run_on(&host, "Fais un TikTok pour présenter wesur", &transport);
+    let saved = host.saved.borrow().clone().expect("transcript kept");
+    assert_eq!(saved.segments[0].text.trim(), "Bienvenue chez wesur.");
+    // Le petit modèle part d'abord, avec le nom tel que l'utilisateur l'écrit ; Bob le sait.
+    let requests = transport.requests.borrow();
+    assert_eq!(requests[0].body["model"], "bobine-light");
+    assert!(
+        requests[0]
+            .body
+            .to_string()
+            .contains("Names as the user writes them: wesur")
+    );
+    assert!(
+        requests[1]
+            .body
+            .to_string()
+            .contains("fixed the transcripts before you started")
+    );
+}
+
+#[test]
+fn bob_can_have_the_transcripts_fixed_himself_and_the_fix_is_kept() {
+    let host = misspelled();
     let transport = Recorded::new(vec![
         anthropic_tool(
             "t1",
@@ -2863,22 +2907,11 @@ fn bob_has_the_small_model_fix_the_brand_in_the_transcript_and_the_fix_is_kept()
         anthropic_text(r#"{"fixes": [{"heard": "Wissure", "fixed": "Wesur"}]}"#),
         anthropic_text("Transcription corrigée : Wissure devient Wesur."),
     ]);
-    let outcome = agent::run(
-        &anthropic(),
-        &request("Fais un TikTok pour présenter wesur"),
-        &host,
-        &transport,
-        &mut |_, _| {},
-        &mut |_| {},
-        &|| false,
-    )
-    .unwrap();
+    let outcome = run_on(&host, "Fais un TikTok de ces rushes", &transport);
     let saved = host.saved.borrow().clone().expect("transcript kept");
     assert_eq!(saved.segments[0].text.trim(), "Bienvenue chez Wesur.");
-    // Le petit modèle a reçu le nom tel que l'utilisateur l'écrit, et Bob le bilan.
     let requests = transport.requests.borrow();
     assert_eq!(requests[1].body["model"], "bobine-light");
-    assert!(requests[1].body.to_string().contains("Names as the user writes them: Wesur"));
     assert!(requests[2].body.to_string().contains("Transcripts fixed"));
     assert!(outcome.message.contains("Wesur"));
 }

@@ -575,6 +575,65 @@ select,
   }
 }
 
+/* Aura du curseur (2026-12-02, DA du billet Fondateur) : lueurs braise et rouge sous la pointe,
+ * en dégradés radiaux (pas de `filter`, rien à recalculer). Centrée sur la pointe. Elle respire
+ * quand Bob réfléchit ou lit (opacité et échelle seulement). */
+.agent-cursor-aura {
+  position: absolute;
+  top: -34px;
+  left: -34px;
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  background:
+    radial-gradient(closest-side at 46% 46%, var(--ticket-glow), transparent),
+    radial-gradient(closest-side at 58% 60%, var(--ticket-ember), transparent 80%);
+  opacity: 0.75;
+}
+.agent-cursor-aura-busy {
+  animation: agent-cursor-breathe 2.2s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+}
+@keyframes agent-cursor-breathe {
+  from {
+    opacity: 0.55;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+/* Onde d'arrivée : anneau au dégradé de l'IA (bordure seule). */
+.agent-cursor-ring {
+  border: 1.5px solid transparent;
+  background: var(--gradient-ai) border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box exclude,
+    linear-gradient(#000 0 0);
+}
+/* Flèche : ombre teintée de la marque, jamais noire. */
+.agent-cursor-arrow {
+  filter: drop-shadow(0 2px 4px rgb(200 0 42 / 0.45));
+}
+/* Billet du curseur : sombre dans les deux thèmes, bord fin, lueur rouge (comme `.ticket`). */
+.agent-cursor-ticket {
+  background: var(--ticket-bg);
+  color: var(--ticket-fg);
+  box-shadow:
+    inset 0 0 0 1px var(--ticket-edge),
+    var(--shadow-ticket);
+}
+/* Cible surlignée : une lueur douce autour du contour au dégradé. */
+.agent-cursor-target {
+  box-shadow: 0 0 18px -6px var(--ticket-glow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-cursor-aura-busy {
+    animation: none;
+  }
+}
+
 /* Contour au dégradé IA (mode sélection, survol d'une puce, cible du curseur). */
 .ai-outline {
   border: 2px solid transparent;

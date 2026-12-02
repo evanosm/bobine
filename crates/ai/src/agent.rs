@@ -254,6 +254,50 @@ pub fn with_media_ids(project: &Project, input: &Value) -> Value {
     }
 }
 
+/// Les noms de la demande (orthographe de l'utilisateur) qu'un transcript de la séquence active
+/// écrit autrement, avec les mêmes consonnes ; les parties d'une adresse comptent
+/// (« www.wissure.fr »).
+pub fn names_to_fix(prompt: &str, host: &dyn AgentHost) -> Vec<String> {
+    let project = host.project();
+    let mut media: Vec<String> = Vec::new();
+    for clip in project
+        .active()
+        .into_iter()
+        .flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter()))
+    {
+        if let Some(m) = clip.media()
+            && !media.contains(&m.0)
+        {
+            media.push(m.0.clone());
+        }
+    }
+    let heard: std::collections::BTreeSet<String> = media
+        .iter()
+        .filter_map(|m| host.transcript(m))
+        .flat_map(|t| t.words())
+        .flat_map(|w| {
+            w.text
+                .split(|c: char| !c.is_alphanumeric())
+                .filter(|p| p.chars().count() >= 4)
+                .map(str::to_string)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut names: Vec<String> = Vec::new();
+    for asked in prompt.split_whitespace().map(review::bare_word) {
+        if asked.chars().count() < 4
+            || review::NOT_NAMES.contains(&asked.to_lowercase().as_str())
+            || names.contains(&asked)
+        {
+            continue;
+        }
+        if heard.iter().any(|h| review::sounds_like(&asked, h)) {
+            names.push(asked);
+        }
+    }
+    names
+}
+
 /// `fix_transcripts` : un appel au petit modèle pour tous les transcripts visés, corrections
 /// appliquées en Rust puis gardées par l'hôte. Les noms donnés par Bob (demande, kit de marque)
 /// passent avant les devinettes des sommaires.
@@ -355,6 +399,12 @@ fn fix_transcripts(
 /// Exécute un outil en lecture seule (requêtes et `look_sequence`). `Err` : message pour le
 /// modèle.
 pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolOutput, String> {
+    if name == crate::takes::COMPARE_TAKES {
+        return Ok(ToolOutput {
+            text: crate::takes::run(host, input)?,
+            images: Vec::new(),
+        });
+    }
     if name == crate::style::STUDY_STYLE {
         let media = input
             .get("media")
@@ -804,6 +854,7 @@ pub fn tool_definitions() -> Vec<ToolDef> {
         crate::dossier::tool_definition(),
         keep_lines_definition(),
         crate::style::tool_definition(),
+        crate::takes::tool_definition(),
         presets::tool_definition(),
         sfx::tool_definition(),
         accents::tool_definition(),
@@ -2295,9 +2346,9 @@ list each one in your answer as removed « … » / kept « … ». Raw rushes: 
 model saw and heard, per line) and edit with `keep_lines`: final or single takes at the camera in a normal \
 voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
 per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
-passages from any rushes, the LAST complete take of each sentence; never place spoken clips by hand. \
-A promo of a brand or product: hook, what it is and what it brings, then the whole call to action. \
-Before editing speech that names people or brands: `fix_transcripts` once (`names` as the user writes them).
+passages from any rushes; with several takes, `compare_takes` on your passages first and assemble the takes it \
+picks; never place spoken clips by hand. \
+A promo of a brand or product: hook, what it is and what it brings, then the whole call to action.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -2779,6 +2830,28 @@ pub fn run(
         mut turns,
         project,
     } = opening(config.provider, request, host);
+    // Un nom de la demande que les transcripts écrivent autrement (« wesur » / « Wissure ») :
+    // la passe de correction part d'office, avant que Bob lise un mot (essai 3 du 2026-12-02 :
+    // Bob ne l'appelait pas). Une fois corrigé, le nom ne diffère plus et rien ne repart.
+    let names = names_to_fix(&request.prompt, host);
+    if !names.is_empty() {
+        let input = json!({"names": names});
+        progress(AgentProgress::StepStarted {
+            tool: crate::fix_transcript::FIX_TRANSCRIPTS.into(),
+            input: input.to_string(),
+            targets: Vec::new(),
+        });
+        let note = match fix_transcripts(host, config, transport, &input) {
+            Ok(output) => format!(
+                "Bobine fixed the transcripts before you started: {}",
+                output.text
+            ),
+            Err(error) => format!("Fixing the names in the transcripts failed ({error})."),
+        };
+        if let Some(Turn::User(text)) = turns.last_mut() {
+            text.push_str(&format!("\n\n{note}"));
+        }
+    }
     let mut usage = Usage::default();
     let mut failed = 0;
     // Dernier décompte du proxy : il porte le total de la demande et le solde.
