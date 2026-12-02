@@ -424,7 +424,10 @@ fn media_status(
         );
     }
     if host.transcript(media).is_none() {
-        out += &format!(". It is {NOT_TRANSCRIBED}: no outline, no words.");
+        // Pas `NOT_TRANSCRIBED` : regarder un média sans transcript ne bloque rien (gameplay,
+        // musique, plans sans parole) ; seuls les outils qui lisent des mots le signalent.
+        out += ". No transcript: work from the picture and sound (signals below, `look_media`, \
+            `get_dossier`); words matter only for cuts on what is said or captions.";
     } else {
         out += ". No outline could be made: use `search_transcripts`, or `get_transcript` with a range.";
     }
@@ -2225,9 +2228,11 @@ several plausible uses). If no command can do it, say so briefly in {language}.
 illustration found or drawn, a motion), as the request and the \
 checked style guides call for; a short for social media is never a bare cut. Then `{FINISH_EDIT}` \
 (review of the whole edit), fix with one more layer if needed, and answer.
-- A media not transcribed yet has no words: if the request needs them (extracts, captions, cuts on \
-words), say so in one sentence; the app shows the user a button to transcribe it. Never name a \
-button or menu of the interface.
+- Many media have no speech (gameplay, music, sport, b-roll): edit them from picture and sound \
+(shots, motion, loud moments, `get_hits` for beats, `look_media`, `get_dossier` moments), never \
+wait for words. Only when the request needs words (extracts on what is said, captions, cuts on \
+words) and the media is not transcribed, say so in one sentence; the app shows the user a button \
+to transcribe it. Never name a button or menu of the interface.
 - After a proposal, ALWAYS end with 1 to 3 sentences in {language} saying what you did. Times \
 for the user (answers too) are m:ss, never frame numbers.
 - You have no access to files, network or system. You cannot import media."

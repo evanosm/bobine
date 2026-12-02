@@ -2435,7 +2435,9 @@ fn the_outline_of_an_unmeasured_media_answers_at_once_with_what_is_known() {
         .text;
     assert!(text.contains("Musique.mp3"), "{text}");
     assert!(text.contains("1:00 long (1800f)"), "{text}");
-    assert!(text.contains(agent::NOT_TRANSCRIBED), "{text}");
+    // Pas de transcript ne bloque rien : une musique, un gameplay se montent sur l'image et le son.
+    assert!(!text.contains(agent::NOT_TRANSCRIBED), "{text}");
+    assert!(text.contains("work from the picture and sound"), "{text}");
     assert!(text.contains("ready in about 3 min"), "{text}");
 }
 
@@ -2480,8 +2482,8 @@ fn each_step_is_announced_before_its_tool_runs_and_a_missing_transcript_is_not_a
             _ => None,
         })
         .collect();
-    // Le sommaire répond (ok), la lecture du transcript échoue : les deux sont « en attente ».
-    assert_eq!(waiting, [(true, true), (false, true)]);
+    // Le sommaire répond sans rien attendre ; seule la lecture des MOTS, qui échoue, est « en attente ».
+    assert_eq!(waiting, [(true, false), (false, true)]);
     assert_eq!(outcome.needs_transcript, ["music"]);
 }
 
@@ -2756,4 +2758,28 @@ fn a_draft_answered_without_finish_edit_is_still_reviewed_before_it_is_returned(
         .unwrap()
         .to_string();
     assert!(last.contains("SELF-REVIEW"), "{last}");
+}
+
+#[test]
+fn a_request_on_a_media_without_speech_never_asks_for_a_transcript() {
+    let host = MeasuringHost {
+        project: project(),
+        log: RefCell::new(Vec::new()),
+    };
+    // Un edit sur la musique : Bob regarde le média puis monte sans lire de mots.
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "get_outline", json!({"media": "music"})),
+        anthropic_text("Je cale les coupes sur les temps forts de la musique."),
+    ]);
+    let outcome = agent::run(
+        &anthropic(),
+        &request("Fais un edit rythmé sur la musique"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    assert!(outcome.needs_transcript.is_empty());
 }

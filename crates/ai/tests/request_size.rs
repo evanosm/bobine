@@ -401,7 +401,9 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// Boîte à outils (`commands::TOOLBOX`, 59 commandes avancées citées par leur nom seul) et masques, ralenti,
 /// tangentes, coller les attributs, style des sous-titres ouverts à Bob (2026-12-02) : 10 440 mesurés, plafond 10 460.
 /// `svg.decompose` dans `apply_preset` (Bob décompose un SVG en calques, 2026-12-02) : +29, 10 469 mesurés, plafond 10 480.
-const BASE_REQUEST_CEILING: usize = 10_480;
+/// Médias sans parole (gameplay, musique, sport) montés sur l'image et le son, jamais en attente de mots (2026-12-02) :
+/// +69, 10 538 mesurés, plafond 10 550.
+const BASE_REQUEST_CEILING: usize = 10_550;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

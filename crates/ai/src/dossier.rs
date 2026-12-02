@@ -90,8 +90,8 @@ pub fn tool_definition() -> ToolDef {
         description: "What a video model SAW and HEARD in a media, checked against the \
             transcript: every spoken line with an id, whether the speaker looks at the camera, \
             reads a screen, whispers, and whether it is the final take, a retake, a failed take \
-            or off-script talk; strong moments and shots. Read it before cutting raw rushes; \
-            edit by line ids with `keep_lines`. Made once per media (about 1 credit per minute)."
+            or off-script talk; strong moments (also actions and music drops: works without \
+            speech) and shots. Read it before cutting raw rushes; edit by line ids with `keep_lines`. Made once per media (about 1 credit per minute)."
             .into(),
         input_schema: json!({
             "type": "object",
@@ -150,7 +150,9 @@ fn prompt(from: f64, to: f64) -> String {
         failed = interrupted, stumbled, blooper, swearing or a comment about the take; single = \
         said once, usable; off_script = talk with the crew or not meant for the video. why: a few \
         words (e.g. \"reads the laptop, whispered\").\n\
-        moments: laughs, reactions, strong lines, visual highlights, with strength 1 to 5.\n\
+        lines stay empty when nobody speaks (gameplay, music, sport, b-roll).\n\
+        moments: laughs, reactions, strong lines, actions (a kill, a win, a fail, a goal, a \
+        trick), music drops and changes, visual highlights, with strength 1 to 5.\n\
         shots: changes of shot or framing, what is seen, quality (blur, dark, shaky = bad).\n\
         summary: two sentences on what this footage is."
     )
