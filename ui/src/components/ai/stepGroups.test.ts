@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { canResume, FOLD_AFTER, foldSteps, groupSteps, transcriptOffers } from "./stepGroups";
+import type { Conversation } from "./conversation";
+import {
+  canResume,
+  FOLD_AFTER,
+  foldSteps,
+  groupSteps,
+  transcriptOffers,
+  videoHintFor,
+} from "./stepGroups";
 
 const ok = (tool: string) => ({ tool, ok: true });
 const waiting = (tool: string) => ({ tool, ok: false, waiting: true });
@@ -86,5 +94,31 @@ describe("boutons « Transcrire »", () => {
     expect(canResume(done, false, false)).toBe(false);
     expect(canResume(done, true, true)).toBe(false);
     expect(canResume([], true, false)).toBe(false);
+  });
+});
+
+describe("rappel de l'accord vidéo", () => {
+  const agent = (id: string, result: string): Conversation["messages"][number] => ({
+    id,
+    role: "agent",
+    text: "",
+    steps: [{ tool: "get_dossier", input: "{}", result, ok: false }],
+    streaming: false,
+    error: false,
+    proposal: null,
+  });
+  const unavailable = "the video model is not available here: work from the local index";
+
+  it("se montre une seule fois, sous le premier message où Bob a voulu regarder", () => {
+    const conversation: Conversation = {
+      id: "c",
+      createdAt: 0,
+      messages: [agent("a", "ok"), agent("b", unavailable), agent("c", unavailable)],
+    };
+    expect(videoHintFor(conversation)).toBe("b");
+  });
+
+  it("ne se montre pas si Bob n'a jamais eu besoin de la vidéo", () => {
+    expect(videoHintFor({ id: "c", createdAt: 0, messages: [agent("a", "ok")] })).toBeNull();
   });
 });

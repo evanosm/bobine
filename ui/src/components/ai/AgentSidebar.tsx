@@ -241,6 +241,7 @@ const Message = memo(function Message({
   offers,
   onTranscribe,
   onResume,
+  videoHint,
   asked,
   onAnswer,
 }: {
@@ -254,6 +255,8 @@ const Message = memo(function Message({
   /** Médias pas encore transcrits que Bob aurait voulu lire. */
   offers?: TranscriptOffer[] | undefined;
   onTranscribe: (media: string) => void;
+  /** Accord vidéo pas donné : Bob serait meilleur avec, rappelé une fois sous ce message. */
+  videoHint?: boolean | undefined;
   /** « Reprendre ma demande » : tout est transcrit, dernier message, Bob libre. */
   onResume?: (() => void) | undefined;
   /** « Annuler » sous la dernière proposition appliquée (même geste que Ctrl+Z). */
@@ -356,6 +359,14 @@ const Message = memo(function Message({
               </Button>
             ))}
         </div>
+      )}
+      {videoHint && (
+        <p className="flex flex-wrap items-center gap-x-1 text-2xs text-fg-muted">
+          <span>{t("agentSidebar.videoHint")}</span>
+          <Button variant="ghost" onClick={() => void openSitePage("bob_video")}>
+            {t("agentSidebar.videoHintAction")}
+          </Button>
+        </p>
       )}
       {onResume && (
         <div>
@@ -749,6 +760,7 @@ export function AgentPanel({
                   offers={offers}
                   onTranscribe={transcribeMedia}
                   onResume={resume}
+                  videoHint={view.videoHint === m.id}
                   asked={asked?.role === "user" ? asked.text : undefined}
                   onAnswer={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
                 />

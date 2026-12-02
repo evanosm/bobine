@@ -1824,6 +1824,8 @@
     "transcribe": "Transcribe {{name}}",
     "transcribing": "Transcribing {{name}}…",
     "resume": "Resume my request",
+    "videoHint": "Bob would pick your takes and key moments better if he could watch your videos.",
+    "videoHintAction": "See video consent",
     "questionAnswer": "{{prompt}} (answer: {{answer}})",
     "questionAnswers": "{{prompt}} (answers: {{answers}})",
     "questionPair": "{{question}} {{answer}}",

@@ -16,7 +16,13 @@ import {
 import { projectStore } from "../../project/useProject";
 import { selectionStore } from "../../state/selection";
 import { flicksToSeconds } from "../../time";
-import { accountStore, openAccount, openBuyCredits, usageStore } from "../account/account";
+import {
+  accountStore,
+  openAccount,
+  openBuyCredits,
+  usageStore,
+  videoAllowed,
+} from "../account/account";
 import { creditsStage, exceedsBalance, shownEstimate } from "../account/credits";
 import { baseName } from "../search/searchIndex";
 import { agentStore, aiSettingsOpen, aiSettingsStore, cancelAgent, mcpStatusStore } from "./agent";
@@ -47,7 +53,7 @@ import { estimateStore } from "./estimate";
 import { aiStatusesStore, transcribe } from "./models";
 import { chipHighlightStore, pickerStore, rectOf, startPicker } from "./pick/picker";
 import { availableSkills, currentSkills, type SkillOption, toggleChosenSkill } from "./skills";
-import { canResume, type TranscriptOffer, transcriptOffers } from "./stepGroups";
+import { canResume, type TranscriptOffer, transcriptOffers, videoHintFor } from "./stepGroups";
 import { runningLabel } from "./stepLabel";
 import { summarizeCommands } from "./summary";
 import { cancelVoice, startVoice, stopVoice, type VoiceState, voiceStore } from "./voice";
@@ -73,6 +79,8 @@ export type AgentView = {
   currentStep: { label: string; startedAt: number; progress: number | null } | null;
   /** Boutons « Transcrire » par message (id), d'après les tâches de transcription. */
   transcripts: Record<string, TranscriptOffer[]>;
+  /** Message (id) sous lequel rappeler l'accord vidéo, une fois par conversation (`videoHintFor`). */
+  videoHint: string | null;
   /** Sans le niveau du micro, publié à part (`voiceLevelStore`). */
   voice: Omit<VoiceState, "level">;
   /** Texte du champ (la dictée y écrit). */
@@ -185,6 +193,7 @@ export function buildView(): AgentView {
         }
       : null,
     transcripts,
+    videoHint: videoAllowed(accountStore.get()) ? null : videoHintFor(conversation),
     history: state.list
       .slice(0, -1)
       .filter((c) => c.messages.length > 0)

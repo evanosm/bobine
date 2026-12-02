@@ -180,7 +180,7 @@ export function usedShare(counter: { used: number; limit: number }): number {
 
 /** Ouvre une page du site : compte (carte bancaire, abonnement), parrainage, CGV ou confidentialité. */
 export async function openSitePage(
-  target: "account" | "referral" | "terms" | "privacy",
+  target: "account" | "referral" | "terms" | "privacy" | "bob_video",
 ): Promise<void> {
   try {
     await commands.openPricing(target);

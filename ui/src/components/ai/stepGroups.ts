@@ -1,4 +1,5 @@
 import type { TaskState } from "../../bindings";
+import type { Conversation } from "./conversation";
 
 /**
  * Étapes de Bob sous un message (2026-12-01) : les étapes CONSÉCUTIVES du même outil tiennent en
@@ -93,4 +94,18 @@ export function canResume(
   running: boolean,
 ): boolean {
   return offers.length > 0 && isLast && !running && offers.every((o) => o.state === "done");
+}
+
+/** Début de `video::UNAVAILABLE` (Rust) : Bob a voulu regarder une vidéo sans l'accord. */
+const VIDEO_UNAVAILABLE = "the video model is not available here";
+
+/**
+ * Le premier message de Bob qui a buté sur l'accord vidéo : on le rappelle là, une seule fois
+ * par conversation, sans insister (demande de l'utilisateur du 2026-12-02).
+ */
+export function videoHintFor(conversation: Conversation): string | null {
+  const first = conversation.messages.find(
+    (m) => m.role === "agent" && m.steps.some((s) => s.result.startsWith(VIDEO_UNAVAILABLE)),
+  );
+  return first?.id ?? null;
 }

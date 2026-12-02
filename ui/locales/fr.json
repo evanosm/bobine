@@ -1825,6 +1825,8 @@
     "transcribe": "Transcrire {{name}}",
     "transcribing": "Transcription de {{name}}…",
     "resume": "Reprendre ma demande",
+    "videoHint": "Bob choisirait mieux tes prises et tes moments forts s'il pouvait regarder tes vidéos.",
+    "videoHintAction": "Voir l'accord vidéo",
     "questionAnswer": "{{prompt}} (réponse : {{answer}})",
     "questionAnswers": "{{prompt}} (réponses : {{answers}})",
     "questionPair": "{{question}} {{answer}}",
