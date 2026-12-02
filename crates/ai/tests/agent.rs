@@ -2938,3 +2938,70 @@ fn bob_can_have_the_transcripts_fixed_himself_and_the_fix_is_kept() {
     assert!(requests[2].body.to_string().contains("Transcripts fixed"));
     assert!(outcome.message.contains("Wesur"));
 }
+
+/// Hôte dont le média dit la même phrase deux fois : bégayée à 10 s, propre à 30 s.
+struct TwoTakesHost {
+    project: Project,
+}
+
+impl AgentHost for TwoTakesHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        let take = |text: &str, at: f64| -> Vec<editor_ai::transcript::Word> {
+            text.split(' ')
+                .enumerate()
+                .map(|(i, w)| editor_ai::transcript::Word {
+                    text: format!(" {w}"),
+                    start: at + i as f64 * 0.4,
+                    end: at + i as f64 * 0.4 + 0.3,
+                    probability: 0.9,
+                })
+                .collect()
+        };
+        let mut words = take(
+            "Un vrai courtier augmenté, avec un vrai courtier augmenté derrière.",
+            10.0,
+        );
+        words.extend(take("Un vrai courtier augmenté derrière.", 30.0));
+        Some(Transcript {
+            language: "fr".into(),
+            model: "test".into(),
+            segments: vec![editor_ai::transcript::Segment {
+                text: String::new(),
+                start: 10.0,
+                end: 32.0,
+                words,
+            }],
+        })
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+}
+
+#[test]
+fn an_assembled_sentence_said_twice_in_the_rushes_uses_its_clean_take() {
+    let host = TwoTakesHost { project: project() };
+    let fps = host.project.active().unwrap().fps;
+    let frame = |s: f64| Flicks((s * 705_600_000.0).round() as i64).to_frame_nearest(fps);
+    let input = json!({"label": "x", "media": "music", "place": "new_sequence",
+        "passages": [[frame(9.8), frame(15.0)]]});
+    let (swapped, note) = editor_ai::takes::with_best_takes(&host, &input).expect("a better take");
+    assert!(note.contains("1 sentence"), "{note}");
+    let passage = &swapped["passages"][0];
+    assert_eq!(passage["media"], "music");
+    // La prise propre commence à 30 s.
+    assert_eq!(passage["from"], json!(frame(30.0)));
+    // Une phrase dite une seule fois ne change rien.
+    let once = json!({"label": "x", "media": "music", "place": "new_sequence",
+        "passages": [[frame(29.8), frame(32.0)]]});
+    assert!(editor_ai::takes::with_best_takes(&host, &once).is_none());
+}

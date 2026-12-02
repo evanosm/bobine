@@ -313,6 +313,37 @@ pub fn media_seconds(value: &Value, fps: Rational) -> Result<f64, String> {
     Ok(Flicks::from_frame(frame, fps).0 as f64 / FLICKS_PER_SECOND as f64)
 }
 
+/// Mots qui n'ouvrent pas une vidéo quand ils sont dits seuls avant une pause.
+const OPENING_FILLERS: [&str; 10] = [
+    "ok", "okay", "bon", "alors", "euh", "bah", "ben", "voilà", "so", "um",
+];
+
+/// Le début de la vraie première phrase entre `start` et `end` : saute les mots de remplissage
+/// en tête (« Ok. », « Bon, ») quand ils finissent une phrase ou précèdent une pause de 0,3 s.
+fn opening_after_fillers(words: &[Word], start: f64, end: f64) -> f64 {
+    let inside: Vec<&Word> = words
+        .iter()
+        .filter(|w| w.start >= start - 0.05 && w.end <= end + 0.05)
+        .collect();
+    let mut opening = start;
+    for (i, word) in inside.iter().enumerate() {
+        let bare = word
+            .text
+            .trim()
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        let next = inside.get(i + 1);
+        let alone = ends_sentence(&word.text) || next.is_some_and(|n| n.start - word.end >= 0.3);
+        match next {
+            Some(next) if OPENING_FILLERS.contains(&bare.as_str()) && alone => {
+                opening = (next.start - LEAD_S).max(word.end);
+            }
+            _ => break,
+        }
+    }
+    opening
+}
+
 /// Le libellé, les commandes et le résumé pour le modèle. `Err` : message pour le modèle.
 pub fn build(
     sequence: &Sequence,
@@ -422,6 +453,20 @@ pub fn build(
             let first = Flicks((f * FLICKS_PER_SECOND as f64).round() as i64);
             let frames = ((t - f) * fps.num as f64 / fps.den as f64).round().max(1.0) as i64;
             passages.push((media.clone(), first, frames));
+        }
+    }
+    // Un montage ne s'ouvre pas sur « Ok. » ou « Bon, » suivi d'une pause (essai 5 du 2026-12-02).
+    if let Some((media, first, frames)) = passages.first_mut() {
+        let spoken = &spoken_of[media.as_str()];
+        let start = first.0 as f64 / FLICKS_PER_SECOND as f64;
+        let end = start + *frames as f64 * fps.den as f64 / fps.num as f64;
+        let opening = opening_after_fillers(spoken, start, end);
+        if opening > start {
+            let cut = ((opening - start) * fps.num as f64 / fps.den as f64).round() as i64;
+            if cut < *frames {
+                *first = Flicks(first.0 + Flicks::from_frame(cut, fps).0);
+                *frames -= cut;
+            }
         }
     }
     // Là où le montage se termine (dernier passage d'une nouvelle séquence, chaque passage d'une
@@ -598,6 +643,22 @@ mod tests {
             w("on", 5.0),
             w("parle.", 5.5),
         ]
+    }
+
+    #[test]
+    fn an_edit_never_opens_on_a_lone_ok_or_a_filler() {
+        let words = vec![
+            w("Ok.", 0.0),
+            w("Bon,", 0.6),
+            w("L'assurance,", 1.4),
+            w("c'est", 1.9),
+            w("utile.", 2.4),
+        ];
+        // « Ok. » finit une phrase, « Bon, » précède une pause de 0,4 s : on ouvre sur « L'assurance ».
+        assert!((opening_after_fillers(&words, 0.0, 3.0) - 1.25).abs() < 1e-9);
+        // « Bon » dit dans la foulée de la phrase reste.
+        let flowing = vec![w("Bon", 0.0), w("on", 0.45), w("commence.", 0.9)];
+        assert_eq!(opening_after_fillers(&flowing, 0.0, 1.5), 0.0);
     }
 
     #[test]

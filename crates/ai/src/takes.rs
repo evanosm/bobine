@@ -319,7 +319,9 @@ fn ask_prompt(groups: &[Vec<Take>], starts: &[Vec<f64>]) -> String {
         "This reel plays several takes of the same sentences, one after the other, from a \
         face-to-camera shoot. For each group, choose the take a professional editor would keep: \
         the sentence said whole and fluently, no stutter, slip, repeated words or restart, \
-        natural voice, eyes to the camera, good light and framing. Takes (reel seconds):\n",
+        natural voice, eyes to the camera, good light and framing. The chosen takes are cut \
+        together in group order: between good takes, prefer the one whose tone and energy match \
+        the takes chosen around it. Takes (reel seconds):\n",
     );
     for (g, group) in groups.iter().enumerate() {
         out += &format!("Group {g}:\n");
@@ -372,27 +374,85 @@ pub fn run(host: &dyn AgentHost, input: &Value) -> Result<String, String> {
         let to = crate::assemble::media_seconds(item.get("to").unwrap_or(&Value::Null), fps)?;
         wanted.push((media.to_string(), from, to));
     }
-    let all: Vec<(String, Vec<Word>)> = project
-        .media
-        .iter()
-        .filter_map(|m| Some((m.id.0.clone(), host.transcript(&m.id.0)?.words())))
-        .collect();
+    let all = transcribed(host);
     if all.is_empty() {
         return Err(format!(
             "{}: no transcribed rush",
             crate::agent::NOT_TRANSCRIBED
         ));
     }
+    let Choice { groups, picks, how } = choose(host, &all, &wanted);
+    if groups.is_empty() {
+        return Ok(
+            "Each sentence of these passages was said only once: assemble them as they are.".into(),
+        );
+    }
+    let name_of = |id: &str| {
+        project
+            .media
+            .iter()
+            .find(|m| m.id.0 == id)
+            .and_then(|m| std::path::Path::new(&m.path).file_name())
+            .map_or(id.to_string(), |n| n.to_string_lossy().into_owned())
+    };
+    let frame = |s: f64| flicks(s).to_frame_nearest(fps);
+    let mut out = format!("Best takes ({how}), in the order of your passages:\n");
+    let mut passages = Vec::new();
+    for (g, (k, why)) in picks.iter().enumerate() {
+        let take = &groups[g][*k];
+        out += &format!(
+            "- «{}» → {} at {} (take {} of {}): {why}\n",
+            take.text,
+            name_of(&take.media),
+            clock(flicks(take.start)),
+            k + 1,
+            groups[g].len()
+        );
+        passages
+            .push(json!({"media": take.media, "from": frame(take.start), "to": frame(take.end)}));
+    }
+    out += &format!(
+        "Passages for `assemble` (sentences said once stay as you had them): {}",
+        Value::Array(passages)
+    );
+    Ok(out)
+}
+
+/// Les mots de chaque média transcrit du projet.
+fn transcribed(host: &dyn AgentHost) -> Vec<(String, Vec<Word>)> {
+    host.project()
+        .media
+        .iter()
+        .filter_map(|m| Some((m.id.0.clone(), host.transcript(&m.id.0)?.words())))
+        .collect()
+}
+
+/// Les groupes de prises et la prise retenue dans chacun (indice et raison), et comment.
+struct Choice {
+    groups: Vec<Vec<Take>>,
+    picks: Vec<(usize, String)>,
+    how: &'static str,
+}
+
+/// Les groupes de prises des phrases voulues et le choix dans chacun : le modèle vidéo s'il
+/// répond (deux demandes), sinon le jugé local avec les dossiers déjà faits.
+fn choose(
+    host: &dyn AgentHost,
+    all: &[(String, Vec<Word>)],
+    wanted: &[(String, f64, f64)],
+) -> Choice {
     // Dossiers déjà faits seulement : aucun visionnage payé ici.
     let dossiers: Vec<(String, Vec<crate::dossier::Line>)> = all
         .iter()
         .filter_map(|(m, _)| Some((m.clone(), crate::dossier::saved(host, m)?.lines)))
         .collect();
-    let groups = groups(&all, &wanted, &dossiers);
+    let groups = groups(all, wanted, &dossiers);
     if groups.is_empty() {
-        return Ok(
-            "Each sentence of these passages was said only once: assemble them as they are.".into(),
-        );
+        return Choice {
+            groups,
+            picks: Vec::new(),
+            how: "nothing to compare",
+        };
     }
     let mut picks: Vec<(usize, String)> = groups
         .iter()
@@ -425,35 +485,89 @@ pub fn run(host: &dyn AgentHost, input: &Value) -> Result<String, String> {
             }
         }
     }
-    let name_of = |id: &str| {
-        project
-            .media
-            .iter()
-            .find(|m| m.id.0 == id)
-            .and_then(|m| std::path::Path::new(&m.path).file_name())
-            .map_or(id.to_string(), |n| n.to_string_lossy().into_owned())
-    };
-    let frame = |s: f64| flicks(s).to_frame_nearest(fps);
-    let mut out = format!("Best takes ({how}), in the order of your passages:\n");
-    let mut passages = Vec::new();
-    for (g, (k, why)) in picks.iter().enumerate() {
-        let take = &groups[g][*k];
-        out += &format!(
-            "- «{}» → {} at {} (take {} of {}): {why}\n",
-            take.text,
-            name_of(&take.media),
-            clock(flicks(take.start)),
-            k + 1,
-            groups[g].len()
-        );
-        passages
-            .push(json!({"media": take.media, "from": frame(take.start), "to": frame(take.end)}));
+    Choice { groups, picks, how }
+}
+
+/// `assemble` passe ici AVANT de monter (essai 5 du 2026-12-02 : Bob n'appelait pas
+/// `compare_takes`) : chaque passage est découpé en ses phrases, et une phrase dite plusieurs
+/// fois dans les rushes est remplacée par sa meilleure prise. `None` : rien à changer (aucune
+/// phrase redite, passages `exact` de `keep_lines` déjà choisis, pas de transcript). Rend aussi
+/// une note pour Bob.
+pub fn with_best_takes(host: &dyn AgentHost, input: &Value) -> Option<(Value, String)> {
+    let fps = host.project().active()?.fps;
+    let default_media = input.get("media").and_then(Value::as_str);
+    let list = input.get("passages")?.as_array()?;
+    let mut wanted = Vec::new();
+    for item in list {
+        if item.get("exact").and_then(Value::as_bool) == Some(true) {
+            return None;
+        }
+        let (media, a, b) = match item {
+            Value::Array(pair) if pair.len() == 2 => (default_media?, &pair[0], &pair[1]),
+            Value::Object(o) => (
+                o.get("media").and_then(Value::as_str).or(default_media)?,
+                o.get("from")?,
+                o.get("to")?,
+            ),
+            _ => return None,
+        };
+        let from = crate::assemble::media_seconds(a, fps).ok()?;
+        let to = crate::assemble::media_seconds(b, fps).ok()?;
+        wanted.push((media.to_string(), from, to));
     }
-    out += &format!(
-        "Passages for `assemble` (sentences said once stay as you had them): {}",
-        Value::Array(passages)
-    );
-    Ok(out)
+    let all = transcribed(host);
+    let Choice { groups, picks, how } = choose(host, &all, &wanted);
+    if groups.is_empty() {
+        return None;
+    }
+    let frame = |s: f64| flicks(s).to_frame_nearest(fps);
+    let mut passages: Vec<Value> = Vec::new();
+    let mut replaced = 0;
+    for (media, from, to) in &wanted {
+        let Some((_, words)) = all.iter().find(|(m, _)| m == media) else {
+            passages.push(json!({"media": media, "from": frame(*from), "to": frame(*to)}));
+            continue;
+        };
+        let said: Vec<&[Word]> = sentences(words)
+            .into_iter()
+            .filter(|s| s.last().is_some_and(|w| w.end > *from) && s[0].start < *to)
+            .collect();
+        if said.is_empty() {
+            passages.push(json!({"media": media, "from": frame(*from), "to": frame(*to)}));
+            continue;
+        }
+        for sentence in said {
+            let (start, end) = (sentence[0].start, sentence[sentence.len() - 1].end);
+            let chosen = groups.iter().zip(&picks).find_map(|(group, (k, _))| {
+                group
+                    .iter()
+                    .any(|t| &t.media == media && (t.start - start).abs() < 0.01)
+                    .then(|| &group[*k])
+            });
+            let next = match chosen {
+                Some(take) => {
+                    if take.media != *media || (take.start - start).abs() >= 0.01 {
+                        replaced += 1;
+                    }
+                    json!({"media": take.media, "from": frame(take.start), "to": frame(take.end)})
+                }
+                None => json!({"media": media, "from": frame(start), "to": frame(end)}),
+            };
+            // Deux phrases de Bob qui sont deux prises de la même : une seule fois.
+            if passages.last() != Some(&next) {
+                passages.push(next);
+            }
+        }
+    }
+    if replaced == 0 {
+        return None;
+    }
+    let mut out = input.clone();
+    out["passages"] = Value::Array(passages);
+    Some((
+        out,
+        format!("{replaced} sentence(s) swapped for a better take of the same words ({how})."),
+    ))
 }
 
 #[cfg(test)]

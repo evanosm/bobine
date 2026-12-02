@@ -578,14 +578,18 @@ pub(crate) fn sounds_like(a: &str, b: &str) -> bool {
 }
 /// Grille PAR ACTION de Bob v2 (2026-12-01) : la même pour la relecture vidéo du brouillon et
 /// pour le juge du banc. Clé, et ce qu'un monteur pro y regarde.
-pub const ACTIONS: [(&str, &str); 7] = [
+pub const ACTIONS: [(&str, &str); 8] = [
+    (
+        "story",
+        "a clear arc for the request (a promo: hook, the problem, what the product IS and what it brings, then the call to action); nothing named without being introduced",
+    ),
     (
         "takes",
         "only the best take of each line: no line said twice, no failed or off-script take, no line read from a screen or whispered unless asked",
     ),
     (
         "cuts",
-        "every cut between sentences or ideas, never inside a word, no audible jump",
+        "every cut between sentences or ideas, never inside a word, no audible jump; the voice's tone and energy match across each cut",
     ),
     ("rhythm", "no dead air, pace fits the request and the style"),
     (
@@ -1039,6 +1043,47 @@ pub fn done_summary(
     out
 }
 
+/// Ce que Bob dit de ses propres vérifications (« je n'ai pas vérifié les autres occurrences »,
+/// « je n'ai pas relancé la vérification finale ») : du travail interne, pas pour l'utilisateur.
+const SELF_CHECKS: [&str; 10] = [
+    "je n'ai pas vérifié",
+    "je n'ai pas revérifié",
+    "je n'ai pas revu",
+    "je n'ai pas relancé",
+    "vérification finale",
+    "relecture finale",
+    "i did not check",
+    "i didn't check",
+    "i did not re-check",
+    "i haven't verified",
+];
+
+/// Retire de la réponse les phrases (ou les puces) qui parlent des vérifications de Bob
+/// (essais du 2026-12-02 : la consigne seule ne suffisait pas).
+pub fn without_self_checks(text: &str) -> String {
+    let talks_of_checks = |s: &str| {
+        let lower = s.to_lowercase().replace('’', "'");
+        SELF_CHECKS.iter().any(|p| lower.contains(p))
+    };
+    let lines: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            if !talks_of_checks(line) {
+                return Some(line.to_string());
+            }
+            // Une ligne de plusieurs phrases : seules les phrases fautives partent.
+            let kept: Vec<&str> = line
+                .split_inclusive(['.', '!', '?'])
+                .filter(|s| !talks_of_checks(s))
+                .collect();
+            let kept = kept.concat();
+            let bare = kept.trim().trim_start_matches(['-', '*', '•']).trim();
+            (!bare.is_empty()).then(|| kept.trim_end().to_string())
+        })
+        .collect();
+    lines.join("\n").trim().to_string()
+}
+
 /// Retire les numéros d'image qu'un modèle glisse entre parenthèses dans sa réponse
 /// (« 1:29 (image 2707) », « (0:53, images 5 à 1581) ») : l'utilisateur lit des temps m:ss.
 pub fn without_frame_numbers(text: &str) -> String {
@@ -1430,6 +1475,18 @@ mod tests {
             "C'est fait : « Supprimer les silences ». La séquence passe de 5:00 à 4:12."
         );
         assert!(done_summary(&tx, &diff, "en").starts_with("Done:"));
+    }
+
+    #[test]
+    fn what_bob_says_about_his_own_checks_never_reaches_the_user() {
+        let reply = "Le TikTok dure 41 s.\n\
+            - **Orthographe :** « wesur » est corrigé. Je n'ai pas vérifié les autres occurrences.\n\
+            Je n'ai pas relancé la vérification finale après ces retouches.\n\
+            À vérifier : la jonction vers 0:17.";
+        assert_eq!(
+            without_self_checks(reply),
+            "Le TikTok dure 41 s.\n- **Orthographe :** « wesur » est corrigé.\nÀ vérifier : la jonction vers 0:17."
+        );
     }
 
     #[test]

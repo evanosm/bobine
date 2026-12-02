@@ -2346,8 +2346,8 @@ list each one in your answer as removed « … » / kept « … ». Raw rushes: 
 model saw and heard, per line) and edit with `keep_lines`: final or single takes at the camera in a normal \
 voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
 per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
-passages from any rushes; with several takes, `compare_takes` on your passages first and assemble the takes it \
-picks; never place spoken clips by hand. \
+passages from any rushes (Bobine swaps each sentence said several times for its best take); never place \
+spoken clips by hand. \
 A promo of a brand or product: hook, what it is and what it brings, then the whole call to action and \
 the sign-off when the rushes have one. Prefer takes said to the camera, never read from a screen.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
@@ -2572,7 +2572,7 @@ fn preview_text(text: &str, max: usize) -> String {
 /// La réponse rendue à l'utilisateur : jamais de numéros d'image (des temps m:ss), et jamais vide
 /// quand une proposition part (sinon un bilan construit par Rust depuis la proposition).
 fn final_message(text: &str, proposal: Option<&ValidProposal>, language: &str) -> String {
-    let text = review::without_frame_numbers(text.trim());
+    let text = review::without_self_checks(&review::without_frame_numbers(text.trim()));
     let text = match proposal {
         Some(p) if text.is_empty() => review::done_summary(&p.transaction, &p.diff, language),
         _ => text,
@@ -3065,11 +3065,16 @@ pub fn run(
                     &|media| host.transcript(media).map(|t| t.words()),
                 )),
                 // `keep_lines` (Bob v2) : les lignes du dossier deviennent des passages d'`assemble`.
-                ASSEMBLE | KEEP_LINES => Some(
+                ASSEMBLE | KEEP_LINES => Some({
+                    // Une phrase redite dans les rushes : sa meilleure prise, sans attendre que Bob
+                    // appelle `compare_takes` (essai 5 du 2026-12-02).
+                    let mut note: Option<String> = None;
                     if call.name == KEEP_LINES {
                         lines_to_passages(host, &call.input)
                     } else {
-                        Ok(call.input.clone())
+                        let swapped = crate::takes::with_best_takes(host, &call.input);
+                        note = swapped.as_ref().map(|(_, n)| n.clone());
+                        Ok(swapped.map_or_else(|| call.input.clone(), |(input, _)| input))
                     }
                     .and_then(|input| {
                         with_soft_joins(
@@ -3091,8 +3096,12 @@ pub fn run(
                             ),
                             PASSAGE_JOIN_FRAMES,
                         )
-                    }),
-                ),
+                    })
+                    .map(|(valid, text)| match &note {
+                        Some(note) => (valid, format!("{text}\n{note}")),
+                        None => (valid, text),
+                    })
+                }),
                 CUT_TO_SPEAKER => Some(propose_speaker_cuts(
                     &host.project(),
                     &call.input,
