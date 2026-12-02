@@ -383,7 +383,25 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// libellé de l'interface cité par Bob), +56, 9 935 mesurés, plafond 9 950.
 /// Plusieurs séquences (`assemble` `place: sequences`, une ligne du prompt) et `look_media` en UN appel (+71) :
 /// 10 006 mesurés, plafond 10 020.
-const BASE_REQUEST_CEILING: usize = 10_020;
+/// Toujours une réponse écrite (2026-12-01, « ALWAYS end with 1 to 3 sentences ») : +3, 10 009 mesurés.
+/// Temps m:ss dans les réponses, jamais de numéros d'image (2026-12-01) : +16, 10 025 mesurés, plafond 10 040.
+/// `max_s` d'`assemble` (durée demandée tenue par Rust) : +26, 10 051 mesurés, plafond 10 060.
+/// `title.hook` (carte d'accroche construite par Rust) dans `apply_preset` : +27, 10 078 mesurés, plafond 10 090.
+/// Outil `draw` (SVG converti en formes et textes natifs, 2026-12-01) : +150, 10 228 mesurés, plafond 10 240.
+/// Médias libres en ligne (2026-12-01) : `find_media` (106) et `use_media` (118) + une ligne du prompt, +251,
+/// 10 329 mesurés, plafond 10 340.
+/// Les deux ensemble (fusion du 2026-12-01) : 10 479 mesurés, plafond 10 490.
+/// Rushes bruts (prises répétées, `style.spelling` des sous-titres, 2026-12-01) : +86, 10 576 mesurés,
+/// plafond 10 590.
+/// `remaining` de `get_retakes` (hors-texte des rushes bruts) : +26, 10 602 mesurés, plafond 10 610.
+/// Brouillon par couches (`finish_edit` + consigne, 2026-12-01) : +163, 10 773 mesurés, plafond 10 780.
+/// Bob v2 (`get_dossier` de toute la séquence, `keep_lines`, consigne des rushes bruts et des extraits, 2026-12-01) : 11 122 mesurés,
+/// plafond 11 130.
+/// Questions à choix (`ask_user`), `add_accents`, `study_style` (2026-12-02) : 11 544 mesurés, plafond 11 560.
+/// Boîte à outils (`commands::TOOLBOX`, 59 commandes avancées citées par leur nom seul) et masques, ralenti,
+/// tangentes, coller les attributs, style des sous-titres ouverts à Bob (2026-12-02) : 10 440 mesurés, plafond 10 460.
+/// `svg.decompose` dans `apply_preset` (Bob décompose un SVG en calques, 2026-12-02) : +29, 10 469 mesurés, plafond 10 480.
+const BASE_REQUEST_CEILING: usize = 10_480;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

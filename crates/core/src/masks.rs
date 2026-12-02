@@ -320,7 +320,7 @@ pub fn combine(acc: f32, value: f32, mode: MaskMode) -> f32 {
 // ---------------------------------------------------------------------------------------
 
 /// Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed
-/// path in sequence pixels from the layer center, at scale 1. App only.
+/// path in sequence pixels from the layer center, at scale 1.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct AddMask {
     pub clip: ClipId,
@@ -330,7 +330,7 @@ pub struct AddMask {
     pub mode: Option<MaskMode>,
 }
 
-/// Remove a mask from a clip. App only.
+/// Remove a mask from a clip.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct RemoveMask {
     pub clip: ClipId,
@@ -339,7 +339,6 @@ pub struct RemoveMask {
 
 /// Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
 /// unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
-/// App only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetMask {
     pub clip: ClipId,
@@ -354,7 +353,7 @@ pub struct SetMask {
 
 /// Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative
 /// to the clip start). The path stays closed and every keyframe keeps the same number of
-/// points. App only.
+/// points.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetMaskPath {
     pub clip: ClipId,

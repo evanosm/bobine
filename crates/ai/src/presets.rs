@@ -239,6 +239,8 @@ pub fn preset_names() -> Vec<String> {
     names.extend(crate::layouts::NAMES.map(|n| format!("layout.{n}")));
     names.push("layout.reframe".into());
     names.push("track".into());
+    names.push("title.hook".into());
+    names.push("svg.decompose".into());
     names
 }
 
@@ -296,7 +298,9 @@ pub fn tool_definition() -> ToolDef {
             column (clips become one laid-out group); `layout.` {} (clips top to bottom or left to \
             right, each fills its cell edge to edge; `gap` = divider px; reframe follows the face); \
             `brand.{}` (kit); `track` (one video clip: follows `layout.region` at `at_f`, makes an \
-            animated null).",
+            animated null); `title.hook` (THE hook title: `layout.text`, readable card placed and \
+            timed by Bobine); `svg.decompose` (one whole SVG clip becomes one clip per layer under a \
+            null, before `draw` or animating its parts).",
             entries_and_exits(),
             [&crate::layouts::NAMES[..], &["reframe"]]
                 .concat()
@@ -317,8 +321,9 @@ pub fn tool_definition() -> ToolDef {
                 "gap": {"type": "number"},
                 "align": {"type": "string"},
                 "layout": {"type": "object", "description": "split (first cell share), line \
-                    (divider color), regions ([x, y, w, h] source fractions per clip, null = all), mics (reframe: \
-                    audio clips, left to right), region (track: [x, y, w, h] frame fractions)."},
+                    (divider color), regions ([x, y, w, h] source fractions per clip, null = all; facecam: one stream \
+                    clip is enough, camera found by face analysis), mics (reframe: \
+                    audio clips, left to right), region (track: [x, y, w, h] frame fractions), text (title.hook)."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Run first (e.g. AddTextClip)."}
             },
@@ -506,6 +511,30 @@ fn build_on(
         let (commands, text) = reframe_build(project, sequence, &ask, input, faces, levels)?;
         return Ok((label, commands, text));
     }
+    if name == "layout.facecam" {
+        let (commands, text) = facecam_build(project, sequence, &ask, input, faces, id_prefix)?;
+        return Ok((label, commands, text));
+    }
+    if name == "title.hook" {
+        // Au début de la séquence sauf `at_f` donné (jamais la tête de lecture par défaut).
+        let at = input
+            .get("at_f")
+            .and_then(Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(Value::as_i64)
+            .map_or(Flicks::ZERO, |f| Flicks::from_frame(f, sequence.fps));
+        let text = input
+            .get("layout")
+            .and_then(|l| l.get("text"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let commands = crate::titles::hook(sequence, text, at, ask.seconds, id_prefix)?;
+        let text = format!(
+            "Valid. Shown to the user as a preview: `title.hook`, {} command(s).",
+            commands.len()
+        );
+        return Ok((label, commands, text));
+    }
     let commands = if let Some(id) = name.strip_prefix("camera.") {
         let preset = camera_presets()
             .iter()
@@ -590,8 +619,7 @@ fn build_on(
         if shapes && commands.is_empty() {
             return Err(
                 "`draw` needs shape clips (a decomposed SVG: its null or its shapes). \
-                An SVG still in one piece must first be decomposed by the user (clip menu, \
-                Decompose into layers)."
+                An SVG still in one piece is first split by `svg.decompose`."
                     .into(),
             );
         }
@@ -1072,6 +1100,115 @@ fn camera_at(sequence: &Sequence, at: Flicks) -> Option<&Clip> {
         .find(|c| matches!(c.source, ClipSource::Camera) && c.timeline_start <= at && at < c.end())
 }
 
+/// `layout.facecam` en un geste (2026-12-01, banc gaming : Bob calculait le recadrage à la main
+/// et la caméra sortait du cadre). Un SEUL clip suffit : Rust le duplique (la copie, muette, sur
+/// une piste du haut, montre la caméra) ; sans `layout.regions[0]`, la zone de la caméra vient
+/// de l'analyse des visages (`crate::layouts::facecam_region`).
+fn facecam_build(
+    project: &Project,
+    sequence: &Sequence,
+    ask: &Ask,
+    input: &Value,
+    faces: &crate::faces::FacesOf<'_>,
+    id_prefix: &str,
+) -> Result<(Vec<Value>, String), String> {
+    let clips = targets(sequence, &ask.clips)?;
+    let mut options = input.get("layout").cloned().unwrap_or(json!({}));
+    if !options.is_object() {
+        options = json!({});
+    }
+    let mut commands: Vec<Value> = Vec::new();
+    let mut notes = Vec::new();
+    let (cam_id, game_id) = match clips.as_slice() {
+        [game] => {
+            let cam = format!("{id_prefix}-cam");
+            let track = format!("{id_prefix}-camtrack");
+            commands.push(json!({"type": "AddTrack", "id": track, "kind": "video", "index": 0}));
+            commands.push(
+                json!({"type": "DuplicateClip", "clip": game.id.0, "new_id": cam,
+                "at": game.timeline_start.0, "track": track}),
+            );
+            // La copie ne garde pas de son : le son reste celui du clip d'origine.
+            let after = apply_json(project, &commands)?;
+            let seq = after.active().ok_or("no active sequence")?;
+            let link = find_clip(seq, &cam).and_then(|(_, c)| c.link.clone());
+            let sounds: Vec<String> = seq
+                .tracks
+                .iter()
+                .filter(|t| t.kind == TrackKind::Audio)
+                .flat_map(|t| t.clips.iter())
+                .filter(|c| link.is_some() && c.link == link)
+                .map(|c| c.id.0.clone())
+                .collect();
+            if !sounds.is_empty() {
+                let mut unlinked = vec![cam.clone()];
+                unlinked.extend(sounds.iter().cloned());
+                commands.push(json!({"type": "UnlinkClips", "clips": unlinked}));
+                commands.push(json!({"type": "DeleteClips", "clips": sounds, "ripple": false}));
+            }
+            (cam, game.id.0.clone())
+        }
+        [cam, game] => (cam.id.0.clone(), game.id.0.clone()),
+        _ => return Err("`layout.facecam`: one clip (the stream) or two (camera, game)".into()),
+    };
+    let has_region = options
+        .get("regions")
+        .and_then(Value::as_array)
+        .and_then(|r| r.first())
+        .is_some_and(|r| !r.is_null());
+    if !has_region {
+        let cam_clip = find_clip(sequence, &game_id).map(|(_, c)| c.clone());
+        let region = cam_clip.as_ref().and_then(|clip| {
+            let media = clip.media()?;
+            let seen = faces(&media.0, clip.material_range()).ok()?;
+            crate::layouts::facecam_region(&seen)
+        });
+        match region {
+            Some(r) => {
+                options["regions"] = json!([r, null]);
+                notes.push(format!(
+                    "camera found by face analysis at x {:.2}, y {:.2}, w {:.2}, h {:.2} of the source",
+                    r[0], r[1], r[2], r[3]
+                ));
+            }
+            None => {
+                return Err("`layout.facecam`: no steady small face found; give \
+                    `layout.regions` [[x, y, w, h], null] (fractions of the source) for the camera"
+                    .into());
+            }
+        }
+    }
+    let after = if commands.is_empty() {
+        project.clone()
+    } else {
+        apply_json(project, &commands)?
+    };
+    let seq = after.active().ok_or("no active sequence")?;
+    let cam = find_clip(seq, &cam_id)
+        .map(|(_, c)| c)
+        .ok_or("camera clip missing")?;
+    let game = find_clip(seq, &game_id)
+        .map(|(_, c)| c)
+        .ok_or("game clip missing")?;
+    commands.extend(crate::layouts::build(
+        &after,
+        seq,
+        "facecam",
+        &[cam, game],
+        &options,
+        ask.gap,
+        id_prefix,
+    )?);
+    let text = format!(
+        "Valid. Shown to the user as a preview: `layout.facecam`, camera on top, game below{}.",
+        if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", notes.join("; "))
+        }
+    );
+    Ok((commands, text))
+}
 /// Applique des commandes JSON (temps en flicks) à une copie du projet.
 fn apply_json(project: &Project, commands: &[Value]) -> Result<Project, String> {
     let commands = crate::commands::decode(

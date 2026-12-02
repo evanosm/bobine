@@ -476,3 +476,46 @@ fn seeking_the_audio_of_an_avchd_clip_lands_just_before_the_requested_time() {
         );
     }
 }
+
+/// Diagnostic : décode le début d'un fichier quelconque, vidéo (logiciel et matériel) puis son.
+/// `BOBINE_DECODE_FILE=<fichier> cargo test -p editor-media --test real_media -- --ignored --nocapture decodes_a_given_file`
+#[test]
+#[ignore = "fichier donné par BOBINE_DECODE_FILE"]
+fn decodes_a_given_file() {
+    let path =
+        std::path::PathBuf::from(std::env::var("BOBINE_DECODE_FILE").expect("BOBINE_DECODE_FILE"));
+    for hardware in [true, false] {
+        let options = DecoderOptions {
+            hardware,
+            ..DecoderOptions::default()
+        };
+        match VideoDecoder::open(&path, options) {
+            Ok(mut d) => {
+                let mut n = 0;
+                let result = loop {
+                    match d.next_frame() {
+                        Ok(Some(_)) if n < 200 => n += 1,
+                        Ok(_) => break Ok(n),
+                        Err(e) => break Err(e),
+                    }
+                };
+                println!("vidéo (matériel {hardware}) : {result:?}");
+            }
+            Err(e) => println!("vidéo (matériel {hardware}) : ouverture en échec {e}"),
+        }
+    }
+    match AudioDecoder::open(&path, 0, 48_000, 2) {
+        Ok(mut d) => {
+            let mut samples = 0usize;
+            let result = loop {
+                match d.next_chunk() {
+                    Ok(Some(c)) if samples < 48_000 * 10 => samples += c.samples.len() / 2,
+                    Ok(_) => break Ok(samples),
+                    Err(e) => break Err(e),
+                }
+            };
+            println!("son : {result:?}");
+        }
+        Err(e) => println!("son : ouverture en échec {e}"),
+    }
+}

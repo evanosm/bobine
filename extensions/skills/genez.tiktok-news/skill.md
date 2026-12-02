@@ -1,10 +1,13 @@
+---
+captions: news
+---
 TikTok news video: the text does the work (what, who, where, when, where the image comes from), the cut is plain.
 Adds to the general TikTok skill; values here win. For a filmed interview or podcast excerpt, prefer `TikTok: podcast clip`.
 
 Hook
 - A title card on frame 0, over the strongest image: the fact in one full sentence, 7 to 16 words, 2 to 4 lines,
   sentence case, with a final period, no emoji. No greeting, no logo animation.
-- `AddTextClip` at 0, no keyframes (hard in). It stays until the first content cut (3.6 to 8 s), then leaves ON a
+- `apply_preset` `title.hook` (`layout.text`, `duration_s`) at 0, no keyframes (hard in). It stays until the first content cut (3.6 to 8 s), then leaves ON a
   cut, never a fade.
 - Fact first, context after. Do not open on a quote pasted before its context.
 

@@ -52,6 +52,11 @@ export function runningLabel(
       break;
     case "look_sequence":
       return tk("agentRunning.lookSequence", { agent });
+    case "find_media":
+      if (typeof input.query === "string" && input.query.trim()) {
+        return tk("agentRunning.findMedia", { agent, query: input.query.trim() });
+      }
+      break;
     case "apply_preset":
       if (input.preset === "layout.reframe") return tk("agentRunning.faces", { agent });
       if (input.preset === "track") return tk("agentRunning.track", { agent });

@@ -18,6 +18,7 @@ ui/dist/
 # Sorties de bench brutes (RESULTS.md, lui, est versionné)
 /bench/out/
 /bench/bob/out/
+/bench/brut/
 
 # Tauri
 crates/app/gen/schemas/

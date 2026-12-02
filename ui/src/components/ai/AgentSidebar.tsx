@@ -29,6 +29,7 @@ import { Tooltip } from "../ui/Tooltip";
 import { AgentButton, AgentGlyph, agentButtonState } from "./AgentButton";
 import { creditsText } from "./agent";
 import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from "./agentView";
+import { BobQuestions } from "./BobQuestions";
 import { BobText } from "./BobText";
 import { type Chip, mentionCandidates } from "./context";
 import type { ChatMessage, ChatStep } from "./conversation";
@@ -240,8 +241,14 @@ const Message = memo(function Message({
   offers,
   onTranscribe,
   onResume,
+  asked,
+  onAnswer,
 }: {
   message: ChatMessage;
+  /** La demande à laquelle ce message répond (complétée par une réponse aux questions de Bob). */
+  asked?: string | undefined;
+  /** Réponse aux questions de Bob : seulement sur le dernier message, Bob libre. */
+  onAnswer?: ((text: string) => void) | undefined;
   /** Étape en cours (dernier message seulement, pendant que Bob travaille). */
   current?: AgentView["currentStep"] | undefined;
   /** Médias pas encore transcrits que Bob aurait voulu lire. */
@@ -307,6 +314,14 @@ const Message = memo(function Message({
           <summary className="cursor-default">{t("agentSidebar.errorDetail")}</summary>
           <p className="selectable mt-1 break-words">{message.detail}</p>
         </details>
+      )}
+      {message.questions && message.questions.length > 0 && asked !== undefined && (
+        <BobQuestions
+          questions={message.questions}
+          prompt={asked}
+          disabled={!onAnswer}
+          onSend={(text) => onAnswer?.(text)}
+        />
       )}
       {message.exhausted && (
         <div>
@@ -734,6 +749,8 @@ export function AgentPanel({
                   offers={offers}
                   onTranscribe={transcribeMedia}
                   onResume={resume}
+                  asked={asked?.role === "user" ? asked.text : undefined}
+                  onAnswer={m === last && !view.running && !signedOut && canAsk ? retry : undefined}
                 />
               );
             })

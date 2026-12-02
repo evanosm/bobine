@@ -1,3 +1,6 @@
+---
+captions: none
+---
 Artist video: clip excerpt, behind the scenes, concert, selfie, a take cut on the drop. Complements the
 general TikTok skill; the values here win. The value comes from the subject and the sound, not from the editing:
 12 of 19 measured videos have NO cut. Mostly say what you will NOT touch.

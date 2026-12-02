@@ -388,6 +388,12 @@ pub(crate) fn mcp_allowed() -> bool {
     current_access().mcp()
 }
 
+/// Le modèle vidéo de Bob est permis : compte connecté dont le jeton porte l'accord vidéo
+/// (`video`, donné sur le site). Le serveur revérifie à chaque appel.
+pub(crate) fn video_allowed() -> bool {
+    current_access().video()
+}
+
 /// Offre effective, pour les propriétés communes de la mesure.
 pub(crate) fn current_plan() -> editor_account::Plan {
     current_access().plan()
@@ -720,6 +726,8 @@ pub enum PricingTarget {
     Terms,
     /// Politique de confidentialité (`genez.app/confidentialite`, à la racine du domaine).
     Privacy,
+    /// Accord vidéo de Bob, réglé dans le tableau de bord (`<origine>/dashboard#bob-video`).
+    BobVideo,
 }
 
 /// Tableau de bord du site (`<origine>/dashboard`), où se gèrent le cloud et les liens : ouvert
@@ -756,6 +764,7 @@ fn site_target_url(target: PricingTarget) -> Option<String> {
     Some(match target {
         PricingTarget::Terms => format!("{root}/cgv"),
         PricingTarget::Privacy => format!("{root}/confidentialite"),
+        PricingTarget::BobVideo => format!("{}/dashboard#bob-video", site_origin(site)),
         PricingTarget::Plans => format!("{site}/tarifs"),
         PricingTarget::Account => format!("{site}/compte"),
         PricingTarget::Referral => format!("{site}/compte#parrainage"),

@@ -10,7 +10,7 @@
     "en": "Streamer clips: facecam on top and game below edge to edge, title on the seam, captions only over a long monologue, rare effects."
   },
   "author": "Genez",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

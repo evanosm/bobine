@@ -32,6 +32,8 @@ const MAX_ZOOM: f64 = 1.5;
 /// Zone morte, en fraction de la largeur et de la hauteur du cadre.
 const DEAD_X: f64 = 0.06;
 const DEAD_Y: f64 = 0.04;
+/// Saut du cadre, en fraction de sa largeur, au-delà duquel c'est un changement de plan.
+const JUMP: f64 = 0.3;
 /// Images d'analyse (à `faces::RATE`) hors de la zone morte avant de bouger (0,4 s).
 const PERSIST: usize = 2;
 /// Durée d'un mouvement du cadre, en images d'analyse (0,8 s).
@@ -244,9 +246,13 @@ fn camera_keys(smooth: &[(f64, f64)], person: &[usize], dead_x: f64, dead_y: f64
     let beyond = |m: usize, from: (f64, f64)| {
         (smooth[m].0 - from.0).abs() > dead_x || (smooth[m].1 - from.1).abs() > dead_y
     };
+    // Un saut de plus de `JUMP` largeurs de cadre d'une image d'analyse à la suivante est un
+    // changement de plan du montage (même « personne » revue ailleurs) : coupe franche, jamais un
+    // glissement qui traverse le vide entre deux personnes.
+    let jumps = |m: usize| (smooth[m].0 - smooth[m - 1].0).abs() > dead_x / DEAD_X * JUMP;
     let mut i = 1;
     while i < n {
-        if person[i] != person[i - 1] {
+        if person[i] != person[i - 1] || jumps(i) {
             current = smooth[i];
             keys.push(Key {
                 at: i,
@@ -330,6 +336,17 @@ mod tests {
         assert_eq!(keys.len(), 2);
         assert_eq!(keys[0].easing, Easing::Hold);
         assert_eq!((keys[1].at, keys[1].value), (10, (300.0, 0.0)));
+    }
+
+    #[test]
+    fn a_shot_change_of_the_same_person_is_a_clean_cut_never_a_slide_through_the_gap() {
+        // Même « personne » revue à l'autre bout de l'image après un changement de plan.
+        let mut smooth = vec![(400.0, 0.0); 10];
+        smooth.extend(vec![(-400.0, 0.0); 10]);
+        let keys = camera_keys(&smooth, &[0; 20], 60.0, 70.0);
+        assert_eq!(keys.len(), 2);
+        assert!(keys.iter().all(|k| k.easing == Easing::Hold));
+        assert_eq!((keys[1].at, keys[1].value), (10, (-400.0, 0.0)));
     }
 
     #[test]

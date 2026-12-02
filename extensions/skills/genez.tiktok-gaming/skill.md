@@ -1,3 +1,6 @@
+---
+captions: gaming
+---
 TikTok gaming video: game clip with a facecam, a sketch played in a game, or a reaction. Values below win over the
 general TikTok skill. A recorded stream with a long commentary, a split edge to edge and a yellow title on the seam is
 the other style: use `TikTok: stream clips` for it. Sketch or reaction without a game: stay here.
@@ -15,9 +18,10 @@ Hook and rhythm
 - Keep 0.3 to 0.5 s of silence before a shout or a punchline.
 
 Layout (flavor A)
-- `SetSequenceSettings` 1080x1920, `conform: fill`. Facecam: 90 % of the width, 30 % of the height, 2 % margin on
-  top, centered: `SetCrop` to about 3:1 with `radius` 0.25, `SetClipProp` `scale` then `position` (y about -634).
-  Game: full frame behind it, cropped on the action, no grade.
+- `SetSequenceSettings` 1080x1920, `conform: fill`, then `apply_preset` `layout.facecam` with `clips` [the stream
+  clip] and `layout` `split` 0.33: Bobine duplicates the clip, finds the webcam by face analysis, puts it on top
+  and the game below, cropped edge to edge. Never compute the crop, scale or position yourself.
+  Game: no grade.
 - Facecam border: `AddEffect` `drop_shadow` with `stroke_color` an orange (#FF7A1A) or one hue of the video,
   `stroke_size` 8, `softness` 12. If `look_sequence` shows nothing, drop it and say so.
 - Facecam never changes size or place.

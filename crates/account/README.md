@@ -23,4 +23,6 @@
 | `consent.rs` | consentements du compte : `GET` / `PUT /v1/me/consents` (`Consents`, `usage: null` = jamais demandé), `is_consent_required` (`403 consent_required`), `consent_page_url` (`<origine>/accord?next=/app/connecte`) |
 | `share.rs` | stockage cloud des exports : requêtes d'envoi par lots, création d'un lien aux réglages proposés (expiration, ni mot de passe ni adresses, sans téléchargement, filigrane), état de la version web, compteurs d'espace, refus prévu avant un rendu à partager (offre, taille, stockage, nombre de liens) |
 | `brand.rs` | kits de marque (docs/compte/kit-de-marque.md) : routes `/v1/me/brand-kits`, logo en base64 jugé sur ses premiers octets (PNG, JPEG, WebP, 1 Mo), ids de kit sûrs ; le nombre de kits permis = `Claims.brand_kits`, sinon `Plan::default_brand_kits` |
+| `media.rs` | médias libres pour Bob : requête `GET /media/search?q=&kind=&orientation=` (Bearer = session) ; la réponse est relue par `editor_ai::found` |
+| `video.rs` | modèle vidéo de Bob (2026-12-01) : `POST /video/upload` (session d'envoi chez Google, URL HTTPS vérifiée), `POST /video/generate` (`x-bobine-demand-id`), lecture de l'URI du fichier, du JSON et du coût, `refusal` (accord vidéo manquant, fichier en traitement ou effacé, crédits) |
 | `pkce.rs` | PKCE, jetons aléatoires, `random_uuid` (identifiant d'une demande à Bob) |

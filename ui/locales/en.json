@@ -1722,7 +1722,12 @@
     "clipsUnit": "clips",
     "voiceAutoSend": "Send the dictation as soon as it is transcribed",
     "voiceDetectLanguage": "Detect the dictation language",
-    "mcpShort": "MCP"
+    "mcpShort": "MCP",
+    "video": "Bob watches your footage",
+    "videoHint": "This choice belongs to your account, in the dashboard on the website",
+    "videoOn": "Yes: Google (Gemini) analyses the clips Bob needs to understand",
+    "videoOff": "No: Bob works locally, from the text and a few frames",
+    "videoManage": "Change in the dashboard"
   },
   "updates": {
     "title": "Bobine {{version}} is available",
@@ -1819,6 +1824,12 @@
     "transcribe": "Transcribe {{name}}",
     "transcribing": "Transcribing {{name}}…",
     "resume": "Resume my request",
+    "questionAnswer": "{{prompt}} (answer: {{answer}})",
+    "questionAnswers": "{{prompt}} (answers: {{answers}})",
+    "questionPair": "{{question}} {{answer}}",
+    "questionOther": "Other",
+    "questionOtherLabel": "Your answer to: {{question}}",
+    "questionSend": "Send my answers",
     "thread": "Conversation with Bob",
     "newMessage": "New message",
     "signIn": "Sign in to use Bob.",
@@ -2031,7 +2042,15 @@
     "add_captions": "times captions on the words",
     "cut_to_speaker": "cuts the camera to whoever speaks",
     "assemble": "assembles passages in whole sentences",
-    "apply_preset": "prepares the animation"
+    "get_dossier": "watches and listens to the rushes",
+    "keep_lines": "edits the best takes",
+    "add_accents": "adds the zooms and sound effects",
+    "study_style": "studies the style of the reference video",
+    "apply_preset": "prepares the animation",
+    "draw": "draws an illustration",
+    "find_media": "searches free media online",
+    "use_media": "downloads and places the media",
+    "ask_user": "asks you a question"
   },
   "agentRunning": {
     "analyze": "{{agent}} is analyzing {{name}}…",
@@ -2041,6 +2060,7 @@
     "lookSequence": "{{agent}} is looking at the edit…",
     "faces": "{{agent}} is looking for faces…",
     "track": "{{agent}} is tracking the area…",
+    "findMedia": "{{agent}} is searching the web for “{{query}}”…",
     "generic": "{{agent}} {{step}}…",
     "percent": "{{n}}%",
     "seconds": "{{s}}s",

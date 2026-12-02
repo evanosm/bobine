@@ -13,6 +13,8 @@ use crate::assemble::ASSEMBLE;
 use crate::captions::ADD_CAPTIONS;
 use crate::cut_list::CUT_LIST;
 
+use crate::draw::DRAW;
+use crate::found::USE_MEDIA;
 use crate::presets::APPLY_PRESET;
 use crate::sfx::PLACE_SOUND;
 use crate::speakers::CUT_TO_SPEAKER;
@@ -88,6 +90,8 @@ pub fn tools() -> Vec<Value> {
                 APPLY_PRESET,
                 CUT_TO_SPEAKER,
                 PLACE_SOUND,
+                DRAW,
+                USE_MEDIA,
             ]
             .contains(&t.name.as_str())
             {
@@ -301,6 +305,28 @@ fn call_tool(host: &dyn AgentHost, sink: &dyn TransactionSink, name: &str, input
             let proposed =
                 agent::propose_sound(&host.project(), input, &prefix, &|s| host.sound_file(s));
             apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        // Dessin de Bob (2026-12-01) : SVG converti en formes et textes natifs, appliqué.
+        DRAW => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed =
+                agent::propose_drawing(&host.project(), input, &prefix, host.ui_context().playhead);
+            apply(sink, proposed.map(|(valid, _)| valid))
+        }
+        // Médias libres trouvés en ligne (2026-12-01), téléchargés et posés par Bobine.
+        USE_MEDIA => {
+            let prefix = format!("mcp-{}", editor_core::ids::new_id());
+            let proposed = agent::propose_found(host, input, &prefix);
+            let credit = proposed.as_ref().ok().map(|(_, text)| text.clone());
+            let mut applied = apply(sink, proposed.map(|(valid, _)| valid));
+            // Le crédit à citer suit le résultat.
+            let failed = applied["isError"] == json!(true);
+            if let (Some(credit), Some(text), false) =
+                (credit, applied.pointer_mut("/content/0/text"), failed)
+            {
+                *text = json!(format!("{} {credit}", text.as_str().unwrap_or("")));
+            }
+            applied
         }
         GET_BRAND_KIT => tool_result(
             match host.brand_kit() {

@@ -1036,13 +1036,13 @@ export type AddMarker_Serialize = {
 
 /**
  *  Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed
- *  path in sequence pixels from the layer center, at scale 1. App only.
+ *  path in sequence pixels from the layer center, at scale 1.
  */
 export type AddMask = AddMask_Serialize | AddMask_Deserialize;
 
 /**
  *  Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed
- *  path in sequence pixels from the layer center, at scale 1. App only.
+ *  path in sequence pixels from the layer center, at scale 1.
  */
 export type AddMask_Deserialize = {
 	clip: ClipId,
@@ -1054,7 +1054,7 @@ export type AddMask_Deserialize = {
 
 /**
  *  Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed
- *  path in sequence pixels from the layer center, at scale 1. App only.
+ *  path in sequence pixels from the layer center, at scale 1.
  */
 export type AddMask_Serialize = {
 	clip: ClipId,
@@ -1423,6 +1423,11 @@ export type AgentOutcome_Deserialize = {
 	 *  « Transcrire » pour chacun (Bob ne lance jamais la transcription lui-même).
 	 */
 	needs_transcript: string[],
+	/**
+	 *  Questions à choix (`ask_user`) : la demande s'est arrêtée pour elles, l'UI montre les
+	 *  réponses en boutons et renvoie la demande complétée de celle choisie.
+	 */
+	questions?: AgentQuestion[],
 };
 
 /**  Résultat d'une demande. */
@@ -1443,6 +1448,11 @@ export type AgentOutcome_Serialize = {
 	 *  « Transcrire » pour chacun (Bob ne lance jamais la transcription lui-même).
 	 */
 	needs_transcript: string[],
+	/**
+	 *  Questions à choix (`ask_user`) : la demande s'est arrêtée pour elles, l'UI montre les
+	 *  réponses en boutons et renvoie la demande complétée de celle choisie.
+	 */
+	questions: AgentQuestion[],
 };
 
 /**
@@ -1480,6 +1490,15 @@ targets: ContextRef[] } |
 /**  Étape de l'agent, émise au fil de l'eau (texte, requête en lecture seule, nouvel essai). */
 export type AgentProgressEvent = {
 	progress: AgentProgress,
+};
+
+/**  Une question posée à l'utilisateur, avec ses réponses et celle que Bob prendrait. */
+export type AgentQuestion = {
+	question: string,
+	/**  Réponses proposées, dans l'ordre de Bob (2 à 4). */
+	choices: string[],
+	/**  La réponse mise en avant : toujours l'une de `choices`. */
+	default: string,
 };
 
 /**  L'agent est revenu dans la fenêtre principale (fenêtre détachée fermée). */
@@ -2284,6 +2303,11 @@ export type Claims_Deserialize = {
 	 *  émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
 	 */
 	brand_kits?: number,
+	/**
+	 *  Accord vidéo de Bob (2026-12-01) : le compte permet que ses rushes soient analysés par
+	 *  Gemini (routes `/api/video/*`). `serde(default)` : un jeton émis avant ce champ vaut « non ».
+	 */
+	video?: boolean,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -2318,6 +2342,11 @@ export type Claims_Serialize = {
 	 *  émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
 	 */
 	brand_kits: number,
+	/**
+	 *  Accord vidéo de Bob (2026-12-01) : le compte permet que ses rushes soient analysés par
+	 *  Gemini (routes `/api/video/*`). `serde(default)` : un jeton émis avant ce champ vaut « non ».
+	 */
+	video: boolean,
 	/**  Émission et expiration du jeton (secondes Unix). */
 	iat: number,
 	exp: number,
@@ -2433,7 +2462,7 @@ export type ClipProps_Deserialize = {
 	speed_sound?: SpeedSound,
 	/**
 	 *  How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
-	 *  or blended. Media clips only, app only.
+	 *  or blended. Media clips only.
 	 */
 	retime?: RetimeMode,
 	/**
@@ -2470,7 +2499,7 @@ export type ClipProps_Deserialize = {
 	svg_layer?: number | null,
 	/**
 	 *  Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
-	 *  where its effects apply), combined in order. See `AddMask`. App only.
+	 *  where its effects apply), combined in order. See `AddMask`.
 	 */
 	masks?: Mask_Deserialize[],
 	/**  How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`. */
@@ -2503,7 +2532,7 @@ export type ClipProps_Serialize = {
 	speed_sound?: SpeedSound,
 	/**
 	 *  How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
-	 *  or blended. Media clips only, app only.
+	 *  or blended. Media clips only.
 	 */
 	retime?: RetimeMode,
 	/**
@@ -2540,7 +2569,7 @@ export type ClipProps_Serialize = {
 	svg_layer?: number,
 	/**
 	 *  Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
-	 *  where its effects apply), combined in order. See `AddMask`. App only.
+	 *  where its effects apply), combined in order. See `AddMask`.
 	 */
 	masks?: Mask_Serialize[],
 	/**  How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`. */
@@ -3293,6 +3322,11 @@ export type Consents_Deserialize = {
 	usage?: boolean | null,
 	usage_at?: string | null,
 	news?: boolean,
+	/**
+	 *  Accord vidéo de Bob (2026-12-01, facultatif) : rushes analysés par Gemini. Réglé sur le site
+	 *  (tableau de bord), jamais dans l'app.
+	 */
+	video?: boolean,
 };
 
 /**  L'état des consentements d'un compte. Les dates sont en ISO 8601. */
@@ -3311,6 +3345,11 @@ export type Consents_Serialize = {
 	usage: boolean | null,
 	usage_at: string | null,
 	news: boolean,
+	/**
+	 *  Accord vidéo de Bob (2026-12-01, facultatif) : rushes analysés par Gemini. Réglé sur le site
+	 *  (tableau de bord), jamais dans l'app.
+	 */
+	video: boolean,
 };
 
 export type Container = "mp4" | "mov" | "wav" | "mp3";
@@ -5586,7 +5625,7 @@ export type ParamUnit =
  *  Copy attributes of `source` onto `clips` (the app's "Paste attributes"). Each chosen part
  *  REPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,
  *  opacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the
- *  animation is cut at its end. Video tracks only. App only.
+ *  animation is cut at its end. Video tracks only.
  */
 export type PasteAttributes = {
 	source: ClipId,
@@ -6006,7 +6045,9 @@ export type PricingTarget = "plans" |
 /**  Conditions générales de vente (`genez.app/cgv`, à la racine du domaine). */
 "terms" | 
 /**  Politique de confidentialité (`genez.app/confidentialite`, à la racine du domaine). */
-"privacy";
+"privacy" | 
+/**  Accord vidéo de Bob, réglé dans le tableau de bord (`<origine>/dashboard#bob-video`). */
+"bob_video";
 
 /**
  *  Résultat brut du probe d'un fichier. Converti en `editor_core::model::MediaInfo`
@@ -6442,7 +6483,7 @@ export type RemoveMarker = {
 	id: MarkerId,
 };
 
-/**  Remove a mask from a clip. App only. */
+/**  Remove a mask from a clip. */
 export type RemoveMask = {
 	clip: ClipId,
 	mask: MaskId,
@@ -6601,7 +6642,7 @@ export type ResourcesView_Serialize = {
 
 /**
  *  How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the
- *  "retime process" of an editing app). Media clips only, app only.
+ *  "retime process" of an editing app). Media clips only.
  */
 export type RetimeMode = 
 /**  Each source frame is repeated as long as it is due. */
@@ -6852,14 +6893,12 @@ export type SetCameraLink_Serialize = {
 /**
  *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
  *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
- *  Reserved to the app (style picker), not offered to the assistant.
  */
 export type SetCaptionStyle = SetCaptionStyle_Serialize | SetCaptionStyle_Deserialize;
 
 /**
  *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
  *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
- *  Reserved to the app (style picker), not offered to the assistant.
  */
 export type SetCaptionStyle_Deserialize = {
 	track: TrackId,
@@ -6875,7 +6914,6 @@ export type SetCaptionStyle_Deserialize = {
 /**
  *  Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
  *  fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
- *  Reserved to the app (style picker), not offered to the assistant.
  */
 export type SetCaptionStyle_Serialize = {
 	track: TrackId,
@@ -7104,13 +7142,13 @@ export type SetKeyframeEasing = {
 };
 
 /**
- *  Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to
+ *  Spatial tangents of a `position` keyframe (0.6): curve the motion path. Handles relative to
  *  the keyframe's point, in sequence pixels. `null` or both zero = straight line again.
  */
 export type SetKeyframeTangents = SetKeyframeTangents_Serialize | SetKeyframeTangents_Deserialize;
 
 /**
- *  Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to
+ *  Spatial tangents of a `position` keyframe (0.6): curve the motion path. Handles relative to
  *  the keyframe's point, in sequence pixels. `null` or both zero = straight line again.
  */
 export type SetKeyframeTangents_Deserialize = {
@@ -7120,7 +7158,7 @@ export type SetKeyframeTangents_Deserialize = {
 };
 
 /**
- *  Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to
+ *  Spatial tangents of a `position` keyframe (0.6): curve the motion path. Handles relative to
  *  the keyframe's point, in sequence pixels. `null` or both zero = straight line again.
  */
 export type SetKeyframeTangents_Serialize = {
@@ -7181,7 +7219,6 @@ export type SetLayoutItem_Serialize = {
 /**
  *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
- *  App only.
  */
 export type SetMask = SetMask_Serialize | SetMask_Deserialize;
 
@@ -7222,14 +7259,14 @@ export type SetMaskParent_Serialize = {
 /**
  *  Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative
  *  to the clip start). The path stays closed and every keyframe keeps the same number of
- *  points. App only.
+ *  points.
  */
 export type SetMaskPath = SetMaskPath_Serialize | SetMaskPath_Deserialize;
 
 /**
  *  Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative
  *  to the clip start). The path stays closed and every keyframe keeps the same number of
- *  points. App only.
+ *  points.
  */
 export type SetMaskPath_Deserialize = {
 	clip: ClipId,
@@ -7242,7 +7279,7 @@ export type SetMaskPath_Deserialize = {
 /**
  *  Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative
  *  to the clip start). The path stays closed and every keyframe keeps the same number of
- *  points. App only.
+ *  points.
  */
 export type SetMaskPath_Serialize = {
 	clip: ClipId,
@@ -7255,7 +7292,6 @@ export type SetMaskPath_Serialize = {
 /**
  *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
- *  App only.
  */
 export type SetMask_Deserialize = {
 	clip: ClipId,
@@ -7271,7 +7307,6 @@ export type SetMask_Deserialize = {
 /**
  *  Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left
  *  unchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).
- *  App only.
  */
 export type SetMask_Serialize = {
 	clip: ClipId,
@@ -7381,7 +7416,7 @@ export type SetParent_Serialize = {
 
 /**
  *  How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`
- *  (each frame held) or `blend` (frame blending). App only. Example:
+ *  (each frame held) or `blend` (frame blending, smoother slow motion). Example:
  *  `{clips: ["c1"], mode: "blend"}`.
  */
 export type SetRetime = {

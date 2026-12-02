@@ -1,3 +1,6 @@
+---
+captions: podcast
+---
 Vertical clip cut from a podcast or an interview: captions and camera switches carry it, the sound stays natural.
 Adds to the general TikTok skill; values here win. The `Filmed podcast` skill is for the long episode (pauses of 1 to
 2 s, cold open, chapters, 30 to 60 s clips); for a vertical clip these rules replace it. For a news video with

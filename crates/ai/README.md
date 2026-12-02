@@ -36,6 +36,7 @@
 | `captions.rs` | `add_captions` : sous-titres sur les mots dits, calés à l'image, coupés aux phrases et aux pauses (aussi `captions: true` ou un look dans `cut_list` et `assemble`) |
 | `layouts.rs` | `layout.*` d'`apply_preset` : écran partagé (2 ou 3 cases), facecam en haut, chaque clip remplit sa case (échelle, recadrage, position), ligne de séparation |
 | `brand.rs` | `brand.*` d'`apply_preset` et geste « Appliquer le kit » : filigrane, carte de fin, police et couleurs des titres et sous-titres depuis le kit de marque (`editor_core::brand`) ; import du logo DU KIT construit ici (`BrandPlan::trusted`), jamais par Bob |
+| `draw.rs` | `draw` : le SVG écrit par Bob, lu par `editor_media::parse_svg` (seul usage d'`editor-media` ici, aucun décodage), devient des formes et des textes natifs dans UN groupe sur des pistes en `index: 0` ; images, filtres, masques et tracés à trous laissés et dits à Bob |
 | `faces.rs` | Visages : YuNet (`models/yunet/`, MIT, embarqué) exécuté par `tract` (Rust pur) sur des images BGR de 320 px à 5 i/s, mouvement de la bouche (qui parle), personnes suivies d'une image à l'autre, visage à suivre (`follow`). Lancé par l'app dans un processus enfant ; ce crate ne décode aucun média |
 | `reframe.rs` | `layout.reframe` d'`apply_preset` (et IPC `plan_reframe` de l'app) : un clip large couvre une séquence verticale et suit le visage, keyframes de position (zone morte, `ease_out`, coupe franche au changement de personne), yeux à 27 % |
 | `track.rs` | Suivi d'une zone SANS modèle : corrélation normalisée multi-échelle sur des images grises de 320 px à 10 i/s, motif appris lentement, lancée sur deux images, fins (bord du clip, sortie du champ, décrochage). Calcul pur ; l'app décode dans un processus enfant |
@@ -43,6 +44,7 @@
 | `caption_looks.rs` | looks des sous-titres (`presets/captions.json`, partagé avec les styles prêts de l'UI) et retouches de Bob (`style` d'`add_captions`) |
 | `assemble.rs` | `assemble` : passages d'un média recalés sur des phrases entières, montés avant la vidéo ou dans une nouvelle séquence |
 | `review.rs` | Autocritique : rapport local d'une proposition (durée, raccords, coupes dans un mot ou une phrase, textes ajoutés, calques ajoutés et étendue des animations) |
+| `found.rs` | `find_media` et `use_media` : médias libres de droits trouvés en ligne (Openverse, Wikimedia Commons, Pexels, Pixabay, par l'API du site), résultats revérifiés (licence réutilisable, hôtes des sources), téléchargement plafonné et vérifié aux premiers octets (`download`, transport fourni par l'app), import et pose construits ici, crédit gardé à côté du fichier (`<empreinte>.credit.json`) |
 | `presets.rs` | `apply_preset` : préréglages de `presets/*.json` (animation, caméra, groupe) plus `draw` et `cascade_*`, construits en Rust avec les calculs du TS (valeurs de référence `presets/reference.json`) ; une caméra ou un groupe ajoutés au besoin |
 | `watch.rs` | `watch` : demande à un modèle vidéo hébergé sur une plage, exécutée par l'hôte |
 

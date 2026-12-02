@@ -12,6 +12,7 @@ const consents = (usage: boolean | null): Consents => ({
   usage,
   usage_at: usage === null ? null : "2026-11-29T10:00:00Z",
   news: false,
+  video: false,
 });
 
 describe("mesure d'usage suivie depuis le compte", () => {

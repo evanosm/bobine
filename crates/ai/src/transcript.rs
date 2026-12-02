@@ -34,6 +34,14 @@ pub struct Word {
     pub probability: f32,
 }
 
+/// Le mot finit une phrase : point, `!` ou `?`, guillemet fermant accepté après. Des points de
+/// suspension (« comme d'une… ») laissent la phrase EN SUSPENS : ce n'est pas une fin. Règle
+/// commune à l'assemblage, l'autocritique, les faux départs et le banc.
+pub fn ends_sentence(word: &str) -> bool {
+    let w = word.trim_end().trim_end_matches(['»', '"', '\u{a0}', ' ']);
+    w.ends_with(['.', '!', '?']) && !w.ends_with("..")
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct Segment {
     pub text: String,
@@ -345,6 +353,16 @@ pub fn align_to_speech(transcript: &mut Transcript, speech: &[crate::silences::S
 mod tests {
     use super::*;
     use crate::silences::Span;
+
+    #[test]
+    fn words_left_hanging_do_not_end_a_sentence() {
+        assert!(ends_sentence("époque."));
+        assert!(ends_sentence("vrai ?"));
+        assert!(ends_sentence("fin.»"));
+        assert!(!ends_sentence("d'une..."));
+        assert!(!ends_sentence("la…"));
+        assert!(!ends_sentence("comme"));
+    }
 
     #[test]
     fn long_audio_is_split_about_every_minute_in_its_quietest_moment() {

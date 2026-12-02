@@ -78,7 +78,7 @@ impl SpeedSound {
 }
 
 /// How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the
-/// "retime process" of an editing app). Media clips only, app only.
+/// "retime process" of an editing app). Media clips only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum RetimeMode {

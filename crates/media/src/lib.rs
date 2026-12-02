@@ -49,7 +49,8 @@ pub use still::{RgbaImage, decode_still_rgba};
 pub use tempo::Tempo;
 pub use thumbnail::{displayed_size, frame_to_rgba, nv12_to_thumbnail, scale_rgba, thumbnail};
 pub use vector::{
-    MAX_EXPANDED_NODES, Svg, SvgLayer, SvgRaster, SvgRefusal, SvgShape, is_svg, parse_svg, read_svg,
+    Drawing, DrawnPart, MAX_EXPANDED_NODES, Svg, SvgLayer, SvgRaster, SvgRefusal, SvgShape,
+    SvgText, is_svg, parse_svg, read_svg,
 };
 
 /// Initialise FFmpeg une fois pour tout le processus. Appels suivants sans effet.

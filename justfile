@@ -109,10 +109,6 @@ native-demo:
     mkdir -p extensions/plugins/genez.native-demo/bin
     cp target/native-demo/release/native-demo-worker extensions/plugins/genez.native-demo/bin/
 
-# Banc de Bob noté par le code (bench/bob/README.md) : payant, ANTHROPIC_API_KEY ; `just bench-bob question-intro,titre-accroche`
-bench-bob only="":
-    BOB_BENCH_ONLY="{{only}}" cargo test --release -p editor-ai --test bob_bench bob_bench -- --ignored --nocapture
-
 # Les 20 demandes du parcours principal sur un vrai modèle (payant, ANTHROPIC_API_KEY)
 bench-bob-live:
     cargo test -p editor-ai --test live_requests main_path_requests -- --ignored --nocapture

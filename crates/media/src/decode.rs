@@ -131,6 +131,12 @@ impl VideoFrame {
 
 pub struct VideoDecoder {
     input: ff::format::context::Input,
+    /// Le fichier, pour rouvrir en logiciel si le décodeur matériel échoue en route.
+    path: std::path::PathBuf,
+    /// Point de départ du dernier seek (le repli logiciel y retourne avant toute image).
+    seeked_to: Option<Flicks>,
+    /// Après un repli : les images jusqu'à cet instant ont déjà été rendues, on les saute.
+    skip_until: Option<Flicks>,
     stream_index: usize,
     time_base: Rational,
     frame_duration: Flicks,
@@ -217,6 +223,9 @@ impl VideoDecoder {
 
         Ok(VideoDecoder {
             input,
+            path: path.to_owned(),
+            seeked_to: None,
+            skip_until: None,
             stream_index,
             time_base,
             frame_duration: Flicks::from_frame(1, fps),
@@ -304,6 +313,8 @@ impl VideoDecoder {
         for back_seconds in [0, 1, 3, 10] {
             let start = (time - Flicks::from_seconds(back_seconds)).max(Flicks::ZERO);
             crate::audio::seek_input(&mut self.input, start + self.origin)?;
+            self.seeked_to = Some(start);
+            self.skip_until = None;
             self.decoder.flush();
             self.eof_sent = false;
             self.pending = None;
@@ -383,14 +394,52 @@ impl VideoDecoder {
     }
 
     /// Frame suivante telle que sortie du décodeur (éventuellement sur le GPU), sans conversion.
+    /// Le décodeur matériel qui échoue EN ROUTE (VideoToolbox sur du H.264 1080p50 de caméra
+    /// Sony, 2026-12-01 : « Unknown error », alors qu'il s'ouvrait) est remplacé par le
+    /// logiciel, repris au même endroit.
     fn next_decoded(&mut self) -> Result<Option<ff::frame::Video>, MediaError> {
+        match self.next_decoded_once() {
+            Err(e) if self.hw_accel.is_some() => {
+                tracing::warn!(error = %e, "décodeur matériel en échec en route, repli logiciel");
+                self.fall_back_to_software()?;
+                self.next_decoded_once()
+            }
+            other => other,
+        }
+    }
+
+    /// Rouvre le fichier en décodage logiciel et se replace : après la dernière image rendue,
+    /// sinon au point du dernier seek, sinon au début.
+    fn fall_back_to_software(&mut self) -> Result<(), MediaError> {
+        let mut soft = Self::open_with(&self.path, false, self.keep_10bit)?;
+        let resume = self.last_pts.or(self.seeked_to);
+        if let Some(at) = resume {
+            crate::audio::seek_input(&mut soft.input, at + soft.origin)?;
+        }
+        soft.seeked_to = self.seeked_to;
+        soft.last_pts = self.last_pts;
+        soft.skip_until = self.last_pts;
+        *self = soft;
+        Ok(())
+    }
+
+    fn next_decoded_once(&mut self) -> Result<Option<ff::frame::Video>, MediaError> {
         if let Some(pending) = self.pending.take() {
             return Ok(Some(pending));
         }
         let mut decoded = ff::frame::Video::empty();
         loop {
             match self.decoder.receive_frame(&mut decoded) {
-                Ok(()) => return Ok(Some(decoded)),
+                Ok(()) => {
+                    // Après un repli : images déjà rendues par le décodeur matériel.
+                    if let Some(limit) = self.skip_until {
+                        if self.pts_of(&decoded) <= limit {
+                            continue;
+                        }
+                        self.skip_until = None;
+                    }
+                    return Ok(Some(decoded));
+                }
                 Err(ff::Error::Eof) => return Ok(None),
                 // EAGAIN : le décodeur attend un paquet de plus.
                 Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => {}

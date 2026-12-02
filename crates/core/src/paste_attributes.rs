@@ -25,7 +25,7 @@ use specta::Type;
 /// Copy attributes of `source` onto `clips` (the app's "Paste attributes"). Each chosen part
 /// REPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,
 /// opacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the
-/// animation is cut at its end. Video tracks only. App only.
+/// animation is cut at its end. Video tracks only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct PasteAttributes {
     pub source: ClipId,

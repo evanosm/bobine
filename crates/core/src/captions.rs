@@ -215,10 +215,10 @@ pub fn even_words(count: usize, duration: Flicks) -> Vec<CaptionWord> {
         .collect()
 }
 
-/// Nombre de caractères d'une ligne selon le format : 20 en vertical, 28 en carré, 36 en large.
+/// Nombre de caractères d'une ligne selon le format : 16 en vertical (lignes courtes des vidéos courtes, dans 70 % de la largeur), 28 en carré, 36 en large.
 pub fn line_chars(width: u32, height: u32) -> usize {
     if u64::from(height) * 10 > u64::from(width) * 12 {
-        20
+        16
     } else if u64::from(width) * 10 > u64::from(height) * 12 {
         36
     } else {
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn line_chars_follow_the_format() {
-        assert_eq!(line_chars(1080, 1920), 20);
+        assert_eq!(line_chars(1080, 1920), 16);
         assert_eq!(line_chars(1920, 1080), 36);
         assert_eq!(line_chars(1080, 1080), 28);
     }

@@ -1,3 +1,7 @@
+---
+short_video: vertical
+captions: auto
+---
 Short vertical video (TikTok, Reels, Shorts). Rules measured on about 190 popular TikToks in 10 styles (2026-11-30).
 Numbers are starting points, never quotas. A style skill (`TikTok: news`, `TikTok: edits`…) may be active too: its
 values win over these when they differ.
@@ -14,8 +18,8 @@ one sentence. 3. `get_transcript` on a range only.
 
 Hook (frame 0 to 3 s)
 - Something readable on frame 0: the strongest image, the question, or a hook title. No greeting, logo or intro.
-- Hook title: 3 to 8 words, set from frame 0, NO entry animation (hard in, hard out), stays 2.5 to 8 s or the whole
-  video. It sits on the seam between two panels, or between 35 and 60 % of the height on a single shot.
+- Hook title: 3 to 8 words, `apply_preset` `title.hook` with `layout.text` (Bobine makes the readable card, places it
+  and times it; no entry animation). On a split screen, move it to the seam afterwards.
 - Speech videos start on the question or the claim, not on a cold quote pasted before the context, unless asked.
 
 Rhythm
@@ -43,6 +47,8 @@ Effects (rare and short)
 - `FreezeFrame` 0.5 to 1 s on a comic reaction, once per video at most.
 
 Format
+- An extract (`assemble` in new sequences, or a `cut_list` down to a few minutes) comes out 9:16, reframed on the
+  speaker's face and captioned in the style's look by Bobine itself. Pass `captions: false` only if the user wants none.
 - Horizontal source to vertical: `SetSequenceSettings` 1080x1920 `conform: fill`, then `apply_preset`
   `layout.reframe` on the clips: it follows the face (whoever speaks when there are several), eyes at 27 %.
 - Two sources (facecam + game, two speakers): stack them, top panel 40 to 50 % of the height, edge to edge, no

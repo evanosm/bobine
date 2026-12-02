@@ -342,7 +342,7 @@
       ]
     },
     "AddMask": {
-      "description": "Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed\npath in sequence pixels from the layer center, at scale 1. App only.",
+      "description": "Add a mask (0.6) to a clip of a video track (media, text, shape or effect layer): a closed\npath in sequence pixels from the layer center, at scale 1.",
       "type": "object",
       "properties": {
         "clip": {
@@ -1437,7 +1437,7 @@
           ]
         },
         "masks": {
-          "description": "Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:\nwhere its effects apply), combined in order. See `AddMask`. App only.",
+          "description": "Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:\nwhere its effects apply), combined in order. See `AddMask`.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Mask"
@@ -1459,7 +1459,7 @@
           ]
         },
         "retime": {
-          "description": "How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated\nor blended. Media clips only, app only.",
+          "description": "How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated\nor blended. Media clips only.",
           "$ref": "#/$defs/RetimeMode"
         },
         "reversed": {
@@ -4669,7 +4669,7 @@
       ]
     },
     "PasteAttributes": {
-      "description": "Copy attributes of `source` onto `clips` (the app's \"Paste attributes\"). Each chosen part\nREPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,\nopacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the\nanimation is cut at its end. Video tracks only. App only.",
+      "description": "Copy attributes of `source` onto `clips` (the app's \"Paste attributes\"). Each chosen part\nREPLACES the target's: `effects` (the whole stack), `transform` (position, scale, rotation,\nopacity, crop, with keyframes), `masks`. Keyframes keep their times; on a shorter clip the\nanimation is cut at its end. Video tracks only.",
       "type": "object",
       "properties": {
         "clips": {
@@ -5269,7 +5269,7 @@
       ]
     },
     "RemoveMask": {
-      "description": "Remove a mask from a clip. App only.",
+      "description": "Remove a mask from a clip.",
       "type": "object",
       "properties": {
         "clip": {
@@ -5408,7 +5408,7 @@
       ]
     },
     "RetimeMode": {
-      "description": "How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the\n\"retime process\" of an editing app). Media clips only, app only.",
+      "description": "How the frames of a media clip are shown while its speed is not 100 % (0.6.5, like the\n\"retime process\" of an editing app). Media clips only.",
       "oneOf": [
         {
           "description": "Each source frame is repeated as long as it is due.",
@@ -5713,7 +5713,7 @@
       ]
     },
     "SetCaptionStyle": {
-      "description": "Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted\nfields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.\nReserved to the app (style picker), not offered to the assistant.",
+      "description": "Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted\nfields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.",
       "type": "object",
       "properties": {
         "highlight": {
@@ -6049,7 +6049,7 @@
       ]
     },
     "SetKeyframeTangents": {
-      "description": "Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to\nthe keyframe's point, in sequence pixels. `null` or both zero = straight line again.",
+      "description": "Spatial tangents of a `position` keyframe (0.6): curve the motion path. Handles relative to\nthe keyframe's point, in sequence pixels. `null` or both zero = straight line again.",
       "type": "object",
       "properties": {
         "clip": {
@@ -6097,7 +6097,7 @@
       ]
     },
     "SetMask": {
-      "description": "Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left\nunchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).\nApp only.",
+      "description": "Change a mask: mode, inverted, on/off, locked, place in the list. Omitted fields are left\nunchanged. Animate feather, opacity and expansion with `SetKeyframe` (`{mask: {mask, param}}`).",
       "type": "object",
       "properties": {
         "clip": {
@@ -6186,7 +6186,7 @@
       ]
     },
     "SetMaskPath": {
-      "description": "Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative\nto the clip start). The path stays closed and every keyframe keeps the same number of\npoints. App only.",
+      "description": "Set the path of a mask: constant when `time` is null, else a keyframe at `time` (relative\nto the clip start). The path stays closed and every keyframe keeps the same number of\npoints.",
       "type": "object",
       "properties": {
         "clip": {
@@ -6324,7 +6324,7 @@
       ]
     },
     "SetRetime": {
-      "description": "How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`\n(each frame held) or `blend` (frame blending). App only. Example:\n`{clips: [\"c1\"], mode: \"blend\"}`.",
+      "description": "How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`\n(each frame held) or `blend` (frame blending, smoother slow motion). Example:\n`{clips: [\"c1\"], mode: \"blend\"}`.",
       "type": "object",
       "properties": {
         "clips": {

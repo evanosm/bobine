@@ -1,3 +1,6 @@
+---
+captions: soft
+---
 TikTok vlog: first-person footage (selfie at arm's length, POV, walk and talk) cut into a story, a challenge or a day,
 with a voice-over or live voice. Completes `TikTok`; these values win, in particular there are no jump cuts on every
 breath and no uppercase captions. Single take of 20 s or less, or a tutorial? Use `TikTok: lifestyle` instead.

@@ -10,7 +10,7 @@
     "en": "Sketches, single takes and talky edits: a 0.35 to 0.7 s pause before the punchline, a fixed title with no animation, cuts on the reaction, rare effects. Combine with the TikTok skill."
   },
   "author": "Genez",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

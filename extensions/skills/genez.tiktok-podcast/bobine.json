@@ -10,7 +10,7 @@
     "en": "Vertical podcast or interview clip: split-screen opening, white title box, captions without a pill, blanks removed, cut on the speaker's first word."
   },
   "author": "Genez",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

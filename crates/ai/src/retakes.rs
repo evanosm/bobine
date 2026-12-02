@@ -1,5 +1,6 @@
 //! Prises ratées (US-4.4) : repère dans le transcript les faux départs, quand on recommence une
-//! phrase, pour ne garder que la dernière prise. Fonctions PURES, à partir des mots horodatés.
+//! phrase (`find_retakes`), et les prises RÉPÉTÉES des rushes bruts (`find_takes`, `find_all` pour
+//! les deux), pour ne garder que la dernière prise. Fonctions PURES, à partir des mots horodatés.
 //! Rien n'est coupé ici : les passages trouvés partent en proposition, l'utilisateur décide.
 //!
 //! Prudence voulue : une phrase n'est une prise ratée que si la suivante la REPREND (mêmes premiers
@@ -7,7 +8,7 @@
 //! (« Je pense que X. Je pense que Y. ») ne sont pas touchées quand la première va au bout.
 
 use crate::silences::Span;
-use crate::transcript::Word;
+use crate::transcript::{Word, ends_sentence};
 use serde::Serialize;
 
 /// Pause qui sépare deux phrases (secondes).
@@ -134,9 +135,98 @@ fn phrases(words: &[Word], fillers: &[String]) -> Vec<Phrase> {
     out
 }
 
-fn ends_sentence(word: &str) -> bool {
-    let w = word.trim_end();
-    w.ends_with(['.', '?', '!']) && !w.ends_with("...")
+/// Une phrase n'est reprise qu'à moins de ce délai après son début (secondes) : au-delà, c'est
+/// un rappel volontaire, pas une nouvelle prise.
+const TAKE_WINDOW: f64 = 120.0;
+/// Une phrase qui compte pour une prise : au moins ces mots utiles.
+const TAKE_MIN_WORDS: usize = 4;
+/// Part des mots communs (Jaccard) pour dire « la même phrase, redite ».
+const SAME_SENTENCE: f64 = 0.6;
+/// Part des phrases réelles d'un bloc retiré qui doivent être redites ensuite.
+const BLOCK_REPEATED: f64 = 0.6;
+
+/// Prises RÉPÉTÉES (rushes bruts, 2026-12-01) : la même phrase (ou le même passage) dite
+/// plusieurs fois, avec des ratés entre deux (« Blah ! », « Non ! »). Chaque prise abandonnée,
+/// et tout ce qui la sépare de la prise suivante, est retirée : seule la dernière prise reste.
+/// Garde-fou : au moins `BLOCK_REPEATED` des phrases réelles du bloc doivent être redites après,
+/// sinon le bloc contient du contenu dit une seule fois et n'est pas touché.
+pub fn find_takes(words: &[Word], fillers: &[String]) -> Vec<Retake> {
+    let fillers: Vec<String> = fillers.iter().map(|f| normalize(f)).collect();
+    let phrases = phrases(words, &fillers);
+    let start = |p: &Phrase| words[p.first].start;
+    let real = |p: &Phrase| p.tokens.len() >= TAKE_MIN_WORDS;
+    // La prochaine prise de la phrase `i` : la première phrase après elle, dans la fenêtre, qui
+    // la redit.
+    let next_take = |i: usize| -> Option<usize> {
+        (i + 1..phrases.len())
+            .take_while(|&j| start(&phrases[j]) - start(&phrases[i]) <= TAKE_WINDOW)
+            .find(|&j| same_sentence(&phrases[i], &phrases[j]))
+    };
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < phrases.len() {
+        let Some(j) = real(&phrases[i]).then(|| next_take(i)).flatten() else {
+            i += 1;
+            continue;
+        };
+        // Le bloc [i, j) : redit en grande partie après j ?
+        let block: Vec<&Phrase> = phrases[i..j].iter().filter(|p| real(p)).collect();
+        let window_end = start(&phrases[j]) + TAKE_WINDOW;
+        let repeated = block
+            .iter()
+            .filter(|p| {
+                phrases[j..]
+                    .iter()
+                    .take_while(|q| start(q) <= window_end)
+                    .any(|q| same_sentence(p, q))
+            })
+            .count();
+        if (repeated as f64) < BLOCK_REPEATED * block.len() as f64 {
+            i += 1;
+            continue;
+        }
+        let kept = &phrases[j];
+        found.push(Retake {
+            removed: Span::new(start(&phrases[i]), start(kept)),
+            kept: Span::new(start(kept), words[kept.last].end),
+            removed_text: text(&words[phrases[i].first..phrases[j].first]),
+            kept_text: text(&words[kept.first..=kept.last]),
+        });
+        // La suite repart de la prise gardée : elle peut être abandonnée à son tour.
+        i = j;
+    }
+    found
+}
+
+/// Deux phrases disent la même chose : assez de mots en commun (Jaccard). Les mêmes premiers mots
+/// ne suffisent pas : « Je pense que X est bien. Je pense que Y est mieux. » sont deux phrases.
+fn same_sentence(a: &Phrase, b: &Phrase) -> bool {
+    if a.tokens.len() < TAKE_MIN_WORDS || b.tokens.len() < TAKE_MIN_WORDS {
+        return false;
+    }
+    let set = |t: &[String]| t.iter().cloned().collect::<std::collections::BTreeSet<_>>();
+    let (sa, sb) = (set(&a.tokens), set(&b.tokens));
+    let common = sa.intersection(&sb).count() as f64;
+    let all = sa.union(&sb).count() as f64;
+    all > 0.0 && common / all >= SAME_SENTENCE
+}
+
+/// Faux départs ET prises répétées, sans chevauchement : un faux départ déjà dans un bloc de
+/// prise retiré n'est pas compté deux fois.
+pub fn find_all(words: &[Word], fillers: &[String]) -> Vec<Retake> {
+    let takes = find_takes(words, fillers);
+    let inside = |r: &Retake| {
+        takes
+            .iter()
+            .any(|t| r.removed.start >= t.removed.start && r.removed.end <= t.removed.end)
+    };
+    let mut all: Vec<Retake> = find_retakes(words, fillers)
+        .into_iter()
+        .filter(|r| !inside(r))
+        .chain(takes.iter().cloned())
+        .collect();
+    all.sort_by(|a, b| a.removed.start.total_cmp(&b.removed.start));
+    all
 }
 
 /// Minuscules, sans ponctuation autour, apostrophe typographique ramenée à la droite.
@@ -181,6 +271,54 @@ mod tests {
 
     fn fillers() -> Vec<String> {
         crate::silences::default_hesitations("fr")
+    }
+
+    #[test]
+    fn a_passage_said_again_after_a_failed_take_keeps_only_the_last_take() {
+        // Rush brut : la phrase, un raté, la même phrase réussie et la suite.
+        let words = said(
+            "Ton contrat d'assurance tu l'as lu en entier ? | Bah moi non plus. | Blah ! | \
+             Ton contrat d'assurance tu l'as lu en entier ? | Eh ben moi non plus. | \
+             Et c'est pour ça qu'on a créé WeSur.",
+        );
+        let takes = find_takes(&words, &fillers());
+        assert_eq!(takes.len(), 1, "{takes:?}");
+        // Retiré : de la première prise jusqu'au début de la seconde (le raté compris).
+        assert!(takes[0].removed_text.starts_with("Ton contrat"));
+        assert!(takes[0].removed_text.contains("Blah"));
+        assert_eq!(takes[0].removed.start, words[0].start);
+        let second = words.iter().rposition(|w| w.text == "Ton").unwrap();
+        assert_eq!(takes[0].removed.end, words[second].start);
+    }
+
+    #[test]
+    fn three_takes_keep_only_the_last_one() {
+        let words = said(
+            "On compare toutes les offres pour toi. | Non ! | \
+             On compare toutes les offres pour toi, | zut. | \
+             On compare toutes les offres pour toi. | Simple.",
+        );
+        let takes = find_takes(&words, &fillers());
+        assert_eq!(takes.len(), 2, "{takes:?}");
+        let last = words.iter().rposition(|w| w.text == "On").unwrap();
+        assert_eq!(takes[1].removed.end, words[last].start);
+    }
+
+    #[test]
+    fn two_different_sentences_that_start_alike_are_not_takes() {
+        let words = said("Je pense que ce modèle est bien. | Je pense que cet autre est mieux.");
+        assert!(find_takes(&words, &fillers()).is_empty());
+    }
+
+    #[test]
+    fn content_said_once_between_two_takes_is_never_removed() {
+        // La phrase est redite, mais entre les deux un vrai passage n'est dit qu'une fois.
+        let words = said(
+            "On compare toutes les offres pour toi. | Le prix dépend de ta voiture et de ton âge. | \
+             Les garanties changent selon le contrat choisi. | \
+             On compare toutes les offres pour toi.",
+        );
+        assert!(find_takes(&words, &fillers()).is_empty());
     }
 
     #[test]

@@ -30,7 +30,7 @@ const BRIDGE_S: f64 = 0.4;
 const STYLE_FIELDS: &str = "Optional overrides: font, weight, size (% of height), color, \
     outline, box (#RRGGBB[AA] or none), active (spoken word: accent | single | dim = upcoming \
     words in active_color | none), active_color, y (block centre, % from top), words (max per \
-    caption), uppercase, italic.";
+    caption), uppercase, italic, spelling ({heard: written} for names the transcript got wrong).";
 
 pub fn tool_definition() -> ToolDef {
     ToolDef {
@@ -139,7 +139,9 @@ fn placed_words(
             }
             let at = clip.timeline_start + clip.local_at_source(start);
             let until = clip.timeline_start + clip.local_at_source(end);
-            if at >= from && until <= to && !w.text.trim().is_empty() {
+            // Un mot sans lettre ni chiffre (« - » des changements de voix de Whisper) ne fait pas
+            // un sous-titre à lui seul (banc 0.8.3 : « - » affiché seul).
+            if at >= from && until <= to && w.text.chars().any(char::is_alphanumeric) {
                 out.push(Placed {
                     text: w.text.trim().to_string(),
                     start: at,
@@ -207,7 +209,7 @@ pub fn default_look(sequence: &Sequence, uppercase: bool) -> (TextStylePatch, Ve
         font_family: Some("Inter".into()),
         font_weight: Some(700),
         font_size: Some(size),
-        max_width: Some((w * 0.85).round()),
+        max_width: Some((w * if vertical { 0.7 } else { 0.85 }).round()),
         uppercase: uppercase.then_some(true),
         background: Some(BackgroundStyle {
             enabled: true,
@@ -223,7 +225,7 @@ pub fn default_look(sequence: &Sequence, uppercase: bool) -> (TextStylePatch, Ve
     let position = Vec2 {
         x: 0.0,
         y: if vertical {
-            (h * 0.25 - size * 1.2).round()
+            (h * 0.23 - size * 1.2).round()
         } else {
             (h * 0.39).round()
         },
@@ -272,10 +274,11 @@ pub fn generate(
         line_chars,
         look.words,
     );
-    let frames: Vec<(i64, i64)> = groups
+    let mut frames: Vec<(i64, i64)> = groups
         .iter()
         .map(|g| (g.start.to_frame_nearest(fps), g.end.to_frame_nearest(fps)))
         .collect();
+    spread_starts(&mut frames);
     let bridge = (BRIDGE_S * fps.num as f64 / fps.den as f64).round() as i64;
     let mut items = Vec::new();
     for (n, group) in groups.iter().enumerate() {
@@ -323,6 +326,91 @@ pub fn generate(
     })
 }
 
+/// Deux groupes arrondis sur la même image (mot très court) se chevaucheraient : chaque début
+/// (image) vient au moins une image après le précédent (banc 0.8.3, lignes de 16 caractères).
+fn spread_starts(frames: &mut [(i64, i64)]) {
+    for n in 1..frames.len() {
+        let floor = frames[n - 1].0 + 1;
+        if frames[n].0 < floor {
+            frames[n].0 = floor;
+            frames[n].1 = frames[n].1.max(floor + 1);
+        }
+    }
+}
+
+/// `style.spelling` : `{"entendu": "écrit"}`, les noms que le transcript écrit mal (« oui sûr »
+/// pour la marque WeSur). Les mots entendus, tels que dits (un ou plusieurs), en tokens normalisés.
+fn spelling_of(input: &Value) -> Vec<(Vec<String>, String)> {
+    input
+        .pointer("/style/spelling")
+        .and_then(Value::as_object)
+        .map(|map| {
+            map.iter()
+                .filter_map(|(heard, written)| {
+                    let tokens: Vec<String> = heard.split_whitespace().map(token).collect();
+                    let written = written.as_str()?.trim();
+                    (!tokens.is_empty()
+                        && tokens.iter().all(|t| !t.is_empty())
+                        && !written.is_empty())
+                    .then(|| (tokens, written.to_string()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Minuscules, sans ponctuation autour (comparaison des mots entendus).
+fn token(word: &str) -> String {
+    word.trim()
+        .replace('’', "'")
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase()
+}
+
+/// Les mots corrigés : une suite de mots entendus devient UN mot écrit, du début du premier à la
+/// fin du dernier, ponctuation finale gardée (« oui sûr. » → « WeSur. »).
+fn respell(words: Vec<Word>, spelling: &[(Vec<String>, String)]) -> Vec<Word> {
+    if spelling.is_empty() {
+        return words;
+    }
+    let mut out: Vec<Word> = Vec::with_capacity(words.len());
+    let mut i = 0;
+    'words: while i < words.len() {
+        for (heard, written) in spelling {
+            let n = heard.len();
+            let matches = i + n <= words.len()
+                && words[i..i + n]
+                    .iter()
+                    .zip(heard)
+                    .all(|(w, h)| token(&w.text) == *h);
+            if matches {
+                let last = &words[i + n - 1];
+                let tail: String = last
+                    .text
+                    .trim_end()
+                    .chars()
+                    .rev()
+                    .take_while(|c| !c.is_alphanumeric())
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                out.push(Word {
+                    text: format!("{written}{tail}"),
+                    start: words[i].start,
+                    end: last.end,
+                    probability: words[i].probability,
+                });
+                i += n;
+                continue 'words;
+            }
+        }
+        out.push(words[i].clone());
+        i += 1;
+    }
+    out
+}
+
 /// Les commandes de Bob : `AddCaptions` en JSON. `Err` : message pour le modèle.
 pub fn build(
     sequence: &Sequence,
@@ -335,6 +423,8 @@ pub fn build(
     let from = frame("start_f").map_or(Flicks::ZERO, |f| Flicks::from_frame(f, fps));
     let to = frame("end_f").map_or(sequence.duration(), |f| Flicks::from_frame(f, fps));
     let look = caption_looks::from_input(input, sequence)?;
+    let spelling = spelling_of(input);
+    let respelled = |media: &str| words(media).map(|w| respell(w, &spelling));
     let command = generate(
         sequence,
         Some((from, to)),
@@ -342,7 +432,7 @@ pub fn build(
         &TrackId(format!("{id_prefix}-captions")),
         "Sous-titres",
         &format!("{id_prefix}-cap"),
-        words,
+        &respelled,
     )?;
     Ok(vec![
         serde_json::to_value(Command::AddCaptions(command)).map_err(|e| e.to_string())?,
@@ -393,6 +483,43 @@ mod tests {
         // Lignes courtes (format vertical) : coupé avant de dépasser.
         let short = texts(group(&words[3..5], 8, 4, None));
         assert_eq!(short, vec!["On", "commence"]);
+    }
+
+    #[test]
+    fn a_name_the_transcript_got_wrong_is_written_as_asked_with_its_timing() {
+        let w = |text: &str, start: f64| Word {
+            text: text.into(),
+            start,
+            end: start + 0.3,
+            probability: 0.9,
+        };
+        let words = vec![
+            w("créé", 0.0),
+            w("Oui", 0.4),
+            w("sûr.", 0.8),
+            w("OuiSure", 1.5),
+        ];
+        let input = json!({"style": {"spelling": {"oui sûr": "WeSur", "ouisure": "WeSur"}}});
+        let fixed = respell(words, &spelling_of(&input));
+        let texts: Vec<&str> = fixed.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["créé", "WeSur.", "WeSur"]);
+        assert_eq!((fixed[1].start, fixed[1].end), (0.4, 1.1));
+        // Le look accepte la retouche.
+        let sequence = editor_core::model::Project::new(
+            editor_core::ids::ProjectId("p".into()),
+            editor_core::ids::SequenceId("s".into()),
+        )
+        .active()
+        .unwrap()
+        .clone();
+        assert!(caption_looks::from_input(&input, &sequence).is_ok());
+    }
+
+    #[test]
+    fn captions_rounded_to_the_same_frame_never_start_together() {
+        let mut frames = vec![(10, 10), (10, 12), (11, 20)];
+        spread_starts(&mut frames);
+        assert_eq!(frames, vec![(10, 10), (11, 12), (12, 20)]);
     }
 
     #[test]

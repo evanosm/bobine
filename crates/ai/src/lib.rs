@@ -21,6 +21,7 @@
 //! - `context` : références typées des éléments pointés dans l'interface (puces, V2) ;
 //! - `mcp` : les mêmes outils exposés en JSON-RPC à un client MCP externe.
 
+pub mod accents;
 pub mod agent;
 pub mod assemble;
 pub mod brand;
@@ -30,7 +31,11 @@ pub mod commands;
 pub mod context;
 pub mod cut_list;
 pub mod dictation;
+pub mod dossier;
+pub mod draw;
 pub mod faces;
+pub mod found;
+pub mod joins;
 pub mod layering;
 pub mod layouts;
 pub mod llm;
@@ -41,17 +46,23 @@ pub mod models;
 pub mod outline;
 pub mod presets;
 pub mod queries;
+pub mod questions;
 pub mod reframe;
 pub mod retakes;
 pub mod review;
 pub mod sfx;
+pub mod short_format;
 pub mod signals;
 pub mod silences;
 pub mod speakers;
+pub mod staged;
+pub mod style;
+pub mod titles;
 pub mod track;
 pub mod track_null;
 pub mod transcript;
 pub mod vad;
+pub mod video;
 pub mod watch;
 
 /// Envoie les messages de whisper.cpp dans les logs de l'app (`tracing`) au lieu de la

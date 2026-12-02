@@ -403,3 +403,47 @@ fn the_baseline_is_measured_on_the_font_below_the_middle_of_one_line() {
     let (_, h2) = renderer.measure_text("Hxg\nHxg", &style);
     assert!((one - two - (h2 - h1) / 2.0).abs() < 1.0, "{one} {two}");
 }
+
+/// La plus large bande de colonnes sans encre entre la première et la dernière colonne encrée.
+fn widest_gap(raster: &Raster) -> u32 {
+    let inked = |x: u32| {
+        (0..raster.height).any(|y| raster.pixels[((y * raster.width + x) * 4 + 3) as usize] > 0)
+    };
+    let columns: Vec<bool> = (0..raster.width).map(inked).collect();
+    let (first, last) = (
+        columns.iter().position(|c| *c).unwrap_or(0),
+        columns.iter().rposition(|c| *c).unwrap_or(0),
+    );
+    let (mut best, mut run) = (0, 0);
+    for c in &columns[first..=last] {
+        run = if *c { 0 } else { run + 1 };
+        best = best.max(run);
+    }
+    best
+}
+
+#[test]
+fn a_grown_active_word_keeps_the_space_before_it() {
+    // Mot actif d'un sous-titre karaoké : « MODÈLE. » agrandi de 30 % ne mange plus l'espace
+    // (« TONMODÈLE. » vu à l'export le 2026-12-01).
+    let mut renderer = Renderer::new();
+    let style = TextStyle::default();
+    let rest = widest_gap(&animated(&mut renderer, "TON MODÈLE.", &style, &[], None));
+    let mut grow = TextAnimator::new("actif");
+    grow.unit = AnimatorUnit::Word;
+    grow.start = Animatable::Static(50.0);
+    grow.end = Animatable::Static(100.0);
+    grow.scale = Animatable::Static(1.3);
+    let active = widest_gap(&animated(
+        &mut renderer,
+        "TON MODÈLE.",
+        &style,
+        &[grow],
+        None,
+    ));
+    assert!(rest >= 10, "{rest}");
+    assert!(
+        active + 2 >= rest,
+        "space before the active word: {active} px, {rest} px at rest"
+    );
+}

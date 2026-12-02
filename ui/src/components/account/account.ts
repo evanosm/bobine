@@ -194,6 +194,12 @@ export function planOf(account: AccountView): Plan {
   return account.access.status === "free" ? "free" : account.access.claims.plan;
 }
 
+/** Bob peut faire analyser les rushes par le modèle vidéo : compte connecté dont le jeton porte l'accord `video`. */
+export function videoAllowed(account: AccountView | null): boolean {
+  if (!account?.signed_in || account.access.status === "free") return false;
+  return account.access.claims.video;
+}
+
 /** Lettre de l'avatar : première lettre du prénom, sinon de l'adresse, en capitale. */
 export function initialOf(name: string | null): string {
   const first = name?.trim().charAt(0) ?? "";

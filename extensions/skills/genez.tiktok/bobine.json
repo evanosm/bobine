@@ -10,7 +10,7 @@
     "en": "Rules measured on 190 popular TikToks: a readable hook from the first frame, restrained editing, text in the right areas, rare effects. Combine with a TikTok style."
   },
   "author": "Genez",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

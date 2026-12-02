@@ -340,14 +340,19 @@ fn transcribe_a_bench_media() {
         .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
         .collect();
     let started = Instant::now();
-    let text = transcript::transcribe(
+    // `BOBINE_TRANSCRIBE_LANG` : langue du média (fr par défaut).
+    let language = std::env::var("BOBINE_TRANSCRIBE_LANG").unwrap_or("fr".into());
+    let mut text = transcript::transcribe(
         &model(ModelId::WhisperLargeTurbo),
         &samples,
-        Some("fr"),
+        Some(language.as_str()),
         |_| {},
         || false,
     )
     .unwrap();
+    // Comme l'app (`ai_tasks::transcribe_media`) : mots recalés sur la parole de la VAD.
+    let speech = vad::detect_speech(&model(ModelId::SileroVad), &samples).unwrap();
+    transcript::align_to_speech(&mut text, &speech);
     let output = input.with_extension("json");
     std::fs::write(&output, serde_json::to_string(&text).unwrap()).unwrap();
     println!(
@@ -355,5 +360,54 @@ fn transcribe_a_bench_media() {
         text.segments.len(),
         started.elapsed().as_secs_f64(),
         output.display()
+    );
+}
+
+/// Prises répétées et faux départs d'un transcript du banc (`BOBINE_TAKES=<fichier.json>`) : ce
+/// qui part et la durée gardée.
+#[test]
+#[ignore = "transcript donné par BOBINE_TAKES"]
+fn takes_of_a_bench_transcript() {
+    let path = PathBuf::from(std::env::var("BOBINE_TAKES").expect("BOBINE_TAKES"));
+    let t: transcript::Transcript =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let words = t.words();
+    let found =
+        editor_ai::retakes::find_all(&words, &editor_ai::silences::default_hesitations("fr"));
+    let removed: f64 = found.iter().map(|r| r.removed.end - r.removed.start).sum();
+    let total = words.last().map_or(0.0, |w| w.end);
+    for r in &found {
+        println!(
+            "{:7.1}-{:7.1} retiré « {} »",
+            r.removed.start,
+            r.removed.end,
+            r.removed_text.chars().take(90).collect::<String>()
+        );
+    }
+    println!(
+        "{} passages, {removed:.0} s retirées sur {total:.0} s",
+        found.len()
+    );
+}
+
+/// Recalage d'un dossier gardé sur son transcript (`BOBINE_DOSSIER=<rush sans extension>`) :
+/// lignes prouvées avant et après.
+#[test]
+#[ignore = "dossier et transcript du banc"]
+fn relocate_a_bench_dossier() {
+    let base = PathBuf::from(std::env::var("BOBINE_DOSSIER").expect("BOBINE_DOSSIER"));
+    let mut d: editor_ai::dossier::Dossier = serde_json::from_str(
+        &std::fs::read_to_string(base.with_extension("dossier-v1.json")).unwrap(),
+    )
+    .unwrap();
+    let t: transcript::Transcript =
+        serde_json::from_str(&std::fs::read_to_string(base.with_extension("json")).unwrap())
+            .unwrap();
+    let before = d.lines.iter().filter(|l| l.proven).count();
+    editor_ai::dossier::relocate(&mut d, &t.words());
+    let after = d.lines.iter().filter(|l| l.proven).count();
+    println!(
+        "{} lignes : {before} prouvées avant, {after} après",
+        d.lines.len()
     );
 }

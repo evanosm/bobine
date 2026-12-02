@@ -39,9 +39,9 @@ describe("caption styles", () => {
   // Mêmes valeurs que `a_look_has_the_same_sizes_as_the_interface` (crates/ai/src/caption_looks.rs).
   it("gives the same sizes as Bob", () => {
     const karaoke = captionLook("karaoke", vertical);
-    expect([karaoke.style.font_size, karaoke.position]).toEqual([52, { x: 0, y: 393 }]);
+    expect([karaoke.style.font_size, karaoke.position]).toEqual([54, { x: 0, y: 352 }]);
     const podcast = captionLook("podcast", vertical);
-    expect([podcast.style.font_size, podcast.position]).toEqual([62, { x: 0, y: 154 }]);
+    expect([podcast.style.font_size, podcast.position]).toEqual([63, { x: 0, y: 154 }]);
     const pill = captionLook("pill", wide);
     expect([pill.style.font_size, pill.position]).toEqual([48, { x: 0, y: 410 }]);
   });
@@ -63,10 +63,10 @@ describe("caption styles", () => {
     }
   });
 
-  it("shrinks a wide uppercase style in vertical so twenty capitals still fit one line", () => {
+  it("shrinks a wide uppercase style in vertical so sixteen capitals still fit one line", () => {
     const { style } = captionLook("karaoke", vertical);
-    // 20 caractères de 0,78 em de large, avec l'agrandissement du mot actif.
-    expect(20 * 0.78 * 1.12 * (style.font_size ?? 0)).toBeLessThanOrEqual(vertical.width * 0.85);
+    // 16 caractères de 0,78 em de large, avec l'agrandissement du mot actif.
+    expect(16 * 0.78 * 1.12 * (style.font_size ?? 0)).toBeLessThanOrEqual(vertical.width * 0.7);
   });
 
   it("wraps every style inside the side margins", () => {

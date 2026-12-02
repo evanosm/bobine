@@ -4,7 +4,7 @@
 //! (coupe dans un mot, au milieu d'une phrase) et les textes ajoutés. Bob le compare à la
 //! demande, puis confirme avec un message pour l'utilisateur ou corrige une fois.
 
-use crate::transcript::{Transcript, Word};
+use crate::transcript::{Transcript, Word, ends_sentence};
 use editor_core::Flicks;
 use editor_core::graphics::TextSource;
 use editor_core::keyframes;
@@ -31,10 +31,6 @@ pub fn clock(t: Flicks) -> String {
     } else {
         format!("{m}:{s:02}")
     }
-}
-
-fn ends_sentence(word: &str) -> bool {
-    word.trim_end().ends_with(['.', '!', '?', '…', '»', '"'])
 }
 
 fn joined(words: &[&Word]) -> String {
@@ -149,6 +145,14 @@ fn joins(project: &Project, transcript: &dyn Fn(&str) -> Option<Transcript>) -> 
             }
             if end.before.last().is_some_and(|w| !ends_sentence(&w.text)) {
                 flags.push("ends mid-sentence".into());
+            } else if let Some(next) = end.after.first()
+                && crate::assemble::continues(&next.text)
+                && end.before.last().is_some_and(|w| next.start - w.end < 0.6)
+            {
+                flags.push(format!(
+                    "ends mid-thought: the speaker goes on with «{}…»",
+                    joined(&end.after)
+                ));
             }
             lines.push(Line {
                 at: clip.end(),
@@ -351,6 +355,154 @@ pub fn look_times(before: &Project, after: &Project) -> Vec<Flicks> {
         .collect()
 }
 
+/// Plateformes et noms de l'app : cités dans une demande sans devoir être écrits à l'image.
+const NOT_NAMES: [&str; 9] = [
+    "tiktok",
+    "youtube",
+    "instagram",
+    "reels",
+    "shorts",
+    "bob",
+    "bobine",
+    "linkedin",
+    "snapchat",
+];
+
+/// Noms propres de la demande (une majuscule hors début de phrase, ou une majuscule au milieu
+/// du mot : « WeSur ») qu'aucun texte de la proposition n'écrit alors qu'elle en a : le
+/// transcript les écrit sans doute autrement (« oui sûr »). Ligne d'avertissement pour Bob, vide
+/// sinon (2026-12-01 : marque mal écrite dans les sous-titres de la pub).
+pub fn missing_names(prompt: &str, after: &Project) -> String {
+    let texts: Vec<String> = after
+        .sequences
+        .iter()
+        .flat_map(|s| s.tracks.iter())
+        .flat_map(|t| t.clips.iter())
+        .filter_map(|c| match &c.source {
+            ClipSource::Text(t) => Some(t.text.to_lowercase()),
+            _ => None,
+        })
+        .collect();
+    if texts.is_empty() {
+        return String::new();
+    }
+    let all = texts.join(" ");
+    let mut missing: Vec<String> = Vec::new();
+    let mut sentence_start = true;
+    for raw in prompt.split_whitespace() {
+        let word: String = raw.trim_matches(|c: char| !c.is_alphanumeric()).to_string();
+        let upper_inside = word.chars().skip(1).any(char::is_uppercase);
+        let capital = word.chars().next().is_some_and(char::is_uppercase);
+        if word.chars().count() >= 3
+            && (upper_inside || (capital && !sentence_start))
+            && !NOT_NAMES.contains(&word.to_lowercase().as_str())
+            && !all.contains(&word.to_lowercase())
+            && !missing.contains(&word)
+        {
+            missing.push(word);
+        }
+        sentence_start = raw.ends_with(['.', '!', '?', ':']);
+    }
+    if missing.is_empty() {
+        return String::new();
+    }
+    format!(
+        "⚠ The request names {} but no text of the proposal writes it: the transcript may spell it \
+        otherwise; fix the captions with `style.spelling`.\n",
+        missing
+            .iter()
+            .map(|m| format!("«{m}»"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+/// Grille PAR ACTION de Bob v2 (2026-12-01) : la même pour la relecture vidéo du brouillon et
+/// pour le juge du banc. Clé, et ce qu'un monteur pro y regarde.
+pub const ACTIONS: [(&str, &str); 7] = [
+    (
+        "takes",
+        "only the best take of each line: no line said twice, no failed or off-script take, no line read from a screen or whispered unless asked",
+    ),
+    (
+        "cuts",
+        "every cut between sentences or ideas, never inside a word, no audible jump",
+    ),
+    ("rhythm", "no dead air, pace fits the request and the style"),
+    (
+        "framing",
+        "subject and faces well framed for the format, the speaker in frame, no black or empty frame",
+    ),
+    (
+        "text",
+        "captions and titles readable, correct names, inside the safe zones, never over a face",
+    ),
+    (
+        "emphasis",
+        "hook in the first seconds, punch-ins, sounds and illustrations where they help, never too many",
+    ),
+    ("ending", "ends on a complete thought, not cut mid-sentence"),
+];
+
+/// La consigne de la relecture vidéo du brouillon : la demande, la grille par action, une
+/// réponse JSON (notes sur 10, problèmes datés avec la correction).
+pub fn video_review_prompt(request: &str) -> String {
+    let grid: Vec<String> = ACTIONS
+        .iter()
+        .map(|(k, what)| format!("- {k}: {what}"))
+        .collect();
+    format!(
+        "You are a demanding professional editor reviewing a DRAFT edit made for this request \
+        (in French): «{request}». Watch the image AND listen. Score each action from 0 to 10 \
+        (10 = a professional would publish it as is; an action with nothing to judge gets 10):\n\
+        {}\nThen list up to 6 concrete problems, the worst first, each with its time in seconds \
+        of this video, the action it belongs to, and the exact fix (what to cut, move, add or \
+        change), short, in English.",
+        grid.join("\n")
+    )
+}
+
+/// Le schéma de la réponse de la relecture vidéo.
+pub fn video_review_schema() -> serde_json::Value {
+    let scores: serde_json::Map<String, serde_json::Value> = ACTIONS
+        .iter()
+        .map(|(k, _)| (k.to_string(), serde_json::json!({"type": "integer"})))
+        .collect();
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "scores": {"type": "object", "properties": scores},
+            "problems": {"type": "array", "items": {"type": "object", "properties": {
+                "at_s": {"type": "number"},
+                "action": {"type": "string"},
+                "problem": {"type": "string"},
+                "fix": {"type": "string"}
+            }}}
+        },
+        "required": ["scores", "problems"]
+    })
+}
+
+/// La relecture vidéo telle que Bob la lit, après le rapport.
+pub fn describe_video_review(json: &serde_json::Value) -> String {
+    let mut out = String::from("VIDEO REVIEW (a video model watched and heard your draft):\n");
+    let scores: Vec<String> = ACTIONS
+        .iter()
+        .filter_map(|(k, _)| json["scores"][k].as_f64().map(|n| format!("{k} {n:.0}/10")))
+        .collect();
+    out += &format!("Scores: {}\n", scores.join(", "));
+    for p in json["problems"].as_array().into_iter().flatten().take(6) {
+        let at = p["at_s"].as_f64().unwrap_or(0.0);
+        out += &format!(
+            "- ⚠ {} at {}: {} Fix: {}\n",
+            p["action"].as_str().unwrap_or("?"),
+            clock(Flicks((at * FLICKS_PER_SECOND as f64) as i64)),
+            p["problem"].as_str().unwrap_or(""),
+            p["fix"].as_str().unwrap_or("")
+        );
+    }
+    out
+}
+
 /// Ce que Bob vérifie sur les images de sa proposition (en anglais, comme le prompt).
 pub const VISUAL_CHECK: &str = "Look at these images of YOUR proposal as it renders. Check: \
     every text is fully readable (contrast with the image under it, size, not cut by the frame \
@@ -358,6 +510,205 @@ pub const VISUAL_CHECK: &str = "Look at these images of YOUR proposal as it rend
     app interface); one clear hierarchy (the main element reads first); nothing covers a face or \
     the subject; effects serve the shot and stay subtle unless asked otherwise; the style fits \
     the video (colors, mood, format). If something fails, fix it in your corrected proposal.";
+
+/// Plages de la séquence où rien n'est dessiné (écran noir) : aucun clip vidéo actif qui dessine,
+/// sous-titres mis à part. Plus courtes qu'une demi-seconde : ignorées (fondus, raccords).
+pub fn black_spans(sequence: &editor_core::model::Sequence) -> Vec<(Flicks, Flicks)> {
+    use editor_core::model::TrackRole;
+    let mut shown: Vec<(Flicks, Flicks)> = sequence
+        .tracks
+        .iter()
+        .filter(|t| t.kind == TrackKind::Video && t.role != TrackRole::Captions)
+        .flat_map(|t| t.clips.iter())
+        .filter(|c| c.enabled && !c.draws_nothing())
+        .map(|c| (c.timeline_start, c.end()))
+        .collect();
+    // Rien à l'image du tout (montage son seul) : pas un écran noir à signaler.
+    if shown.is_empty() {
+        return Vec::new();
+    }
+    shown.sort_by_key(|s| s.0);
+    let min = Flicks(FLICKS_PER_SECOND / 2);
+    let mut out = Vec::new();
+    let mut at = Flicks::ZERO;
+    for (start, end) in shown {
+        if start - at >= min {
+            out.push((at, start));
+        }
+        at = at.max(end);
+    }
+    let duration = sequence.duration();
+    if duration - at >= min {
+        out.push((at, duration));
+    }
+    out
+}
+
+/// Zone sûre d'une vidéo verticale (interface des réseaux) : mêmes bornes que le banc.
+const SAFE_TOP: f64 = 0.15;
+const SAFE_BOTTOM: f64 = 0.75;
+const SAFE_RIGHT: f64 = 0.85;
+
+/// Textes ajoutés ou changés qui sortent de la zone sûre d'une séquence verticale, estimés sans
+/// mesurer la police (0,55 em par caractère, 1,25 em par ligne). Banc 2026-12-01 : un titre posé
+/// à la main à 5 % du haut, sous l'interface de TikTok.
+pub fn unsafe_texts(before: &Project, after: &Project) -> Vec<String> {
+    let Some(seq) = after.active().filter(|s| s.height > s.width) else {
+        return Vec::new();
+    };
+    let old = before.active();
+    let (sw, sh) = (f64::from(seq.width), f64::from(seq.height));
+    let mut out = Vec::new();
+    for clip in seq.tracks.iter().flat_map(|t| t.clips.iter()) {
+        let ClipSource::Text(text) = &clip.source else {
+            continue;
+        };
+        // Les sous-titres sont placés dans la zone sûre par leur look.
+        if text.caption.is_some() {
+            continue;
+        }
+        if old.is_some_and(|s| {
+            s.tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .any(|c| c == clip)
+        }) {
+            continue;
+        }
+        let size = f64::from(text.style.font_size);
+        let max_w = f64::from(text.style.max_width).max(size);
+        let longest = text
+            .text
+            .lines()
+            .map(|l| l.chars().count())
+            .max()
+            .unwrap_or(0) as f64;
+        let wrapped: f64 = text
+            .text
+            .lines()
+            .map(|l| {
+                ((l.chars().count() as f64 * 0.55 * size) / max_w)
+                    .ceil()
+                    .max(1.0)
+            })
+            .sum();
+        // Sur plusieurs lignes, une ligne fait à peu près la longueur totale divisée par leur nombre.
+        let total: f64 = text.text.chars().count() as f64 * 0.55 * size;
+        let (w, h) = (
+            (longest * 0.55 * size)
+                .min(max_w)
+                .min(total / wrapped.max(1.0) * 1.1),
+            wrapped * 1.25 * size,
+        );
+        let scale = match &clip.props.transform.scale {
+            editor_core::model::Animatable::Static(s) => f64::from(*s),
+            _ => 1.0,
+        };
+        let at = match &clip.props.transform.position {
+            editor_core::model::Animatable::Static(p) => *p,
+            _ => continue,
+        };
+        let (cx, cy) = (sw / 2.0 + f64::from(at.x), sh / 2.0 + f64::from(at.y));
+        let (top, bottom, right) = (
+            (cy - h * scale / 2.0) / sh,
+            (cy + h * scale / 2.0) / sh,
+            (cx + w * scale / 2.0) / sw,
+        );
+        if top < SAFE_TOP || bottom > SAFE_BOTTOM || right > SAFE_RIGHT {
+            out.push(format!(
+                "⚠ Text «{}» is outside the 9:16 safe zone (about {:.0}-{:.0} % of the height, \
+                right edge at {:.0} %; keep it between 15 and 75 % and left of 85 %): move or \
+                shrink it, or use `title.hook`.",
+                text.text
+                    .chars()
+                    .take(30)
+                    .collect::<String>()
+                    .replace('\n', " "),
+                top * 100.0,
+                bottom * 100.0,
+                right * 100.0
+            ));
+        }
+    }
+    out
+}
+
+/// Corrige en Rust ce que Bob a laissé hors de la zone sûre 9:16 (banc du 2026-12-01 : il ignorait
+/// l'avertissement) : largeur ramenée à 70 % du cadre, texte recentré, bloc ramené entre 17 et
+/// 73 % de la hauteur. Mêmes estimations que `unsafe_texts`. Rien si tout est déjà dans la zone.
+pub fn safe_zone_fixes(before: &Project, after: &Project) -> Vec<editor_core::command::Command> {
+    use editor_core::command::{Command, SetClipProp, SetTextStyle};
+    use editor_core::model::{Animatable, PropPath, PropValue, Vec2};
+    let Some(seq) = after.active().filter(|s| s.height > s.width) else {
+        return Vec::new();
+    };
+    if unsafe_texts(before, after).is_empty() {
+        return Vec::new();
+    }
+    let old = before.active();
+    let (sw, sh) = (f64::from(seq.width), f64::from(seq.height));
+    let mut out = Vec::new();
+    for clip in seq.tracks.iter().flat_map(|t| t.clips.iter()) {
+        let ClipSource::Text(text) = &clip.source else {
+            continue;
+        };
+        if text.caption.is_some()
+            || old.is_some_and(|s| {
+                s.tracks
+                    .iter()
+                    .flat_map(|t| t.clips.iter())
+                    .any(|c| c == clip)
+            })
+        {
+            continue;
+        }
+        let Animatable::Static(at) = &clip.props.transform.position else {
+            continue;
+        };
+        let scale = match &clip.props.transform.scale {
+            Animatable::Static(s) => f64::from(*s),
+            _ => continue,
+        };
+        let size = f64::from(text.style.font_size);
+        let max_w = f64::from(text.style.max_width)
+            .max(size)
+            .min(sw * 0.7 / scale);
+        let wrapped: f64 = text
+            .text
+            .lines()
+            .map(|l| {
+                ((l.chars().count() as f64 * 0.55 * size) / max_w)
+                    .ceil()
+                    .max(1.0)
+            })
+            .sum();
+        let h = wrapped * 1.25 * size * scale;
+        let cy = (sh / 2.0 + f64::from(at.y))
+            .max(0.17 * sh + h / 2.0)
+            .min(0.73 * sh - h / 2.0);
+        let moved = (f64::from(at.x)).abs() > 0.5 || (cy - sh / 2.0 - f64::from(at.y)).abs() > 0.5;
+        if (max_w - f64::from(text.style.max_width)).abs() > 0.5 {
+            out.push(Command::SetTextStyle(SetTextStyle {
+                clips: vec![clip.id.clone()],
+                style: editor_core::graphics::TextStylePatch {
+                    max_width: Some(max_w.round() as f32),
+                    ..Default::default()
+                },
+            }));
+        }
+        if moved {
+            out.push(Command::SetClipProp(SetClipProp {
+                clip: clip.id.clone(),
+                prop: PropPath::Position,
+                value: PropValue::Vec2(Vec2 {
+                    x: 0.0,
+                    y: (cy - sh / 2.0).round() as f32,
+                }),
+            }));
+        }
+    }
+    out
+}
 
 /// Rapport envoyé à Bob avec le résultat de sa proposition (en anglais, comme le prompt).
 pub fn report(
@@ -395,6 +746,23 @@ pub fn report(
         out += &texts.join("\n");
         out += "\n";
     }
+    if let Some(sequence) = after.active() {
+        let black = black_spans(sequence);
+        if !black.is_empty() {
+            let spans: Vec<String> = black
+                .iter()
+                .map(|(a, b)| format!("{} to {}", clock(*a), clock(*b)))
+                .collect();
+            out += &format!(
+                "⚠ Black screen (no picture) from {}: fill it or end the sequence there.\n",
+                spans.join(", ")
+            );
+        }
+    }
+    for line in unsafe_texts(before, after) {
+        out += &line;
+        out += "\n";
+    }
     let covered = crate::layering::hidden_lines(before, after);
     if !covered.is_empty() {
         out += "Hidden layers (drawn under a video):\n";
@@ -409,10 +777,101 @@ pub fn report(
     }
     out += "Compare this result with the request: is every part done? Do cuts fall between \
         sentences or ideas (not inside a word or an answer)? Are durations and text lengths what \
-        was asked? Then EITHER reply to the user without any tool call (1 to 3 sentences: what \
-        you did, and anything you could not do, e.g. a missing feature; times as m:ss, never \
-        frame numbers), OR call the proposal tool ONCE with a corrected proposal, which replaces \
-        this one.";
+        was asked? A defect you can fix (a warning above, a passage that starts or ends mid-sentence, \
+        a frame on an empty or wide shot, a part of the request not done) is NEVER handed to the \
+        user: fix it now with one more layer (any proposal tool, on top of your draft). \
+        Otherwise reply to the user without any tool call (1 to 3 sentences: what you did, and \
+        only what Bobine cannot do; times as m:ss, never frame numbers).";
+    out
+}
+
+/// Message de repli quand Bob rend une proposition SANS texte (banc 0.8.3 : 2 demandes sur 13) :
+/// une à deux phrases construites ici, dans la langue de l'interface, à partir de la proposition.
+pub fn done_summary(
+    transaction: &editor_core::Transaction,
+    diff: &editor_core::PreviewDiff,
+    language: &str,
+) -> String {
+    use editor_core::command::Command;
+    let french = language.starts_with("fr");
+    let created = transaction
+        .commands
+        .iter()
+        .filter(|c| matches!(c, Command::CreateSequence(_)))
+        .count();
+    let captions = transaction
+        .commands
+        .iter()
+        .filter(|c| matches!(c, Command::AddCaptions(_)))
+        .count();
+    let (before, after) = (clock(diff.duration_before), clock(diff.duration_after));
+    let mut out = if french {
+        format!("C'est fait : « {} ».", transaction.label)
+    } else {
+        format!("Done: “{}”.", transaction.label)
+    };
+    let detail = match (created, french) {
+        (0, true) if before != after => format!(" La séquence passe de {before} à {after}."),
+        (0, false) if before != after => format!(" The sequence goes from {before} to {after}."),
+        (0, _) => String::new(),
+        (1, true) => format!(" Nouvelle séquence de {after}."),
+        (1, false) => format!(" New sequence, {after} long."),
+        (n, true) => format!(" {n} nouvelles séquences."),
+        (n, false) => format!(" {n} new sequences."),
+    };
+    out += &detail;
+    if captions > 0 {
+        out += if french {
+            " Sous-titres ajoutés."
+        } else {
+            " Captions added."
+        };
+    }
+    out
+}
+
+/// Retire les numéros d'image qu'un modèle glisse entre parenthèses dans sa réponse
+/// (« 1:29 (image 2707) », « (0:53, images 5 à 1581) ») : l'utilisateur lit des temps m:ss.
+pub fn without_frame_numbers(text: &str) -> String {
+    // Un morceau « image(s)|frame(s) N [à|to|- M] » : un mot clé puis un nombre.
+    fn is_frames(part: &str) -> bool {
+        let mut words = part.split_whitespace();
+        let keyword = words
+            .next()
+            .map(|w| w.to_lowercase())
+            .is_some_and(|w| matches!(w.as_str(), "image" | "images" | "frame" | "frames"));
+        keyword
+            && words
+                .next()
+                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('(') {
+        let Some(close) = rest[open..].find(')').map(|i| open + i) else {
+            break;
+        };
+        let inner = &rest[open + 1..close];
+        // Les morceaux séparés par des virgules ou des points-virgules qui ne sont pas des images.
+        let kept: Vec<&str> = inner
+            .split([',', ';'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && !is_frames(p))
+            .collect();
+        let before = &rest[..open];
+        let removed = inner.split([',', ';']).any(|p| is_frames(p.trim()));
+        if !removed {
+            out += &rest[..=close];
+        } else if kept.is_empty() {
+            // La parenthèse disparaît avec l'espace qui la précède.
+            out += before.trim_end_matches(' ');
+        } else {
+            out += before;
+            out += &format!("({})", kept.join(", "));
+        }
+        rest = &rest[close + 1..];
+    }
+    out += rest;
     out
 }
 
@@ -502,6 +961,102 @@ mod tests {
     }
 
     #[test]
+    fn a_brand_of_the_request_missing_from_the_captions_is_flagged() {
+        let (_, whole) = projects(&[(5.0, 5.5)]);
+        let tx = Transaction {
+            label: "t".into(),
+            origin: Origin::User,
+            commands: vec![
+                serde_json::from_value(
+                    json!({"type": "AddTrack", "id": "t", "kind": "video", "index": 0}),
+                )
+                .unwrap(),
+                serde_json::from_value(json!({"type": "AddTextClip", "id": "x", "track": "t",
+                    "at": 0, "duration": s(2.0), "text": "on a créé ouisure"}))
+                .unwrap(),
+            ],
+        };
+        let after = apply_transaction(&whole, &tx).unwrap().project;
+        let warning = missing_names("Fais une pub TikTok de 30 s pour WeSur.", &after);
+        assert!(warning.contains("«WeSur»"), "{warning}");
+        assert!(!warning.contains("TikTok"), "{warning}");
+        // Écrit comme demandé : rien à signaler ; sans texte : rien non plus.
+        assert!(missing_names("Une pub pour ouisure", &after).is_empty());
+        assert!(missing_names("Une pub pour WeSur", &whole).is_empty());
+    }
+
+    #[test]
+    fn a_title_placed_under_the_app_interface_of_a_vertical_video_is_flagged() {
+        let (_, whole) = projects(&[(5.0, 5.5)]);
+        let tx = |y: f64| Transaction {
+            label: "t".into(),
+            origin: Origin::User,
+            commands: vec![
+                serde_json::from_value(json!({"type": "SetSequenceSettings", "width": 1080,
+                    "height": 1920}))
+                .unwrap(),
+                serde_json::from_value(
+                    json!({"type": "AddTrack", "id": "t", "kind": "video", "index": 0}),
+                )
+                .unwrap(),
+                serde_json::from_value(json!({"type": "AddTextClip", "id": "x", "track": "t",
+                    "at": 0, "duration": s(2.0), "text": "Ton assurance, tu la comprends ?",
+                    "style": {"font_size": 90.0, "max_width": 700.0},
+                    "position": {"x": 0.0, "y": y}}))
+                .unwrap(),
+            ],
+        };
+        let high = apply_transaction(&whole, &tx(-780.0)).unwrap().project;
+        let flagged = unsafe_texts(&whole, &high);
+        assert_eq!(flagged.len(), 1, "{flagged:?}");
+        assert!(flagged[0].contains("title.hook"));
+        // Rust le ramène dans la zone avant la livraison.
+        let fixes = safe_zone_fixes(&whole, &high);
+        assert!(!fixes.is_empty());
+        let fixed = apply_transaction(
+            &high,
+            &Transaction {
+                label: "f".into(),
+                origin: Origin::Ai,
+                commands: fixes,
+            },
+        )
+        .unwrap()
+        .project;
+        assert!(unsafe_texts(&whole, &fixed).is_empty());
+        let middle = apply_transaction(&whole, &tx(-200.0)).unwrap().project;
+        assert!(unsafe_texts(&whole, &middle).is_empty());
+    }
+    #[test]
+    fn a_stretch_without_picture_is_reported_as_black_screen() {
+        let (_, whole) = projects(&[(5.0, 5.5)]);
+        assert!(black_spans(whole.active().unwrap()).is_empty());
+        // Un titre de 12 à 15 s après la vidéo : quelques secondes noires entre les deux.
+        let tx = Transaction {
+            label: "t".into(),
+            origin: Origin::User,
+            commands: vec![
+                serde_json::from_value(
+                    json!({"type": "AddTrack", "id": "t", "kind": "video", "index": 0}),
+                )
+                .unwrap(),
+                serde_json::from_value(json!({"type": "AddTextClip", "id": "x", "track": "t",
+                    "at": s(12.0), "duration": s(3.0), "text": "Fin"}))
+                .unwrap(),
+            ],
+        };
+        let after = apply_transaction(&whole, &tx).unwrap().project;
+        let black = black_spans(after.active().unwrap());
+        assert_eq!(black.len(), 1);
+        assert_eq!(black[0].1, Flicks(s(12.0)));
+        let text = report(&whole, &after, &|_| None);
+        assert!(
+            text.contains("⚠ Black screen (no picture) from 0:10 to 0:12"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn a_cut_between_two_sentences_raises_no_warning() {
         let text = report_for(&[(1.7, 1.9)]);
         assert!(
@@ -509,6 +1064,21 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains('⚠'), "{text}");
+    }
+
+    #[test]
+    fn an_extract_that_stops_before_a_sentence_carrying_on_the_idea_is_flagged() {
+        let (before, after) = projects(&[(1.6, 10.0)]);
+        let carried = |m: &str| {
+            (m == "m").then(|| {
+                let mut t = transcript();
+                t.segments[0].words[3].text = "Donc".into();
+                t.segments[0].words[3].start = 1.7;
+                t
+            })
+        };
+        let text = report(&before, &after, &carried);
+        assert!(text.contains("ends mid-thought"), "{text}");
     }
 
     #[test]
@@ -530,5 +1100,43 @@ mod tests {
         let text = report_for(&[(1.7, 1.9)]);
         assert!(text.contains("never frame numbers"));
         assert_eq!(clock(Flicks(s(3725.0))), "1:02:05");
+    }
+
+    #[test]
+    fn a_proposal_without_text_gets_a_summary_in_the_user_language() {
+        let tx = Transaction {
+            label: "Supprimer les silences".into(),
+            origin: Origin::Ai,
+            commands: Vec::new(),
+        };
+        let diff = editor_core::PreviewDiff {
+            added: Vec::new(),
+            removed: Vec::new(),
+            modified: Vec::new(),
+            duration_before: Flicks(s(300.0)),
+            duration_after: Flicks(s(252.0)),
+            ranges_changed: 0,
+            settings_changed: false,
+        };
+        assert_eq!(
+            done_summary(&tx, &diff, "fr"),
+            "C'est fait : « Supprimer les silences ». La séquence passe de 5:00 à 4:12."
+        );
+        assert!(done_summary(&tx, &diff, "en").starts_with("Done:"));
+    }
+
+    #[test]
+    fn frame_numbers_in_parentheses_are_removed_from_a_reply() {
+        assert_eq!(
+            without_frame_numbers("environ 53 secondes, de 0:00 à 0:53 (images 5 à 1581). Ensuite"),
+            "environ 53 secondes, de 0:00 à 0:53. Ensuite"
+        );
+        assert_eq!(
+            without_frame_numbers("à **1:29 (image 2707)**, puis (0:53, frames 5-1581)"),
+            "à **1:29**, puis (0:53)"
+        );
+        // Une parenthèse sans numéro d'image reste telle quelle.
+        let kept = "le plan (à 0:58; image floue) reste";
+        assert_eq!(without_frame_numbers(kept), kept);
     }
 }

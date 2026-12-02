@@ -19,33 +19,137 @@ use std::sync::OnceLock;
 /// Nom de l'outil qui rend le schéma exact de quelques commandes.
 pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 
-/// Commandes réservées à l'application : l'agent n'importe aucun fichier.
+/// Commandes réservées à l'application : chacune lit un fichier local ou en dérive. Bob a accès à
+/// TOUT le reste (décision du 2026-12-02) ; un fichier n'entre que par un outil construit en Rust
+/// (`place_sound`, `use_media`, kit de marque).
 /// `SetMediaVector` (0.6) : le descriptif d'un SVG vient de la lecture du fichier par l'app.
-/// `SetSvgLayer` (0.6-D) : posé par « Décomposer en calques » (catalogue de Bob inchangé).
-/// `SetKeyframeTangents` (0.6) : poignées du chemin de mouvement, geste du viewer seulement.
-/// Masques (0.6) : dessinés dans le viewer ; la requête de base de Bob n'a plus la place de leurs
-/// quatre lignes de catalogue (plafond de `request_size.rs`).
-/// `PasteAttributes` (0.6.4) : « Coller les attributs », geste de l'app, même plafond.
-/// `SetRetime` (0.6.5) : traitement du ralenti, réglage de l'Inspector, même plafond.
-/// `SetEffectLut` (FX-3) : chemin d'un fichier `.cube` choisi par l'utilisateur, jamais venu d'un agent.
+/// `SetSvgLayer` (0.6-D) : posé par « Décomposer en calques », depuis ce même descriptif.
+/// `SetEffectLut` (FX-3) : chemin d'un fichier `.cube` ; une LUT de l'utilisateur se reprend par
+/// `PasteAttributes` (pile d'effets).
 /// `RelinkMedia` : pointe un média vers un chemin local ; un agent qui le devine ferait lire un fichier privé (audit du 2026-11-29).
-pub const FORBIDDEN: [&str; 15] = [
-    "SetCaptionStyle",
+pub const FORBIDDEN: [&str; 7] = [
     "ImportMedia",
     "SetMediaInfo",
     "ImportFonts",
     "SetMediaVector",
     "SetSvgLayer",
-    "SetKeyframeTangents",
-    "AddMask",
-    "RemoveMask",
-    "SetMask",
-    "SetMaskPath",
-    "PasteAttributes",
-    "SetRetime",
     "SetEffectLut",
     "RelinkMedia",
 ];
+
+/// Boîte à outils : commandes avancées citées par leur seul NOM dans le catalogue, rangées par
+/// famille. Bob en lit le schéma par `describe_commands` (une erreur le lui rend aussi) : tout
+/// Bobine lui est ouvert sans payer une ligne entière par commande à chaque demande
+/// (`request_size.rs`). Une commande d'usage courant garde sa ligne complète.
+pub const TOOLBOX: [(&str, &[&str]); 10] = [
+    (
+        "masks",
+        &[
+            "AddMask",
+            "RemoveMask",
+            "SetMask",
+            "SetMaskPath",
+            "SetMaskParent",
+        ],
+    ),
+    (
+        "rigs (parent, camera, behaviors)",
+        &[
+            "AddNull",
+            "SetParent",
+            "ClearParent",
+            "AddCamera",
+            "SetCameraLink",
+            "AddBehavior",
+            "RemoveBehavior",
+            "SetBehavior",
+        ],
+    ),
+    (
+        "keyframes",
+        &[
+            "SetKeyframeTangents",
+            "MoveKeyframes",
+            "ScaleKeyframes",
+            "PasteKeyframes",
+            "ReverseKeyframes",
+            "StaggerKeyframes",
+        ],
+    ),
+    (
+        "speed",
+        &[
+            "SetSpeedSound",
+            "SetRetime",
+            "PinSpeedFrame",
+            "UnpinSpeedFrame",
+            "StretchClip",
+            "ReverseClip",
+        ],
+    ),
+    (
+        "trim and paste",
+        &[
+            "RollEdit",
+            "SlipClip",
+            "SlideClip",
+            "LiftRange",
+            "PasteClips",
+            "PasteAttributes",
+            "ReplaceClipMedia",
+        ],
+    ),
+    (
+        "effects order and track effects",
+        &[
+            "MoveEffect",
+            "DuplicateEffect",
+            "AddTrackEffect",
+            "RemoveTrackEffect",
+            "SetTrackEffect",
+            "MoveTrackEffect",
+        ],
+    ),
+    (
+        "groups layout",
+        &[
+            "SetAutoLayout",
+            "SetGroupBackground",
+            "SetLayoutItem",
+            "ReorderLayoutItem",
+            "Ungroup",
+        ],
+    ),
+    (
+        "captions and text",
+        &[
+            "SplitCaption",
+            "MergeCaptions",
+            "ShiftCaptions",
+            "SetCaptionStyle",
+            "SetTextAnimators",
+            "SetTextPath",
+        ],
+    ),
+    ("transitions", &["SetTransitionParams", "RemoveTransition"]),
+    (
+        "sequences, media, markers",
+        &[
+            "RenameSequence",
+            "DuplicateSequence",
+            "DeleteSequence",
+            "SetMediaRange",
+            "RemoveMediaRange",
+            "RemoveMedia",
+            "UpdateMarker",
+            "RemoveMarker",
+        ],
+    ),
+];
+
+fn in_toolbox(name: &str) -> bool {
+    TOOLBOX.iter().any(|(_, names)| names.contains(&name))
+}
 
 /// Longueur maximale du résumé d'une commande dans le catalogue, en caractères.
 const SUMMARY_CHARS: usize = 100;
@@ -120,11 +224,12 @@ fn summary(description: &str) -> String {
 }
 
 /// Le catalogue : une ligne par commande, `Nom champs [facultatifs]: résumé`. Les champs
-/// facultatifs sont entre crochets.
+/// facultatifs sont entre crochets. Puis la boîte à outils (`TOOLBOX`) : une ligne par famille,
+/// les noms seuls.
 pub fn catalog() -> String {
     let defs = definitions();
     let mut lines = Vec::new();
-    for name in command_names() {
+    for name in command_names().into_iter().filter(|n| !in_toolbox(n)) {
         let def = &defs[name];
         let required: Vec<&str> = def["required"]
             .as_array()
@@ -148,6 +253,13 @@ pub fn catalog() -> String {
             line.push_str(&format!(": {text}"));
         }
         lines.push(line.replace("  ", " "));
+    }
+    lines.push(
+        "More commands by family (names only: get their fields with describe_commands first):"
+            .into(),
+    );
+    for (family, names) in TOOLBOX {
+        lines.push(format!("- {family}: {}", names.join(" ")));
     }
     lines.join("\n")
 }
@@ -385,15 +497,48 @@ mod tests {
     #[test]
     fn the_catalog_lists_every_allowed_command_once_and_no_reserved_one() {
         let catalog = catalog();
-        assert_eq!(catalog.lines().count(), command_names().len());
-        assert!(catalog.contains("AddClip id media track at [duration mode source_in]: "));
-        for name in FORBIDDEN {
-            // Par nom entier : `SetMask` est réservée, `SetMaskParent` ne l'est pas.
-            assert!(
-                !catalog.lines().any(|l| l.split(' ').next() == Some(name)),
-                "{name}"
-            );
+        // Tous les mots du catalogue qui sont des noms de commande : une ligne complète commence
+        // par son nom, une famille de la boîte à outils les cite après les deux-points.
+        let words: Vec<&str> = catalog
+            .lines()
+            .flat_map(|l| match l.strip_prefix("- ") {
+                Some(family) => family
+                    .split_once(": ")
+                    .map_or(Vec::new(), |(_, names)| names.split(' ').collect()),
+                None => l.split(' ').take(1).collect(),
+            })
+            .collect();
+        for name in command_names() {
+            assert_eq!(words.iter().filter(|w| **w == name).count(), 1, "{name}");
         }
+        for name in FORBIDDEN {
+            assert!(!words.contains(&name), "{name}");
+        }
+        assert!(catalog.contains("AddClip id media track at [duration mode source_in]: "));
+    }
+
+    #[test]
+    fn every_toolbox_command_exists_and_is_open_to_the_assistant() {
+        let known = command_names();
+        for (family, names) in TOOLBOX {
+            for name in names {
+                assert!(known.contains(name), "{family}: {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn masks_slow_motion_and_caption_style_are_open_to_the_assistant() {
+        let decoded = decode(
+            &[
+                json!({"type": "SetRetime", "clips": ["c1"], "mode": "blend"}),
+                json!({"type": "RemoveMask", "clip": "c1", "mask": "m1"}),
+            ],
+            fps25(),
+        );
+        assert!(decoded.is_ok(), "{decoded:?}");
+        let schema = describe(&["AddMask".into(), "SetCaptionStyle".into()]);
+        assert!(schema.get("unknown").is_none(), "{schema}");
     }
 
     #[test]

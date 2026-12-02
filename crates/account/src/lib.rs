@@ -7,9 +7,11 @@ pub mod brand;
 pub mod consent;
 pub mod entitlement;
 pub mod gpu;
+pub mod media;
 pub mod pkce;
 pub mod plan;
 pub mod share;
+pub mod video;
 
 pub use auth::{ApiRequest, AuthConfig, AuthError, Method, OAuthProvider, Session};
 pub use entitlement::{

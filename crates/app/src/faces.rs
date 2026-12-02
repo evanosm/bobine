@@ -53,6 +53,12 @@ pub fn run_from_args() -> Option<i32> {
 /// Dans l'enfant : décode la plage `range` du média, une image tous les 1/5 s, réduite à 320 px
 /// en BGR, et la donne à YuNet. L'avancement (0 à 1) est écrit dans `progress`.
 fn scan(path: &Path, range: (Flicks, Flicks), progress: &Path) -> Result<Faces, String> {
+    let still = editor_media::probe(path)
+        .map(|p| p.to_media_info().kind == editor_core::model::MediaKind::Image)
+        .unwrap_or(false);
+    if still {
+        return scan_still(path);
+    }
     let (from, to) = range;
     // Logiciel multi-thread, comme les signaux : plus rapide que VideoToolbox pour tout décoder.
     let options = editor_media::DecoderOptions {
@@ -116,6 +122,32 @@ fn scan(path: &Path, range: (Flicks, Flicks), progress: &Path) -> Result<Faces, 
     scanner
         .map(|(s, _, _)| s.finish())
         .ok_or_else(|| "no picture to analyse".to_string())
+}
+
+/// Photo : UNE image d'analyse au temps 0 (un clip de photo montre la même image partout, le
+/// recadrage garde la dernière place connue).
+fn scan_still(path: &Path) -> Result<Faces, String> {
+    let image = editor_media::decode_still_rgba(path).map_err(|e| e.to_string())?;
+    let (w, h) = analysis_size(image.width, image.height);
+    let mut scanner = Scanner::new(w, h, 0)?;
+    scanner.push(&rgba_to_bgr(&image, w, h))?;
+    Ok(scanner.finish())
+}
+
+/// Image BGR `out_w` × `out_h` depuis une photo RGBA, pixel le plus proche.
+fn rgba_to_bgr(image: &editor_media::RgbaImage, out_w: u32, out_h: u32) -> Vec<u8> {
+    let (sw, sh) = (image.width.max(1) as usize, image.height.max(1) as usize);
+    let (ow, oh) = (out_w as usize, out_h as usize);
+    let mut out = Vec::with_capacity(ow * oh * 3);
+    for y in 0..oh {
+        let sy = (y * sh / oh).min(sh - 1);
+        for x in 0..ow {
+            let sx = (x * sw / ow).min(sw - 1);
+            let i = (sy * sw + sx) * 4;
+            out.extend_from_slice(&[image.data[i + 2], image.data[i + 1], image.data[i]]);
+        }
+    }
+    out
 }
 
 /// Taille affichée (rotation des vidéos de téléphone appliquée).

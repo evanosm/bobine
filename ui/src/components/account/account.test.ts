@@ -13,6 +13,7 @@ import {
   rememberForSplash,
   SPLASH_ACCOUNT_KEY,
   usedShare,
+  videoAllowed,
 } from "./account";
 
 describe("compteurs du compte", () => {
@@ -112,5 +113,28 @@ describe("prénom et salutation", () => {
     expect(saved).toMatchObject({ name: "Evan", lead: tk("splash.welcome"), plan: null });
     rememberForSplash(signedIn({ signed_in: false }));
     expect(localStorage.getItem(SPLASH_ACCOUNT_KEY)).toBeNull();
+  });
+
+  it("ne laisse Bob regarder les rushes qu'avec l'accord vidéo du jeton d'un compte connecté", () => {
+    const claims = {
+      sub: "u",
+      plan: "pro" as const,
+      seats: 1,
+      quota: { requests: 0, edit_hours: 0, storage_gb: 0 },
+      credits: 1500,
+      period_end: 0,
+      mcp: false,
+      brand_kits: 0,
+      iat: 0,
+      exp: 0,
+    };
+    const agreed = signedIn({ access: { status: "active", claims: { ...claims, video: true } } });
+    expect(videoAllowed(agreed)).toBe(true);
+    expect(
+      videoAllowed(signedIn({ access: { status: "active", claims: { ...claims, video: false } } })),
+    ).toBe(false);
+    expect(videoAllowed({ ...agreed, signed_in: false })).toBe(false);
+    expect(videoAllowed(signedIn({}))).toBe(false);
+    expect(videoAllowed(null)).toBe(false);
   });
 });

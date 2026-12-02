@@ -40,6 +40,10 @@ pub struct Claims {
     /// émis avant ce champ vaut 0, et l'app prend alors le nombre de l'offre (`Access::brand_kits`).
     #[serde(default)]
     pub brand_kits: u32,
+    /// Accord vidéo de Bob (2026-12-01) : le compte permet que ses rushes soient analysés par
+    /// Gemini (routes `/api/video/*`). `serde(default)` : un jeton émis avant ce champ vaut « non ».
+    #[serde(default)]
+    pub video: bool,
     /// Émission et expiration du jeton (secondes Unix).
     pub iat: i64,
     pub exp: i64,
@@ -97,6 +101,15 @@ impl Access {
     pub fn mcp(&self) -> bool {
         match self {
             Access::Active { claims } | Access::Grace { claims, .. } => claims.mcp,
+            Access::Free { .. } => false,
+        }
+    }
+
+    /// Le modèle vidéo de Bob est permis : accord vidéo du compte, jeton actif ou en grâce. Le
+    /// serveur revérifie l'accord à chaque appel ; sans lui, Bob travaille en local seul.
+    pub fn video(&self) -> bool {
+        match self {
+            Access::Active { claims } | Access::Grace { claims, .. } => claims.video,
             Access::Free { .. } => false,
         }
     }
@@ -259,6 +272,7 @@ mod tests {
             period_end: exp + 30 * 24 * 3600,
             mcp: false,
             brand_kits: 0,
+            video: false,
             iat: exp - GRACE_SECONDS,
             exp,
         }
@@ -334,6 +348,20 @@ mod tests {
         assert_eq!(access(Some(&token), &public, NOW).brand_kits(), 3);
         // Sans compte : un kit, gardé sur la machine.
         assert_eq!(access(None, &public, NOW).brand_kits(), 1);
+    }
+
+    #[test]
+    fn the_video_model_needs_the_video_consent_of_the_account() {
+        let keys = key_pair();
+        let public = keys.public_key().as_ref().to_vec();
+        let plain = sign(&keys, "EdDSA", &claims(Plan::Pro, NOW + 3600));
+        assert!(!access(Some(&plain), &public, NOW).video());
+        let agreed = Claims {
+            video: true,
+            ..claims(Plan::Free, NOW + 3600)
+        };
+        assert!(access(Some(&sign(&keys, "EdDSA", &agreed)), &public, NOW).video());
+        assert!(!access(None, &public, NOW).video());
     }
 
     #[test]

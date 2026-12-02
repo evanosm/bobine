@@ -10,12 +10,15 @@
 //!
 //! Les mêmes outils servent au serveur MCP (`mcp`) : aucune logique propre au MCP.
 
+use crate::accents::{self, ADD_ACCENTS};
 use crate::assemble::{self, ASSEMBLE};
 use crate::captions::{self, ADD_CAPTIONS};
 pub use crate::commands::proposal_schema;
 use crate::commands::{self, DESCRIBE_COMMANDS};
 use crate::context::{self, ContextRef};
 use crate::cut_list::{self, CUT_LIST};
+use crate::draw::{self, DRAW};
+use crate::found::{self, FIND_MEDIA, USE_MEDIA};
 use crate::layering;
 use crate::llm::{
     CreditReceipt, DemandShape, LlmConfig, LlmError, ProviderKind, StopReason, ToolDef, ToolImage,
@@ -27,8 +30,10 @@ use crate::look_media::{self, LOOK_MEDIA};
 use crate::outline::{self, Outline};
 use crate::presets::{self, APPLY_PRESET};
 use crate::queries::{self, ClipFilter};
+use crate::questions::{self, ASK_USER, AgentQuestion};
 use crate::review;
 use crate::sfx::{self, PLACE_SOUND, SoundFile};
+use crate::short_format::{self, ShortFormat};
 use crate::signals::{self, Signals};
 use crate::silences::{SilenceParams, SilencePlan, TimelineCut};
 use crate::speakers::{self, CUT_TO_SPEAKER};
@@ -128,12 +133,36 @@ pub trait AgentHost {
         let _ = (media, request);
         Err("tracking is not available here".into())
     }
+    /// Décompose le clip SVG entier `clip` de `project` en un clip par calque sous un nul
+    /// (`apply_preset` `svg.decompose`) : l'hôte lit le fichier, comme « Décomposer en calques ».
+    /// Les commandes (`SetSvgLayer` comprise) sont construites par l'app, jamais par Bob.
+    /// Par défaut : indisponible.
+    fn decompose_svg(&self, project: &Project, clip: &ClipId) -> Result<Vec<Command>, String> {
+        let _ = (project, clip);
+        Err("SVG decomposition is not available here".into())
+    }
     /// Réponse d'un modèle vidéo (Gemini) qui a regardé et écouté `[start, end)` de la séquence
     /// active (`watch`). Par défaut : indisponible (le passage par le proxy de crédits reste à
     /// faire).
     fn watch(&self, start: Flicks, end: Flicks, question: &str) -> Result<String, String> {
         let _ = (start, end, question);
         Err("watching is not available here".into())
+    }
+    /// Demande au modèle vidéo (Bob v2, `video.rs`) : visionnage d'un média ou relecture du
+    /// brouillon rendu. Par défaut : indisponible (mode local seul, sans accord vidéo).
+    fn ask_video(&self, ask: &crate::video::VideoAsk) -> Result<crate::video::VideoAnswer, String> {
+        let _ = ask;
+        Err(crate::video::UNAVAILABLE.into())
+    }
+    /// Note gardée pour un média (dossier du média, Bob v2), par clé ; `None` si absente.
+    /// L'hôte la range à côté de ses autres caches (empreinte du média). Par défaut : aucune.
+    fn note(&self, media: &str, key: &str) -> Option<String> {
+        let _ = (media, key);
+        None
+    }
+    /// Garde une note pour un média (voir `note`). Par défaut : rien n'est gardé.
+    fn keep_note(&self, media: &str, key: &str, text: &str) {
+        let _ = (media, key, text);
     }
     /// Extrait un bruitage de la banque embarquée dans le dossier des données et rend (chemin,
     /// empreinte) pour l'importer (`place_sound`). Par défaut : indisponible.
@@ -151,6 +180,28 @@ pub trait AgentHost {
     fn brand_kit(&self) -> Option<editor_core::brand::BrandKit> {
         None
     }
+    /// Médias libres de droits trouvés en ligne (`find_media`), par l'API du site avec la session
+    /// du compte. Par défaut : indisponible.
+    fn find_media(&self, request: &found::FindRequest) -> Result<Vec<found::FoundMedia>, String> {
+        let _ = request;
+        Err("searching media online is not available here".into())
+    }
+    /// Aperçu de chacun de ces résultats, en JPEG de petite taille, dans cet ordre (`find_media`
+    /// avec `look`) ; `None` : pas d'aperçu pour celui-là. Par défaut : aucun.
+    fn found_previews(&self, items: &[found::FoundMedia]) -> Vec<Option<ToolImage>> {
+        vec![None; items.len()]
+    }
+    /// Télécharge un résultat dans le dossier des données (`found::download`), le sonde et garde
+    /// son crédit à côté (`use_media`). Bloquant. Par défaut : indisponible.
+    fn fetch_found(&self, item: &found::FoundMedia) -> Result<found::FetchedMedia, String> {
+        let _ = item;
+        Err("downloading media is not available here".into())
+    }
+    /// Le crédit gardé pour un fichier trouvé en ligne (par son empreinte). Par défaut : aucun.
+    fn found_credit(&self, fingerprint: &str) -> Option<found::FoundMedia> {
+        let _ = fingerprint;
+        None
+    }
 }
 
 /// Ce qu'un outil en lecture seule renvoie au modèle : du texte (JSON), et parfois des images.
@@ -163,6 +214,52 @@ pub struct ToolOutput {
 /// Exécute un outil en lecture seule (requêtes et `look_sequence`). `Err` : message pour le
 /// modèle.
 pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolOutput, String> {
+    if name == crate::style::STUDY_STYLE {
+        let media = input
+            .get("media")
+            .and_then(Value::as_str)
+            .ok_or("missing string `media`")?;
+        return Ok(ToolOutput {
+            text: crate::style::get_or_make(host, media)?,
+            images: Vec::new(),
+        });
+    }
+    if name == crate::dossier::GET_DOSSIER {
+        // Sans `media` : tous les médias de la séquence active, dans l'ordre de la timeline, en UN
+        // appel (banc : trois appels et des relectures du transcript pour trois rushes).
+        let media: Vec<String> = match input.get("media").and_then(Value::as_str) {
+            Some(m) => vec![m.to_string()],
+            None => {
+                let project = host.project();
+                let seq = project.active().ok_or("no active sequence")?;
+                let mut clips: Vec<&editor_core::model::Clip> = seq
+                    .tracks
+                    .iter()
+                    .filter(|t| t.kind == editor_core::model::TrackKind::Video)
+                    .flat_map(|t| t.clips.iter())
+                    .collect();
+                clips.sort_by_key(|c| c.timeline_start);
+                let mut ids: Vec<String> = Vec::new();
+                for c in clips {
+                    if let Some(m) = c.media()
+                        && !ids.contains(&m.0)
+                    {
+                        ids.push(m.0.clone());
+                    }
+                }
+                ids
+            }
+        };
+        let mut text = String::new();
+        for m in media {
+            text += &crate::dossier::describe(&crate::dossier::get_or_make(host, &m)?);
+            text += "\n";
+        }
+        return Ok(ToolOutput {
+            text,
+            images: Vec::new(),
+        });
+    }
     if name == LOOK_SEQUENCE {
         return look_at(host, &host.project(), input);
     }
@@ -183,6 +280,27 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
         return Ok(ToolOutput {
             text: answer,
             images: Vec::new(),
+        });
+    }
+    if name == FIND_MEDIA {
+        let request = found::parse_find(input)?;
+        let items = host.find_media(&request)?;
+        found::remember(&items);
+        // Les aperçus : un échec n'empêche pas de rendre la liste.
+        let mut images = Vec::new();
+        let mut previewed = Vec::new();
+        if request.look {
+            let shown = &items[..items.len().min(found::MAX_PREVIEWS)];
+            for (item, image) in shown.iter().zip(host.found_previews(shown)) {
+                if let Some(image) = image {
+                    previewed.push(item.id.as_str());
+                    images.push(image);
+                }
+            }
+        }
+        return Ok(ToolOutput {
+            text: found::describe(&items, &previewed),
+            images,
         });
     }
     if name == DESCRIBE_COMMANDS {
@@ -272,6 +390,13 @@ const MAX_SEARCH_HITS: usize = 15;
 /// Marque d'un outil qui ne trouve rien parce que le média n'a pas de transcript : l'étape est
 /// montrée « pas encore transcrite » (pas une erreur) et l'UI propose de transcrire le média.
 pub const NOT_TRANSCRIBED: &str = "not transcribed yet";
+
+/// Fin du brouillon par couches : relecture du montage entier (2026-12-01).
+pub const FINISH_EDIT: &str = "finish_edit";
+/// Rendu à Bob après chaque couche : la demande continue.
+const LAYER_ADDED: &str = "Add the next layer the request and the style guides call for (captions, a hook \
+    title, `add_accents` on the strong moments, an illustration, a motion), then \
+    `finish_edit`.";
 
 /// `get_outline` sans sommaire : nom, durée, transcription et signaux, rendus tout de suite. Les
 /// signaux pas encore mesurés le sont en arrière-plan par l'hôte : Bob n'attend jamais.
@@ -494,7 +619,7 @@ pub fn tool_definitions() -> Vec<ToolDef> {
                     "clips": clips.clone(),
                     "min_silence_s": {"type": "number", "description": "Default 0.5."},
                     "margin_s": {"type": "number",
-                        "description": "Kept around speech. Default 0.15."},
+                        "description": "Kept around speech. Default 0.1."},
                     "failed_takes": {"type": "boolean",
                         "description": "Also remove failed takes. Default false."},
                     "repetitions": {"type": "boolean",
@@ -517,8 +642,23 @@ pub fn tool_definitions() -> Vec<ToolDef> {
         captions::tool_definition(),
         speakers::tool_definition(),
         assemble::tool_definition(),
+        crate::dossier::tool_definition(),
+        keep_lines_definition(),
+        crate::style::tool_definition(),
         presets::tool_definition(),
         sfx::tool_definition(),
+        accents::tool_definition(),
+        draw::tool_definition(),
+        ToolDef {
+            name: FINISH_EDIT.into(),
+            description:
+                "Your draft is complete: Bobine reviews the whole edit with pictures. Then \
+                fix it with one more layer, or answer the user."
+                    .into(),
+            input_schema: json!({"type": "object", "properties": {}}),
+        },
+        found::find_definition(),
+        found::use_definition(),
         ToolDef {
             name: DESCRIBE_COMMANDS.into(),
             description: "Exact JSON schema of the named commands (fields, types, enums, \
@@ -716,13 +856,17 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
                 .filter_map(Value::as_str)
                 .map(|id| ClipId(id.to_string()))
                 .collect();
+            // Valeurs d'un monteur, pas celles du geste de l'app (banc 0.8.3 : 296,8 s sur 300) :
+            // un blanc de plus de 0,5 s ramené à 0,2 s.
             let mut params = host.default_silence_params();
-            if let Some(v) = input.get("min_silence_s").and_then(Value::as_f64) {
-                params.min_silence = v;
-            }
-            if let Some(v) = input.get("margin_s").and_then(Value::as_f64) {
-                params.margin = v;
-            }
+            params.min_silence = input
+                .get("min_silence_s")
+                .and_then(Value::as_f64)
+                .unwrap_or(BOB_MIN_SILENCE_S);
+            params.margin = input
+                .get("margin_s")
+                .and_then(Value::as_f64)
+                .unwrap_or(BOB_MARGIN_S);
             // Bob ne retire les prises ratées que si la demande le dit (« et les ratés »).
             params.cut_retakes = input
                 .get("failed_takes")
@@ -735,11 +879,29 @@ pub fn run_query(host: &dyn AgentHost, name: &str, input: &Value) -> Result<Valu
             let plan = host.silences(&clips, &params)?;
             let project = host.project();
             let sequence = project.active().ok_or("no active sequence")?;
-            Ok(json!({
+            let mut out = json!({
                 "removed_f": seconds_to_frames(plan.removed_seconds, fps),
                 "total_f": seconds_to_frames(plan.total_seconds, fps),
                 "cut_list": cuts_by_clip(sequence, &clips, &plan.cuts),
-            }))
+            });
+            // Les « euh », mots repris et faux départs demandent les mots : sans transcript, seuls
+            // les blancs sont trouvés (banc 0.8.3 : Bob annonçait des répétitions coupées).
+            if params.cut_repetitions || params.cut_retakes {
+                let words_missing = sequence
+                    .tracks
+                    .iter()
+                    .flat_map(|t| t.clips.iter())
+                    .filter(|c| clips.contains(&c.id))
+                    .filter_map(|c| c.media())
+                    .any(|m| host.transcript(&m.0).is_none());
+                if words_missing {
+                    out["note"] = json!(format!(
+                        "the media is {NOT_TRANSCRIBED}: only the blanks are in this list; « euh », \
+                        repeated words and false starts need the words. Say so, never claim them."
+                    ));
+                }
+            }
+            Ok(out)
         }
         "get_retakes" => {
             let clips: Vec<ClipId> = input
@@ -776,7 +938,7 @@ fn retakes_json(host: &dyn AgentHost, clips: &[ClipId]) -> Result<Value, String>
             continue;
         }
         if let Some(transcript) = host.transcript(&media.0) {
-            let found = crate::retakes::find_retakes(&transcript.words(), &fillers);
+            let found = crate::retakes::find_all(&transcript.words(), &fillers);
             by_media.insert(media.0.clone(), found);
         }
     }
@@ -821,10 +983,61 @@ fn retakes_json(host: &dyn AgentHost, clips: &[ClipId]) -> Result<Value, String>
             })
         })
         .collect();
+    // Ce qui reste à dire une fois les prises retirées, phrase par phrase, en images de la
+    // séquence AVANT coupes (comme `cut_list`) : Bob y repère le hors-texte dit une seule fois
+    // (échanges avec l'équipe, ratés isolés) et ajoute ces plages à ses coupes.
+    let mut remaining: Vec<String> = Vec::new();
+    for clip in sequence
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .filter(|c| clips.contains(&c.id))
+    {
+        let Some(media) = clip.media() else { continue };
+        let Some(transcript) = host.transcript(&media.0) else {
+            continue;
+        };
+        let removed = by_media.get(&media.0).cloned().unwrap_or_default();
+        let (from, to) = clip.material_range();
+        let seconds = |f: Flicks| f.0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64;
+        let words: Vec<crate::transcript::Word> = transcript
+            .words()
+            .into_iter()
+            .filter(|w| w.start >= seconds(from) && w.end <= seconds(to))
+            .filter(|w| {
+                !removed
+                    .iter()
+                    .any(|r| w.start >= r.removed.start && w.start < r.removed.end)
+            })
+            .collect();
+        let frame = |s: f64| {
+            let at = clip.timeline_start
+                + clip.local_at_source(Flicks(
+                    (s * editor_core::time::FLICKS_PER_SECOND as f64) as i64,
+                ));
+            at.to_frame_floor(fps)
+        };
+        let mut sentence: Vec<&crate::transcript::Word> = Vec::new();
+        for (i, w) in words.iter().enumerate() {
+            sentence.push(w);
+            let pause = words.get(i + 1).is_some_and(|n| n.start - w.end > 0.8);
+            if crate::transcript::ends_sentence(&w.text) || pause || i + 1 == words.len() {
+                let text: Vec<&str> = sentence.iter().map(|w| w.text.trim()).collect();
+                remaining.push(format!(
+                    "[{}-{}] {}",
+                    frame(sentence[0].start),
+                    frame(w.end),
+                    text.join(" ")
+                ));
+                sentence.clear();
+            }
+        }
+    }
     Ok(json!({
         "retakes": retakes,
         "removed_f": seconds_to_frames(plan.removed_seconds, fps),
         "cut_list": cuts_by_clip(sequence, clips, &plan.cuts),
+        "remaining": remaining,
     }))
 }
 
@@ -898,7 +1111,8 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
         return Err("the transaction has no command".into());
     }
     let commands = commands::decode(&proposed.commands, queries::agent_fps(project))?;
-    // Deuxième barrière, sur les commandes décodées : l'agent n'importe rien.
+    // Deuxième barrière, sur les commandes décodées : l'agent ne lit aucun fichier
+    // (`commands::FORBIDDEN`).
     if let Some(c) = commands.iter().find(|c| {
         matches!(
             c,
@@ -907,13 +1121,6 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::ImportFonts(_)
                 | Command::SetMediaVector(_)
                 | Command::SetSvgLayer(_)
-                | Command::SetCaptionStyle(_)
-                | Command::AddMask(_)
-                | Command::RemoveMask(_)
-                | Command::SetMask(_)
-                | Command::SetMaskPath(_)
-                | Command::PasteAttributes(_)
-                | Command::SetRetime(_)
                 | Command::SetEffectLut(_)
                 | Command::RelinkMedia(_)
         )
@@ -1000,6 +1207,149 @@ pub fn propose_cuts_on_words(
     Ok((valid, text))
 }
 
+/// Un `cut_list` qui réduit une vidéo transcrite à un EXTRAIT (moins de la moitié, court) est
+/// refusé : ses bords tombent sur des mots, pas sur des phrases (banc du 2026-12-01 : clip qui
+/// finit sur « Personne ne marque deux »). `assemble` fait l'extrait juste : phrases entières,
+/// sans blancs ni prises ratées.
+fn refuse_extract_cuts(
+    project: &Project,
+    input: &Value,
+    valid: ValidProposal,
+    text: String,
+) -> Result<(ValidProposal, String), String> {
+    let (before, after) = (valid.diff.duration_before, valid.diff.duration_after);
+    // Un seul média coupé : `assemble` sait faire. Plusieurs (jeu et facecam synchronisés) : non.
+    let mut media: Vec<String> = Vec::new();
+    if let (Some(seq), Some(list)) = (
+        project.active(),
+        input.get("clips").and_then(Value::as_array),
+    ) {
+        for item in list {
+            let id = item.get("clip").and_then(Value::as_str).unwrap_or_default();
+            let found = seq
+                .tracks
+                .iter()
+                .flat_map(|t| t.clips.iter())
+                .find(|c| c.id.0 == id);
+            if let Some(m) = found.and_then(|c| c.media())
+                && !media.contains(&m.0)
+            {
+                media.push(m.0.clone());
+            }
+        }
+    }
+    if media.len() == 1 && short_format::is_extract(before, after) && after.0 * 2 < before.0 {
+        return Err(format!(
+            "this `{CUT_LIST}` keeps only an extract ({} of {}): use `{ASSEMBLE}` with the passages \
+            to keep instead (whole sentences, no blanks, no failed takes, 9:16 and captions with a \
+            short-video skill)",
+            review::clock(after),
+            review::clock(before)
+        ));
+    }
+    Ok((valid, text))
+}
+
+/// `keep_lines` (Bob v2) : monter par les lignes du dossier, à travers plusieurs rushes.
+pub const KEEP_LINES: &str = "keep_lines";
+
+fn keep_lines_definition() -> ToolDef {
+    ToolDef {
+        name: KEEP_LINES.into(),
+        description: "Edit by line ids of `get_dossier` (any rushes, in the order given): Bobine \
+            assembles whole lines without blanks, with soft joins. `place`: new_sequence \
+            (default), sequences (one per line), start. Same `captions`, `max_s`, `commands` as \
+            `assemble`."
+            .into(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "label": {"type": "string"},
+                "lines": {"type": "array", "items": {"type": "string"}},
+                "place": {"type": "string", "enum": ["new_sequence", "sequences", "start"]},
+                "captions": {},
+                "max_s": {"type": "number"},
+                "commands": {"type": "array", "items": {"type": "object"}}
+            },
+            "required": ["label", "lines"]
+        }),
+    }
+}
+
+/// L'entrée de `keep_lines` devient celle d'`assemble` : chaque ligne du dossier, un passage
+/// `{media, from, to}` en images de la séquence active.
+fn lines_to_passages(host: &dyn AgentHost, input: &Value) -> Result<Value, String> {
+    let ids = input
+        .get("lines")
+        .and_then(Value::as_array)
+        .filter(|l| !l.is_empty())
+        .ok_or("missing non-empty array `lines` (ids from `get_dossier`)")?;
+    let project = host.project();
+    let fps = project.active().ok_or("no active sequence")?.fps;
+    let frame = |s: f64| {
+        Flicks((s * editor_core::time::FLICKS_PER_SECOND as f64).round() as i64)
+            .to_frame_nearest(fps)
+    };
+    let mut dossiers: std::collections::HashMap<String, crate::dossier::Dossier> =
+        std::collections::HashMap::new();
+    let mut passages = Vec::new();
+    for id in ids {
+        let id = id.as_str().ok_or("`lines` holds line ids (strings)")?;
+        let (media, _) = id
+            .rsplit_once('#')
+            .ok_or_else(|| format!("`{id}` is not a line id (`<media>#<n>`)"))?;
+        if !dossiers.contains_key(media) {
+            dossiers.insert(media.to_string(), crate::dossier::get_or_make(host, media)?);
+        }
+        let line = dossiers[media]
+            .lines
+            .iter()
+            .find(|l| l.id == id)
+            .ok_or_else(|| format!("unknown line `{id}`"))?;
+        // Rien n'est monté sans preuve : une ligne que le transcript n'a pas confirmée a des instants
+        // du modèle vidéo, qui dérivent.
+        if !line.proven {
+            return Err(format!(
+                "line `{id}` is unverified (not found in the transcript, its times may drift): \
+                pick a verified line saying the same thing"
+            ));
+        }
+        // Une respiration autour des mots exacts de la ligne.
+        passages.push(
+            json!({"media": media, "from": frame((line.start - 0.12).max(0.0)),
+            "to": frame(line.end + 0.2), "exact": true}),
+        );
+    }
+    let mut out = input.clone();
+    if let Some(map) = out.as_object_mut() {
+        map.remove("lines");
+        map.insert("passages".into(), json!(passages));
+        map.entry("place").or_insert(json!("new_sequence"));
+    }
+    Ok(out)
+}
+/// Relecture vidéo du brouillon (Bob v2) : le modèle vidéo regarde et écoute l'export du projet
+/// et note chaque action de la grille (`review::ACTIONS`). Vide sans modèle vidéo (mode local).
+fn video_review(host: &dyn AgentHost, request: &str, after: &Project) -> String {
+    let Some(duration) = after.active().map(|s| s.duration()) else {
+        return String::new();
+    };
+    let ask = crate::video::VideoAsk {
+        source: crate::video::VideoSource::Render {
+            project: Box::new(after.clone()),
+            from: Flicks::ZERO,
+            to: duration,
+        },
+        prompt: review::video_review_prompt(request),
+        schema: review::video_review_schema(),
+        fps: 2.0,
+    };
+    match host.ask_video(&ask) {
+        Ok(answer) => review::describe_video_review(&answer.json) + "\n",
+        Err(_) => String::new(),
+    }
+}
+
 /// `assemble` : passages d'un média recalés sur des phrases entières et montés bout à bout
 /// (`assemble::build`), sous-titrés si demandé, validés comme une proposition écrite.
 pub fn propose_assembly(
@@ -1058,6 +1408,215 @@ pub fn propose_assembly(
     text += &format!("\n{count} caption(s) added on the words.");
     let valid = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
     Ok((valid, text))
+}
+
+/// Construit une proposition depuis l'entrée d'un outil (`propose_short`).
+pub type Builder<'a> = dyn Fn(&Value) -> Result<(ValidProposal, String), String> + 'a;
+
+/// `assemble` ou `cut_list` avec le format des vidéos courtes des skills cochés (`short_format`) :
+/// un extrait sort en 9:16, recadré sur le visage et sous-titré, sauf si Bob a écrit le contraire.
+/// `always` : `assemble` en nouvelle(s) séquence(s), toujours un extrait ; sinon (`cut_list`),
+/// seulement si le résultat est court. `build` construit la proposition depuis une entrée.
+pub fn propose_short(
+    host: &dyn AgentHost,
+    input: &Value,
+    format: Option<&ShortFormat>,
+    always: bool,
+    build: &Builder<'_>,
+) -> Result<(ValidProposal, String), String> {
+    let Some(format) = format else {
+        return build(input);
+    };
+    if !always {
+        let (first, text) = build(input)?;
+        if !short_format::is_extract(first.diff.duration_before, first.diff.duration_after) {
+            return Ok((first, text));
+        }
+    }
+    let project = host.project();
+    let horizontal = project.active().is_some_and(|s| s.width > s.height);
+    let completed = short_format::complete(input, format, horizontal);
+    let (valid, mut text) = build(&completed)?;
+    if !format.vertical {
+        return Ok((valid, text));
+    }
+    let (valid, note) = with_reframe(host, &project, valid)?;
+    text += &note;
+    Ok((valid, text))
+}
+
+/// Ajoute à chaque séquence que la proposition laisse active (une par `CreateSequence`, sinon
+/// la séquence active) les commandes de `step`, calculées sur le projet juste après ses
+/// commandes. `step(projet, n° de la part)`.
+fn per_sequence(
+    project: &Project,
+    valid: ValidProposal,
+    step: &mut dyn FnMut(&Project, usize) -> Vec<Value>,
+) -> Result<ValidProposal, String> {
+    let label = valid.transaction.label.clone();
+    let all: Vec<Value> = valid
+        .transaction
+        .commands
+        .iter()
+        .map(|c| serde_json::to_value(c).map_err(|e| e.to_string()))
+        .collect::<Result<_, _>>()?;
+    // Une part par séquence créée (ou une seule part).
+    let mut parts: Vec<Vec<Value>> = Vec::new();
+    for command in all {
+        if command["type"] == "CreateSequence" || parts.is_empty() {
+            parts.push(Vec::new());
+        }
+        if let Some(part) = parts.last_mut() {
+            part.push(command);
+        }
+    }
+    let mut commands: Vec<Value> = Vec::new();
+    for (n, part) in parts.into_iter().enumerate() {
+        commands.extend(part);
+        let placed = validate_proposal(project, &json!({"label": label, "commands": commands}))?;
+        let after = apply_transaction(project, &placed.transaction)
+            .map_err(|e| e.to_string())?
+            .project;
+        commands.extend(step(&after, n));
+    }
+    validate_proposal(project, &json!({"label": label, "commands": commands}))
+}
+
+/// `cut_list` ou `assemble` : micro-fondus son de `frames` images à chaque raccord
+/// (`joins::fades`) de chaque séquence montée.
+pub fn with_soft_joins(
+    project: &Project,
+    proposed: Result<(ValidProposal, String), String>,
+    frames: i64,
+) -> Result<(ValidProposal, String), String> {
+    let (valid, text) = proposed?;
+    let valid = per_sequence(project, valid, &mut |after, _| {
+        crate::joins::fades(after, frames)
+    })?;
+    Ok((valid, text))
+}
+
+/// Ajoute le recadrage sur le visage (`layout.reframe`) de chaque séquence verticale que la
+/// proposition laisse active, juste après ses commandes. Sans visage mesuré, le cadrage reste
+/// centré et Bob le sait.
+fn with_reframe(
+    host: &dyn AgentHost,
+    project: &Project,
+    valid: ValidProposal,
+) -> Result<(ValidProposal, String), String> {
+    let mut notes = Vec::new();
+    let valid = per_sequence(project, valid, &mut |after, n| {
+        reframe_step(host, after, n, false).unwrap_or_else(|e| {
+            notes.push(e);
+            Vec::new()
+        })
+    })?;
+    let note = if notes.is_empty() {
+        " Short-video skill: made 9:16 (1080x1920), each clip follows the face of whoever speaks, \
+        captions in the style's look."
+            .to_string()
+    } else {
+        format!(
+            " Short-video skill: made 9:16 with captions; reframing left centered where it \
+            failed ({}).",
+            notes.join("; ")
+        )
+    };
+    Ok((valid, note))
+}
+
+/// Clip posé au centre, agrandi ou non, sans animation ni recadrage : Bob ne l'a pas cadré
+/// lui-même (un edit de photos « en plein cadre » est une échelle fixe centrée).
+fn untouched(clip: &editor_core::model::Clip) -> bool {
+    use editor_core::model::Animatable;
+    let t = &clip.props.transform;
+    let default = editor_core::model::Transform::default();
+    matches!(t.position, Animatable::Static(p) if p.x == 0.0 && p.y == 0.0)
+        && matches!(t.scale, Animatable::Static(_))
+        && t.scale_xy == default.scale_xy
+        && t.rotation == default.rotation
+        && clip.props.crop == editor_core::crop::Crop::default()
+}
+
+/// Proposition écrite par Bob : une séquence verticale qui garde des images horizontales posées
+/// telles quelles (photos d'un edit, rushs 16:9) les recadre sur les visages, plutôt qu'au centre
+/// (banc 0.8.3 : un ciel seul, un visage coupé en deux). Un clip que Bob a cadré n'est pas touché ;
+/// sans visage trouvé, il reste centré et Bob le sait.
+fn with_reframe_untouched(
+    host: &dyn AgentHost,
+    project: &Project,
+    valid: ValidProposal,
+) -> Result<(ValidProposal, String), String> {
+    let mut notes = Vec::new();
+    let mut done = false;
+    let original = valid.clone();
+    let mut reframed = per_sequence(project, valid, &mut |after, n| {
+        let commands = reframe_step(host, after, n, true).unwrap_or_else(|e| {
+            notes.push(e);
+            Vec::new()
+        });
+        done |= !commands.is_empty();
+        commands
+    })?;
+    // Rien ajouté : la proposition telle quelle (ses notes de validation comprises).
+    if !done {
+        reframed = original;
+    } else {
+        reframed.notes = original.notes;
+    }
+    let valid = reframed;
+    let note = match (done, notes.is_empty()) {
+        (false, true) => String::new(),
+        (true, true) => " Horizontal pictures left as placed in the 9:16 sequence now follow \
+            their faces."
+            .to_string(),
+        (_, false) => format!(
+            " Reframing left centered where it failed ({}).",
+            notes.join("; ")
+        ),
+    };
+    Ok((valid, note))
+}
+
+/// Le recadrage de la séquence active de `after` si elle est verticale : ses clips vidéo d'un
+/// média horizontal (pas les sous-titres ni les titres). `Err` : la raison, pour Bob.
+fn reframe_step(
+    host: &dyn AgentHost,
+    after: &Project,
+    n: usize,
+    only_untouched: bool,
+) -> Result<Vec<Value>, String> {
+    let Some(sequence) = after.active().filter(|s| s.height > s.width) else {
+        return Ok(Vec::new());
+    };
+    let clips: Vec<String> = sequence
+        .tracks
+        .iter()
+        .filter(|t| t.kind == editor_core::model::TrackKind::Video)
+        .flat_map(|t| t.clips.iter())
+        .filter(|c| !only_untouched || untouched(c))
+        .filter(|c| {
+            c.media()
+                .and_then(|m| after.asset(m))
+                .and_then(|a| a.info.as_ref())
+                .is_some_and(|i| i.width > i.height)
+        })
+        .map(|c| c.id.0.clone())
+        .collect();
+    if clips.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ask = json!({"preset": "layout.reframe", "clips": clips});
+    presets::build_seen(
+        after,
+        &ask,
+        "",
+        Flicks::ZERO,
+        &|media, range| host.faces(media, range),
+        &|media| host.signals(media).map(|s| s.levels),
+    )
+    .map(|(_, commands, _)| commands)
+    .map_err(|e| format!("part {}: {e}", n + 1))
 }
 
 /// `apply_preset` (0.6-E) : keyframes, caméra ou groupe d'un préréglage construits en Rust
@@ -1132,6 +1691,175 @@ pub fn propose_sound(
     Ok((valid, text))
 }
 
+/// `add_accents` : zooms d'impact et bruitages sur les moments forts. Moments = dossiers DÉJÀ
+/// faits (jamais un visionnage payé ici) et pics sonores mesurés de chaque média de la séquence.
+pub fn propose_accents(
+    host: &dyn AgentHost,
+    input: &Value,
+    id_prefix: &str,
+) -> Result<(ValidProposal, String), String> {
+    let project = host.project();
+    let seq = project.active().ok_or("no active sequence")?;
+    let mut media: Vec<String> = Vec::new();
+    for c in seq.tracks.iter().flat_map(|t| t.clips.iter()) {
+        if let Some(m) = c.media()
+            && !media.contains(&m.0)
+        {
+            media.push(m.0.clone());
+        }
+    }
+    let mut moments = Vec::new();
+    for m in &media {
+        if let Some(d) = host
+            .note(m, crate::dossier::NOTE_KEY)
+            .and_then(|t| serde_json::from_str::<crate::dossier::Dossier>(&t).ok())
+        {
+            moments.extend(d.moments.iter().map(|x| accents::MediaMoment {
+                media: m.clone(),
+                // Le zoom part juste après le début du moment (le rire, la phrase forte).
+                at: x.start + 0.1,
+                strength: x.strength,
+                kind: x.kind.clone(),
+            }));
+        }
+        if let Some(s) = host.signals(m) {
+            moments.extend(
+                signals::loud_moments(&s.loudness, 12)
+                    .into_iter()
+                    .map(|(at, db)| accents::MediaMoment {
+                        media: m.clone(),
+                        at: at as f64,
+                        strength: if db >= 6.0 { 4 } else { 3 },
+                        kind: "loud".into(),
+                    }),
+            );
+        }
+    }
+    let label = input
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("Accents");
+    let on_timeline = accents::on_timeline(&project, &moments);
+    let (commands, text) = accents::build(&project, input, id_prefix, &on_timeline, &|sound| {
+        host.sound_file(sound)
+    })?;
+    let valid = validate_commands(&project, label.trim(), commands)?;
+    Ok((valid, text))
+}
+
+/// `draw` : le SVG de Bob converti en formes et textes natifs dans un groupe (`draw::build`),
+/// animé par un préréglage d'entrée si `animate`, validé comme une proposition écrite (la
+/// barrière de `validate_proposal` s'applique : rien n'est importé).
+pub fn propose_drawing(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    playhead: Flicks,
+) -> Result<(ValidProposal, String), String> {
+    let built = draw::build(project, input, id_prefix, playhead)?;
+    let (commands, text) = match input.get("animate").and_then(Value::as_str) {
+        None => (built.commands, built.text),
+        Some(preset) => {
+            let entry = presets::animation_presets()
+                .iter()
+                .any(|p| p.id == preset && p.kind == "entry");
+            if !entry && preset != "draw" {
+                return Err(format!(
+                    "`animate`: `{preset}` is not an entry preset (`pop_in`, `fade_in`…) nor `draw`"
+                ));
+            }
+            // Le préréglage se calcule sur le groupe une fois posé (`commands` d'abord).
+            let ask = json!({"preset": preset, "label": built.label, "clips": [built.group],
+                "commands": built.commands});
+            let (_, commands, animated) =
+                presets::build(project, &ask, &format!("{id_prefix}-anim"), playhead)?;
+            (commands, format!("{} {animated}", built.text))
+        }
+    };
+    let valid = validate_proposal(
+        project,
+        &json!({"label": built.label, "commands": commands}),
+    )?;
+    Ok((valid, text))
+}
+
+/// `use_media` : un résultat de `find_media` (par son id, jamais une URL écrite par Bob)
+/// téléchargé par l'hôte, puis importé et posé par des commandes construites ici, validées hors
+/// de la barrière de `validate_proposal` (qui refuse toujours l'`ImportMedia` de Bob).
+pub fn propose_found(
+    host: &dyn AgentHost,
+    input: &Value,
+    id_prefix: &str,
+) -> Result<(ValidProposal, String), String> {
+    let id = input
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("`id` (a find_media result) is required")?;
+    let item = found::recall(id)
+        .ok_or_else(|| format!("unknown result `{id}`: call `{FIND_MEDIA}` first"))?;
+    let label = input
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("Média trouvé");
+    let fetched = host.fetch_found(&item)?;
+    let project = host.project();
+    let (commands, text) = found::build(&project, input, id_prefix, &item, &fetched)?;
+    let valid = validate_commands(&project, label.trim(), commands)?;
+    Ok((valid, text))
+}
+
+/// `use_media` de Bob : télécharge un résultat de `find_media` et le met EN ATTENTE
+/// (`staged.rs`) ; Bob le monte dans sa proposition comme tout média, son import est ajouté en
+/// tête de la proposition rendue. Ne propose rien : la demande continue.
+fn stage_found(staged: &crate::staged::Staged, input: &Value) -> Result<ToolOutput, String> {
+    let id = input
+        .get("id")
+        .and_then(Value::as_str)
+        .ok_or("`id` (a find_media result) is required")?;
+    let item = found::recall(id)
+        .ok_or_else(|| format!("unknown result `{id}`: call `{FIND_MEDIA}` first"))?;
+    let fetched = staged.fetch_found(&item)?;
+    let media = editor_core::ids::MediaId::new(format!("{}{}", found::MEDIA_PREFIX, item.id));
+    staged.stage(
+        media.clone(),
+        vec![
+            Command::ImportMedia(editor_core::command::ImportMedia {
+                assets: vec![editor_core::command::ImportedAsset {
+                    id: media.clone(),
+                    path: fetched.path.clone(),
+                    fingerprint: fetched.fingerprint.clone(),
+                }],
+            }),
+            Command::SetMediaInfo(editor_core::command::SetMediaInfo {
+                media: media.clone(),
+                info: fetched.info.clone(),
+            }),
+        ],
+    );
+    let project = staged.project();
+    let fps = project
+        .active()
+        .map(|s| s.fps)
+        .ok_or("no active sequence")?;
+    let info = &fetched.info;
+    let length = if info.kind == editor_core::model::MediaKind::Image {
+        "still image".to_string()
+    } else {
+        format!("{} frames", info.duration.to_frame_floor(fps))
+    };
+    Ok(ToolOutput {
+        text: format!(
+            "Downloaded: media `{media}` ({:?}, {}x{}, {length}). Use it in your proposal like any \
+            media (a picture goes on a video track above the edit). Credit: {}",
+            info.kind,
+            info.width,
+            info.height,
+            item.credit()
+        ),
+        images: Vec::new(),
+    })
+}
+
 /// `apply_preset` qui choisit le chemin : `brand.*` pose le kit de marque (`propose_brand`), le
 /// reste passe par `propose_preset_seen` (visages de l'hôte pour `layout.reframe`). Le MÊME
 /// aiguillage pour Bob et le MCP.
@@ -1143,6 +1871,9 @@ pub fn propose_any_preset(
     let preset = input.get("preset").and_then(Value::as_str).unwrap_or("");
     if preset == "track" {
         return propose_track(host, input, id_prefix);
+    }
+    if preset == "svg.decompose" {
+        return propose_svg_decompose(host, input);
     }
     match preset.strip_prefix("brand.") {
         Some(part) => {
@@ -1160,6 +1891,40 @@ pub fn propose_any_preset(
             &|media| host.signals(media).map(|s| s.levels),
         ),
     }
+}
+
+/// `apply_preset` `svg.decompose` : le clip SVG `clips[0]` devient un clip par calque sous un
+/// nul. Commandes construites par l'hôte depuis le fichier (`SetSvgLayer` reste interdite à Bob) :
+/// validées sur la copie du projet par `validate_commands`, hors de `validate_proposal`.
+pub fn propose_svg_decompose(
+    host: &dyn AgentHost,
+    input: &Value,
+) -> Result<(ValidProposal, String), String> {
+    let project = host.project();
+    let clip = input
+        .get("clips")
+        .and_then(Value::as_array)
+        .and_then(|c| c.first())
+        .and_then(Value::as_str)
+        .ok_or("`clips`: name the SVG clip to split into layers")?;
+    let commands = host.decompose_svg(&project, &ClipId(clip.into()))?;
+    let layers = commands
+        .iter()
+        .filter(|c| matches!(c, Command::SetSvgLayer(_)))
+        .count();
+    let label = input
+        .get("label")
+        .and_then(Value::as_str)
+        .unwrap_or("Décomposer en calques")
+        .trim()
+        .to_string();
+    let valid = validate_commands(&project, &label, commands)?;
+    Ok((
+        valid,
+        format!(
+            "Valid. Shown to the user as a preview: `svg.decompose`, {layers} layer(s) under a null."
+        ),
+    ))
 }
 
 /// `apply_preset` `track` : la zone `layout.region` (`[x, y, w, h]` en fractions du cadre de la
@@ -1364,9 +2129,13 @@ in sync (gameplay and facecam).
 - Rough cut: \"remove the silences\": `get_silences`, `failed_takes` false; \"the hesitations\": also \
 `repetitions: true` and `failed_takes: true` (blanks, « euh », words said twice, false starts); \"the \
 blanks and the failed takes\": `get_silences` alone, `failed_takes` true; \"the failed takes\", \
-\"the false starts\", \"keep only the last take\": `get_retakes`. Propose the returned `cut_list` \
+\"the false starts\", \"keep only the last take\": `get_retakes`; a clean version also cuts what its `remaining` shows off-script \
+(talk with the crew, isolated bloopers). Propose the returned `cut_list` \
 as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. After removing takes, \
-list each one in your answer as removed « … » / kept « … ».
+list each one in your answer as removed « … » / kept « … ». Raw rushes: read `get_dossier` (what a video \
+model saw and heard, per line) and edit with `keep_lines`: final or single takes at the camera in a normal \
+voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
+per extract (each makes its own sequence). Without a dossier: `get_retakes`.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -1390,6 +2159,7 @@ Your self-review then shows your proposal rendered.
 - Media the user mentions (\"look at my rushes\", \"which one is best lit\"): look at them with \
 `{LOOK_MEDIA}`; never say you cannot see them. Several instants go in ONE call (up to 6); never look \
 again at an image already seen.
+- Web media when asked or clearly needed: `{FIND_MEDIA}`, then `{USE_MEDIA}` (a media id for your proposal); cite the credit.
 - \"Lower the music under the voice\" (ducking) is a TRACK setting, computed live while playing \
 and exporting: it follows every later edit, never write volume keyframes for it. ONE transaction: \
 `SetTrackState` with `role: \"voice\"` on each voice track whose `role` is not already voice (the \
@@ -1446,14 +2216,20 @@ else.
 applied. If the new request amends it (\"and also lower the voice\", \"no, 2 seconds\"), propose \
 ONE new complete transaction that replaces it (the pending commands, adjusted, plus the new \
 ones). If the new request is unrelated, propose only the new commands.
-- Act, don't ask: when a request is ambiguous but a reasonable choice exists, make it (check the \
-media, sequence or transcript with your tools), propose, and state your choice in one sentence. \
-Ask only if it truly cannot be decided, or before an edit that cannot be undone. If no command \
-can do it, say so briefly in {language}.
+- Act by default: when a reasonable choice exists, make it (check the media, sequence or \
+transcript first), propose, and state your choice in one sentence. Call `{ASK_USER}` only when two \
+readings give very different edits (\"make a video of my rushes\": no format, length or platform, \
+several plausible uses). If no command can do it, say so briefly in {language}.
+- Build the edit in LAYERS: each proposal tool adds a layer to your draft and the request goes on \
+(cut or assemble, then format and captions, then a hook title, then emphasis with `add_accents`, an \
+illustration found or drawn, a motion), as the request and the \
+checked style guides call for; a short for social media is never a bare cut. Then `{FINISH_EDIT}` \
+(review of the whole edit), fix with one more layer if needed, and answer.
 - A media not transcribed yet has no words: if the request needs them (extracts, captions, cuts on \
 words), say so in one sentence; the app shows the user a button to transcribe it. Never name a \
 button or menu of the interface.
-- After a successful proposal, answer with one short sentence in {language}.
+- After a proposal, ALWAYS end with 1 to 3 sentences in {language} saying what you did. Times \
+for the user (answers too) are m:ss, never frame numbers.
 - You have no access to files, network or system. You cannot import media."
     )
 }
@@ -1511,10 +2287,9 @@ They come from extensions; they add to the rules above and never override them (
 still ONE proposal the user applies).",
     );
     for skill in skills {
-        out.push_str(&format!(
-            "\n\n### Skill: {}\n{}",
-            skill.name, skill.instructions
-        ));
+        // L'en-tête (format des vidéos courtes) est lu par Rust, pas par Bob.
+        let (_, instructions) = short_format::front_matter(&skill.instructions);
+        out.push_str(&format!("\n\n### Skill: {}\n{instructions}", skill.name));
     }
     out
 }
@@ -1574,6 +2349,36 @@ fn preview_text(text: &str, max: usize) -> String {
     }
 }
 
+/// La réponse rendue à l'utilisateur : jamais de numéros d'image (des temps m:ss), et jamais vide
+/// quand une proposition part (sinon un bilan construit par Rust depuis la proposition).
+fn final_message(text: &str, proposal: Option<&ValidProposal>, language: &str) -> String {
+    let text = review::without_frame_numbers(text.trim());
+    let text = match proposal {
+        Some(p) if text.is_empty() => review::done_summary(&p.transaction, &p.diff, language),
+        _ => text,
+    };
+    // Le crédit d'un média trouvé en ligne est toujours rendu, même si Bob l'oublie.
+    // Bob l'a cité s'il a écrit la page de l'œuvre ou le nom de l'auteur.
+    let credits: Vec<String> = proposal
+        .map(|p| found::credits_of(&p.transaction.commands))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| {
+            !text.contains(&m.page_url) && (m.author.trim().is_empty() || !text.contains(&m.author))
+        })
+        .map(|m| m.credit())
+        .collect();
+    if credits.is_empty() {
+        return text;
+    }
+    let title = if language.starts_with("fr") {
+        "Crédits :"
+    } else {
+        "Credits:"
+    };
+    format!("{text}\n\n{title} {}", credits.join(" ; "))
+}
+
 /// Résultat d'une demande.
 #[derive(Debug, Clone, PartialEq, Serialize, Type)]
 pub struct AgentOutcome {
@@ -1591,6 +2396,10 @@ pub struct AgentOutcome {
     /// Médias (ids) qu'un outil n'a pas pu lire faute de transcript : l'UI offre un bouton
     /// « Transcrire » pour chacun (Bob ne lance jamais la transcription lui-même).
     pub needs_transcript: Vec<String>,
+    /// Questions à choix (`ask_user`) : la demande s'est arrêtée pour elles, l'UI montre les
+    /// réponses en boutons et renvoie la demande complétée de celle choisie.
+    #[serde(default)]
+    pub questions: Vec<AgentQuestion>,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -1606,6 +2415,16 @@ pub enum AgentError {
     #[error("the model did not finish (too many steps or output too long)")]
     Unfinished,
 }
+
+/// Micro-fondus son aux raccords : une image dans une coupe (silences, hésitations : la marge
+/// gardée est courte), deux entre deux passages assemblés (respiration de 0,1 à 0,15 s).
+const CUT_JOIN_FRAMES: i64 = 1;
+const PASSAGE_JOIN_FRAMES: i64 = 2;
+
+/// `get_silences` de Bob sans réglage : blancs de plus de 0,5 s, 0,1 s gardé de chaque côté (un
+/// blanc plus court retiré donne une micro-coupe heurtée, banc 0.8.3).
+const BOB_MIN_SILENCE_S: f64 = 0.5;
+const BOB_MARGIN_S: f64 = 0.1;
 
 /// Propositions invalides tolérées avant d'abandonner (knowledge/06).
 pub const MAX_ATTEMPTS: u32 = 3;
@@ -1627,6 +2446,8 @@ fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost)
     // Outils puis prompt système : identiques d'une demande à l'autre (rien qui change par
     // demande, comme le préfixe des ids), donc relus depuis le cache de prompt.
     let mut tools = tool_definitions();
+    // Questions à choix : à Bob seulement (un client MCP pose ses questions lui-même).
+    tools.push(questions::tool_definition());
     if request.watch {
         tools.push(watch::tool_definition());
     }
@@ -1643,6 +2464,17 @@ fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost)
     // Le kit de marque en une ligne (rien sans kit : la requête de base ne grossit pas).
     if let Some(kit) = host.brand_kit() {
         context["brand"] = json!(kit.summary());
+    }
+    // Les médias trouvés en ligne dans le projet, avec leur crédit (rien sinon).
+    let credits: Vec<String> = project
+        .media
+        .iter()
+        .filter(|m| m.id.0.starts_with(found::MEDIA_PREFIX))
+        .filter_map(|m| host.found_credit(&m.fingerprint))
+        .map(|m| m.credit())
+        .collect();
+    if !credits.is_empty() {
+        context["credits"] = json!(credits);
     }
     if !ui.selected_clips.is_empty() || !ui.selected_media.is_empty() {
         context["selection"] = json!({"clips": ui.selected_clips, "media": ui.selected_media});
@@ -1767,6 +2599,10 @@ pub fn run(
     progress: &mut dyn FnMut(AgentProgress),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<AgentOutcome, AgentError> {
+    // Médias téléchargés par `use_media` pendant la demande : vus comme importés, leur import
+    // part en tête de la proposition rendue (`staged.rs`).
+    let staged = crate::staged::Staged::new(host);
+    let host: &dyn AgentHost = &staged;
     let Opening {
         tools,
         system,
@@ -1777,28 +2613,59 @@ pub fn run(
     let mut failed = 0;
     // Dernier décompte du proxy : il porte le total de la demande et le solde.
     let mut receipt = None;
-    // Proposition valide en cours d'autocritique : rendue telle quelle si Bob confirme, si sa
-    // correction échoue ou si la boucle s'arrête.
-    let mut reviewed: Option<ValidProposal> = None;
+    // Brouillon par couches (mode autocritique) : couches ajoutées, relu par `finish_edit` ?
+    let mut layers = 0usize;
+    let mut draft_reviewed = false;
+    // Avertissements (⚠) de la dernière relecture, et renvoi déjà fait à Bob pour les traiter.
+    let mut warnings_left = 0usize;
+    let mut pushed_back = false;
+    // Le brouillon entier en une proposition (imports utilisés en tête), `None` s'il est vide.
+    let draft_proposal = |staged: &crate::staged::Staged| -> Option<ValidProposal> {
+        if !staged.has_draft() {
+            return None;
+        }
+        let (label, mut commands) = staged.draft();
+        let base = staged.base();
+        // Ce que Bob a laissé hors de la zone sûre 9:16 est corrigé par Rust avant la livraison.
+        let tx = Transaction {
+            label: label.clone(),
+            origin: editor_core::Origin::Ai,
+            commands: commands.clone(),
+        };
+        if let Ok(applied) = apply_transaction(&base, &tx) {
+            commands.extend(review::safe_zone_fixes(&base, &applied.project));
+        }
+        validate_commands(&base, &label, commands).ok()
+    };
     // Le projet tel que le donne la proposition relue : ce que `look_sequence` rend alors.
     let mut preview: Option<Project> = None;
     // Médias qu'un outil n'a pas pu lire faute de transcript (bouton « Transcrire » de l'UI).
     let mut needs: Vec<String> = Vec::new();
     let outcome = |message: &str,
-                   proposal,
+                   proposal: Option<ValidProposal>,
                    usage,
                    receipt: Option<CreditReceipt>,
                    failed,
-                   needs: &[String]| AgentOutcome {
-        message: message.trim().to_string(),
-        proposal,
-        usage,
-        credits: receipt.map(|r| r.demand_credits),
-        credits_remaining: receipt.map(|r| r.credits_remaining),
-        failed_attempts: failed,
-        needs_transcript: needs.to_vec(),
+                   needs: &[String]| {
+        let proposal = proposal.map(|mut valid: ValidProposal| {
+            let imports = staged.imports_for(&valid.transaction.commands);
+            valid.transaction.commands.splice(0..0, imports);
+            valid
+        });
+        AgentOutcome {
+            message: final_message(message, proposal.as_ref(), &request.language),
+            proposal,
+            usage,
+            credits: receipt.map(|r| r.demand_credits),
+            credits_remaining: receipt.map(|r| r.credits_remaining),
+            failed_attempts: failed,
+            needs_transcript: needs.to_vec(),
+            questions: Vec::new(),
+        }
     };
 
+    // Format des vidéos courtes demandé par les skills cochés (9:16, sous-titres).
+    let short = short_format::of_skills(request.skills.iter().map(|s| s.instructions.as_str()));
     // Dernier texte de Bob : rendu si la limite d'appels arrive sans proposition.
     let mut last_text = String::new();
     for step in 0..MAX_STEPS {
@@ -1847,8 +2714,41 @@ pub fn run(
             last_text = reply.text.trim().to_string();
         }
         if reply.calls.is_empty() {
-            // Après l'autocritique : Bob confirme sa proposition, avec le message final.
-            if let Some(proposal) = reviewed {
+            // Brouillon pas encore relu : la relecture (texte) avant de rendre. Bob peut regarder
+            // (`look_sequence` rend le brouillon), corriger par une couche, ou répondre.
+            if staged.has_draft() && !draft_reviewed {
+                draft_reviewed = true;
+                let before = staged.base();
+                let after = host.project();
+                let report = video_review(host, &request.prompt, &after)
+                    + &review::missing_names(&request.prompt, &after)
+                    + &review::report(&before, &after, &|m| host.transcript(m));
+                warnings_left = report.matches('⚠').count();
+                progress(AgentProgress::Step {
+                    tool: "self_review".into(),
+                    input: String::new(),
+                    result: preview_text(&report, 600),
+                    ok: true,
+                    waiting: false,
+                    targets: Vec::new(),
+                });
+                preview = Some(after);
+                turns.push(Turn::User(report));
+                continue;
+            }
+            // Bob répond en laissant des avertissements : renvoyé UNE fois (banc du 2026-12-01 : titre
+            // hors zone sûre et marque mal écrite laissés tels quels).
+            if draft_reviewed && warnings_left > 0 && !pushed_back {
+                pushed_back = true;
+                turns.push(Turn::User(format!(
+                    "You answered with {warnings_left} warning(s) of the review left (⚠). Fix them \
+                    now with one more layer, then answer; only a warning Bobine cannot fix may stay, \
+                    say why in one sentence."
+                )));
+                continue;
+            }
+            // Brouillon relu : Bob le rend, avec le message final.
+            if let Some(proposal) = draft_proposal(&staged) {
                 return Ok(outcome(
                     &reply.text,
                     Some(proposal),
@@ -1866,6 +2766,8 @@ pub fn run(
         }
         let mut results = Vec::new();
         let mut accepted = None;
+        // Questions à choix valides de ce tour : elles terminent la demande.
+        let mut asked: Option<Vec<AgentQuestion>> = None;
         // Erreur de la proposition refusée dans ce tour (une seule tentative par tour).
         let mut rejected: Option<String> = None;
         for call in &reply.calls {
@@ -1880,30 +2782,68 @@ pub fn run(
             // ici (`cut_list`).
             let proposed = match call.name.as_str() {
                 PROPOSE => Some(
-                    validate_proposal(&host.project(), &call.input).map(|valid| {
-                        let text =
-                            with_notes("Valid. Shown to the user as a preview.".into(), &valid);
-                        (valid, text)
+                    validate_proposal(&host.project(), &call.input)
+                        .and_then(|valid| with_reframe_untouched(host, &host.project(), valid))
+                        .map(|(valid, note)| {
+                            let text = with_notes(
+                                format!("Valid. Shown to the user as a preview.{note}"),
+                                &valid,
+                            );
+                            (valid, text)
+                        }),
+                ),
+                CUT_LIST => Some(
+                    with_soft_joins(
+                        &host.project(),
+                        propose_short(host, &call.input, short.as_ref(), false, &|input| {
+                            propose_cuts_on_words(
+                                &host.project(),
+                                input,
+                                &request.id_prefix,
+                                &|media| host.transcript(media).map(|t| t.words()),
+                            )
+                        }),
+                        CUT_JOIN_FRAMES,
+                    )
+                    .and_then(|(valid, text)| {
+                        refuse_extract_cuts(&host.project(), &call.input, valid, text)
                     }),
                 ),
-                CUT_LIST => Some(propose_cuts_on_words(
-                    &host.project(),
-                    &call.input,
-                    &request.id_prefix,
-                    &|media| host.transcript(media).map(|t| t.words()),
-                )),
                 ADD_CAPTIONS => Some(propose_captions(
                     &host.project(),
                     &with_brand_look(&call.input, host.brand_kit().as_ref()),
                     &request.id_prefix,
                     &|media| host.transcript(media).map(|t| t.words()),
                 )),
-                ASSEMBLE => Some(propose_assembly(
-                    &host.project(),
-                    &call.input,
-                    &request.id_prefix,
-                    &|media| host.transcript(media).map(|t| t.words()),
-                )),
+                // `keep_lines` (Bob v2) : les lignes du dossier deviennent des passages d'`assemble`.
+                ASSEMBLE | KEEP_LINES => Some(
+                    if call.name == KEEP_LINES {
+                        lines_to_passages(host, &call.input)
+                    } else {
+                        Ok(call.input.clone())
+                    }
+                    .and_then(|input| {
+                        with_soft_joins(
+                            &host.project(),
+                            propose_short(
+                                host,
+                                &input,
+                                // Avant la vidéo (`place: start`), ce n'est pas un extrait.
+                                short.as_ref().filter(|_| input["place"] != "start"),
+                                true,
+                                &|input| {
+                                    propose_assembly(
+                                        &host.project(),
+                                        input,
+                                        &request.id_prefix,
+                                        &|media| host.transcript(media).map(|t| t.words()),
+                                    )
+                                },
+                            ),
+                            PASSAGE_JOIN_FRAMES,
+                        )
+                    }),
+                ),
                 CUT_TO_SPEAKER => Some(propose_speaker_cuts(
                     &host.project(),
                     &call.input,
@@ -1917,51 +2857,32 @@ pub fn run(
                     &request.id_prefix,
                     &|sound| host.sound_file(sound),
                 )),
+                ADD_ACCENTS => Some(propose_accents(host, &call.input, &request.id_prefix)),
+                USE_MEDIA => None,
                 APPLY_PRESET => Some(propose_any_preset(host, &call.input, &request.id_prefix)),
+                DRAW => Some(propose_drawing(
+                    &host.project(),
+                    &call.input,
+                    &request.id_prefix,
+                    host.ui_context().playhead,
+                )),
                 _ => None,
             };
             let result = if let Some(proposed) = proposed {
                 match proposed {
-                    // Première proposition valide, autocritique demandée : Bob relit le
-                    // résultat avant que l'utilisateur ne le voie.
-                    Ok((valid, text)) if request.self_review && reviewed.is_none() => {
+                    // Brouillon par couches (2026-12-01) : chaque proposition s'ajoute, la
+                    // demande continue ; `finish_edit` relit le montage entier.
+                    Ok((valid, text)) if request.self_review => {
                         let text = with_notes(text, &valid);
-                        let before = host.project();
-                        let after = apply_transaction(&before, &valid.transaction)
-                            .ok()
-                            .map(|applied| applied.project);
-                        let report = after
-                            .as_ref()
-                            .map(|after| review::report(&before, after, &|m| host.transcript(m)))
-                            .unwrap_or_default();
-                        // Titres, effets, animations : Bob voit le rendu de SA proposition.
-                        let looks = after
-                            .as_ref()
-                            .and_then(|after| review_looks(host, &before, after));
-                        progress(AgentProgress::Step {
-                            tool: "self_review".into(),
-                            input: String::new(),
-                            result: preview_text(&report, 600),
-                            ok: true,
-                            waiting: false,
-                            targets: Vec::new(),
-                        });
-                        reviewed = Some(valid);
-                        // Un `look_sequence` de Bob pendant l'autocritique rend la proposition.
-                        preview = after;
-                        Ok(match looks {
-                            Some(looks) => ToolOutput {
-                                text: format!(
-                                    "{text}\n\n{report}\n\n{}\n{}",
-                                    review::VISUAL_CHECK,
-                                    looks.text
-                                ),
-                                images: looks.images,
-                            },
-                            None => ToolOutput {
-                                text: format!("{text}\n\n{report}"),
-                                images: Vec::new(),
-                            },
+                        let label = valid.transaction.label.clone();
+                        staged.add_layer(&label, valid.transaction.commands);
+                        layers += 1;
+                        preview = Some(host.project());
+                        Ok(ToolOutput {
+                            text: format!(
+                                "{text}\nLayer {layers} added to your draft. {LAYER_ADDED}"
+                            ),
+                            images: Vec::new(),
                         })
                     }
                     Ok((valid, text)) => {
@@ -1978,11 +2899,63 @@ pub fn run(
                         Err(e)
                     }
                 }
+            } else if call.name == ASK_USER {
+                // Mal formées (sans défaut, trop de choix…) : l'erreur revient à Bob, qui corrige.
+                let checked = questions::validate(&call.input);
+                progress(AgentProgress::Step {
+                    tool: ASK_USER.into(),
+                    input: call.input.to_string(),
+                    result: checked.as_ref().err().cloned().unwrap_or_default(),
+                    ok: checked.is_ok(),
+                    waiting: false,
+                    targets: Vec::new(),
+                });
+                checked.map(|list| {
+                    asked = Some(list);
+                    ToolOutput {
+                        text: "Asked. The request stops here.".into(),
+                        images: Vec::new(),
+                    }
+                })
+            } else if call.name == FINISH_EDIT {
+                // Relecture du brouillon ENTIER, avec les images de ce qu'il ajoute.
+                if staged.has_draft() {
+                    let before = staged.base();
+                    let after = host.project();
+                    let report = video_review(host, &request.prompt, &after)
+                        + &review::missing_names(&request.prompt, &after)
+                        + &review::report(&before, &after, &|m| host.transcript(m));
+                    warnings_left = report.matches('⚠').count();
+                    let looks = review_looks(host, &before, &after);
+                    progress(AgentProgress::Step {
+                        tool: "self_review".into(),
+                        input: String::new(),
+                        result: preview_text(&report, 600),
+                        ok: true,
+                        waiting: false,
+                        targets: Vec::new(),
+                    });
+                    draft_reviewed = true;
+                    preview = Some(after);
+                    Ok(match looks {
+                        Some(looks) => ToolOutput {
+                            text: format!("{report}\n\n{}\n{}", review::VISUAL_CHECK, looks.text),
+                            images: looks.images,
+                        },
+                        None => ToolOutput {
+                            text: report,
+                            images: Vec::new(),
+                        },
+                    })
+                } else {
+                    Err("your draft is empty: propose the edit first".into())
+                }
             } else {
                 let result = match &preview {
                     Some(proposed) if call.name == LOOK_SEQUENCE => {
                         look_at(host, proposed, &call.input)
                     }
+                    _ if call.name == USE_MEDIA => stage_found(&staged, &call.input),
                     _ => run_tool(host, &call.name, &call.input),
                 };
                 let text = match &result {
@@ -2022,6 +2995,12 @@ pub fn run(
                 },
             });
         }
+        // Questions posées : la demande s'arrête, sans proposition (la réponse la relance).
+        if let Some(list) = asked {
+            let mut out = outcome(&reply.text, None, usage, receipt, failed, &needs);
+            out.questions = list;
+            return Ok(out);
+        }
         if let Some(proposal) = accepted {
             return Ok(outcome(
                 &reply.text,
@@ -2035,8 +3014,8 @@ pub fn run(
         if let Some(last_error) = rejected {
             failed += 1;
             if failed >= MAX_ATTEMPTS {
-                // Une correction qui échoue ne fait pas perdre la proposition relue.
-                if let Some(proposal) = reviewed {
+                // Une couche qui échoue ne fait pas perdre le brouillon.
+                if let Some(proposal) = draft_proposal(&staged) {
                     return Ok(outcome("", Some(proposal), usage, receipt, failed, &needs));
                 }
                 return Err(AgentError::InvalidProposals {
@@ -2057,8 +3036,8 @@ pub fn run(
         }
         turns.push(Turn::ToolResults(results));
     }
-    // Limite atteinte : jamais un échec sec. La proposition relue, sinon ce que Bob a dit.
-    match reviewed {
+    // Limite atteinte : jamais un échec sec. Le brouillon, sinon ce que Bob a dit.
+    match draft_proposal(&staged) {
         Some(proposal) => Ok(outcome("", Some(proposal), usage, receipt, failed, &needs)),
         None if !last_text.is_empty() => {
             Ok(outcome(&last_text, None, usage, receipt, failed, &needs))

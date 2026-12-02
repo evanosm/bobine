@@ -7,7 +7,7 @@
 
 use crate::llm::ToolDef;
 use crate::look::parse_timecode;
-use crate::transcript::Word;
+use crate::transcript::{Word, ends_sentence};
 use editor_core::command::{AddClip, Command, CreateSequence, EditMode};
 use editor_core::ids::{ClipId, MediaId, SequenceId, TrackId};
 use editor_core::model::{Sequence, TrackKind};
@@ -19,10 +19,17 @@ use serde_json::{Value, json};
 pub const ASSEMBLE: &str = "assemble";
 /// Décalage le plus grand pour atteindre un bord de phrase (secondes) ; au-delà, bord de mot.
 const MAX_SHIFT_S: f64 = 4.0;
+/// Sans fin de phrase à `MAX_SHIFT_S` : jusqu'où chercher la suivante (secondes).
+const FAR_SHIFT_S: f64 = 10.0;
 /// Respiration gardée avant le premier mot et après le dernier (secondes), sans mordre sur le
 /// mot voisin.
-const LEAD_S: f64 = 0.1;
-const TAIL_S: f64 = 0.15;
+const LEAD_S: f64 = 0.15;
+const TAIL_S: f64 = 0.3;
+/// Une phrase qui en prolonge une autre (« Donc… ») commence moins de 0,6 s après elle ; au-delà,
+/// c'est une pause : l'idée est finie.
+const THOUGHT_GAP_S: f64 = 0.6;
+/// Un passage raccourci pour tenir la durée demandée garde au moins ça (secondes).
+const MIN_PASSAGE_S: f64 = 3.0;
 
 pub fn tool_definition() -> ToolDef {
     let range = json!({
@@ -47,6 +54,7 @@ pub fn tool_definition() -> ToolDef {
                 "passages": {"type": "array", "items": range},
                 "place": {"type": "string", "enum": ["start", "new_sequence", "sequences"]},
                 "captions": {"description": "true or {look, style} as in add_captions."},
+                "max_s": {"type": "number", "description": "Asked length (\"45 s max\"): Bobine trims to fit."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Extra commands, same format as in propose_transaction."}
             },
@@ -55,8 +63,28 @@ pub fn tool_definition() -> ToolDef {
     }
 }
 
-fn ends_sentence(word: &str) -> bool {
-    word.trim_end().ends_with(['.', '!', '?', '…'])
+/// Un mot qui ouvre une phrase en prolongeant la précédente (l'idée n'est pas finie).
+pub fn continues(word: &str) -> bool {
+    let word = word
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    matches!(
+        word.as_str(),
+        "donc"
+            | "et"
+            | "mais"
+            | "parce"
+            | "car"
+            | "puis"
+            | "sauf"
+            | "ensuite"
+            | "so"
+            | "and"
+            | "but"
+            | "because"
+            | "then"
+    )
 }
 
 /// `[start, end)` (secondes du média) recalé sur des phrases entières : le début remonte au
@@ -82,20 +110,193 @@ pub fn sentence_bounds(words: &[Word], start: f64, end: f64) -> (f64, f64) {
         (_, Some(i)) if words[i].start - start <= MAX_SHIFT_S => i,
         _ => first,
     };
-    let closes = |i: usize| ends_sentence(&words[i].text);
-    let forth = (last..words.len()).find(|&i| closes(i));
-    let before = (from..=last).rev().find(|&i| closes(i));
-    let to = match (forth, before) {
-        (Some(i), _) if words[i].end - words[last].end <= MAX_SHIFT_S => i,
-        (_, Some(i)) if end - words[i].end <= MAX_SHIFT_S => i,
-        _ => last,
+    // Fin d'une pensée : une fin de phrase que la suivante ne prolonge pas tout de suite
+    // (« Donc… », « Et… » dit dans la foulée) ; à défaut, une fin de phrase.
+    let thought = |i: usize| {
+        ends_sentence(&words[i].text)
+            && !words
+                .get(i + 1)
+                .is_some_and(|w| continues(&w.text) && w.start - words[i].end < THOUGHT_GAP_S)
     };
+    let sentence = |i: usize| ends_sentence(&words[i].text);
+    let pick = |closes: &dyn Fn(usize) -> bool| {
+        let forth = (last..words.len()).find(|&i| closes(i));
+        let before = (from..=last).rev().find(|&i| closes(i));
+        match (forth, before) {
+            (Some(i), _) if words[i].end - words[last].end <= MAX_SHIFT_S => Some(i),
+            (_, Some(i)) if end - words[i].end <= MAX_SHIFT_S => Some(i),
+            _ => None,
+        }
+    };
+    // Aucune fin de phrase à `MAX_SHIFT_S` : la plus proche jusqu'à `FAR_SHIFT_S` après, sinon
+    // la dernière du passage. Jamais une fin en pleine phrase (banc 0.8.3 : « Est-ce qu'il est
+    // sécurisé » sans fin).
+    let relaxed = |closes: &dyn Fn(usize) -> bool| {
+        let forth = (last..words.len()).find(|&i| closes(i));
+        let before = (from..=last).rev().find(|&i| closes(i));
+        match (forth, before) {
+            (Some(i), _) if words[i].end - words[last].end <= FAR_SHIFT_S => Some(i),
+            (_, Some(i)) if words[i].end - words[from].start >= MIN_PASSAGE_S => Some(i),
+            _ => None,
+        }
+    };
+    let to = pick(&thought)
+        .or_else(|| pick(&sentence))
+        .or_else(|| relaxed(&sentence))
+        .unwrap_or(last);
     let previous_end = from.checked_sub(1).map_or(0.0, |i| words[i].end);
     let next_start = words.get(to + 1).map_or(f64::MAX, |w| w.start);
+    // Des mots qui se chevauchent dans le transcript (deux voix) ne font jamais commencer ni
+    // finir le passage DANS son premier ou son dernier mot.
     (
-        (words[from].start - LEAD_S).max(previous_end).max(0.0),
-        (words[to].end + TAIL_S).min(next_start),
+        (words[from].start - LEAD_S)
+            .max(previous_end)
+            .min(words[from].start)
+            .max(0.0),
+        (crate::silences::spoken_end(words, to) + TAIL_S)
+            .min(next_start)
+            .max(words[to].end),
     )
+}
+
+/// Les passages sans les prises abandonnées des rushes bruts (`retakes::find_all`) : un passage
+/// tout entier dans une prise ratée devient la prise gardée (la même phrase, réussie) ; un passage
+/// qui en chevauche une la perd (coupé en deux au besoin). Jamais une prise ratée à l'image
+/// (banc du 2026-12-01 : « la même prise deux fois », « prise ratée conservée »).
+pub fn without_failed_takes(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut fillers = crate::silences::default_hesitations("fr");
+    fillers.extend(crate::silences::default_hesitations("en"));
+    let takes = crate::retakes::find_all(words, &fillers);
+    if takes.is_empty() {
+        return bounds.to_vec();
+    }
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for &(from, to) in bounds {
+        if let Some(t) = takes
+            .iter()
+            .find(|t| from >= t.removed.start - 1e-6 && to <= t.removed.end + 1e-6)
+        {
+            let kept = sentence_bounds(words, t.kept.start, t.kept.end);
+            if !out.contains(&kept) {
+                out.push(kept);
+            }
+            continue;
+        }
+        let mut pieces = vec![(from, to)];
+        for t in &takes {
+            let (a, b) = (t.removed.start, t.removed.end);
+            pieces = pieces
+                .into_iter()
+                .flat_map(|(s, e)| {
+                    if b <= s || a >= e {
+                        vec![(s, e)]
+                    } else {
+                        [(s, a), (b, e)]
+                            .into_iter()
+                            .filter(|(x, y)| y - x >= MIN_PASSAGE_S)
+                            .collect()
+                    }
+                })
+                .collect();
+        }
+        out.extend(pieces);
+    }
+    out
+}
+
+/// Les passages sans les mots doublés (« C'est C'est un comparateur ») : le premier des deux part,
+/// le passage est coupé juste avant lui et reprend au second (banc du 2026-12-01 : bégaiement
+/// gardé dans une prise jugée bonne).
+pub fn without_stutters(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let token = |w: &Word| {
+        w.text
+            .trim()
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase()
+    };
+    let mut out = Vec::new();
+    for &(from, to) in bounds {
+        let inside: Vec<usize> = (0..words.len())
+            .filter(|&i| words[i].start >= from - 1e-6 && words[i].end <= to + 1e-6)
+            .collect();
+        let mut start = from;
+        for pair in inside.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let t = token(&words[a]);
+            if t.chars().count() >= 2 && t == token(&words[b]) {
+                // Jusqu'au début du mot doublé, puis à partir du second.
+                if words[a].start - start > 0.15 {
+                    out.push((start, words[a].start));
+                }
+                start = words[b].start - 0.03;
+            }
+        }
+        out.push((start, to));
+    }
+    out
+}
+/// Un blanc plus long entre deux mots d'un passage est retiré (secondes).
+const BLANK_S: f64 = 0.6;
+/// Gardé après le mot qui précède un blanc retiré, et avant celui qui le suit (secondes).
+const BLANK_TAIL_S: f64 = 0.15;
+const BLANK_LEAD_S: f64 = 0.1;
+
+/// Les passages sans leurs blancs internes de plus de `BLANK_S` : chaque blanc coupe le passage
+/// en deux, avec une respiration de chaque côté. Les bords du passage ne bougent pas.
+pub fn without_blanks(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for &(from, to) in bounds {
+        let inside: Vec<usize> = (0..words.len())
+            .filter(|&i| words[i].start >= from - 1e-6 && words[i].end <= to + 1e-6)
+            .collect();
+        let mut start = from;
+        for pair in inside.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let said = crate::silences::spoken_end(words, a);
+            if words[b].start - said > BLANK_S {
+                out.push((start, said + BLANK_TAIL_S));
+                start = words[b].start - BLANK_LEAD_S;
+            }
+        }
+        out.push((start, to));
+    }
+    out
+}
+/// Ramène la durée totale des passages (`[début, fin)` en secondes du média) sous `max`
+/// secondes (« 45 s maximum ») : la fin du passage le plus tardif possible recule sur une fin de
+/// phrase antérieure, en gardant 3 s au moins par passage. `Err` : message pour le modèle.
+pub fn fit_to(words: &[Word], bounds: &mut [(f64, f64)], max: f64) -> Result<(), String> {
+    let total = |b: &[(f64, f64)]| b.iter().map(|(f, t)| t - f).sum::<f64>();
+    let over = total(bounds) - max;
+    if over <= 0.0 {
+        return Ok(());
+    }
+    // Du dernier passage au premier : la fin de phrase la plus tardive qui suffit.
+    for n in (0..bounds.len()).rev() {
+        let (from, to) = bounds[n];
+        let cut = words
+            .iter()
+            .enumerate()
+            .filter(|(i, w)| {
+                ends_sentence(&w.text)
+                    && w.end > from + MIN_PASSAGE_S
+                    && crate::silences::spoken_end(words, *i) + TAIL_S <= to - over
+            })
+            .map(|(i, _)| {
+                let next = words.get(i + 1).map_or(f64::MAX, |n| n.start);
+                (crate::silences::spoken_end(words, i) + TAIL_S).min(next)
+            })
+            .next_back();
+        if let Some(end) = cut {
+            bounds[n].1 = end;
+            return Ok(());
+        }
+    }
+    Err(format!(
+        "the passages last {:.1} s once snapped to whole sentences, over `max_s` {max} s, and no \
+        sentence end inside them brings them under it: pick shorter or fewer passages",
+        total(bounds)
+    ))
 }
 
 /// Une borne : images du média (entier) ou timecode.
@@ -125,10 +326,9 @@ pub fn build(
         .and_then(Value::as_str)
         .ok_or("missing string `label`")?
         .to_string();
-    let media = input
-        .get("media")
-        .and_then(Value::as_str)
-        .ok_or("missing string `media`")?;
+    // Média par défaut des passages `[début, fin]` ; un passage `{media, from, to}` prend le sien
+    // (Bob v2 : les lignes du dossier viennent de plusieurs rushes).
+    let default_media = input.get("media").and_then(Value::as_str);
     let place = input
         .get("place")
         .and_then(Value::as_str)
@@ -138,20 +338,93 @@ pub fn build(
         .and_then(Value::as_array)
         .filter(|p| !p.is_empty())
         .ok_or("missing non-empty array `passages`")?;
-    let spoken = words(media).unwrap_or_default();
-    let mut passages = Vec::new();
-    let mut lines = Vec::new();
+    let mut spoken_of: std::collections::HashMap<String, Vec<Word>> = Default::default();
+    let mut bounds: Vec<(String, f64, f64)> = Vec::new();
     for item in list {
-        let pair = item
-            .as_array()
-            .filter(|p| p.len() == 2)
-            .ok_or_else(|| format!("invalid passage `{item}`: expected [start, end]"))?;
-        let (start, end) = (media_seconds(&pair[0], fps)?, media_seconds(&pair[1], fps)?);
+        let (media, a, b) = match item {
+            Value::Array(pair) if pair.len() == 2 => (
+                default_media.ok_or("missing string `media` (or give `{media, from, to}`)")?,
+                &pair[0],
+                &pair[1],
+            ),
+            Value::Object(o) => (
+                o.get("media")
+                    .and_then(Value::as_str)
+                    .or(default_media)
+                    .ok_or_else(|| format!("passage `{item}` names no `media`"))?,
+                o.get("from").unwrap_or(&Value::Null),
+                o.get("to").unwrap_or(&Value::Null),
+            ),
+            _ => {
+                return Err(format!(
+                    "invalid passage `{item}`: [start, end] or {{media, from, to}}"
+                ));
+            }
+        };
+        let (start, end) = (media_seconds(a, fps)?, media_seconds(b, fps)?);
         if end <= start {
             return Err(format!("empty passage `{item}`: end must be after start"));
         }
-        let (from, to) = sentence_bounds(&spoken, start, end);
-        let first = Flicks((from * FLICKS_PER_SECOND as f64).round() as i64);
+        let spoken = spoken_of
+            .entry(media.to_string())
+            .or_insert_with(|| words(media).unwrap_or_default());
+        // `exact` (lignes du dossier, Bob v2) : déjà bornées sur leurs mots et choisies parmi les
+        // prises ; ni recalage sur la phrase (il débordait sur la ligne suivante : « c'est C'est »)
+        // ni remplacement de prise.
+        if item.get("exact").and_then(Value::as_bool) == Some(true) {
+            let previous = bounds
+                .last()
+                .filter(|(m, _, _)| m == media)
+                .map(|(_, _, t)| *t);
+            let from = previous.map_or(start, |t| start.max(t));
+            if end - from > 0.2 {
+                bounds.push((media.to_string(), from, end));
+            }
+            continue;
+        }
+        let (from, to) = sentence_bounds(spoken, start, end);
+        for (f, t) in without_failed_takes(spoken, &[(from, to)]) {
+            bounds.push((media.to_string(), f, t));
+        }
+    }
+    // Tous les passages écartés (trop courts, chevauchants, prises ratées) : une erreur pour Bob,
+    // jamais un plantage (banc du 2026-12-01).
+    if bounds.is_empty() {
+        return Err(
+            "no passage left once overlaps, failed takes and too-short lines are \
+            removed: pick longer passages or other lines"
+                .into(),
+        );
+    }
+    if let Some(max) = input.get("max_s").and_then(Value::as_f64) {
+        // La durée tenue par Rust : un seul média (les fins de phrase se cherchent dans SES mots).
+        let single = bounds.iter().all(|(m, _, _)| *m == bounds[0].0);
+        if single {
+            let media = bounds[0].0.clone();
+            let mut pairs: Vec<(f64, f64)> = bounds.iter().map(|(_, f, t)| (*f, *t)).collect();
+            fit_to(&spoken_of[&media], &mut pairs, max)?;
+            bounds = pairs
+                .into_iter()
+                .map(|(f, t)| (media.clone(), f, t))
+                .collect();
+        }
+    }
+    // Les blancs DANS chaque passage sont retirés (vidéos courtes : presque aucun blanc ; banc du
+    // 2026-12-01 : « longue phase de silence non coupée »).
+    let mut passages: Vec<(String, Flicks, i64)> = Vec::new();
+    for (media, from, to) in &bounds {
+        let unstuttered = without_stutters(&spoken_of[media], &[(*from, *to)]);
+        for (f, t) in without_blanks(&spoken_of[media], &unstuttered) {
+            let first = Flicks((f * FLICKS_PER_SECOND as f64).round() as i64);
+            let frames = ((t - f) * fps.num as f64 / fps.den as f64).round().max(1.0) as i64;
+            passages.push((media.clone(), first, frames));
+        }
+    }
+    let media = bounds[0].0.clone();
+    let mut lines = Vec::new();
+    for (passage_media, from, to) in bounds {
+        let (from, to) = (from, to);
+        let spoken = &spoken_of[&passage_media];
         let frames = ((to - from) * fps.num as f64 / fps.den as f64)
             .round()
             .max(1.0) as i64;
@@ -178,14 +451,13 @@ pub fn build(
             "- {:.1}-{:.1} s ({frames} frames): «{shown}»",
             from, to
         ));
-        passages.push((first, frames));
     }
     let extra: Vec<Value> = input
         .get("commands")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let total: i64 = passages.iter().map(|(_, frames)| frames).sum();
+    let total: i64 = passages.iter().map(|(_, _, frames)| frames).sum();
     let summary = format!(
         "Passages snapped to whole sentences ({} frames in all, {:.1} s):\n{}",
         total,
@@ -196,7 +468,7 @@ pub fn build(
         // Une séquence par passage (chacune devient active à sa création : ses commandes et
         // celles de Bob la visent), au format de la séquence active.
         let mut values = Vec::new();
-        for (n, (source_in, frames)) in passages.iter().enumerate() {
+        for (n, (passage_media, source_in, frames)) in passages.iter().enumerate() {
             let id = SequenceId(format!("{id_prefix}-seq{n}"));
             let group = [
                 Command::CreateSequence(CreateSequence {
@@ -208,7 +480,7 @@ pub fn build(
                 }),
                 Command::AddClip(AddClip {
                     id: ClipId(format!("{id_prefix}-as.{n}")),
-                    media: MediaId(media.to_string()),
+                    media: MediaId(passage_media.to_string()),
                     track: TrackId(id.derive("v1").0),
                     at: Flicks::ZERO,
                     source_in: Some(*source_in),
@@ -259,10 +531,10 @@ pub fn build(
         }
     };
     let mut at = 0i64;
-    for (n, (source_in, frames)) in passages.iter().enumerate() {
+    for (n, (passage_media, source_in, frames)) in passages.iter().enumerate() {
         commands.push(Command::AddClip(AddClip {
             id: ClipId(format!("{id_prefix}-as.{n}")),
-            media: MediaId(media.to_string()),
+            media: MediaId(passage_media.to_string()),
             track: track.clone(),
             at: Flicks::from_frame(at, fps),
             source_in: Some(*source_in),
@@ -310,8 +582,141 @@ mod tests {
     fn a_passage_grows_to_the_whole_sentences_it_touches() {
         // Bob vise « puces coûtent » : on garde « Les puces coûtent cher. ».
         let (from, to) = sentence_bounds(&sample(), 1.6, 2.2);
-        assert!((from - 0.9).abs() < 1e-9, "{from}");
-        assert!((to - 3.05).abs() < 1e-9, "{to}");
+        assert!((from - 0.85).abs() < 1e-9, "{from}");
+        assert!((to - 3.2).abs() < 1e-9, "{to}");
+    }
+
+    #[test]
+    fn a_passage_does_not_stop_before_a_sentence_that_carries_on_the_idea() {
+        // « …cher. Donc ça coûte. » : « Donc » suit dans la foulée, l'idée n'est pas finie.
+        let words = vec![
+            w("Les", 1.0),
+            w("puces", 1.5),
+            w("coûtent", 2.0),
+            w("cher.", 2.5),
+            w("Donc", 3.0),
+            w("ça", 3.5),
+            w("coûte.", 4.0),
+            w("Voilà.", 6.0),
+        ];
+        let (_, to) = sentence_bounds(&words, 1.0, 2.8);
+        assert!((to - 4.7).abs() < 1e-9, "{to}");
+    }
+
+    #[test]
+    fn passages_are_trimmed_on_a_sentence_end_to_fit_the_asked_length() {
+        // Deux passages de 5 s (0-5 et 10-15) pour 9 s au plus : le second recule à « fin. ».
+        let words: Vec<Word> = [
+            ("Un.", 0.0),
+            ("Deux.", 4.0),
+            ("Trois", 10.0),
+            ("fin.", 12.7),
+            ("Quatre", 13.5),
+            ("cinq.", 14.0),
+        ]
+        .iter()
+        .map(|(t, s)| w(t, *s))
+        .collect();
+        let mut bounds = vec![(0.0, 5.0), (10.0, 15.0)];
+        fit_to(&words, &mut bounds, 9.0).unwrap();
+        assert!((bounds[1].1 - 13.4).abs() < 1e-9, "{bounds:?}");
+        // Impossible sous 2 s : Bob est prévenu.
+        let mut tight = vec![(0.0, 5.0), (10.0, 15.0)];
+        assert!(
+            fit_to(&words, &mut tight, 2.0)
+                .unwrap_err()
+                .contains("max_s")
+        );
+    }
+
+    #[test]
+    fn a_passage_taken_from_a_failed_take_becomes_the_kept_take() {
+        // La phrase dite deux fois, un raté entre les deux : un passage pris dans la première
+        // prise devient la seconde.
+        let text = "Ton contrat d'assurance tu l'as lu en entier ? Blah ! \
+            Ton contrat d'assurance tu l'as lu en entier ? Bien.";
+        let words: Vec<Word> = text
+            .split(' ')
+            .enumerate()
+            .map(|(i, t)| w(t, i as f64 * 0.5))
+            .collect();
+        let second = words.iter().rposition(|w| w.text == "Ton").unwrap();
+        let first_take = (0.0, words[7].end);
+        let kept = without_failed_takes(&words, &[first_take]);
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert!(kept[0].0 >= words[second].start - 0.2, "{kept:?}");
+    }
+
+    #[test]
+    fn passages_that_all_vanish_give_an_error_not_a_crash() {
+        let p = editor_core::model::Project::new(
+            editor_core::ids::ProjectId("p".into()),
+            editor_core::ids::SequenceId("s".into()),
+        );
+        let seq = p.active().unwrap().clone();
+        // Deux passages exacts identiques et minuscules : rien ne reste.
+        let input = json!({"label": "x", "passages": [
+            {"media": "m", "from": 0, "to": 1, "exact": true},
+            {"media": "m", "from": 0, "to": 1, "exact": true}]});
+        let e = build(&seq, &input, "ai-1", &|_| Some(vec![])).unwrap_err();
+        assert!(e.contains("no passage left"), "{e}");
+    }
+
+    #[test]
+    fn a_word_said_twice_in_a_row_keeps_only_the_second() {
+        let words: Vec<Word> = [
+            ("Alors.", 0.0),
+            ("C'est", 1.0),
+            ("C'est", 1.5),
+            ("simple.", 2.0),
+        ]
+        .iter()
+        .map(|(t, s)| w(t, *s))
+        .collect();
+        let parts = without_stutters(&words, &[(0.0, 2.5)]);
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert_eq!(parts[0], (0.0, 1.0));
+        assert!((parts[1].0 - 1.47).abs() < 1e-9);
+    }
+    #[test]
+    fn a_long_blank_inside_a_passage_is_removed_with_a_breath_kept() {
+        // « Bon. » puis 2 s de blanc avant « Alors. » : deux morceaux, bords inchangés.
+        let words: Vec<Word> = [("Bon.", 0.0), ("Alors.", 2.5)]
+            .iter()
+            .map(|(t, s)| w(t, *s))
+            .collect();
+        let parts = without_blanks(&words, &[(0.0, 3.0)]);
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert_eq!(parts[0].0, 0.0);
+        assert_eq!(parts[1], (2.4, 3.0));
+        // Un blanc court reste.
+        let close: Vec<Word> = [("Bon", 0.0), ("alors.", 0.8)]
+            .iter()
+            .map(|(t, s)| w(t, *s))
+            .collect();
+        assert_eq!(without_blanks(&close, &[(0.0, 1.5)]).len(), 1);
+    }
+
+    #[test]
+    fn a_passage_never_stops_mid_sentence_even_when_its_end_is_far() {
+        // « Est-ce qu'il est sécurisé … vraiment ? » : la fin de phrase arrive 6 s après la fin
+        // visée, au-delà des 4 s habituelles ; le passage va jusqu'à elle.
+        let words: Vec<Word> = [
+            ("Bon.", 0.0),
+            ("Est-ce", 1.0),
+            ("qu'il", 2.0),
+            ("est", 3.0),
+            ("sécurisé", 4.0),
+            ("on", 6.0),
+            ("verra", 8.0),
+            ("vraiment", 9.5),
+            ("?", 10.0),
+        ]
+        .iter()
+        .map(|(t, s)| w(t, *s))
+        .collect();
+        let (_, to) = sentence_bounds(&words, 1.0, 4.2);
+        assert!(to > 10.0, "{to}");
     }
 
     #[test]
@@ -324,6 +729,6 @@ mod tests {
             word.end = word.start + 0.4;
         }
         let (_, to) = sentence_bounds(&words, 1.0, 4.5);
-        assert!((to - 3.05).abs() < 1e-9, "{to}");
+        assert!((to - 3.2).abs() < 1e-9, "{to}");
     }
 }

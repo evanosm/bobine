@@ -36,6 +36,10 @@ pub struct Consents {
     pub usage_at: Option<String>,
     #[serde(default)]
     pub news: bool,
+    /// Accord vidéo de Bob (2026-12-01, facultatif) : rushes analysés par Gemini. Réglé sur le site
+    /// (tableau de bord), jamais dans l'app.
+    #[serde(default)]
+    pub video: bool,
 }
 
 /// Ce que l'app change (`PUT /v1/me/consents`) ; un champ absent reste tel quel.

@@ -87,8 +87,9 @@ export function captionLook(id: CaptionStyleId, sequence: Sequence): CaptionLook
   const vertical = h > sequence.width;
   // Jamais plus grand que ce qui laisse tenir une ligne pleine (`captions::line_chars`) entre les
   // marges : sinon le texte passerait sur trois lignes et déborderait de la zone sûre.
-  const maxWidth = Math.round(sequence.width * 0.85);
-  const lineChars = vertical ? 20 : sequence.width > sequence.height * 1.2 ? 36 : 28;
+  // En vertical, 70 % centrés : le bord droit reste avant les boutons des réseaux (85 %).
+  const maxWidth = Math.round(sequence.width * (vertical ? 0.7 : 0.85));
+  const lineChars = vertical ? 16 : sequence.width > sequence.height * 1.2 ? 36 : 28;
   const fits = maxWidth / (lineChars * spec.em * (spec.highlight?.scale ?? 1));
   const size = Math.floor(Math.min(baseSize(sequence) * spec.size, fits));
   const stroke = Math.round(size * (spec.stroke ?? 0));
@@ -117,13 +118,13 @@ export function captionLook(id: CaptionStyleId, sequence: Sequence): CaptionLook
     uppercase: spec.uppercase ?? false,
     max_width: maxWidth,
   };
-  // Le bloc de deux lignes finit à 25 % du bas en vertical (zone sûre des réseaux), à 5,6 % en
-  // large ; un style qui fixe sa hauteur (`y`) la garde en vertical.
-  const bottom = h * (vertical ? 0.25 : 0.444);
+  // Le bloc de deux lignes finit à 27 % du bas en vertical (zone sûre des réseaux à 25 %, plus la
+  // hauteur réelle des lignes et le mot actif agrandi), à 5,6 % en large ; un style qui fixe sa
+  // hauteur (`y`) la garde en vertical, sans descendre sous cette limite.
+  const bottom = h * (vertical ? 0.23 : 0.444);
+  const lowest = Math.floor(bottom - size * 1.2 - padding - stroke);
   const y =
-    spec.y !== undefined && vertical
-      ? Math.round(spec.y * h - h / 2)
-      : Math.floor(bottom - size * 1.2 - padding - stroke);
+    spec.y !== undefined && vertical ? Math.min(Math.round(spec.y * h - h / 2), lowest) : lowest;
   return {
     style,
     highlight: spec.highlight ?? null,

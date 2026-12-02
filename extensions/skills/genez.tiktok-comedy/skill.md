@@ -1,3 +1,6 @@
+---
+captions: soft
+---
 Comedy TikTok: a sketch, a single-take gag, or a talky edit (one person playing every role, a commented clip). The
 laugh comes from acting and sound, not from editing. Use this skill when no brand or product is the subject. If a
 brand, a product or a price is the subject (even as a sketch), prefer `TikTok: brand ad`.

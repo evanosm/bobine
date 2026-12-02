@@ -4,7 +4,7 @@ import { type AiSettings_Serialize as AiSettings, commands } from "../../binding
 import { reportIpcError } from "../../lib/ipc";
 import { notify } from "../../lib/notifications";
 import { useStore } from "../../lib/store";
-import { accountStore } from "../account/account";
+import { accountErrorText, accountStore, videoAllowed } from "../account/account";
 import { aiSettingsStore, mcpStatusStore } from "../ai/agent";
 import { Button } from "../ui/Button";
 import { CheckIcon, CopyIcon } from "../ui/icons";
@@ -42,7 +42,9 @@ function CopyButton({ text }: { text: string }) {
 export function BobSettings() {
   const { t } = useTranslation();
   const mcp = useStore(mcpStatusStore);
-  const mcpAllowed = useStore(accountStore)?.mcp_allowed === true;
+  const account = useStore(accountStore);
+  const mcpAllowed = account?.mcp_allowed === true;
+  const video = videoAllowed(account);
   const [draft, setDraft] = useState<AiSettings | null>(null);
   const [saved, flash] = useApplied();
 
@@ -108,6 +110,31 @@ export function BobSettings() {
           onChange={(v) => void change({ journal: v })}
         />
       </section>
+
+      {/* Accord vidéo de Bob (2026-12-01) : donné ou retiré sur le site, l'app le reflète (droit `video` du jeton). */}
+      {account?.signed_in && (
+        <section className="flex flex-col gap-1 border-t border-border pt-3">
+          <Tooltip label={t("aiSettings.videoHint")} side="top">
+            <h3 className="self-start text-2xs font-semibold text-fg-muted">
+              {t("aiSettings.video")}
+            </h3>
+          </Tooltip>
+          <p className="text-xs text-fg">
+            {video ? t("aiSettings.videoOn") : t("aiSettings.videoOff")}
+          </p>
+          <Button
+            variant="ghost"
+            className="self-start"
+            onClick={() =>
+              void commands
+                .openPricing("bob_video")
+                .catch((error) => notify("error", accountErrorText(error)))
+            }
+          >
+            {t("aiSettings.videoManage")}
+          </Button>
+        </section>
+      )}
 
       {/* Serveur MCP réservé aux comptes dont le jeton porte le droit `mcp` (case `accounts.mcp_access`
         dans Supabase) : caché aux autres. */}

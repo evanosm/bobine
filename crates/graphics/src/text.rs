@@ -679,14 +679,45 @@ fn animate(
     // Décalage de la dernière lettre de chaque ligne : ce dont la ligne s'allonge (ce que
     // pousse la dernière lettre ne compte pas, rien ne la suit).
     let mut spans = vec![0.0_f32; prepared.lines.len()];
+    // Un MOT agrandi (mot actif d'un sous-titre karaoké, emphase) grandit autour de son centre :
+    // sans place faite, il mangeait l'espace de ses voisins (« TONMODÈLE. » à l'export). Il
+    // pousse donc les mots suivants de sa croissance, et se décale lui-même de la moitié.
+    let mut word_box = vec![Bounds::EMPTY; prepared.words];
+    for letter in letters {
+        if let Some(w) = word_box.get_mut(letter.word) {
+            w.union(&letter.bounds);
+        }
+    }
+    let growth: Vec<f32> = (0..prepared.words)
+        .map(|w| {
+            let width = (word_box[w].x1 - word_box[w].x0).max(0.0);
+            let grown: f32 = animators
+                .iter()
+                .zip(&selections)
+                .filter(|(a, _)| a.unit == AnimatorUnit::Word && a.scale > 1.0)
+                .map(|(a, sel)| (a.scale - 1.0) * sel.get(w).copied().unwrap_or(0.0))
+                .sum();
+            grown * width
+        })
+        .collect();
     for i in 0..letters.len() {
         let extra: f32 = (0..animators.len())
             .map(|k| animators[k].tracking * scale * selected(k, i))
             .sum();
         let line = letters[i].line;
+        let word = letters[i].word;
+        // Première lettre d'un mot : la croissance du mot d'avant (même ligne) est passée.
+        let starts_word = i == 0 || letters[i - 1].word != word || letters[i - 1].line != line;
+        let before = if starts_word && i > 0 && letters[i - 1].line == line {
+            growth.get(letters[i - 1].word).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        let own = growth.get(word).copied().unwrap_or(0.0) / 2.0;
         if let (Some(total), Some(span)) = (pushed.get_mut(line), spans.get_mut(line)) {
-            states[i].shift = *total;
-            *span = *total;
+            *total += before;
+            states[i].shift = *total + own;
+            *span = *total + own * 2.0;
             *total += extra;
         }
     }

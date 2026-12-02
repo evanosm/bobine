@@ -1,3 +1,6 @@
+---
+captions: streamer
+---
 TikTok clip cut from a stream: the streamer's facecam on top, the game or the video they comment below, edge to edge,
 a title on the seam. Values below win over the general TikTok skill. A short game clip with a rounded, bordered
 facecam and cartoon word captions, a sketch or a reaction is the other style: use `TikTok: gaming` for it.
@@ -12,8 +15,8 @@ Rhythm
 Layout
 - `SetSequenceSettings` 1080x1920. Facecam on top, pick 41, 44 or 48 % of the height (never an exact half):
   `apply_preset` `layout.facecam`, `clips` [facecam, game], `layout` `split` 0.44. One recording with the webcam
-  inside the game: duplicate the clip on a track above and give `regions` [[webcam x, y, w, h], null] (ask where the
-  webcam is or use `look_sequence`). No border, no rounded corners, no glow, no gap.
+  inside the game: `clips` [that clip] alone, Bobine duplicates it and finds the webcam by face analysis (give
+  `regions` [[x, y, w, h], null] only if it says no face was found). Never compute the crop yourself. No border, no rounded corners, no glow, no gap.
 - Facecam never changes size. Exceptions: full frame for the last seconds (`apply_preset` `layout.reframe` on that
   clip follows the streamer's face); with a guest on a separate mic, add `layout` `mics` (audio clips left to right as people appear) so the voice picks the face, or 59 % of the height while a chat capture fills the bottom.
 - Seam (the joint) = panel height as % of H: 44 % panel, seam at 44 %. Title and captions go on it.
@@ -47,7 +50,7 @@ Variety
   relay (circle, zoom or chat block).
 
 What Bobine cannot do yet
-- The facecam cell does not track the face (`regions` is fixed): ask where the webcam is. No chat rendering, no cut-out
+- The facecam cell does not track the face (its zone is fixed). No chat rendering, no cut-out
   of the person, no logo or handle unless the user provides it. Two-tone title: `group.row` of two text clips, `align`
   `baseline`, one `fill` each (no colored range inside one clip).
 

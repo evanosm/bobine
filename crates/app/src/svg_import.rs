@@ -41,17 +41,12 @@ pub async fn decompose_svg_clip(
     app: AppHandle,
 ) -> Result<u32, DecomposeError> {
     let project = project::current_project(&app);
-    let (path, fit) = svg_of(&project, &clip)?;
     // Lecture et conversion du fichier : hors du thread principal.
-    let layers = tauri::async_runtime::spawn_blocking(move || {
-        let svg = editor_media::read_svg(std::path::Path::new(&path)).ok()?;
-        Some(svg.decompose(fit, MAX_LAYERS as usize))
+    let transaction = tauri::async_runtime::spawn_blocking(move || {
+        decompose_reading_file(&project, &clip, label)
     })
     .await
-    .ok()
-    .flatten()
-    .ok_or(DecomposeError::Unreadable)?;
-    let transaction = decompose_transaction(&project, &clip, &layers, label)?;
+    .map_err(|_| DecomposeError::Unreadable)??;
     let created = transaction
         .commands
         .iter()
@@ -61,6 +56,32 @@ pub async fn decompose_svg_clip(
         message: e.to_string(),
     })?;
     Ok(created)
+}
+
+/// Lit le SVG du clip et rend la transaction de décomposition (bloquant). Partagé par le geste
+/// « Décomposer en calques » et par Bob (`apply_preset` `svg.decompose`, `AppHost::decompose_svg`).
+pub fn decompose_reading_file(
+    project: &Project,
+    clip: &ClipId,
+    label: String,
+) -> Result<Transaction, DecomposeError> {
+    let (path, fit) = svg_of(project, clip)?;
+    let svg = editor_media::read_svg(std::path::Path::new(&path))
+        .map_err(|_| DecomposeError::Unreadable)?;
+    let layers = svg.decompose(fit, MAX_LAYERS as usize);
+    decompose_transaction(project, clip, &layers, label)
+}
+
+/// Message d'une décomposition refusée, pour Bob.
+pub fn decompose_error_text(error: &DecomposeError) -> String {
+    match error {
+        DecomposeError::NotSvg => "not a whole SVG clip (or already one layer)".into(),
+        DecomposeError::NoLayers => {
+            "this SVG has a single layer (or more than 256): nothing to split".into()
+        }
+        DecomposeError::Unreadable => "the SVG file can no longer be read".into(),
+        DecomposeError::Refused { message } => message.clone(),
+    }
 }
 
 /// Le clip, s'il est un SVG entier à plusieurs calques : chemin du fichier et ajustement au

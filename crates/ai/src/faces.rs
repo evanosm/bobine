@@ -357,12 +357,20 @@ pub struct Subject {
 
 /// Une personne vue au plus tant d'images plus tôt peut être reprise (sinon c'est une autre).
 const TRACK_GAP: usize = 8;
-/// Plan le plus court sur une personne avant de passer à une autre qui parle (images).
-const MIN_SHOT: usize = 10;
+/// Plan le plus court sur une personne avant de passer à une autre qui parle (images) : 1,6 s
+/// (2 s retardait la bascule quand la parole change vite, banc du 2026-12-01).
+const MIN_SHOT: usize = 8;
 /// Une autre personne doit parler nettement plus (×1,5) pendant ce temps avant qu'on la suive.
 const SWITCH_AFTER: usize = 3;
 /// Fenêtre de lissage du mouvement de la bouche (images de part et d'autre) : environ 1 s.
 const TALK_WINDOW: usize = 2;
+/// Largeur de visage (fraction de l'image) en dessous de laquelle les lèvres ne suffisent plus.
+const SMALL_FACE: f32 = 0.08;
+/// Poids du mouvement de la tête d'un petit visage dans sa parole (plan large).
+const HEAD_WEIGHT: f32 = 0.25;
+/// Un visage au moins à 70 % de la largeur du plus grand de l'image est un interlocuteur, pas
+/// un visage d'arrière-plan.
+const PEER_FACE: f32 = 0.7;
 
 /// Range chaque visage dans une personne : le visage d'une image est la suite du visage le
 /// plus proche d'une image récente, s'il n'a pas bougé de plus que sa largeur. Sinon, celui d'une
@@ -486,16 +494,25 @@ pub fn follow(faces: &Faces, mode: Follow, voiced: Option<&Voiced>) -> Vec<Optio
             .sum::<f32>()
             / (to - from + 1) as f32
     };
+    // Candidats de chaque image : les personnes qui comptent, et tout visage presque aussi grand
+    // que le plus grand de l'image. Dans un plan large d'un podcast, l'invité peu montré ailleurs
+    // parle aussi (sur `podcast-live.mp4`, il n'était jamais candidat et le cadre restait sur
+    // l'autre).
+    let candidates: Vec<Vec<usize>> = frames
+        .iter()
+        .map(|here| {
+            let biggest = here.iter().map(|(_, f)| f.w).fold(0.0, f32::max);
+            here.iter()
+                .filter(|(p, f)| present.contains(p) || f.w >= biggest * PEER_FACE)
+                .map(|(p, _)| *p)
+                .collect()
+        })
+        .collect();
     let mut current: Option<usize> = None;
     let mut since = 0usize;
     let mut challenger: Option<(usize, usize)> = None;
     let mut out = Vec::with_capacity(frames.len());
-    for n in 0..frames.len() {
-        let visible: Vec<usize> = present
-            .iter()
-            .copied()
-            .filter(|p| at(n, *p).is_some())
-            .collect();
+    for (n, visible) in candidates.iter().enumerate() {
         let loudest = visible
             .iter()
             .copied()
@@ -528,6 +545,17 @@ pub fn follow(faces: &Faces, mode: Follow, voiced: Option<&Voiced>) -> Vec<Optio
                         current = Some(other);
                         since = 0;
                         challenger = None;
+                        // La coupe tombe quand l'autre a PRIS la parole (début de sa série), pas
+                        // quand on en est sûr : la bascule arrivait 0,6 s trop tard.
+                        let from = (n + 1).saturating_sub(streak);
+                        for (m, pick) in out.iter_mut().enumerate().skip(from) {
+                            if let Some(face) = at(m, other) {
+                                *pick = Some(Subject {
+                                    person: other,
+                                    face,
+                                });
+                            }
+                        }
                     }
                 } else {
                     challenger = None;
@@ -537,7 +565,65 @@ pub fn follow(faces: &Faces, mode: Follow, voiced: Option<&Voiced>) -> Vec<Optio
         since += 1;
         out.push(current.and_then(|p| at(n, p).map(|face| Subject { person: p, face })));
     }
+    if voiced.is_none() {
+        wide_shots(&frames, &candidates, &mut out);
+    }
     or_biggest(&frames, out)
+}
+
+/// Plans larges (deux candidats ou plus, tous petits) : la bouche y tient en quelques pixels et
+/// les lèvres se trompent image par image (sur `podcast-live.mp4`, celui qui parlait en
+/// gesticulant valait 0). UNE personne par plan, celle qui parle le plus sur tout le plan aux
+/// lèvres ET aux mouvements de la tête (celui qui parle bouge, celui qui écoute reste immobile).
+fn wide_shots(
+    frames: &[Vec<(usize, Face)>],
+    candidates: &[Vec<usize>],
+    out: &mut [Option<Subject>],
+) {
+    let at = |n: usize, p: usize| frames[n].iter().find(|(q, _)| *q == p).map(|(_, f)| *f);
+    let wide = |n: usize| {
+        candidates[n].len() >= 2
+            && candidates[n]
+                .iter()
+                .all(|p| at(n, *p).is_some_and(|f| f.w < SMALL_FACE))
+    };
+    let mut n = 0;
+    while n < frames.len() {
+        if !wide(n) {
+            n += 1;
+            continue;
+        }
+        let mut end = n + 1;
+        while end < frames.len() && wide(end) {
+            end += 1;
+        }
+        // Parole de chaque personne sur le plan : lèvres + mouvement de la tête (en largeurs de
+        // visage d'une image d'analyse à la suivante).
+        let score = |p: usize| {
+            (n..end)
+                .map(|m| {
+                    let lips = at(m, p).map_or(0.0, |f| f.talk);
+                    let head = m
+                        .checked_sub(1)
+                        .and_then(|k| Some((at(k, p)?, at(m, p)?)))
+                        .map_or(0.0, |(a, b)| ((b.x - a.x).abs() + (b.y - a.y).abs()) / a.w);
+                    lips + HEAD_WEIGHT * head
+                })
+                .sum::<f32>()
+        };
+        let mut people: Vec<usize> = candidates[n..end].iter().flatten().copied().collect();
+        people.sort_unstable();
+        people.dedup();
+        let speaker = people
+            .into_iter()
+            .max_by(|a, b| score(*a).total_cmp(&score(*b)));
+        if let Some(p) = speaker {
+            for (m, pick) in out.iter_mut().enumerate().take(end).skip(n) {
+                *pick = at(m, p).map(|face| Subject { person: p, face });
+            }
+        }
+        n = end;
+    }
 }
 
 /// Une image où personne n'est suivi alors qu'un visage s'y voit (un autre plan de la même
@@ -642,8 +728,10 @@ mod tests {
         let picks = follow(&faces(frames), Follow::Auto, None);
         assert_eq!(picks[5].unwrap().person, 0);
         assert_eq!(picks[19].unwrap().person, 0);
-        // Changement quelques images après le début de la parole de 1, jamais avant.
+        // Changement dès que la parole de 1 l'emporte (lissage d'une image), jamais avant : la
+        // coupe est reportée au début de sa série, pas à la fin de la confirmation.
         assert_eq!(picks[20].unwrap().person, 0);
+        assert_eq!(picks[21].unwrap().person, 1);
         assert_eq!(picks[30].unwrap().person, 1);
         assert_eq!(picks[39].unwrap().person, 1);
     }
@@ -708,5 +796,30 @@ mod tests {
         }
         let picks = follow(&faces(frames), Follow::Main, None);
         assert!(picks.iter().all(|s| s.unwrap().person == 0));
+    }
+
+    #[test]
+    fn in_a_wide_shot_the_one_who_moves_while_talking_is_followed_for_the_whole_shot() {
+        // Deux gros plans (chacun 40 % de la place), puis un plan large de petits visages : à
+        // gauche il parle en bougeant la tête (lèvres à 0, trop petites), à droite il écoute.
+        let small = |x: f32, talk: f32| Face {
+            w: 0.05,
+            h: 0.09,
+            ..face(x, talk)
+        };
+        let mut frames = Vec::new();
+        for _ in 0..20 {
+            frames.push(vec![face(0.3, 0.1)]);
+        }
+        for _ in 0..20 {
+            frames.push(vec![face(0.7, 0.1)]);
+        }
+        for n in 0..25 {
+            let wobble = if n % 2 == 0 { 0.0 } else { 0.01 };
+            frames.push(vec![small(0.2 + wobble, 0.0), small(0.8, 0.02)]);
+        }
+        let picks = follow(&faces(frames), Follow::Auto, None);
+        let wide: Vec<f32> = picks[40..].iter().map(|s| s.unwrap().face.x).collect();
+        assert!(wide.iter().all(|x| *x < 0.5), "{wide:?}");
     }
 }

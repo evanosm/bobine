@@ -91,10 +91,11 @@ pub fn look(name: &str, sequence: &Sequence) -> Option<CaptionLook> {
     let (w, h) = (sequence.width as f64, sequence.height as f64);
     let vertical = h > w;
     let base = h * if vertical { 0.035 } else { 0.045 };
-    let max_width = (w * 0.85).round();
+    // En vertical, 70 % centrés : le bord droit reste avant les boutons des réseaux (85 %).
+    let max_width = (w * if vertical { 0.7 } else { 0.85 }).round();
     // Même règle que le TS (`vertical` = plus haut que large), pas `captions::line_chars`.
     let line_chars = if vertical {
-        20.0
+        16.0
     } else if w > h * 1.2 {
         36.0
     } else {
@@ -153,14 +154,14 @@ pub fn look(name: &str, sequence: &Sequence) -> Option<CaptionLook> {
         max_width: Some(max_width as f32),
         ..TextStylePatch::default()
     };
-    // Le bloc de deux lignes finit à 25 % du bas en vertical (zone sûre des réseaux), à 5,6 % en
-    // large ; un look qui fixe sa hauteur (`y`) la garde en vertical.
+    // Le bloc de deux lignes finit à 27 % du bas en vertical (zone sûre des réseaux à 25 %, plus
+    // la hauteur réelle des lignes et le mot actif agrandi), à 5,6 % en large ; un look qui fixe
+    // sa hauteur (`y`) la garde en vertical, sans descendre sous cette limite.
+    let bottom = h * if vertical { 0.23 } else { 0.444 };
+    let lowest = (bottom - size * 1.2 - padding - stroke).floor();
     let y = match spec.y {
-        Some(part) if vertical => (part * h - h / 2.0).round(),
-        _ => {
-            let bottom = h * if vertical { 0.25 } else { 0.444 };
-            (bottom - size * 1.2 - padding - stroke).floor()
-        }
+        Some(part) if vertical => (part * h - h / 2.0).round().min(lowest),
+        _ => lowest,
     };
     Some(CaptionLook {
         style,
@@ -307,10 +308,10 @@ mod tests {
     fn a_look_has_the_same_sizes_as_the_interface() {
         let vertical = sequence(1080, 1920);
         let karaoke = look("karaoke", &vertical).unwrap();
-        assert_eq!(karaoke.style.font_size, Some(52.0));
-        assert_eq!(karaoke.position, Vec2 { x: 0.0, y: 393.0 });
+        assert_eq!(karaoke.style.font_size, Some(54.0));
+        assert_eq!(karaoke.position, Vec2 { x: 0.0, y: 352.0 });
         let podcast = look("podcast", &vertical).unwrap();
-        assert_eq!(podcast.style.font_size, Some(62.0));
+        assert_eq!(podcast.style.font_size, Some(63.0));
         assert_eq!(podcast.position, Vec2 { x: 0.0, y: 154.0 });
         let wide = look("pill", &sequence(1920, 1080)).unwrap();
         assert_eq!(wide.style.font_size, Some(48.0));

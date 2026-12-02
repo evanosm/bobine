@@ -10,7 +10,7 @@
     "en": "News video: a title card from the first frame, voice captions, name, place and date labels, source screenshots, no decorative effects."
   },
   "author": "Genez",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

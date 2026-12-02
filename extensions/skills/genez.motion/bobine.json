@@ -10,7 +10,7 @@
     "en": "Entries, exits, camera moves, drawn shapes and laid-out groups made from Bobine presets, in one undoable step."
   },
   "author": "Genez",
-  "version": "1.3.0",
+  "version": "1.6.0",
   "api": "1",
   "engines": {
     "bobine": ">=0.8.0"

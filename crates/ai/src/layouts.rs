@@ -231,10 +231,89 @@ pub fn build(
     Ok(commands)
 }
 
+/// La facecam d'une capture de stream : un PETIT visage qui reste au même endroit sur une bonne
+/// part des images analysées. Rend sa zone `[x, y, w, h]` en fractions de la source (le visage
+/// et ses épaules : 6 largeurs de visage sur 3,4 hauteurs), bornée à l'image. `None` : pas de
+/// visage fixe assez présent.
+pub fn facecam_region(faces: &crate::faces::Faces) -> Option<[f64; 4]> {
+    // Petits visages seulement : un personnage du jeu en gros plan n'est pas la caméra.
+    let small: Vec<&crate::faces::Face> = faces
+        .frames
+        .iter()
+        .flat_map(|f| f.iter())
+        .filter(|f| f.w < 0.2)
+        .collect();
+    if small.is_empty() || faces.frames.is_empty() {
+        return None;
+    }
+    let median = |mut v: Vec<f32>| -> f64 {
+        v.sort_by(f32::total_cmp);
+        f64::from(v[v.len() / 2])
+    };
+    let (cx, cy) = (
+        median(small.iter().map(|f| f.x).collect()),
+        median(small.iter().map(|f| f.y).collect()),
+    );
+    let steady: Vec<&&crate::faces::Face> = small
+        .iter()
+        .filter(|f| (f64::from(f.x) - cx).abs() < 0.05 && (f64::from(f.y) - cy).abs() < 0.05)
+        .collect();
+    // Présent sur au moins 40 % des images : c'est la caméra, pas un passage.
+    if (steady.len() as f64) < 0.4 * faces.frames.len() as f64 {
+        return None;
+    }
+    let fw = median(steady.iter().map(|f| f.w).collect());
+    let fh = median(steady.iter().map(|f| f.h).collect());
+    // Une facecam de stream fait environ 6 largeurs et 3,4 hauteurs de visage (mesuré sur une VOD :
+    // visage de 0,03 de large dans une caméra de 0,24).
+    let (w, h) = ((fw * 6.0).min(1.0), (fh * 3.4).min(1.0));
+    let x = (cx - w / 2.0).clamp(0.0, 1.0 - w);
+    let y = (cy + fh * 0.15 - h / 2.0).clamp(0.0, 1.0 - h);
+    let round = |v: f64| (v * 1000.0).round() / 1000.0;
+    Some([round(x), round(y), round(w), round(h)])
+}
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_stream_camera_is_the_small_face_that_stays_in_place() {
+        use crate::faces::{Face, Faces};
+        let face = |x: f32, y: f32, w: f32| Face {
+            x,
+            y,
+            w,
+            h: w * 1.7,
+            eyes: y - 0.01,
+            mouth: [0.0; 4],
+            score: 0.9,
+            talk: 0.0,
+        };
+        // La caméra en bas à gauche sur 8 images sur 10, un grand visage du jeu de temps en temps.
+        let mut frames: Vec<Vec<Face>> = (0..8).map(|_| vec![face(0.1, 0.77, 0.05)]).collect();
+        frames.push(vec![face(0.5, 0.4, 0.3)]);
+        frames.push(vec![]);
+        let faces = Faces {
+            version: crate::faces::VERSION,
+            rate: 5.0,
+            start: 0,
+            frames,
+        };
+        let [x, y, w, h] = facecam_region(&faces).unwrap();
+        assert!(x <= 0.1 && x + w >= 0.1, "{x} {w}");
+        assert!(y <= 0.77 && y + h >= 0.77 && y + h <= 1.0, "{y} {h}");
+        assert!(w <= 0.31, "{w}");
+        // Aucun visage fixe : pas de caméra.
+        let moving = Faces {
+            version: crate::faces::VERSION,
+            rate: 5.0,
+            start: 0,
+            frames: (0..10)
+                .map(|i| vec![face(0.05 * i as f32 + 0.1, 0.5, 0.05)])
+                .collect(),
+        };
+        assert!(facecam_region(&moving).is_none());
+    }
     #[test]
     fn a_facecam_layout_gives_the_top_cell_to_the_first_clip() {
         let two = cells("facecam", 1080.0, 1920.0, None).unwrap();

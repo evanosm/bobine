@@ -1309,3 +1309,34 @@ pub async fn plan_track(
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Note gardée pour un média par Bob (dossier du média, Bob v2), à côté de ses autres caches :
+/// `<empreinte>.<clé>.json`. La clé ne vient que du code de Bob (lettres, chiffres, `-`).
+fn note_path(app: &AppHandle, media: &MediaId, key: &str) -> Option<PathBuf> {
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let project = project::current_project(app);
+    let asset = project.asset(media)?;
+    Some(
+        cache_dir(app)
+            .ok()?
+            .join(format!("{}.{key}.json", file_key(&asset.fingerprint))),
+    )
+}
+
+pub fn note_of(app: &AppHandle, media: &MediaId, key: &str) -> Option<String> {
+    // Notre propre cache (comme `read_json`), jamais un fichier venu d'un projet.
+    std::fs::read_to_string(note_path(app, media, key)?).ok()
+}
+
+pub fn keep_note(app: &AppHandle, media: &MediaId, key: &str, text: &str) {
+    if let Some(path) = note_path(app, media, key)
+        && let Err(e) = path
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::write(&path, text))
+    {
+        tracing::warn!(error = %e, "note du média non gardée");
+    }
+}

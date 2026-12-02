@@ -436,7 +436,7 @@ pub struct SetKeyframeEasing {
     pub easing: Easing,
 }
 
-/// Spatial tangents of a `position` keyframe (0.6, reserved to the app): handles relative to
+/// Spatial tangents of a `position` keyframe (0.6): curve the motion path. Handles relative to
 /// the keyframe's point, in sequence pixels. `null` or both zero = straight line again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetKeyframeTangents {
@@ -1130,7 +1130,7 @@ pub struct SetSpeedSound {
 }
 
 /// How the frames of media clips are shown while their speed is not 100 % (0.6.5): `repeat`
-/// (each frame held) or `blend` (frame blending). App only. Example:
+/// (each frame held) or `blend` (frame blending, smoother slow motion). Example:
 /// `{clips: ["c1"], mode: "blend"}`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetRetime {
@@ -1229,7 +1229,6 @@ pub struct ShiftCaptions {
 
 /// Give every subtitle of a subtitle track the same look: `style` changes the text style (omitted
 /// fields unchanged), `highlight` the active-word effect (`null` removes it), `position` the place.
-/// Reserved to the app (style picker), not offered to the assistant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]
 pub struct SetCaptionStyle {
     pub track: TrackId,

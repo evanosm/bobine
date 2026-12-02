@@ -100,7 +100,7 @@ fn media_rgba(media: &MediaAsset, times: &[Flicks], size: u32) -> Result<Vec<Rgb
 
 /// Pose une image à transparence sur un gris moyen : le JPEG n'a pas d'alpha, et un logo blanc
 /// ou noir resterait visible.
-fn on_grey(mut image: RgbaImage) -> RgbaImage {
+pub(crate) fn on_grey(mut image: RgbaImage) -> RgbaImage {
     // `as_chunks_mut::<4>()` découpe en pixels `[u8; 4]` (`.0`), sans reste ici.
     for pixel in image.data.as_chunks_mut::<4>().0 {
         let alpha = u32::from(pixel[3]);

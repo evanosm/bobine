@@ -32,6 +32,19 @@ describe("libellé de l'étape en cours", () => {
     expect(label("apply_preset", { preset: "fade.in" })).toBe("Bob prépare l'animation…");
   });
 
+  it("dit que Bob dessine une illustration", () => {
+    expect(label("draw", { svg: "<svg/>" })).toBe("Bob dessine une illustration…");
+  });
+
+  it("dit ce que Bob cherche en ligne, puis qu'il pose le média", () => {
+    expect(label("find_media", { query: "paris rooftops", kind: "photo" })).toBe(
+      "Bob cherche « paris rooftops » en ligne…",
+    );
+    expect(label("use_media", { id: "pexels-photo-1", at_f: 10 })).toBe(
+      "Bob télécharge et pose le média…",
+    );
+  });
+
   it("regarde le montage sans média", () => {
     expect(label("look_sequence", {})).toBe("Bob regarde le montage…");
   });

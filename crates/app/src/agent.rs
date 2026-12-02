@@ -153,6 +153,14 @@ impl AgentHost for AppHost {
         context
     }
 
+    fn note(&self, media: &str, key: &str) -> Option<String> {
+        ai_tasks::note_of(&self.app, &MediaId(media.to_string()), key)
+    }
+
+    fn keep_note(&self, media: &str, key: &str, text: &str) {
+        ai_tasks::keep_note(&self.app, &MediaId(media.to_string()), key, text)
+    }
+
     fn outline(&self, media: &str) -> Option<editor_ai::outline::Outline> {
         ai_tasks::outline_of(
             &self.app,
@@ -198,6 +206,16 @@ impl AgentHost for AppHost {
         ai_tasks::track_region(&self.app, &MediaId(media.to_string()), request)
     }
 
+    fn decompose_svg(
+        &self,
+        project: &Project,
+        clip: &ClipId,
+    ) -> Result<Vec<editor_core::Command>, String> {
+        crate::svg_import::decompose_reading_file(project, clip, String::new())
+            .map(|t| t.commands)
+            .map_err(|e| crate::svg_import::decompose_error_text(&e))
+    }
+
     fn transcript(&self, media: &str) -> Option<Transcript> {
         ai_tasks::transcript_of(&self.app, &MediaId(media.to_string()))
     }
@@ -238,11 +256,45 @@ impl AgentHost for AppHost {
         Ok((path.to_string_lossy().into_owned(), fingerprint))
     }
 
+    fn find_media(
+        &self,
+        request: &editor_ai::found::FindRequest,
+    ) -> Result<Vec<editor_ai::found::FoundMedia>, String> {
+        crate::found_media::search(request)
+    }
+
+    fn found_previews(
+        &self,
+        items: &[editor_ai::found::FoundMedia],
+    ) -> Vec<Option<editor_ai::llm::ToolImage>> {
+        crate::found_media::previews(&self.app, items)
+    }
+
+    fn fetch_found(
+        &self,
+        item: &editor_ai::found::FoundMedia,
+    ) -> Result<editor_ai::found::FetchedMedia, String> {
+        crate::found_media::fetch(&self.app, item)
+    }
+
+    fn found_credit(&self, fingerprint: &str) -> Option<editor_ai::found::FoundMedia> {
+        crate::found_media::credit(&self.app, fingerprint)
+    }
+
     fn skills(&self) -> Vec<editor_ai::mcp::McpSkill> {
         crate::extensions::mcp_skills(&self.app)
     }
     fn brand_kit(&self) -> Option<editor_core::brand::BrandKit> {
         crate::brand_kits::active_kit(&self.app)
+    }
+
+    fn ask_video(
+        &self,
+        ask: &editor_ai::video::VideoAsk,
+    ) -> Result<editor_ai::video::VideoAnswer, String> {
+        // Même demande que Bob : les crédits de Gemini rejoignent ceux de la demande.
+        let demand_id = self.outline_llm.as_ref().and_then(|c| c.demand_id.clone());
+        crate::video_model::ask(&self.app, &self.project(), ask, demand_id.as_deref())
     }
 }
 

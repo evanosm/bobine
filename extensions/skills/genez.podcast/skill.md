@@ -6,8 +6,9 @@ Read, cheapest first
 2. `search_transcripts` for one passage. `get_transcript` only on a range of 5 min at most.
 
 Rough cut (one proposal)
-- `get_silences` with `min_silence_s` 1.0 and `margin_s` 0.25: long pauses shrink to about 0.5 s, natural breaths
-  stay. `failed_takes` false, `repetitions` false unless the user asks for "the hesitations".
+- `get_silences` with its defaults (`min_silence_s` 0.4, `margin_s` 0.1): every blank over 0.4 s shrinks to about
+  0.2 s, as an editor does. "The hesitations" also means `repetitions` and `failed_takes` true: « euh », words said
+  twice and false starts go with the pause that follows them.
 - Keep a pause of 1 to 2 s before a punchline, a confession, an emotional answer: never tighten those.
 - Never cut inside a word or across two people talking over each other. Keep "mm", "yeah", laughs from the listener:
   they are the life of the conversation.

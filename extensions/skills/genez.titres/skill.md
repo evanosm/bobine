@@ -27,6 +27,11 @@ Movement
 - Follow-through: a subtitle or underline settles 2 to 6 frames after the main title.
 - One direction per video: if titles enter from below, they all do. Exits go the same way or fade.
 
+Hook title (at the start, to grab attention)
+- `apply_preset` `title.hook` with `layout.text` (3 to 8 words): Bobine builds a large card (heavy font, white on a
+  dark box), places it below the faces or above the captions, and keeps it long enough to read. Do not rebuild it with
+  `AddTextClip`; animate it only if the user asks.
+
 Hierarchy and layout
 - One main title, at most one subtitle at 60 % of its size, lighter. Inside 5 % margins (title safe = 90 % of the
   frame). In 9:16, keep out of the bottom quarter and the right edge (app buttons).

@@ -48,6 +48,25 @@ pub struct SilenceParams {
     pub mode: CutMode,
 }
 
+/// Durée plancher d'un mot transcrit, par caractère (débit d'environ 15 caractères par seconde)
+/// et au plus.
+const WORD_S_PER_CHAR: f64 = 0.06;
+const WORD_MAX_S: f64 = 0.6;
+/// Gardé avant le mot qui suit une hésitation coupée (son attaque).
+const ONSET_KEPT_S: f64 = 0.04;
+/// Gardé après le mot qui précède une hésitation coupée, et avance au plus du début de la coupe
+/// sur le début donné par Whisper.
+const BREATH_KEPT_S: f64 = 0.08;
+const EARLY_START_S: f64 = 0.25;
+
+/// Fin d'un mot transcrit, au moins sa durée plancher, jamais au-delà du début du suivant.
+pub(crate) fn spoken_end(words: &[Word], i: usize) -> f64 {
+    let word = &words[i];
+    let floor = (word.text.trim().chars().count() as f64 * WORD_S_PER_CHAR).min(WORD_MAX_S);
+    let next = words.get(i + 1).map_or(f64::MAX, |n| n.start);
+    word.end.max((word.start + floor).min(next))
+}
+
 /// Hésitations par défaut selon la langue détectée.
 pub fn default_hesitations(language: &str) -> Vec<String> {
     let words: &[&str] = if language.starts_with("fr") {
@@ -116,6 +135,14 @@ pub fn spans_to_remove(media: &MediaSpeech, params: &SilenceParams) -> Vec<Span>
     // Silences : les trous entre les passages parlés (et avant le premier, après le dernier),
     // assez longs, raccourcis de la marge de chaque côté pour ne jamais couper un souffle.
     let mut speech = media.speech.clone();
+    // Les mots comptent comme de la parole, avec une durée plancher : Whisper + DTW donne souvent
+    // une fin à 50 ms du début (« atteindre » de 0,05 s), et un trou mesuré sur ces fins mordrait
+    // dans le mot. Jamais au-delà du début du mot suivant.
+    if let Some(words) = &media.words {
+        for (i, word) in words.iter().enumerate() {
+            speech.push(Span::new(word.start, spoken_end(words, i)));
+        }
+    }
     speech.sort_by(|a, b| a.start.total_cmp(&b.start));
     let mut cursor = 0.0f64;
     let mut gaps = Vec::new();
@@ -163,11 +190,24 @@ pub fn spans_to_remove(media: &MediaSpeech, params: &SilenceParams) -> Vec<Span>
                     .get(i + 1)
                     .is_some_and(|next| normalize(&next.text) == text);
             if hesitation || repeated {
-                spans.push(Span::new(word.start, word.end));
+                // Le « euh » et le blanc qui le suit, jusqu'au mot suivant (attaque gardée) : la fin
+                // donnée par Whisper laissait entendre la moitié du « euh ». Le début remonte vers la
+                // fin du mot d'avant (DTW place souvent le début en retard), sans le toucher : un
+                // « Bah » de 50 ms disparaissait une fois la coupe calée sur les images.
+                let end = words
+                    .get(i + 1)
+                    .map_or(word.end, |next| (next.start - ONSET_KEPT_S).max(word.end));
+                let start = i
+                    .checked_sub(1)
+                    .map_or(word.start, |p| {
+                        (spoken_end(words, p) + BREATH_KEPT_S).max(word.start - EARLY_START_S)
+                    })
+                    .min(word.start);
+                spans.push(Span::new(start, end));
             }
         }
         if params.cut_retakes {
-            let found = crate::retakes::find_retakes(words, &params.hesitations);
+            let found = crate::retakes::find_all(words, &params.hesitations);
             spans.extend(found.into_iter().map(|r| r.removed));
         }
     }
@@ -437,7 +477,39 @@ mod tests {
             word("voilà", 1.5, 2.0),
         ]);
         let spans = spans_to_remove(&media, &SilenceParams::defaults("fr"));
-        assert_eq!(spans, vec![Span::new(1.0, 1.4)]);
+        // Du blanc d'avant (0,25 s au plus avant le début donné) jusqu'à l'attaque de « voilà ».
+        assert_eq!(spans.len(), 1);
+        assert!((spans[0].start - 0.75).abs() < 1e-9, "{spans:?}");
+        assert!((spans[0].end - 1.46).abs() < 1e-9, "{spans:?}");
+    }
+
+    #[test]
+    fn a_short_hesitation_is_cut_long_enough_to_survive_frame_alignment() {
+        // « RAM. Bah tu » : « Bah » donné de 50 ms, collé au mot suivant.
+        let mut media = speech(&[(0.0, 2.0)], 2.0);
+        media.words = Some(vec![
+            word("RAM.", 0.1, 0.35),
+            word("Bah", 0.61, 0.66),
+            word("tu", 0.71, 0.9),
+        ]);
+        let spans = spans_to_remove(&media, &SilenceParams::defaults("fr"));
+        // 0,35 + 0,08 → 0,71 − 0,04 : plus d'une image à 25 i/s.
+        assert!((spans[0].start - 0.43).abs() < 1e-9, "{spans:?}");
+        assert!((spans[0].end - 0.67).abs() < 1e-9, "{spans:?}");
+    }
+
+    #[test]
+    fn a_word_with_a_too_short_end_is_never_cut_into() {
+        // « atteindre » donné de 0,05 s par Whisper : il dure au moins 9 × 0,06 = 0,54 s.
+        let mut media = speech(&[(0.0, 0.05), (1.5, 2.0)], 2.0);
+        media.words = Some(vec![word("atteindre", 0.0, 0.05), word("ses", 1.5, 2.0)]);
+        let mut params = SilenceParams::defaults("fr");
+        params.min_silence = 0.4;
+        params.margin = 0.1;
+        let spans = spans_to_remove(&media, &params);
+        assert_eq!(spans.len(), 1);
+        assert!((spans[0].start - 0.64).abs() < 1e-9, "{spans:?}");
+        assert!((spans[0].end - 1.4).abs() < 1e-9, "{spans:?}");
     }
 
     #[test]

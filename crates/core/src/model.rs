@@ -420,7 +420,7 @@ pub struct ClipProps {
     #[serde(default, skip_serializing_if = "SpeedSound::is_follow")]
     pub speed_sound: SpeedSound,
     /// How the frames are shown while the speed is not 100 % (0.6.5, see `SetRetime`): repeated
-    /// or blended. Media clips only, app only.
+    /// or blended. Media clips only.
     // Omis du JSON en `repeat` : un projet 8 se charge et s'écrit comme avant (pas de migration).
     #[serde(default, skip_serializing_if = "RetimeMode::is_repeat")]
     pub retime: RetimeMode,
@@ -454,7 +454,7 @@ pub struct ClipProps {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub svg_layer: Option<u32>,
     /// Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
-    /// where its effects apply), combined in order. See `AddMask`. App only.
+    /// where its effects apply), combined in order. See `AddMask`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub masks: Vec<crate::masks::Mask>,
     /// How the layer mixes with what is under it (P2). Video clips only. See `SetBlendMode`.

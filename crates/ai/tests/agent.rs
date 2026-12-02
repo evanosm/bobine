@@ -358,17 +358,22 @@ fn run_reviewed(transport: &Recorded) -> agent::AgentOutcome {
 }
 
 #[test]
-fn self_review_sends_the_result_back_and_keeps_the_proposal_with_the_final_message() {
+fn a_layered_draft_is_reviewed_whole_then_returned_with_the_final_message() {
+    // Une couche, `finish_edit` (relecture du brouillon entier), puis la réponse.
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t2", "finish_edit", json!({})),
         anthropic_text("La musique est à −18 dB."),
     ]);
     let outcome = run_reviewed(&transport);
     assert_eq!(outcome.message, "La musique est à −18 dB.");
     assert!(outcome.proposal.is_some());
     let requests = transport.requests.borrow();
-    assert_eq!(requests.len(), 2);
-    let result = requests[1].body["messages"][2]["content"][0]["content"]
+    assert_eq!(requests.len(), 3);
+    // La couche ajoutée ne finit pas la demande.
+    let layer = requests[1].body["messages"][2]["content"][0]["content"].to_string();
+    assert!(layer.contains("Layer 1 added to your draft"), "{layer}");
+    let result = requests[2].body["messages"][4]["content"][0]["content"]
         .as_str()
         .unwrap()
         .to_string();
@@ -377,15 +382,46 @@ fn self_review_sends_the_result_back_and_keeps_the_proposal_with_the_final_messa
 }
 
 #[test]
-fn self_review_accepts_one_corrected_proposal_in_place_of_the_first() {
+fn a_correction_is_one_more_layer_on_top_of_the_draft() {
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", volume(-12.0)),
         anthropic_tool("t2", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t3", "finish_edit", json!({})),
+        anthropic_text("La musique est à −18 dB."),
     ]);
     let outcome = run_reviewed(&transport);
     let commands = serde_json::to_value(&outcome.proposal.unwrap().transaction.commands).unwrap();
-    assert_eq!(commands[0]["value"], -18.0, "{commands}");
-    assert_eq!(transport.requests.borrow().len(), 2);
+    // Les deux couches, la dernière l'emporte : une seule étape d'annulation.
+    assert_eq!(commands.as_array().unwrap().len(), 2, "{commands}");
+    assert_eq!(commands[1]["value"], -18.0, "{commands}");
+    assert_eq!(transport.requests.borrow().len(), 4);
+}
+
+#[test]
+fn a_proposal_confirmed_without_text_still_gets_a_written_reply() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t2", "finish_edit", json!({})),
+        anthropic_text(""),
+    ]);
+    let outcome = run_reviewed(&transport);
+    assert!(outcome.proposal.is_some());
+    assert!(
+        outcome.message.starts_with("C'est fait : «"),
+        "{}",
+        outcome.message
+    );
+}
+
+#[test]
+fn a_reply_never_shows_frame_numbers() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t2", "finish_edit", json!({})),
+        anthropic_text("La musique est à −18 dB de 0:00 à 0:53 (images 0 à 1581)."),
+    ]);
+    let outcome = run_reviewed(&transport);
+    assert_eq!(outcome.message, "La musique est à −18 dB de 0:00 à 0:53.");
 }
 
 #[test]
@@ -415,6 +451,59 @@ fn agent_gives_up_after_three_invalid_proposals() {
         outcome,
         Err(AgentError::InvalidProposals { attempts: 3, .. })
     ));
+}
+
+fn platform_question(default: Option<&str>) -> Value {
+    let mut q = json!({"question": "Pour quelle plateforme ?",
+        "choices": ["TikTok (9:16)", "YouTube (16:9)"]});
+    if let Some(d) = default {
+        q["default"] = json!(d);
+    }
+    json!({"questions": [q]})
+}
+
+#[test]
+fn a_choice_question_ends_the_request_with_the_questions_and_no_proposal() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "ask_user", platform_question(Some("TikTok (9:16)"))),
+        // Jamais appelé : la question termine la demande.
+        anthropic_text("inutile"),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert!(outcome.proposal.is_none());
+    assert_eq!(outcome.questions.len(), 1);
+    assert_eq!(outcome.questions[0].default, "TikTok (9:16)");
+    assert_eq!(
+        outcome.questions[0].choices,
+        vec!["TikTok (9:16)", "YouTube (16:9)"]
+    );
+    assert_eq!(transport.requests.borrow().len(), 1);
+}
+
+#[test]
+fn a_question_without_default_is_sent_back_to_bob_who_fixes_it() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "ask_user", platform_question(None)),
+        anthropic_tool("t2", "ask_user", platform_question(Some("YouTube (16:9)"))),
+    ]);
+    let (outcome, _) = run(&anthropic(), &transport);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.questions[0].default, "YouTube (16:9)");
+    let requests = transport.requests.borrow();
+    let result = &requests[1].body["messages"][2]["content"][0];
+    assert_eq!(result["is_error"], true);
+    assert!(result["content"].as_str().unwrap().contains("default"));
+}
+
+#[test]
+fn bob_can_ask_but_an_mcp_client_does_not_get_the_question_tool() {
+    let transport = Recorded::new(vec![anthropic_text("ok")]);
+    let _ = run(&anthropic(), &transport);
+    let requests = transport.requests.borrow();
+    let tools = requests[0].body["tools"].to_string();
+    assert!(tools.contains("\"ask_user\""));
+    assert!(mcp::tools().iter().all(|t| t["name"] != "ask_user"));
 }
 
 #[test]
@@ -925,12 +1014,14 @@ fn images_too_heavy_for_the_proxy_are_dropped_and_bob_is_told_instead_of_failing
     };
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", title_proposal()),
+        anthropic_tool("t2", "finish_edit", json!({})),
+        anthropic_text("Titre ajouté."),
         anthropic_text("Titre ajouté."),
     ]);
     let outcome = run_reviewed_on(&host, &transport);
     assert!(outcome.proposal.is_some());
     let requests = transport.requests.borrow();
-    let body = serde_json::to_string(&requests[1].body).unwrap();
+    let body = serde_json::to_string(&requests[2].body).unwrap();
     assert!(
         body.len() <= agent::MAX_REQUEST_BYTES,
         "{} octets",
@@ -972,6 +1063,8 @@ fn self_review_of_a_title_shows_bob_its_proposal_rendered_at_entry_middle_and_ex
     let before = clip_count(&host.project);
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", title_proposal()),
+        anthropic_tool("t2", "finish_edit", json!({})),
+        anthropic_text("Titre ajouté."),
         anthropic_text("Titre ajouté."),
     ]);
     let outcome = run_reviewed_on(&host, &transport);
@@ -984,7 +1077,7 @@ fn self_review_of_a_title_shows_bob_its_proposal_rendered_at_entry_middle_and_ex
     assert!(times[0] > Flicks::from_seconds(1) && times[0] < Flicks::from_seconds(2));
     assert!(times[2] > Flicks::from_seconds(3) && times[2] < Flicks::from_seconds(4));
     let requests = transport.requests.borrow();
-    let result = &requests[1].body["messages"][2]["content"][0];
+    let result = &requests[2].body["messages"][4]["content"][0];
     let text = serde_json::to_string(result).unwrap();
     assert!(
         text.contains("SELF-REVIEW") && text.contains("fully readable"),
@@ -1001,6 +1094,7 @@ fn self_review_of_a_volume_change_renders_no_image() {
     let host = LookHost::new();
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_tool("t2", "finish_edit", json!({})),
         anthropic_text("La musique est à −18 dB."),
     ]);
     run_reviewed_on(&host, &transport);
@@ -1014,6 +1108,8 @@ fn look_sequence_during_self_review_renders_the_proposal() {
     let transport = Recorded::new(vec![
         anthropic_tool("t1", "propose_transaction", title_proposal()),
         anthropic_tool("t2", "look_sequence", json!({"frames": [60]})),
+        anthropic_tool("t3", "finish_edit", json!({})),
+        anthropic_text("Titre ajouté."),
         anthropic_text("Titre ajouté."),
     ]);
     run_reviewed_on(&host, &transport);
@@ -1725,9 +1821,10 @@ fn active_skills_are_given_to_bob_after_the_rules() {
 }
 
 #[test]
-fn the_prompt_makes_bob_act_on_a_reasonable_choice_and_look_at_media_instead_of_asking() {
+fn the_prompt_makes_bob_act_by_default_and_ask_only_a_real_ambiguity() {
     let prompt = agent::system_prompt("fr");
-    assert!(prompt.contains("Act, don't ask"));
+    assert!(prompt.contains("Act by default"));
+    assert!(prompt.contains("Call `ask_user` only when two readings give very different edits"));
     assert!(prompt.contains("state your choice in one sentence"));
     assert!(prompt.contains("`look_media`"));
     assert!(!prompt.contains("ask what is missing"));
@@ -1802,10 +1899,18 @@ fn a_cut_list_becomes_the_exact_ripple_cuts_shown_as_a_proposal() {
         json!({"type": "RippleDeleteRange", "tracks": ["s.v1", "s.a1", "s.v2"],
             "start": frames(start), "end": frames(end), "id_prefix": format!("ai-1-cut.{n}")})
     };
+    let commands = serde_json::to_value(&proposal.transaction.commands).unwrap();
     assert_eq!(
-        serde_json::to_value(&proposal.transaction.commands).unwrap(),
-        json!([cut(150, 250, 0), cut(50, 100, 1), cut(0, 25, 2)])
+        commands.as_array().unwrap()[..3],
+        [cut(150, 250, 0), cut(50, 100, 1), cut(0, 25, 2)]
     );
+    // Le raccord du son et les bords de l'extrait (pris au milieu du média) reçoivent un
+    // micro-fondu d'une image : sortie puis entrée des deux morceaux.
+    assert_eq!(commands[3]["type"], "SetClipFade");
+    assert_eq!(commands[3]["clips"].as_array().unwrap().len(), 2);
+    assert_eq!(commands[3]["fade_out"]["duration"], frames(1));
+    assert_eq!(commands[4]["clips"].as_array().unwrap().len(), 2);
+    assert_eq!(commands[4]["fade_in"]["duration"], frames(1));
     // Il reste 25 + 50 images.
     let after = apply_transaction(&host.project, &proposal.transaction)
         .unwrap()
@@ -1958,7 +2063,7 @@ fn captions_asked_with_cuts_follow_what_remains() {
 
 #[test]
 fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
-    // Bob vise « puces coûtent » (images 40 à 55) ; la phrase entière fait 0,9 à 3,05 s.
+    // Bob vise « puces coûtent » (images 40 à 55) ; la phrase entière fait 0,9 à 3,05 s, gardée dès 0,85 s.
     let project = cut_project();
     let (valid, text) = agent::propose_assembly(
         &project,
@@ -1971,13 +2076,14 @@ fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
     let add = serde_json::to_value(&valid.transaction.commands[0]).unwrap();
     assert_eq!(
         (&add["at"], &add["source_in"], &add["mode"]),
-        (&json!(0), &json!(635_040_000), &json!("insert"))
+        (&json!(0), &json!(599_760_000), &json!("insert"))
     );
-    // La vidéo reste entière, après le passage (54 images).
+    // La vidéo reste entière, après le passage (59 images : amorce de 0,15 s, fin dite du
+    // dernier mot et respiration de 0,3 s).
     let after = apply_transaction(&project, &valid.transaction)
         .unwrap()
         .project;
-    assert_eq!(after.active().unwrap().duration().0, frames(250 + 54));
+    assert_eq!(after.active().unwrap().duration().0, frames(250 + 59));
 }
 
 #[test]
@@ -2076,11 +2182,15 @@ fn a_follow_up_carries_the_earlier_answers_as_text_never_their_tool_results() {
 fn the_proposal_tool_carries_a_catalog_of_every_command_not_the_full_schema() {
     let tools = agent::tool_definitions();
     let propose = tools.iter().find(|t| t.name == agent::PROPOSE).unwrap();
+    // Une ligne complète (`\nNom `) ou un nom de la boîte à outils (`: Nom` / ` Nom` en fin de famille).
     for name in editor_ai::commands::command_names() {
-        assert!(
-            propose.description.contains(&format!("\n{name} ")),
-            "{name} missing from the catalog"
-        );
+        let listed = propose.description.contains(&format!("\n{name} "))
+            || propose.description.lines().any(|l| {
+                l.starts_with("- ")
+                    && l.split_once(": ")
+                        .is_some_and(|(_, names)| names.split(' ').any(|n| n == name))
+            });
+        assert!(listed, "{name} missing from the catalog");
     }
     assert!(propose.input_schema.to_string().len() < 1_000);
     assert!(!propose.input_schema.to_string().contains("$defs"));
@@ -2453,4 +2563,197 @@ fn several_extracts_become_one_sequence_each_with_their_own_captions_in_one_prop
             .iter()
             .any(|t| t.role == editor_core::model::TrackRole::Captions)
     );
+}
+
+/// Hôte de `cut_project` qui voit un visage fixe à gauche de l'image.
+struct FaceHost {
+    project: Project,
+}
+
+impl AgentHost for FaceHost {
+    fn project(&self) -> Project {
+        self.project.clone()
+    }
+    fn ui_context(&self) -> UiContext {
+        UiContext::default()
+    }
+    fn transcript(&self, _media: &str) -> Option<Transcript> {
+        None
+    }
+    fn silences(&self, _clips: &[ClipId], _p: &SilenceParams) -> Result<SilencePlan, String> {
+        Err("no audio analysis in tests".into())
+    }
+    fn default_silence_params(&self) -> SilenceParams {
+        SilenceParams::defaults("fr")
+    }
+    fn faces(
+        &self,
+        _media: &str,
+        _range: (Flicks, Flicks),
+    ) -> Result<editor_ai::faces::Faces, String> {
+        let face = editor_ai::faces::Face {
+            x: 0.3,
+            y: 0.4,
+            w: 0.12,
+            h: 0.24,
+            eyes: 0.35,
+            mouth: [0.27, 0.47, 0.33, 0.47],
+            score: 0.9,
+            talk: 0.0,
+        };
+        Ok(editor_ai::faces::Faces {
+            version: editor_ai::faces::VERSION,
+            rate: editor_ai::faces::RATE,
+            start: 0,
+            frames: vec![vec![face]; (10.0 * editor_ai::faces::RATE) as usize],
+        })
+    }
+}
+
+/// Les commandes de la proposition qui touchent la position de `clip`.
+fn moves_of(valid: &ValidProposal, clip: &str) -> usize {
+    valid
+        .transaction
+        .commands
+        .iter()
+        .map(|c| serde_json::to_value(c).unwrap())
+        .filter(|c| c["clip"] == clip && c.to_string().contains("position"))
+        .count()
+}
+
+#[test]
+fn a_tiktok_skill_makes_an_extract_vertical_reframed_and_captioned() {
+    let host = FaceHost {
+        project: cut_project(),
+    };
+    let tiktok = "---\nshort_video: vertical\ncaptions: auto\n---\nShort video.";
+    let format = editor_ai::short_format::of_skills([tiktok]);
+    let input = json!({"label": "Extrait", "media": "game", "passages": [[40, 55]],
+        "place": "new_sequence"});
+    let build = |input: &Value| agent::propose_assembly(&host.project, input, "ai-1", &game_words);
+    let (valid, text) = agent::propose_short(&host, &input, format.as_ref(), true, &build).unwrap();
+    assert!(text.contains("made 9:16"), "{text}");
+    assert!(moves_of(&valid, "ai-1-as.0") > 0);
+    let after = apply_transaction(&host.project, &valid.transaction)
+        .unwrap()
+        .project;
+    let sequence = after.active().unwrap();
+    assert_eq!((sequence.width, sequence.height), (1080, 1920));
+    assert!(
+        sequence
+            .tracks
+            .iter()
+            .any(|t| t.role == editor_core::model::TrackRole::Captions)
+    );
+    // Sans skill, rien ne change : l'extrait reste au format de la séquence, sans sous-titres.
+    let (plain, _) = agent::propose_short(&host, &input, None, true, &build).unwrap();
+    let plain = apply_transaction(&host.project, &plain.transaction)
+        .unwrap()
+        .project;
+    assert_eq!(plain.active().unwrap().width, 1920);
+}
+
+#[test]
+fn a_cut_list_turns_vertical_only_when_it_leaves_a_shorter_video() {
+    let host = FaceHost {
+        project: cut_project(),
+    };
+    let format = editor_ai::short_format::of_skills(["---\nshort_video: vertical\n---\n"]);
+    let build = |input: &Value| agent::propose_cuts(&host.project, input, "ai-1");
+    let shorter = json!({"label": "x", "clips": [{"clip": "g", "remove": [[0, 50]]}, {"clip": "fc", "remove": [[0, 50]]}]});
+    let (valid, _) = agent::propose_short(&host, &shorter, format.as_ref(), false, &build).unwrap();
+    let after = apply_transaction(&host.project, &valid.transaction)
+        .unwrap()
+        .project;
+    assert_eq!(after.active().unwrap().height, 1920);
+    // Bob a écrit son propre format : il est gardé.
+    let own = json!({"label": "x", "clips": [{"clip": "g", "remove": [[0, 50]]}, {"clip": "fc", "remove": [[0, 50]]}],
+        "commands": [{"type": "SetSequenceSettings", "width": 1080, "height": 1350, "conform": "fill"}]});
+    let (valid, _) = agent::propose_short(&host, &own, format.as_ref(), false, &build).unwrap();
+    let after = apply_transaction(&host.project, &valid.transaction)
+        .unwrap()
+        .project;
+    assert_eq!(after.active().unwrap().height, 1350);
+}
+
+#[test]
+fn a_hook_title_preset_puts_a_boxed_card_above_the_video_from_the_first_frame() {
+    let project = cut_project();
+    let (valid, _) = agent::propose_preset(
+        &project,
+        &json!({"label": "Accroche", "preset": "title.hook",
+            "layout": {"text": "Le vrai frein de l'IA"}}),
+        "ai-1",
+        Flicks::from_seconds(4),
+    )
+    .unwrap();
+    let after = apply_transaction(&project, &valid.transaction)
+        .unwrap()
+        .project;
+    let sequence = after.active().unwrap();
+    // Piste du titre tout en haut ; le titre commence à 0, pas à la tête de lecture.
+    let title = &sequence.tracks[0].clips[0];
+    assert_eq!(title.timeline_start, Flicks::ZERO);
+    let card = serde_json::to_value(&title.source).unwrap();
+    assert!(card.to_string().contains("Archivo Black"), "{card}");
+}
+
+#[test]
+fn an_extract_cut_out_of_one_media_with_a_cut_list_is_sent_to_assemble() {
+    // Garder 25 images sur 250 d'un seul média : un extrait, refusé au profit d'`assemble`
+    // (phrases entières, sans blancs ni prises ratées).
+    let cuts = json!({"label": "Extrait", "clips": [{"clip": "g", "keep": [[25, 50]]}]});
+    let transport = Recorded::new(vec![anthropic_tool("t1", "cut_list", cuts)]);
+    // Le jeu seul (sans la facecam) : un seul média.
+    let base = cut_project();
+    let only_game = Transaction {
+        label: "t".into(),
+        origin: Origin::User,
+        commands: vec![
+            serde_json::from_value(
+                json!({"type": "DeleteClips", "clips": ["fc"], "ripple": false}),
+            )
+            .unwrap(),
+        ],
+    };
+    let host = Host {
+        project: apply_transaction(&base, &only_game).unwrap().project,
+    };
+    let _ = agent::run(
+        &anthropic(),
+        &request("Fais un extrait"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    );
+    let sent = transport.requests.borrow();
+    let retry = sent
+        .get(1)
+        .expect("Bob gets the refusal back")
+        .body
+        .to_string();
+    assert!(retry.contains("use `assemble`"), "{retry}");
+}
+
+#[test]
+fn a_draft_answered_without_finish_edit_is_still_reviewed_before_it_is_returned() {
+    let transport = Recorded::new(vec![
+        anthropic_tool("t1", "propose_transaction", volume(-18.0)),
+        anthropic_text("Fini."),
+        anthropic_text("La musique est à −18 dB."),
+    ]);
+    let outcome = run_reviewed(&transport);
+    assert_eq!(outcome.message, "La musique est à −18 dB.");
+    assert!(outcome.proposal.is_some());
+    let requests = transport.requests.borrow();
+    assert_eq!(requests.len(), 3);
+    let last = requests[2].body["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .to_string();
+    assert!(last.contains("SELF-REVIEW"), "{last}");
 }

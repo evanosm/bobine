@@ -1,6 +1,7 @@
 import {
   type AgentAsk_Deserialize as AgentAsk,
   type AgentProgress,
+  type AgentQuestion,
   type ChatTurn,
   commands,
   events,
@@ -98,6 +99,8 @@ export type ChatMessage =
       running?: RunningStep | undefined;
       /** Médias (ids) qu'un outil n'a pas pu lire faute de transcript : boutons « Transcrire ». */
       needsTranscript?: string[] | undefined;
+      /** Questions à choix de Bob (`ask_user`) : réponses en boutons sous le message. */
+      questions?: AgentQuestion[] | undefined;
     };
 
 type AgentMessage = Extract<ChatMessage, { role: "agent" }>;
@@ -372,12 +375,15 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
       m.role === "agent"
         ? {
             ...m,
-            text: outcome.message || (proposal ? "" : tk("agent.noProposal")),
+            text:
+              outcome.message ||
+              (proposal || outcome.questions.length > 0 ? "" : tk("agent.noProposal")),
             streaming: false,
             credits: outcome.credits ?? null,
             ...(outcome.needs_transcript.length > 0
               ? { needsTranscript: outcome.needs_transcript }
               : {}),
+            ...(outcome.questions.length > 0 ? { questions: outcome.questions } : {}),
             proposal: proposal
               ? {
                   label: proposal.transaction.label || text,

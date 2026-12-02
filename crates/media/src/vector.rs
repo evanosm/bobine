@@ -580,6 +580,273 @@ impl Svg {
         }
         out
     }
+
+    /// Le SVG en éléments natifs pour l'outil « dessiner » de Bob (2026-12-01) : TOUT tracé
+    /// devient une forme, tout texte un `SvgText`, dans l'ordre de dessin (le premier est
+    /// dessous). Conversion souple : ce qui ne se convertit pas fidèlement est simplifié
+    /// (dégradé déformé → sa première couleur, pointillés → trait plein) ou laissé (image,
+    /// tracé à trous rempli), et chaque écart est dit dans `notes`. Repère : pixels de séquence
+    /// depuis le centre du cadre, le SVG de `fit` pixels par unité, centré sur `center`.
+    pub fn drawing(&self, fit: f32, center: Vec2) -> Drawing {
+        let (w, h) = self.size();
+        let to_sequence = Transform::from_translate(center.x, center.y)
+            .pre_scale(fit, fit)
+            .pre_translate(-w / 2.0, -h / 2.0);
+        let mut out = Drawing::default();
+        draw_group(self.tree.root(), to_sequence, 1.0, &mut out);
+        out.notes.sort();
+        out.notes.dedup();
+        out
+    }
+}
+
+/// Ce que donne `Svg::drawing` : les éléments dans l'ordre de dessin, et les écarts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawing {
+    pub parts: Vec<DrawnPart>,
+    /// Écarts avec le SVG, en anglais (lus par Bob), sans doublon.
+    pub notes: Vec<&'static str>,
+}
+
+/// Un élément de `Drawing`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DrawnPart {
+    Shape(SvgShape),
+    Text(SvgText),
+}
+
+/// Un texte du SVG : centre de son cadre, taille et peinture en pixels de séquence.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SvgText {
+    /// Les morceaux (`<tspan>` posés à part) l'un sous l'autre, séparés par `\n`.
+    pub text: String,
+    pub center: Vec2,
+    pub font_size: f32,
+    /// Familles demandées par le SVG, dans l'ordre (`font-family`).
+    pub families: Vec<String>,
+    pub weight: u16,
+    pub italic: bool,
+    /// `#RRGGBB` ou `#RRGGBBAA` ; `None` : texte sans remplissage.
+    pub color: Option<String>,
+}
+
+/// Parcourt un groupe pour `Svg::drawing`. `opacity` : produit des opacités des groupes parents
+/// (usvg pose l'opacité d'un élément sur un groupe qui l'enveloppe).
+fn draw_group(group: &usvg::Group, to_sequence: Transform, opacity: f32, out: &mut Drawing) {
+    if !group.filters().is_empty() {
+        out.notes.push("filters (blur, shadow) are not drawn");
+    }
+    if group.mask().is_some() || group.clip_path().is_some() {
+        out.notes
+            .push("masks and clip paths are ignored: the shapes are drawn whole");
+    }
+    if group.blend_mode() != usvg::BlendMode::Normal {
+        out.notes.push("blend modes are ignored");
+    }
+    let opacity = opacity * group.opacity().get();
+    for node in group.children() {
+        match node {
+            Node::Group(inner) => draw_group(inner, to_sequence, opacity, out),
+            Node::Path(path) if path.is_visible() => {
+                draw_path(path, to_sequence, opacity, out);
+            }
+            Node::Path(_) => {}
+            Node::Text(text) => draw_text(text, to_sequence, opacity, out),
+            Node::Image(_) => out.notes.push("images are not drawn"),
+        }
+    }
+}
+
+/// Peinture d'une forme dessinée par Bob : celle du SVG si Bobine la sait, sinon la première
+/// couleur du dégradé. `None` : motif (rien à garder).
+fn lenient_paint(
+    svg_paint: &usvg::Paint,
+    opacity: f32,
+    m: Transform,
+    notes: &mut Vec<&'static str>,
+) -> Option<ShapePaint> {
+    if let Some(p) = paint(svg_paint, opacity, m) {
+        return Some(p);
+    }
+    let first = match svg_paint {
+        usvg::Paint::LinearGradient(g) => g.stops().first(),
+        usvg::Paint::RadialGradient(g) => g.stops().first(),
+        usvg::Paint::Color(_) | usvg::Paint::Pattern(_) => None,
+    };
+    match first {
+        Some(stop) => {
+            notes.push("a gradient Bobine cannot draw became its first color");
+            Some(ShapePaint::Solid {
+                color: hex(stop.color(), stop.opacity().get() * opacity),
+            })
+        }
+        None => {
+            notes.push("patterns are not drawn");
+            None
+        }
+    }
+}
+
+fn draw_path(path: &usvg::Path, to_sequence: Transform, opacity: f32, out: &mut Drawing) {
+    let m = to_sequence.pre_concat(path.abs_transform());
+    let notes = &mut out.notes;
+    let fill = path
+        .fill()
+        .and_then(|f| lenient_paint(f.paint(), f.opacity().get() * opacity, m, notes));
+    let stroke = path.stroke().and_then(|stroke| {
+        // Une transformation qui étire : épaisseur moyenne.
+        let scale = similarity_scale(m).unwrap_or_else(|| (m.sx * m.sy - m.kx * m.ky).abs().sqrt());
+        if stroke.dasharray().is_some() {
+            notes.push("dashed outlines are drawn solid");
+        }
+        let paint = lenient_paint(stroke.paint(), stroke.opacity().get() * opacity, m, notes)?;
+        Some(ShapeStroke {
+            paint,
+            width: Animatable::Static((stroke.width().get() * scale).min(MAX_STROKE_WIDTH)),
+            join: match stroke.linejoin() {
+                usvg::LineJoin::Round => LineJoin::Round,
+                usvg::LineJoin::Bevel => LineJoin::Bevel,
+                usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => LineJoin::Miter,
+            },
+            cap: match stroke.linecap() {
+                usvg::LineCap::Butt => LineCap::Butt,
+                usvg::LineCap::Round => LineCap::Round,
+                usvg::LineCap::Square => LineCap::Square,
+            },
+        })
+    });
+    if fill.is_none() && stroke.is_none() {
+        return;
+    }
+    let Some(subpaths) = subpaths(path.data(), m) else {
+        out.notes.push("a path with too many points was left out");
+        return;
+    };
+    // Une forme de Bobine n'a qu'un contour : un tracé rempli dont les morceaux se recouvrent
+    // (un anneau, un « o ») deviendrait plein. Sans remplissage, chaque morceau est un trait.
+    if fill.is_some() && subpaths.len() > 1 {
+        let boxes: Vec<[f32; 4]> = subpaths.iter().map(path_box).collect();
+        let overlapping = boxes
+            .iter()
+            .enumerate()
+            .any(|(i, a)| boxes[i + 1..].iter().any(|b| overlap(a, b)));
+        if overlapping {
+            out.notes.push(
+                "a filled path with holes was left out: draw a ring as a circle with a thick stroke",
+            );
+            return;
+        }
+    }
+    for sub in subpaths {
+        let [x0, y0, x1, y1] = path_box(&sub);
+        let center = Vec2 {
+            x: (x0 + x1) / 2.0,
+            y: (y0 + y1) / 2.0,
+        };
+        let points = sub
+            .points
+            .iter()
+            .map(|p| BezierPoint {
+                position: Vec2 {
+                    x: p.position.x - center.x,
+                    y: p.position.y - center.y,
+                },
+                ..*p
+            })
+            .collect();
+        let shape = ShapeSource {
+            geometry: ShapeGeometry::Path {
+                path: Animatable::Static(BezierPath {
+                    points,
+                    // Rempli sans contour : le SVG le remplit comme s'il était fermé.
+                    closed: sub.closed || stroke.is_none(),
+                }),
+            },
+            // Un trait ouvert avec contour n'est pas rempli (la ligne d'une flèche dont le
+            // `fill="none"` a été oublié : noir par défaut en SVG).
+            fill: fill
+                .as_ref()
+                .filter(|_| sub.closed || stroke.is_none())
+                .map(|f| shifted_paint(f, center)),
+            stroke: stroke.as_ref().map(|s| ShapeStroke {
+                paint: shifted_paint(&s.paint, center),
+                ..s.clone()
+            }),
+            trim: TrimPath::default(),
+        };
+        if shape.fill.is_none() && shape.stroke.is_none() {
+            continue;
+        }
+        if shape_problem(&shape).is_some() {
+            out.notes.push("a path Bobine cannot draw was left out");
+            continue;
+        }
+        out.parts.push(DrawnPart::Shape(SvgShape {
+            position: center,
+            shape,
+        }));
+    }
+}
+
+fn draw_text(text: &usvg::Text, to_sequence: Transform, opacity: f32, out: &mut Drawing) {
+    let content: Vec<&str> = text
+        .chunks()
+        .iter()
+        .map(|c| c.text().trim())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let Some(span) = text.chunks().iter().flat_map(|c| c.spans()).next() else {
+        return;
+    };
+    if content.is_empty() {
+        return;
+    }
+    let m = to_sequence.pre_concat(text.abs_transform());
+    let scale = similarity_scale(m).unwrap_or_else(|| (m.sx * m.sy - m.kx * m.ky).abs().sqrt());
+    let font_size = span.font_size().get() * scale;
+    // Cadre mesuré par usvg (repère du canevas) ; sans police, la ligne de base du 1er morceau.
+    let bounds = text.abs_bounding_box();
+    let center = if bounds.width() > 0.0 && bounds.height() > 0.0 {
+        map(
+            to_sequence,
+            bounds.x() + bounds.width() / 2.0,
+            bounds.y() + bounds.height() / 2.0,
+        )
+    } else {
+        let first = &text.chunks()[0];
+        let base = map(m, first.x().unwrap_or(0.0), first.y().unwrap_or(0.0));
+        Vec2 {
+            x: base.x,
+            y: base.y - font_size * 0.35,
+        }
+    };
+    let notes = &mut out.notes;
+    let color = span.fill().and_then(|f| {
+        match lenient_paint(f.paint(), f.opacity().get() * opacity, m, notes)? {
+            ShapePaint::Solid { color } => Some(color),
+            ShapePaint::LinearGradient { stops, .. } | ShapePaint::RadialGradient { stops, .. } => {
+                notes.push("a gradient Bobine cannot draw became its first color");
+                stops.first().map(|s| s.color.clone())
+            }
+        }
+    });
+    let font = span.font();
+    out.parts.push(DrawnPart::Text(SvgText {
+        text: content.join("\n"),
+        center,
+        font_size,
+        families: font
+            .families()
+            .iter()
+            .map(|f| match f {
+                usvg::FontFamily::Named(name) => name.clone(),
+                other => other.to_string(),
+            })
+            .collect(),
+        weight: font.weight(),
+        italic: font.style() != usvg::FontStyle::Normal,
+        color,
+    }));
 }
 
 /// Un calque de l'import en calques.

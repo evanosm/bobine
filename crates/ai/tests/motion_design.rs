@@ -589,3 +589,34 @@ fn the_motion_design_skill_names_every_preset_and_only_known_commands() {
         }
     }
 }
+
+#[test]
+fn a_facecam_layout_of_one_stream_clip_duplicates_it_for_the_camera() {
+    // Une seule capture de stream : Rust la duplique, la copie (en haut) montre la caméra.
+    let before = project();
+    let (valid, text) = agent::propose_preset(
+        &before,
+        &json!({"label": "Facecam", "preset": "layout.facecam", "clips": ["itw1"],
+            "layout": {"regions": [[0.0, 0.65, 0.25, 0.25], null]}}),
+        "ai-1",
+        Flicks(0),
+    )
+    .unwrap();
+    assert!(text.contains("camera on top"), "{text}");
+    let after = applied_in_one_undo_step(&before, &valid.transaction);
+    let cam = clip(&after, "ai-1-cam");
+    assert_eq!(after.active().unwrap().tracks[0].id.0, "ai-1-camtrack");
+    // La caméra : le coin bas gauche de la source, en haut de l'image.
+    assert!(cam.props.crop.right >= 0.75 - 1e-4, "{:?}", cam.props.crop);
+    assert!(matches!(cam.props.transform.position, Animatable::Static(p) if p.y < 0.0));
+    // La copie n'a pas de son à elle.
+    let sounds = after
+        .active()
+        .unwrap()
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter())
+        .filter(|c| c.id.0.starts_with("ai-1-cam"))
+        .count();
+    assert_eq!(sounds, 1);
+}

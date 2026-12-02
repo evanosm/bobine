@@ -1,3 +1,7 @@
+---
+short_video: keep
+captions: none
+---
 Viral edit on music (phonk, slowed funk): slow intro, then a drop of fast cuts, flashes and zooms. The most technical
 style. Complements the general TikTok skill; the values here win. For an artist's own raw video use `TikTok: artist
 and music` instead.
