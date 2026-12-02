@@ -254,6 +254,51 @@ pub fn with_media_ids(project: &Project, input: &Value) -> Value {
     }
 }
 
+/// Bob monte la PAROLE par `assemble`, jamais par des `AddClip` écrits à la main (essai 6 du
+/// 2026-12-02 : clips posés à la main, donc ni phrases entières, ni meilleure prise, ni marges).
+/// Deux clips ou plus d'un média transcrit qui portent des mots : la proposition est refusée avec
+/// les passages à donner à `assemble`. Un seul clip (plan d'illustration, reprise) passe.
+fn refuse_hand_placed_speech(
+    host: &dyn AgentHost,
+    valid: ValidProposal,
+) -> Result<ValidProposal, String> {
+    let project = host.project();
+    let Some(fps) = project.active().map(|s| s.fps) else {
+        return Ok(valid);
+    };
+    let seconds = |t: Flicks| t.0 as f64 / editor_core::time::FLICKS_PER_SECOND as f64;
+    let spoken: Vec<Value> = valid
+        .transaction
+        .commands
+        .iter()
+        .filter_map(|command| {
+            let Command::AddClip(add) = command else {
+                return None;
+            };
+            let from = add.source_in.unwrap_or(Flicks::ZERO);
+            let to = Flicks(from.0 + add.duration?.0);
+            let words = host.transcript(&add.media.0)?.words();
+            words
+                .iter()
+                .any(|w| w.start >= seconds(from) && w.end <= seconds(to))
+                .then(|| {
+                    json!({"media": add.media.0, "from": from.to_frame_nearest(fps),
+                        "to": to.to_frame_nearest(fps)})
+                })
+        })
+        .collect();
+    if spoken.len() < 2 {
+        return Ok(valid);
+    }
+    Err(format!(
+        "Speech is never placed by hand with AddClip: only `{ASSEMBLE}` snaps it to whole \
+        sentences, swaps repeated sentences for their best take and keeps room at the start and \
+        end. Call `{ASSEMBLE}` (place `new_sequence`) with these passages, then add the rest in \
+        another layer: {}",
+        Value::Array(spoken)
+    ))
+}
+
 /// Les noms de la demande (orthographe de l'utilisateur) qu'un transcript de la séquence active
 /// écrit autrement, avec les mêmes consonnes ; les parties d'une adresse comptent
 /// (« www.wissure.fr »).
@@ -2349,7 +2394,8 @@ per extract (each makes its own sequence). Without a dossier: read the transcrip
 passages from any rushes (Bobine swaps each sentence said several times for its best take); never place \
 spoken clips by hand. \
 A promo of a brand or product: hook, what it is and what it brings, then the whole call to action and \
-the sign-off when the rushes have one. Prefer takes said to the camera, never read from a screen.
+the sign-off when the rushes have one. Prefer takes said to the camera, never read from a screen. \
+Rushes of a scripted talk become the finished piece by default, never a making-of or bloopers unless asked.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
@@ -2879,6 +2925,17 @@ pub fn run(
         if let Ok(applied) = apply_transaction(&base, &tx) {
             commands.extend(review::safe_zone_fixes(&base, &applied.project));
             commands.extend(review::flash_fixes(&applied.project));
+            // Marges du début et de la fin, sur le montage déjà corrigé.
+            let fixed = Transaction {
+                label: label.clone(),
+                origin: editor_core::Origin::Ai,
+                commands: commands.clone(),
+            };
+            if let Ok(fixed) = apply_transaction(&base, &fixed) {
+                commands.extend(review::edge_handles(&fixed.project, &|media| {
+                    staged.transcript(media).map(|t| t.words())
+                }));
+            }
         }
         validate_commands(&base, &label, commands).ok()
     };
@@ -3032,6 +3089,7 @@ pub fn run(
             let proposed = match call.name.as_str() {
                 PROPOSE => Some(
                     validate_proposal(&host.project(), &call.input)
+                        .and_then(|valid| refuse_hand_placed_speech(host, valid))
                         .and_then(|valid| with_reframe_untouched(host, &host.project(), valid))
                         .map(|(valid, note)| {
                             let text = with_notes(

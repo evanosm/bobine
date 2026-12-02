@@ -13,10 +13,8 @@ import { Button, IconButton } from "../ui/Button";
 import {
   AttachIcon,
   BobIcon,
-  CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  ClockIcon,
   CloseIcon,
   CrosshairIcon,
   MicIcon,
@@ -32,12 +30,12 @@ import { type AgentAction, type AgentView, agentViewStore, runAgentAction } from
 import { BobQuestions } from "./BobQuestions";
 import { BobText } from "./BobText";
 import { type Chip, mentionCandidates } from "./context";
-import type { ChatMessage, ChatStep } from "./conversation";
+import type { ChatMessage } from "./conversation";
 import { hostedNoticeSeen, markHostedNoticeSeen } from "./hostedNotice";
 import { ProposalCard } from "./ProposalCard";
 import { SkillPicker } from "./SkillPicker";
-import { canResume, foldSteps, type StepGroup, type TranscriptOffer } from "./stepGroups";
-import { runningDetail, stepVerb } from "./stepLabel";
+import { canResume, type TranscriptOffer } from "./stepGroups";
+import { runningDetail } from "./stepLabel";
 import { tapAgent } from "./useAgentActions";
 
 /**
@@ -151,63 +149,6 @@ export function focusAgentInput(): boolean {
 }
 
 /**
- * Une ligne d'étapes de Bob (« lit la transcription (5) »), jamais le nom de l'outil ni ses
- * arguments. Un échec se dit en rouge d'alerte ; un média pas encore transcrit reste neutre.
- */
-function StepLine({ group }: { group: StepGroup }) {
-  const { t } = useTranslation();
-  const verb = stepVerb(group.tool);
-  const label =
-    group.count > 1 ? t("agentSidebar.stepCount", { step: verb, count: group.count }) : verb;
-  const Icon = group.state === "waiting" ? ClockIcon : CheckIcon;
-  return (
-    <p
-      className={`flex items-center gap-1.5 text-2xs ${group.state === "failed" ? "text-danger" : "text-fg-muted"}`}
-    >
-      <Icon size={11} aria-hidden className="shrink-0" />
-      <span className="min-w-0 truncate">
-        {label}
-        {group.state === "waiting" && ` · ${t("agentSidebar.stepWaiting")}`}
-      </span>
-    </p>
-  );
-}
-
-/**
- * Les étapes d'une réponse : regroupées par outil, repliées au-delà de trois lignes en un
- * résumé qu'on déplie au clic (`stepGroups.ts`).
- */
-function StepList({ steps }: { steps: ChatStep[] }) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-  const { summary, lines } = foldSteps(steps, expanded);
-  return (
-    <>
-      {summary !== null && (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-          className="press -ml-0.5 flex w-fit items-center gap-1 rounded-sm text-2xs text-fg-muted hover:text-fg"
-        >
-          <ChevronRightIcon
-            size={11}
-            aria-hidden
-            data-open={expanded}
-            className="shrink-0 transition-transform duration-(--dur-fast) ease-(--ease-out) data-[open=true]:rotate-90"
-          />
-          {t("agentSidebar.stepsSummary", { count: summary })}
-        </button>
-      )}
-      {lines.map((group, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: les lignes ne font que s'ajouter
-        <StepLine key={i} group={group} />
-      ))}
-    </>
-  );
-}
-
-/**
  * L'étape en cours, tout de suite (« Bob analyse interview.mp4… »), puis « · 40 % » si
  * l'avancement est connu, sinon le temps écoulé après 3 s.
  */
@@ -298,7 +239,8 @@ const Message = memo(function Message({
   }
   return (
     <div className="float-in mr-4 flex flex-col gap-1">
-      <StepList steps={message.steps} />
+      {/* Seulement l'étape EN COURS : l'historique des étapes (relectures comprises) faisait
+          douter l'utilisateur de Bob (essai 6 du 2026-12-02). Rien une fois la réponse arrivée. */}
       {message.streaming && current && <RunningLine step={current} />}
       {message.streaming && !message.text && !current && (
         <p className="flex items-center gap-2.5 text-sm text-fg-subtle">

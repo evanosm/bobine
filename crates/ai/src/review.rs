@@ -849,6 +849,71 @@ pub fn flash_fixes(after: &Project) -> Vec<editor_core::command::Command> {
     })]
 }
 
+/// Marge gardée avant le premier mot du montage (secondes).
+const HEAD_ROOM_S: f64 = 0.2;
+/// Respiration gardée après le dernier mot du montage (secondes).
+const TAIL_ROOM_S: f64 = 0.5;
+
+/// Les marges du montage livré, quel que soit l'outil qui l'a fait (essai 6 du 2026-12-02 :
+/// départ et fin « trop bruts », Bob avait posé ses clips sans passer par `assemble`). Le premier
+/// clip parlé reprend jusqu'à `HEAD_ROOM_S` avant son premier mot, le dernier jusqu'à
+/// `TAIL_ROOM_S` après son dernier mot, sans jamais faire entendre le mot voisin du média.
+pub fn edge_handles(
+    after: &Project,
+    words_of: &dyn Fn(&str) -> Option<Vec<Word>>,
+) -> Vec<editor_core::command::Command> {
+    use editor_core::command::{Command, Edge, TrimClip};
+    let clips = media_clips(after);
+    let (Some(first), Some(last)) = (clips.first(), clips.iter().max_by_key(|c| c.end())) else {
+        return Vec::new();
+    };
+    let to_flicks = |s: f64| Flicks((s * FLICKS_PER_SECOND as f64).round() as i64);
+    let mut out = Vec::new();
+    if !first.props.reversed
+        && let Some(words) = first.media().and_then(|m| words_of(&m.0))
+    {
+        let start = seconds(first.material_range().0);
+        let opening = words.iter().position(|w| w.start >= start - 0.01);
+        if let Some(i) = opening {
+            let lead = words[i].start - start;
+            let room = i
+                .checked_sub(1)
+                .map_or(start, |p| start - (words[p].end + 0.05));
+            let add = (HEAD_ROOM_S - lead).min(room);
+            if add > 0.03 {
+                out.push(Command::TrimClip(TrimClip {
+                    clip: first.id.clone(),
+                    edge: Edge::Start,
+                    delta: Flicks(-to_flicks(add).0),
+                    ripple: true,
+                }));
+            }
+        }
+    }
+    if !last.props.reversed
+        && let Some(words) = last.media().and_then(|m| words_of(&m.0))
+    {
+        let end = seconds(last.material_range().1);
+        let closing = words.iter().rposition(|w| w.end <= end + 0.01);
+        if let Some(i) = closing {
+            let tail = end - words[i].end;
+            let room = words
+                .get(i + 1)
+                .map_or(TAIL_ROOM_S, |next| next.start - 0.05 - end);
+            let add = (TAIL_ROOM_S - tail).min(room);
+            if add > 0.03 {
+                out.push(Command::TrimClip(TrimClip {
+                    clip: last.id.clone(),
+                    edge: Edge::End,
+                    delta: to_flicks(add),
+                    ripple: true,
+                }));
+            }
+        }
+    }
+    out
+}
+
 pub fn safe_zone_fixes(before: &Project, after: &Project) -> Vec<editor_core::command::Command> {
     use editor_core::command::{Command, SetClipProp, SetTextStyle};
     use editor_core::model::{Animatable, PropPath, PropValue, Vec2};
@@ -1045,10 +1110,14 @@ pub fn done_summary(
 
 /// Ce que Bob dit de ses propres vérifications (« je n'ai pas vérifié les autres occurrences »,
 /// « je n'ai pas relancé la vérification finale ») : du travail interne, pas pour l'utilisateur.
-const SELF_CHECKS: [&str; 10] = [
+const SELF_CHECKS: [&str; 14] = [
     "je n'ai pas vérifié",
     "je n'ai pas revérifié",
     "je n'ai pas revu",
+    "je n'ai pas pu revoir",
+    "je n'ai pas pu vérifier",
+    "je n'ai pas pu relire",
+    "pas pu revoir le montage",
     "je n'ai pas relancé",
     "vérification finale",
     "relecture finale",
@@ -1399,6 +1468,25 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_gets_room_before_its_first_word_and_after_its_last_without_the_next_word() {
+        use editor_core::command::{Command, Edge};
+        // Il ne reste que « On commence » (2,0 à 3,0 s), collé à ses mots.
+        let (_, after) = projects(&[(0.0, 2.0), (3.0, 10.0)]);
+        let fixes = edge_handles(&after, &|m| (m == "m").then(|| transcript().words()));
+        assert_eq!(fixes.len(), 2, "{fixes:?}");
+        let Command::TrimClip(head) = &fixes[0] else {
+            panic!()
+        };
+        assert_eq!((head.edge, head.delta), (Edge::Start, Flicks(-s(0.2))));
+        // « la » suit à 3,1 s : la fin ne prend que 0,05 s, jamais le mot suivant.
+        let Command::TrimClip(tail) = &fixes[1] else {
+            panic!()
+        };
+        assert_eq!(tail.edge, Edge::End);
+        assert!(tail.delta <= Flicks(s(0.05) + 1), "{:?}", tail.delta);
+    }
+
+    #[test]
     fn a_clip_too_short_to_be_seen_is_removed_at_delivery() {
         let (_, after) = projects(&[(1.0, 1.9), (2.1, 10.0)]);
         let tx = Transaction {
@@ -1486,6 +1574,12 @@ mod tests {
         assert_eq!(
             without_self_checks(reply),
             "Le TikTok dure 41 s.\n- **Orthographe :** « wesur » est corrigé.\nÀ vérifier : la jonction vers 0:17."
+        );
+        assert_eq!(
+            without_self_checks(
+                "Le TikTok fait 0:26. Je n'ai pas pu revoir le montage après ces derniers changements."
+            ),
+            "Le TikTok fait 0:26."
         );
     }
 

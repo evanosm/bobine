@@ -71,13 +71,15 @@ pub fn spoken_text(words: &[Word]) -> String {
 }
 
 impl Transcript {
-    /// Répare les segments collés par la 0.8.8 (texte sans espace pour plusieurs mots) : rendu
-    /// vrai si quelque chose a changé.
+    /// Répare les segments collés par la 0.8.8 : un texte qui compte moins de mots séparés que le
+    /// segment n'a de mots (« Etc'estexactement… Wesur? » : l'espace remise devant un nom corrigé
+    /// faisait passer le test « aucune espace », 2026-12-02). Rendu vrai si quelque chose a changé.
     pub fn heal(&mut self) -> bool {
         let mut changed = false;
         for segment in &mut self.segments {
-            let glued =
-                segment.words.len() > 1 && !segment.text.trim().contains(char::is_whitespace);
+            let glued = segment.words.len() > 1
+                && segment.text.split_whitespace().count() < segment.words.len()
+                && segment.text.trim() != spoken_text(&segment.words).trim();
             if glued {
                 segment.text = spoken_text(&segment.words);
                 changed = true;
@@ -500,6 +502,10 @@ mod tests {
         assert!(t.heal());
         assert_eq!(t.segments[0].text.trim(), "Et c'est Wesur.");
         assert!(!t.heal(), "un transcript sain ne change pas");
+        // Collé SAUF devant le nom corrigé (cas réel : « Etc'estexactement… Wesur? »).
+        t.segments[0].text = "Etc'est Wesur.".into();
+        assert!(t.heal());
+        assert_eq!(t.segments[0].text.trim(), "Et c'est Wesur.");
     }
 
     #[test]

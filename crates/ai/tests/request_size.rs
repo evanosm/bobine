@@ -408,8 +408,9 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// propre à Bob) et réponse écrite pour l'utilisateur (2026-12-02) : +211, 10 855 mesurés, plafond 10 870.
 /// `compare_takes` (prises d'une même phrase arbitrées par le modèle vidéo) et correction des noms faite
 /// d'office (consigne retirée) : +105, 10 960 mesurés, plafond 10 970. Formule de fin et prises face caméra
-/// dans la consigne promo (essai 4) : +25, 10 985 mesurés, plafond 11 000.
-const BASE_REQUEST_CEILING: usize = 11_000;
+/// dans la consigne promo (essai 4) : +25, 10 985 mesurés, plafond 11 000. Essais 5 et 6 (assemble
+/// compare les prises lui-même, rushes d'un texte = la vidéo finie) : +21, 11 006 mesurés, plafond 11 020.
+const BASE_REQUEST_CEILING: usize = 11_020;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

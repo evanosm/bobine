@@ -3005,3 +3005,36 @@ fn an_assembled_sentence_said_twice_in_the_rushes_uses_its_clean_take() {
         "passages": [[frame(29.8), frame(32.0)]]});
     assert!(editor_ai::takes::with_best_takes(&host, &once).is_none());
 }
+
+#[test]
+fn speech_placed_by_hand_is_sent_back_to_assemble() {
+    let host = TwoTakesHost { project: project() };
+    let transport = Recorded::new(vec![
+        anthropic_tool(
+            "t1",
+            "propose_transaction",
+            json!({"label": "TikTok", "commands": [
+                {"type": "CreateSequence", "id": "s2", "name": "TikTok"},
+                {"type": "AddClip", "id": "a", "media": "music", "track": "s2.a1", "at": 0,
+                    "source_in": "300f", "duration": "60f"},
+                {"type": "AddClip", "id": "b", "media": "music", "track": "s2.a1", "at": "60f",
+                    "source_in": "900f", "duration": "60f"}
+            ]}),
+        ),
+        anthropic_text("Je repasse par l'assemblage."),
+    ]);
+    agent::run(
+        &anthropic(),
+        &request("Fais un TikTok"),
+        &host,
+        &transport,
+        &mut |_, _| {},
+        &mut |_| {},
+        &|| false,
+    )
+    .unwrap();
+    let requests = transport.requests.borrow();
+    let back = requests[1].body.to_string();
+    assert!(back.contains("Speech is never placed by hand"), "{back}");
+    assert!(back.contains("\\\"media\\\":\\\"music\\\""), "{back}");
+}
