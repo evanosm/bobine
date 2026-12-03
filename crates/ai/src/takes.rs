@@ -553,8 +553,9 @@ pub fn with_best_takes(host: &dyn AgentHost, input: &Value) -> Option<(Value, St
                 }
                 None => json!({"media": media, "from": frame(start), "to": frame(end)}),
             };
-            // Deux phrases de Bob qui sont deux prises de la même : une seule fois.
-            if passages.last() != Some(&next) {
+            // Une phrase dite dans plusieurs passages de Bob : une seule fois, où qu'elle revienne
+            // (essai 7 du 2026-12-03 : 28 passages dont 14 en double).
+            if !passages.contains(&next) {
                 passages.push(next);
             }
         }

@@ -647,7 +647,7 @@ pub const FINISH_EDIT: &str = "finish_edit";
 /// Rendu à Bob après chaque couche : la demande continue.
 const LAYER_ADDED: &str = "Add the next layer the request and the style guides call for (captions, a hook \
     title, `add_accents` on the strong moments, an illustration, a motion), then \
-    `finish_edit`.";
+    `finish_edit`. Raw rushes: nothing past the assembly and captions; offer the rest.";
 
 /// `get_outline` sans sommaire : nom, durée, transcription et signaux, rendus tout de suite. Les
 /// signaux pas encore mesurés le sont en arrière-plan par l'hôte : Bob n'attend jamais.
@@ -2387,15 +2387,19 @@ blanks and the failed takes\": `get_silences` alone, `failed_takes` true; \"the 
 \"the false starts\", \"keep only the last take\": `get_retakes`; a clean version also cuts what its `remaining` shows off-script \
 (talk with the crew, isolated bloopers). Propose the returned `cut_list` \
 as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. After removing takes, \
-list each one in your answer as removed « … » / kept « … ». Raw rushes: read `get_dossier` (what a video \
-model saw and heard, per line) and edit with `keep_lines`: final or single takes at the camera in a normal \
-voice; never retake, failed, off_script, reads or whisper lines unless asked. Several extracts: one `keep_lines` \
-per extract (each makes its own sequence). Without a dossier: read the transcripts, then `{ASSEMBLE}` with `{{media, from, to}}` \
-passages from any rushes (Bobine swaps each sentence said several times for its best take); never place \
-spoken clips by hand. \
-A promo of a brand or product: hook, what it is and what it brings, then the whole call to action and \
-the sign-off when the rushes have one. Prefer takes said to the camera, never read from a screen. \
-Rushes of a scripted talk become the finished piece by default, never a making-of or bloopers unless asked.
+list each one in your answer as removed « … » / kept « … ». Raw rushes, in this order: 1. Derush: read \
+`get_dossier` (what a video model saw and heard, per line) and keep the best take of each line: final or \
+single, at the camera, normal voice; never retake, failed, off_script, reads or whisper lines unless asked. \
+2. Script: write for yourself the ordered lines that answer the request as one coherent piece (each idea \
+introduced before it is used, no line twice, an opening that starts a thought, an ending that closes \
+it). A promo of a brand or product: hook, what it is and what it brings, then the whole call to action \
+and the sign-off when the rushes have one. Rushes of a scripted talk become the finished piece by default, \
+never a making-of or bloopers unless asked. 3. Assemble in script order: `keep_lines` (one per extract; each \
+makes its own sequence); without a dossier, `{ASSEMBLE}` with `{{media, from, to}}` passages from any \
+rushes (Bobine swaps each sentence said several times for its best take and tightens the joins); never \
+place spoken clips by hand. 4. Stop there (captions and format only if the request or a skill asks): \
+`finish_edit`, then end your answer with one short line offering the next steps that fit (effects, \
+animated text, illustrations); do them only when asked.
 - Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
 `{CUT_LIST}` for an extract; never write captions by hand.
 - Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \

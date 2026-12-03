@@ -23,11 +23,11 @@ const MAX_SHIFT_S: f64 = 4.0;
 const FAR_SHIFT_S: f64 = 10.0;
 /// Respiration gardée avant le premier mot et après le dernier (secondes), sans mordre sur le
 /// mot voisin.
-const LEAD_S: f64 = 0.15;
-const TAIL_S: f64 = 0.3;
+const LEAD_S: f64 = 0.08;
+const TAIL_S: f64 = 0.12;
 /// Silence gardé après la dernière phrase d'un montage (secondes) : la vidéo ne s'arrête pas
 /// sur le dernier mot.
-const END_HOLD_S: f64 = 0.6;
+const END_HOLD_S: f64 = 0.4;
 /// Une phrase qui en prolonge une autre (« Donc… ») commence moins de 0,6 s après elle ; au-delà,
 /// c'est une pause : l'idée est finie.
 const THOUGHT_GAP_S: f64 = 0.6;
@@ -236,29 +236,64 @@ pub fn without_stutters(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)
     out
 }
 /// Un blanc plus long entre deux mots d'un passage est retiré (secondes).
-const BLANK_S: f64 = 0.6;
+const BLANK_S: f64 = 0.35;
 /// Gardé après le mot qui précède un blanc retiré, et avant celui qui le suit (secondes).
-const BLANK_TAIL_S: f64 = 0.15;
-const BLANK_LEAD_S: f64 = 0.1;
+const BLANK_TAIL_S: f64 = 0.1;
+const BLANK_LEAD_S: f64 = 0.06;
 
-/// Les passages sans leurs blancs internes de plus de `BLANK_S` : chaque blanc coupe le passage
-/// en deux, avec une respiration de chaque côté. Les bords du passage ne bougent pas.
+/// Mots d'hésitation retirés des passages (essai 7 du 2026-12-03 : un « euh… » gardé en clip).
+const FILLERS: [&str; 8] = ["euh", "heu", "hum", "bah", "ben", "uh", "um", "erm"];
+
+fn is_filler(word: &Word) -> bool {
+    let bare = word
+        .text
+        .trim()
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_lowercase();
+    FILLERS.contains(&bare.as_str())
+}
+
+/// Les passages sans leurs blancs internes de plus de `BLANK_S` ni leurs « euh » : chaque blanc
+/// coupe le passage en deux, avec une respiration de chaque côté. Un « euh » au bord du passage
+/// le raccourcit ; sinon les bords ne bougent pas.
 pub fn without_blanks(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let mut out = Vec::new();
     for &(from, to) in bounds {
-        let inside: Vec<usize> = (0..words.len())
+        let all: Vec<usize> = (0..words.len())
             .filter(|&i| words[i].start >= from - 1e-6 && words[i].end <= to + 1e-6)
             .collect();
-        let mut start = from;
+        let inside: Vec<usize> = all
+            .iter()
+            .copied()
+            .filter(|&i| !is_filler(&words[i]))
+            .collect();
+        let (Some(&first), Some(&last)) = (inside.first(), inside.last()) else {
+            // Rien que des « euh » : le passage disparaît ; sans mot, il reste tel quel.
+            if all.is_empty() {
+                out.push((from, to));
+            }
+            continue;
+        };
+        let mut start = if all[0] == first {
+            from
+        } else {
+            (words[first].start - BLANK_LEAD_S).max(words[first - 1].end)
+        };
+        let end = if all[all.len() - 1] == last {
+            to
+        } else {
+            (crate::silences::spoken_end(words, last) + BLANK_TAIL_S).min(words[last + 1].start)
+        };
         for pair in inside.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let said = crate::silences::spoken_end(words, a);
             if words[b].start - said > BLANK_S {
-                out.push((start, said + BLANK_TAIL_S));
-                start = words[b].start - BLANK_LEAD_S;
+                // Jamais jusqu'au mot voisin du média (une hésitation retirée).
+                out.push((start, (said + BLANK_TAIL_S).min(words[a + 1].start)));
+                start = (words[b].start - BLANK_LEAD_S).max(words[b - 1].end);
             }
         }
-        out.push((start, to));
+        out.push((start, end));
     }
     out
 }
@@ -317,31 +352,58 @@ pub fn media_seconds(value: &Value, fps: Rational) -> Result<f64, String> {
 const OPENING_FILLERS: [&str; 10] = [
     "ok", "okay", "bon", "alors", "euh", "bah", "ben", "voilà", "so", "um",
 ];
+/// Une ouverture ne se juge que sur ses premiers mots.
+const OPENING_WORDS: usize = 4;
 
-/// Le début de la vraie première phrase entre `start` et `end` : saute les mots de remplissage
-/// en tête (« Ok. », « Bon, ») quand ils finissent une phrase ou précèdent une pause de 0,3 s.
-fn opening_after_fillers(words: &[Word], start: f64, end: f64) -> f64 {
+/// Le début de la vraie première phrase entre `start` et `end`. Saute, dans les
+/// `OPENING_WORDS` premiers mots, tout ce qui précède une phrase lâchée puis reprise : une
+/// hésitation, un mot de remplissage seul (« Ok. », « Bon, »), ou un bout de phrase inachevé
+/// suivi d'une hésitation (essai 7 du 2026-12-03 : « Du coup, je disais, euh… » en tête).
+/// Règle sans liste de tournures : valable quelle que soit la phrase.
+/// `None` : le morceau n'est fait que de ça.
+fn opening_after_fillers(words: &[Word], start: f64, end: f64) -> Option<f64> {
     let inside: Vec<&Word> = words
         .iter()
         .filter(|w| w.start >= start - 0.05 && w.end <= end + 0.05)
         .collect();
-    let mut opening = start;
-    for (i, word) in inside.iter().enumerate() {
-        let bare = word
-            .text
+    let bare = |w: &Word| {
+        w.text
             .trim()
             .trim_matches(|c: char| !c.is_alphanumeric())
-            .to_lowercase();
+            .to_lowercase()
+    };
+    let mut cut = None;
+    for (i, word) in inside.iter().enumerate().take(OPENING_WORDS) {
         let next = inside.get(i + 1);
-        let alone = ends_sentence(&word.text) || next.is_some_and(|n| n.start - word.end >= 0.3);
-        match next {
-            Some(next) if OPENING_FILLERS.contains(&bare.as_str()) && alone => {
-                opening = (next.start - LEAD_S).max(word.end);
-            }
-            _ => break,
+        let pause = next.map_or(f64::MAX, |n| n.start - word.end);
+        let alone = ends_sentence(&word.text) || pause >= 0.3;
+        // Phrase lâchée : dans le MÉDIA (l'hésitation a pu être retirée du morceau), le mot est
+        // suivi d'hésitations puis d'un blanc avant la reprise. Un « euh » dit dans la foulée
+        // (« on compare euh les offres ») ne lâche rien.
+        let after: Vec<&Word> = words
+            .iter()
+            .filter(|w| w.start >= word.end - 1e-6)
+            .take_while(|w| is_filler(w))
+            .collect();
+        let resumes = words
+            .iter()
+            .find(|w| w.start >= word.end - 1e-6 && !is_filler(w));
+        let dropped = !ends_sentence(&word.text)
+            && after
+                .last()
+                .zip(resumes)
+                .is_some_and(|(f, n)| n.start - f.end > BLANK_S);
+        let leading = i == 0 && is_filler(word);
+        if leading || (OPENING_FILLERS.contains(&bare(word).as_str()) && alone) || dropped {
+            cut = Some(i);
         }
     }
-    opening
+    let Some(i) = cut else {
+        return Some(start);
+    };
+    // On rouvre sur le premier mot qui n'est pas une hésitation.
+    let j = (i + 1..inside.len()).find(|&j| !is_filler(inside[j]))?;
+    Some((inside[j].start - LEAD_S).max(inside[j - 1].end))
 }
 
 /// Le libellé, les commandes et le résumé pour le modèle. `Err` : message pour le modèle.
@@ -455,12 +517,19 @@ pub fn build(
             passages.push((media.clone(), first, frames));
         }
     }
-    // Un montage ne s'ouvre pas sur « Ok. » ou « Bon, » suivi d'une pause (essai 5 du 2026-12-02).
-    if let Some((media, first, frames)) = passages.first_mut() {
+    // Un montage ne s'ouvre pas sur « Ok. » ou « Bon, » suivi d'une pause (essai 5 du 2026-12-02),
+    // ni sur « Du coup, je disais » (essai 7) : un premier morceau qui n'a rien d'autre part.
+    while let Some((media, first, frames)) = passages.first_mut() {
         let spoken = &spoken_of[media.as_str()];
         let start = first.0 as f64 / FLICKS_PER_SECOND as f64;
         let end = start + *frames as f64 * fps.den as f64 / fps.num as f64;
-        let opening = opening_after_fillers(spoken, start, end);
+        let Some(opening) = opening_after_fillers(spoken, start, end) else {
+            if passages.len() > 1 {
+                passages.remove(0);
+                continue;
+            }
+            break;
+        };
         if opening > start {
             let cut = ((opening - start) * fps.num as f64 / fps.den as f64).round() as i64;
             if cut < *frames {
@@ -468,6 +537,7 @@ pub fn build(
                 *frames -= cut;
             }
         }
+        break;
     }
     // Là où le montage se termine (dernier passage d'une nouvelle séquence, chaque passage d'une
     // séquence à lui), la dernière phrase garde une respiration (essai 4 du 2026-12-02 : « fin
@@ -655,18 +725,56 @@ mod tests {
             w("utile.", 2.4),
         ];
         // « Ok. » finit une phrase, « Bon, » précède une pause de 0,4 s : on ouvre sur « L'assurance ».
-        assert!((opening_after_fillers(&words, 0.0, 3.0) - 1.25).abs() < 1e-9);
+        assert!((opening_after_fillers(&words, 0.0, 3.0).unwrap() - 1.32).abs() < 1e-9);
         // « Bon » dit dans la foulée de la phrase reste.
         let flowing = vec![w("Bon", 0.0), w("on", 0.45), w("commence.", 0.9)];
-        assert_eq!(opening_after_fillers(&flowing, 0.0, 1.5), 0.0);
+        assert_eq!(opening_after_fillers(&flowing, 0.0, 1.5), Some(0.0));
+    }
+
+    #[test]
+    fn an_edit_never_opens_on_a_phrase_dropped_for_a_hesitation() {
+        // Une phrase lâchée sur une hésitation puis reprise, quels que soient ses mots.
+        let words = vec![
+            w("Anyway,", 0.0),
+            w("as", 0.45),
+            w("I", 0.9),
+            w("said,", 1.35),
+            w("uh...", 1.8),
+            w("Insurance", 2.6),
+            w("matters.", 3.05),
+        ];
+        assert!((opening_after_fillers(&words, 0.0, 3.5).unwrap() - 2.52).abs() < 1e-9);
+        // Le morceau d'avant l'hésitation, seul (blanc retiré) : rien à garder.
+        assert_eq!(opening_after_fillers(&words, 0.0, 1.75), None);
+        // Une phrase qui commence franchement reste entière, même suivie d'une pause.
+        let clean = vec![w("Insurance,", 0.0), w("really", 1.0), w("matters.", 1.45)];
+        assert_eq!(opening_after_fillers(&clean, 0.0, 1.9), Some(0.0));
+    }
+
+    #[test]
+    fn hesitations_inside_a_passage_are_removed() {
+        let words = vec![
+            w("Euh", 0.0),
+            w("on", 0.45),
+            w("compare", 0.9),
+            w("euh", 1.35),
+            w("les", 1.8),
+            w("offres.", 2.25),
+        ];
+        let parts = without_blanks(&words, &[(0.0, 2.7)]);
+        // Le « euh » de tête raccourcit le passage, celui du milieu le coupe en deux.
+        assert_eq!(parts.len(), 2, "{parts:?}");
+        assert!((parts[0].0 - 0.4).abs() < 1e-9, "{parts:?}");
+        assert!(parts[0].1 <= 1.35 && parts[1].0 >= 1.75, "{parts:?}");
+        assert_eq!(parts[1].1, 2.7);
     }
 
     #[test]
     fn a_passage_grows_to_the_whole_sentences_it_touches() {
         // Bob vise « puces coûtent » : on garde « Les puces coûtent cher. ».
         let (from, to) = sentence_bounds(&sample(), 1.6, 2.2);
-        assert!((from - 0.85).abs() < 1e-9, "{from}");
-        assert!((to - 3.2).abs() < 1e-9, "{to}");
+        assert!((from - 0.92).abs() < 1e-9, "{from}");
+        assert!((to - 3.02).abs() < 1e-9, "{to}");
     }
 
     #[test]
@@ -683,7 +791,7 @@ mod tests {
             w("Voilà.", 6.0),
         ];
         let (_, to) = sentence_bounds(&words, 1.0, 2.8);
-        assert!((to - 4.7).abs() < 1e-9, "{to}");
+        assert!((to - 4.52).abs() < 1e-9, "{to}");
     }
 
     #[test]
@@ -702,7 +810,7 @@ mod tests {
         .collect();
         let mut bounds = vec![(0.0, 5.0), (10.0, 15.0)];
         fit_to(&words, &mut bounds, 9.0).unwrap();
-        assert!((bounds[1].1 - 13.4).abs() < 1e-9, "{bounds:?}");
+        assert!((bounds[1].1 - 13.22).abs() < 1e-9, "{bounds:?}");
         // Impossible sous 2 s : Bob est prévenu.
         let mut tight = vec![(0.0, 5.0), (10.0, 15.0)];
         assert!(
@@ -771,9 +879,12 @@ mod tests {
         let parts = without_blanks(&words, &[(0.0, 3.0)]);
         assert_eq!(parts.len(), 2, "{parts:?}");
         assert_eq!(parts[0].0, 0.0);
-        assert_eq!(parts[1], (2.4, 3.0));
+        assert!(
+            (parts[1].0 - 2.44).abs() < 1e-9 && parts[1].1 == 3.0,
+            "{parts:?}"
+        );
         // Un blanc court reste.
-        let close: Vec<Word> = [("Bon", 0.0), ("alors.", 0.8)]
+        let close: Vec<Word> = [("Bon", 0.0), ("alors.", 0.6)]
             .iter()
             .map(|(t, s)| w(t, *s))
             .collect();
@@ -812,6 +923,6 @@ mod tests {
             word.end = word.start + 0.4;
         }
         let (_, to) = sentence_bounds(&words, 1.0, 4.5);
-        assert!((to - 3.2).abs() < 1e-9, "{to}");
+        assert!((to - 3.02).abs() < 1e-9, "{to}");
     }
 }

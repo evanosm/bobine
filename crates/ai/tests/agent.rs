@@ -2063,7 +2063,7 @@ fn captions_asked_with_cuts_follow_what_remains() {
 
 #[test]
 fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
-    // Bob vise « puces coûtent » (images 40 à 55) ; la phrase entière fait 0,9 à 3,05 s, gardée dès 0,85 s.
+    // Bob vise « puces coûtent » (images 40 à 55) ; la phrase entière commence à 1 s, gardée dès 0,92 s.
     let project = cut_project();
     let (valid, text) = agent::propose_assembly(
         &project,
@@ -2076,14 +2076,14 @@ fn an_assembled_passage_grows_to_its_whole_sentence_and_opens_the_video() {
     let add = serde_json::to_value(&valid.transaction.commands[0]).unwrap();
     assert_eq!(
         (&add["at"], &add["source_in"], &add["mode"]),
-        (&json!(0), &json!(599_760_000), &json!("insert"))
+        (&json!(0), &json!(649_152_000), &json!("insert"))
     );
-    // La vidéo reste entière, après le passage (59 images : amorce de 0,15 s, fin dite du
-    // dernier mot et respiration de 0,3 s).
+    // La vidéo reste entière, après le passage (53 images : amorce de 0,08 s, fin dite du
+    // dernier mot et respiration de 0,12 s).
     let after = apply_transaction(&project, &valid.transaction)
         .unwrap()
         .project;
-    assert_eq!(after.active().unwrap().duration().0, frames(250 + 59));
+    assert_eq!(after.active().unwrap().duration().0, frames(250 + 53));
 }
 
 #[test]
@@ -2102,10 +2102,10 @@ fn a_new_edit_does_not_stop_on_its_last_word() {
             .project;
         after.active().unwrap().duration().0
     };
-    // Avant la vidéo : 59 images, rien de plus. En séquence à part : une respiration en plus
-    // (0,6 s au plus, bornée par le mot suivant du média).
+    // Avant la vidéo : 53 images, rien de plus. En séquence à part : une respiration en plus
+    // (0,4 s au plus, bornée par le mot suivant du média).
     let teaser = length("start") - frames(250);
-    assert_eq!(teaser, frames(59));
+    assert_eq!(teaser, frames(53));
     assert!(length("new_sequence") > teaser, "pas de respiration de fin");
 }
 
