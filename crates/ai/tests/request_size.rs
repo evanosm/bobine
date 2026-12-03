@@ -410,7 +410,12 @@ fn count_the_exact_tokens_of_a_new_gaming_request() {
 /// d'office (consigne retirée) : +105, 10 960 mesurés, plafond 10 970. Formule de fin et prises face caméra
 /// dans la consigne promo (essai 4) : +25, 10 985 mesurés, plafond 11 000. Essais 5 et 6 (assemble
 /// compare les prises lui-même, rushes d'un texte = la vidéo finie) : +21, 11 006 mesurés, plafond 11 020.
-const BASE_REQUEST_CEILING: usize = 11_120;
+/// Illustrations (2026-12-03 : photo ou vidéo du web au-dessus, chiffre qui défile `count_up`, dessin,
+/// bruitages nommés ; « you cannot import media » corrigé) : +135, 11 365 mesurés, plafond 11 380.
+/// Bob v1 (2026-12-03, décision de l'utilisateur : dérush, habillage de la sélection, questions) : outils de
+/// lecture, `derush`, `make_selection`, `style_selection`, `ask_user` et prompt réécrit ; plus aucun outil de
+/// montage ni catalogue des commandes : 4 085 mesurés (outils 1 682), plafond 4 100.
+const BASE_REQUEST_CEILING: usize = 4_100;
 
 #[test]
 fn a_new_request_stays_under_its_token_ceiling() {

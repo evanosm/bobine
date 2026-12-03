@@ -34,6 +34,7 @@ import { askAgentAbout } from "../ai/askAbout";
 import { aiStatusesStore, transcribe } from "../ai/models";
 import { agentRefAttr } from "../ai/pick/picker";
 import { TranscribeBadge } from "../ai/TranscribeStatus";
+import { openDerush } from "../ai/useAgentActions";
 import { baseName, matchMedia } from "../search/searchIndex";
 import { Badge, Button, IconButton } from "../ui/Button";
 import { ContextItem, ContextMenu, ContextSeparator } from "../ui/ContextMenu";
@@ -46,6 +47,7 @@ import {
   ImageIcon,
   MusicIcon,
   PlusIcon,
+  ReelIcon,
   RejectIcon,
   SortIcon,
   StarIcon,
@@ -275,6 +277,12 @@ export function MediaPanel() {
           onClick={() => void importFolderWithDialog()}
         />
         <span className="flex-1" />
+        {/* Dérush (lot D3) : ouvre le panneau des moments sur la sélection ou tous les médias. */}
+        {all.length > 0 && (
+          <Button variant="ghost" icon={ReelIcon} onClick={openDerush}>
+            {t("media.derush")}
+          </Button>
+        )}
         {/* Tri, regroupement et vue dans un seul menu. */}
         <Menu>
           <MenuTrigger asChild>
@@ -400,6 +408,13 @@ export function MediaPanel() {
                   onSelect={() => setFilters({ favorites: !filters.favorites })}
                 >
                   {t("media.filters.favorites")}
+                </MenuItem>
+                <MenuItem
+                  checked={filters.maybe}
+                  toggle
+                  onSelect={() => setFilters({ maybe: !filters.maybe })}
+                >
+                  {t("media.filters.maybe")}
                 </MenuItem>
                 <MenuItem
                   checked={filters.hideRejected}

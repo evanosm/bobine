@@ -452,6 +452,8 @@ fn range(id: &str, kind: MediaRangeKind, start: Flicks, end: Flicks) -> Command 
         start,
         end,
         label: None,
+        group: None,
+        by_ai: false,
     })
 }
 
@@ -476,6 +478,50 @@ fn favorites_and_rejects_are_project_data_and_undoable() {
     assert_eq!(list[0].id.0, "r1", "triées par début");
     e.undo().unwrap();
     assert!(ranges(&e).is_empty());
+}
+
+#[test]
+fn an_ai_range_keeps_its_group_and_origin() {
+    let mut e = editor();
+    e.dispatch(&tx(vec![Command::SetMediaRange(SetMediaRange {
+        media: MediaId::new(INTERVIEW),
+        id: RangeId::new("d1"),
+        kind: MediaRangeKind::Maybe,
+        start: s(1),
+        end: s(3),
+        label: Some("prise hésitante".into()),
+        group: Some("g1".into()),
+        by_ai: true,
+    })]))
+    .unwrap();
+    let list = ranges(&e);
+    assert_eq!(list[0].kind, MediaRangeKind::Maybe);
+    assert_eq!(list[0].group.as_deref(), Some("g1"));
+    assert!(list[0].by_ai);
+}
+
+/// Un projet 10 (plages faites à la main, sans `group` ni `by_ai`) s'ouvre au format 11 sans perte.
+#[test]
+fn a_format_10_project_with_hand_ranges_opens_at_format_11() {
+    let mut e = editor();
+    e.dispatch(&tx(vec![range("f1", MediaRangeKind::Favorite, s(1), s(3))]))
+        .unwrap();
+    let mut value = serde_json::to_value(e.project()).unwrap();
+    value["format_version"] = 10.into();
+    let range_json = &value["media"][0]["ranges"][0];
+    assert!(range_json.get("group").is_none() && range_json.get("by_ai").is_none());
+    let dir = std::env::temp_dir()
+        .join("editor-core-tests")
+        .join("compositions-v10-ranges");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("p.json");
+    std::fs::write(&path, value.to_string()).unwrap();
+    let loaded = editor_core::persist::load_project(&path).unwrap();
+    assert_eq!(loaded.format_version, 11);
+    assert_eq!(&loaded, e.project());
+    let range = &loaded.asset(&MediaId::new(INTERVIEW)).unwrap().ranges[0];
+    assert_eq!((range.group.clone(), range.by_ai), (None, false));
 }
 
 #[test]

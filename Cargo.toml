@@ -4,7 +4,7 @@ members = ["crates/*"]
 default-members = ["crates/app"]
 
 [workspace.package]
-version = "0.8.14"
+version = "0.8.15"
 edition = "2024"
 rust-version = "1.100"
 license = "AGPL-3.0-or-later"
@@ -19,6 +19,7 @@ editor-media = { path = "crates/media" }
 editor-render = { path = "crates/render" }
 editor-audio = { path = "crates/audio" }
 editor-ai = { path = "crates/ai" }
+editor-atelier = { path = "crates/atelier" }
 editor-graphics = { path = "crates/graphics" }
 editor-sounds = { path = "crates/sounds" }
 editor-account = { path = "crates/account" }

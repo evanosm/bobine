@@ -242,6 +242,7 @@ export async function captureOpen(open: string): Promise<void> {
   if (open === "tracks") await captureTracks();
   if (open === "band:proposal") await captureBandProposal();
   if (open.startsWith("agent:") && open !== "agent:skills") await captureAgentStates(open);
+  if (open.startsWith("derush") || open.startsWith("style:")) await captureDerush(open);
   if (open === "sequence") await captureSequence();
   if (open === "panels") await capturePanels();
   if (open === "medias") await captureMedias();
@@ -1171,6 +1172,109 @@ async function captureInspectorTab(tab: string): Promise<void> {
   [...document.querySelectorAll<HTMLButtonElement>('aside [role="radio"]')]
     .find((b) => b.textContent === label)
     ?.click();
+}
+
+/**
+ * Dérush et habillage de la sélection (lots D3, E1), sans compte ni modèle (compte fictif posé
+ * dans le magasin, la page seulement) :
+ * - `derush` : moments posés sur le premier média (gardés, à voir, écartés, deux variantes,
+ *   un à la main), panneau Dérush ouvert, premier moment choisi ;
+ * - `derush:running` : le dérush en cours (étape « Découpage en moments ») ;
+ * - `derush:preview` : une proposition de dérush fictive en aperçu (rien d'appliqué) ;
+ * - `style:open` : la fenêtre « Habiller la sélection » ouverte sur le premier clip ;
+ * - `style:ready` : un effet prêt, la pastille sur la pilule.
+ */
+async function captureDerush(open: string): Promise<void> {
+  const [{ accountStore }, { derushStore }, { styleStore }, { run }] = await Promise.all([
+    import("../components/account/account"),
+    import("../components/derush/derush"),
+    import("../components/ai/styleSelection"),
+    import("../project/dispatch"),
+  ]);
+  accountStore.set({
+    configured: true,
+    signed_in: true,
+    email: null,
+    first_name: null,
+    access: { status: "free", reason: "no_account" },
+    pricing_available: false,
+    mcp_allowed: false,
+  });
+  for (let i = 0; i < 600 && !projectStore.get().project?.media[0]?.info; i++) await nextFrames(1);
+  const asset = projectStore.get().project?.media[0];
+  if (!asset?.info) return;
+  const second = 705_600_000;
+  const length = asset.info.duration;
+  const moments = [
+    { at: 0.02, len: 3, kind: "favorite", label: "Accroche face caméra, voix posée" },
+    { at: 0.14, len: 4, kind: "rejected", label: "Autre prise", group: "g1" },
+    { at: 0.24, len: 4, kind: "favorite", label: "Phrase sur le prix, la plus nette", group: "g1" },
+    { at: 0.36, len: 2.5, kind: "maybe", label: "Réaction qui fait sourire, un peu floue" },
+    { at: 0.5, len: 5, kind: "rejected", label: "Plan bougé, exposition trop basse" },
+    { at: 0.64, len: 3.5, kind: "favorite", label: "Démonstration du produit en main" },
+    { at: 0.8, len: 2, kind: "maybe", label: "Fin possible", byHand: true },
+  ] as const;
+  const list = moments.map((m, i) => {
+    const start = Math.round(length * m.at);
+    return {
+      type: "SetMediaRange" as const,
+      media: asset.id,
+      id: `cap-mom-${i}`,
+      kind: m.kind,
+      start,
+      end: Math.min(length, start + Math.round(m.len * second)),
+      label: m.label,
+      group: "group" in m ? m.group : null,
+      by_ai: !("byHand" in m),
+    };
+  });
+  if (open === "derush:preview") {
+    const proposal = {
+      transaction: { label: "Dérush", origin: "ai" as const, commands: list },
+      diff: { added: [], modified: [], removed: [], duration_before: 0, duration_after: 0 },
+    };
+    derushStore.set({
+      phase: "preview",
+      result: {
+        proposal: proposal as unknown as import("../bindings").ValidProposal_Serialize,
+        summary: "Sept moments dans ce rush : trois à garder, deux à revoir, deux à écarter.",
+        moments: 7,
+        kept: 3,
+        maybe: 2,
+        rejected: 2,
+        credits: 6,
+        credits_remaining: 412,
+      },
+    });
+  } else if (open.startsWith("derush")) {
+    await run("derush.history.favorite", list);
+  }
+  if (open === "derush:running") {
+    derushStore.set({ phase: "running", stage: "moments", watch: false, cancelling: false });
+  }
+  if (open.startsWith("derush")) {
+    const { openDerush } = await import("../components/ai/useAgentActions");
+    openDerush();
+    await nextFrames(30);
+    document.getElementById("moment-cap-mom-0")?.click();
+    return;
+  }
+  const first = activeSequence(projectStore.get().project)?.tracks.find((t) => t.clips.length > 0)
+    ?.clips[0];
+  if (first) selectClips([first.id]);
+  await nextFrames(20);
+  if (open === "style:open") {
+    styleStore.set((s) => ({ ...s, open: true, prompt: "Titre punchy sur la première phrase" }));
+  }
+  if (open === "style:ready") {
+    styleStore.set((s) => ({
+      ...s,
+      phase: "ready",
+      effect: "cap-effect",
+      message: "Titre « Le prix qui change tout » posé sur la première phrase, avec un flash.",
+      ask: null,
+    }));
+  }
 }
 
 /**

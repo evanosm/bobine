@@ -212,7 +212,8 @@
     "files": "Fichiers",
     "extensions": "Extensions",
     "effects": "Effets",
-    "shapes": "Formes"
+    "shapes": "Formes",
+    "derush": "Dérush"
   },
   "window": {
     "toggle": "Panneau {{panel}}",
@@ -251,7 +252,8 @@
     "range": {
       "marked": "Points d'entrée et de sortie",
       "favorite": "Favori",
-      "rejected": "Rejeté"
+      "rejected": "Rejeté",
+      "maybe": "À voir"
     },
     "rotate": "Tourner (Maj : par 15°)",
     "safeZones": {
@@ -434,7 +436,8 @@
       "clear": "Effacer les filtres",
       "orientation": "Orientation",
       "active_one": "Filtres, {{count}} actif",
-      "active_other": "Filtres, {{count}} actifs"
+      "active_other": "Filtres, {{count}} actifs",
+      "maybe": "Avec des moments à voir"
     },
     "folder": {
       "scanning": "Recherche des médias dans le dossier…",
@@ -451,7 +454,8 @@
       "failed_one": "{{count}} fichier n'a pas pu être importé.",
       "failed_other": "{{count}} fichiers n'ont pas pu être importés."
     },
-    "display": "Tri et affichage"
+    "display": "Tri et affichage",
+    "derush": "Dérusher"
   },
   "timeline": {
     "a11yLabel": "Timeline",
@@ -626,14 +630,10 @@
       "thinking": "Bob prépare une proposition…",
       "signInHint": "Connecte-toi pour envoyer.",
       "suggestions": {
-        "cleanVoice": "Nettoyer la voix",
         "slowZoom": "Zoom lent",
-        "removeZoom": "Enlever le zoom",
-        "louder": "Monter un peu le son",
-        "fadeInOut": "Fondu au début et à la fin",
-        "entrance": "Animer l'apparition",
-        "readable": "Rendre plus lisible",
-        "lowerThird": "Placer en bas de l'image"
+        "impactZoom": "Zoom impact sur le temps fort",
+        "hookTitle": "Ajouter un titre d'accroche",
+        "nameTag": "Ajouter une étiquette de nom"
       }
     },
     "stack": {
@@ -885,7 +885,7 @@
     "placeholder": "Rechercher une action, un panneau, un réglage…",
     "noResult": "Aucune action ne correspond.",
     "active": "Actif",
-    "aiPlaceholder": "Décris la modification à faire…",
+    "aiPlaceholder": "Dérush, habillage ou question pour Bob…",
     "aiHint": "Entrée pour demander à Bob",
     "aiRunning": "Bob prépare une proposition…",
     "askAi": "Demander à Bob : « {{query}} »",
@@ -1058,7 +1058,8 @@
       "rejectProposal": "Refuser la proposition",
       "askSelection": "Demander à Bob sur la sélection",
       "reframe": "Recadrer sur le visage",
-      "trackRegion": "Suivre une zone"
+      "trackRegion": "Suivre une zone",
+      "derush": "Dérusher les rushes"
     },
     "composition": {
       "settings": "Réglages de la composition…",
@@ -1395,7 +1396,8 @@
     "after": "Après",
     "doneRegion": "Modification de Bob",
     "undone": "Modification annulée",
-    "undo": "Annuler"
+    "undo": "Annuler",
+    "another": "Autre version"
   },
   "silences": {
     "title": "Supprimer les silences",
@@ -1587,7 +1589,8 @@
     "SetMediaRange": {
       "favorite": "Favori sur {{media}}, de {{start}} à {{end}}",
       "rejected": "Rejet sur {{media}}, de {{start}} à {{end}}",
-      "marked": "Points d'entrée et de sortie sur {{media}}, de {{start}} à {{end}}"
+      "marked": "Points d'entrée et de sortie sur {{media}}, de {{start}} à {{end}}",
+      "maybe": "À voir sur {{media}}, de {{start}} à {{end}}"
     },
     "RemoveMediaRange": "Retirer une plage de {{media}}",
     "fadeIn": "fondu d'entrée de {{duration}}",
@@ -1728,7 +1731,21 @@
     "videoOn": "Oui : Google (Gemini) analyse les extraits que Bob doit comprendre",
     "videoOff": "Non : Bob travaille en local, sur le texte et quelques images",
     "videoManage": "Changer dans le tableau de bord",
-    "providers": {}
+    "providers": {},
+    "library": "Mes effets et sons",
+    "libraryHint": "Dossiers où l'habillage de la sélection peut puiser",
+    "libraryEmpty": "Aucun dossier pour l'instant.",
+    "libraryRemove": "Retirer ce dossier",
+    "libraryReading": "Lecture des dossiers…",
+    "libraryAdd": "Ajouter un dossier",
+    "libraryCount": {
+      "video_one": "{{count}} vidéo",
+      "video_other": "{{count}} vidéos",
+      "audio_one": "{{count}} son",
+      "audio_other": "{{count}} sons",
+      "image_one": "{{count}} image",
+      "image_other": "{{count}} images"
+    }
   },
   "updates": {
     "title": "Bobine {{version}} est disponible",
@@ -1762,15 +1779,15 @@
     "collapse": "Ranger la conversation",
     "expand": "Parler à Bob",
     "pill": "Bob",
-    "greeting": "Que veux-tu changer ?",
+    "greeting": "Je trie tes rushes et j'habille tes clips.",
     "examplesTitle": "Pour commencer",
     "privacyNotice": "Tes demandes, le contexte du projet et jusqu'à 6 images fixes de la timeline partent vers le service d'IA de Bobine, aux États-Unis. Jamais tes fichiers d'origine ni le son.",
     "privacyLink": "Confidentialité",
     "privacyOk": "Compris",
     "examples": {
-      "silences": "Retire les silences de plus d'une seconde",
-      "cut": "Coupe le clip sélectionné à la tête de lecture",
-      "trim": "Raccourcis la vidéo à 30 secondes",
+      "derush": "Garde les bons moments de mes rushes",
+      "selection": "Monte les moments gardés dans une séquence",
+      "style": "Pose un titre punchy sur le clip sélectionné",
       "question": "Combien de temps dure le montage ?"
     },
     "hint": "Entrée pour envoyer, Maj+Entrée pour aller à la ligne",
@@ -1794,7 +1811,7 @@
     "attach": "Rattacher Bob à cette fenêtre",
     "removeChip": "Retirer {{chip}}",
     "mentions": "Éléments à mentionner",
-    "placeholder": "Supprime les silences, resserre l'intro…",
+    "placeholder": "Garde les bons moments, habille la sélection…",
     "unavailable": "Bob n'est pas disponible dans cette version de Bobine.",
     "proposalStatus": {
       "pending": "à valider",
@@ -1804,10 +1821,10 @@
     },
     "quick": {
       "explain": "Expliquer",
-      "edit": "Modifier",
+      "style": "Habiller",
       "animate": "Animer",
       "explainText": "Explique-moi ces éléments.",
-      "editText": "Modifie-les : ",
+      "styleText": "Habille-les : ",
       "animateText": "Anime-les : "
     },
     "animate": {
@@ -1824,6 +1841,8 @@
     "videoHint": "Bob choisirait mieux tes prises et tes moments forts s'il pouvait regarder tes vidéos.",
     "videoHintAction": "Voir l'accord vidéo",
     "questionAnswer": "{{prompt}} (réponse : {{answer}})",
+    "suggestionDo": "Fais-le",
+    "suggestionAsk": "Oui, fais-le : {{text}}",
     "questionAnswers": "{{prompt}} (réponses : {{answers}})",
     "questionPair": "{{question}} {{answer}}",
     "questionOther": "Autre",
@@ -2050,7 +2069,10 @@
     "draw": "dessine une illustration",
     "find_media": "cherche des médias",
     "use_media": "pose le média",
-    "ask_user": "te pose une question"
+    "ask_user": "te pose une question",
+    "derush": "dérushe",
+    "make_selection": "monte la sélection",
+    "style_selection": "habille la sélection"
   },
   "agentRunning": {
     "analyze": "{{agent}} analyse {{name}}…",
@@ -3736,5 +3758,115 @@
       "lost_at_once": "La zone n'a pas pu être suivie.",
       "analysis_failed": "Le suivi a échoué sur ce média."
     }
+  },
+  "aiTasks": {
+    "errors": {
+      "sign_in_required": "Connecte-toi pour utiliser l'IA.",
+      "unavailable": "L'IA n'est pas disponible dans cette version.",
+      "busy": "Une tâche du même genre tourne déjà. Attends qu'elle finisse.",
+      "cancelled": "Tâche arrêtée.",
+      "credits_exhausted": "Plus de crédits. Achètes-en pour continuer.",
+      "service_down": "Le service d'IA est indisponible. Réessaie plus tard.",
+      "network": "Pas de connexion. Réessaie.",
+      "provider": "Le modèle a rencontré un problème. Réessaie dans un instant.",
+      "video_not_allowed": "Le modèle vidéo demande ton accord, dans le tableau de bord du site.",
+      "video_over_cap": "Trop de rushes à regarder d'un coup. Lance sans le modèle vidéo ou choisis moins de médias.",
+      "no_media": "Aucun média vidéo ou son à dérusher.",
+      "no_moment": "Aucun moment trouvé dans ces médias.",
+      "no_kept_moment": "Aucun moment gardé. Garde-en au moins un.",
+      "no_selection": "Sélectionne au moins un clip.",
+      "effect_unknown": "Cet effet n'est plus disponible. Redemande-le.",
+      "effect_outdated": "Le montage a changé depuis la demande. Redemande l'effet.",
+      "failed": "Ça n'a pas marché. Réessaie."
+    }
+  },
+  "styleSelection": {
+    "open": "Habiller la sélection",
+    "working": "Habillage en cours…",
+    "ready": "Effet prêt",
+    "previewing": "Aperçu sur la timeline",
+    "failed": "Habillage raté",
+    "cancel": "Arrêter",
+    "clips_one": "{{count}} clip",
+    "clips_other": "{{count}} clips",
+    "prompt": "Le style voulu",
+    "placeholder": "Titre punchy sur la première phrase, zoom impact avec un flash…",
+    "premium": "Soigné",
+    "premiumHint": "Un modèle plus fin, environ deux fois plus cher",
+    "estimate_one": "Environ {{n}} crédit",
+    "estimate_other": "Environ {{n}} crédits",
+    "close": "Fermer",
+    "send": "Habiller",
+    "historyLabel": "Habillage de la sélection"
+  },
+  "derush": {
+    "ready": "Dérush prêt",
+    "show": "Voir",
+    "historyLabel": "Dérush des rushes",
+    "selectionName": "Sélection",
+    "again": "Dérusher à nouveau",
+    "noMedia": "Importe des vidéos ou des sons pour les dérusher.",
+    "signIn": "Connecte-toi pour dérusher avec l'IA.",
+    "scope": "Médias à dérusher",
+    "scopeSelection_one": "Sélection ({{count}})",
+    "scopeSelection_other": "Sélection ({{count}})",
+    "scopeSelectionHint": "Choisis des médias dans le panneau Médias",
+    "scopeAll_one": "Tous ({{count}})",
+    "scopeAll_other": "Tous ({{count}})",
+    "intent": "Intention",
+    "intentPlaceholder": "Pub de 30 s, film du mariage, les meilleures actions…",
+    "watch": "Regarder les rushes avec le modèle vidéo",
+    "watchOff": "Le modèle vidéo regarde tes rushes seulement avec ton accord.",
+    "estimate_one": "Environ {{n}} crédit",
+    "estimate_other": "Environ {{n}} crédits",
+    "close": "Fermer",
+    "run": "Dérusher",
+    "running": "Dérush en cours",
+    "stages": {
+      "measure": "Lecture des mesures",
+      "watch": "Le modèle vidéo regarde les rushes",
+      "moments": "Découpage en moments",
+      "sort": "Tri des moments"
+    },
+    "cancel": "Arrêter",
+    "cancelling": "Arrêt…",
+    "proposal": "Proposition du dérush",
+    "split": "Gardés : {{kept}} · À voir : {{maybe}} · Écartés : {{rejected}}",
+    "filters": {
+      "state": "État des moments",
+      "all": "Tous",
+      "favorite": "Gardés",
+      "maybe": "À voir",
+      "rejected": "Écartés",
+      "origin": "Origine",
+      "origins": {
+        "all": "Toutes",
+        "ai": "Par l'IA",
+        "manual": "À la main"
+      }
+    },
+    "search": "Rechercher un moment",
+    "moments": "Moments",
+    "noResult": "Aucun moment pour ces filtres.",
+    "history": {
+      "favorite": "Garder un moment",
+      "maybe": "Mettre un moment à voir",
+      "rejected": "Écarter un moment",
+      "variant": "Choisir une autre variante"
+    },
+    "states": {
+      "favorite": "Garder (G)",
+      "maybe": "À voir (V)",
+      "rejected": "Écarter (X)"
+    },
+    "state": "État du moment",
+    "noReason": "Moment",
+    "manual": "à la main",
+    "variants_one": "{{count}} autre variante",
+    "variants_other": "{{count}} autres variantes",
+    "choose": "Choisir",
+    "kept_one": "{{count}} moment gardé, {{duration}}",
+    "kept_other": "{{count}} moments gardés, {{duration}}",
+    "createSelection": "Créer la sélection"
   }
 }

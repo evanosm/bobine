@@ -1,0 +1,12 @@
+{
+  "id": "slow_zoom",
+  "name": {"fr": "Zoom lent", "en": "Slow zoom"},
+  "about": "Slow push-in over each selected clip (to 115 %): calm emphasis, interviews, b-roll, a still image.",
+  "families": ["podcast", "sober"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {},
+  "recipe": [
+    {"brick": "preset", "preset": "camera.slow_zoom", "on": "selection"}
+  ]
+}

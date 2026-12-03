@@ -61,13 +61,13 @@ export function startSourceSync(): void {
   });
 }
 
-/** Ouvre un média dans le viewer (à `seconds`, temps du média). */
-export function openSource(media: string, seconds = 0): void {
+/** Ouvre un média dans le viewer (à `seconds`, temps du média). Résolue une fois le média à l'écran. */
+export function openSource(media: string, seconds = 0): Promise<void> {
   const current = sourceStore.get();
   const sequenceSeconds = current.media ? current.sequenceSeconds : playheadStore.get().seconds;
   holdPosition(seconds);
   sourceStore.set({ media, sequenceSeconds, lastMedia: media });
-  void commands
+  return commands
     .setSourceMonitor(media)
     .finally(() => seekTo(seconds))
     .catch(reportIpcError);

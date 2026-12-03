@@ -17,6 +17,8 @@ pub const ADD_ACCENTS: &str = "add_accents";
 const CUT_MARGIN_S: f64 = 0.4;
 /// Bruitages : seulement sur les moments les plus forts, au plus ce nombre.
 const MAX_SOUNDS: usize = 2;
+/// Jusqu'à cette durée (secondes), un format court : accents serrés quoi que demande Bob.
+const SHORT_S: f64 = 90.0;
 
 /// Un moment fort sur la timeline de la séquence active.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,8 +36,9 @@ pub fn tool_definition() -> ToolDef {
         name: ADD_ACCENTS.into(),
         description: "Emphasis layer built by Bobine on the strong moments of the active sequence \
             (what the video model saw, laughs and loud peaks): a punch-in zoom (108 to 110 %) on \
-            each, never on a cut, and a matching sound on the strongest when `sounds` is true. \
-            `density`: low (about one every 20 s, long videos), high (every 6 to 8 s, shorts)."
+            each, held until the next cut, never on a cut, and a matching sound on the strongest \
+            when `sounds` is true. Up to 90 s: one every 6 to 8 s whatever `density`. Longer \
+            videos: `density` low (about one every 20 s) or high (every 6 to 8 s)."
             .into(),
         input_schema: json!({
             "type": "object",
@@ -134,8 +137,9 @@ pub fn build(
     let fps = sequence.fps;
     let seconds = |f: Flicks| f.0 as f64 / FLICKS_PER_SECOND as f64;
     let end = seconds(sequence.duration());
-    let high = input.get("density").and_then(Value::as_str) == Some("high")
-        || (input.get("density").is_none() && end <= 90.0);
+    // Un format court a toujours le rythme serré (essai 15 : Bob avait choisi `low` sur 50 s,
+    // deux zooms à peine vus) ; `density` ne règle que les vidéos longues.
+    let high = end <= SHORT_S || input.get("density").and_then(Value::as_str) == Some("high");
     let gap = if high { 7.0 } else { 20.0 };
     // Clips vidéo de média de la séquence, du plus haut au plus bas : celui qui est vu.
     let clips: Vec<&editor_core::model::Clip> = sequence
@@ -176,7 +180,9 @@ pub fn build(
             // 108 à 110 % (étude des TikToks) : plus fort sur les moments les plus forts.
             amount: Some(if m.strength >= 4 { 10.0 } else { 8.0 }),
             frames: Some(4),
-            release: Some(12),
+            // Tenu jusqu'à la coupe suivante (le punch-in des TikToks) : un zoom qui retombe
+            // en 12 images ne se voyait pas.
+            release: Some(0),
             effect: Some(editor_core::ids::EffectId(format!("{id_prefix}-punch{n}"))),
         }));
         let wants_sound = input

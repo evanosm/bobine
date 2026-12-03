@@ -1,0 +1,16 @@
+{
+  "id": "glitch_hit",
+  "name": {"fr": "Glitch sur le coup", "en": "Glitch hit"},
+  "about": "A short digital glitch burst on a hit or a beat, fading out in a few frames.",
+  "families": ["gaming", "tiktok"],
+  "cue": "hit",
+  "subject": "none",
+  "params": {
+    "amount": {"type": "number", "min": 0.3, "max": 1, "default": 0.8, "about": "glitch strength at the peak"},
+    "sound": {"type": "choice", "choices": ["none", "impact", "whoosh"], "default": "none", "about": "sound on the frame"}
+  },
+  "recipe": [
+    {"brick": "effect", "kind": "glitch", "preset": "strong", "on": "cue_clip", "pulse": {"param": "amount", "peak": "$amount", "frames": 8}},
+    {"brick": "sound", "if": "sound", "sound": "$sound"}
+  ]
+}

@@ -365,6 +365,54 @@ export const commands = {
 	trackEvent: (name: EventName, properties: { [key in string]: EventProp }, options?: InvokeOptions) => __TAURI_INVOKE<void>("track_event", { name, properties }, options),
 	/**  Annule la demande en cours (prise en compte avant le prochain appel au modèle). */
 	cancelAgent: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_agent", undefined, options),
+	/**
+	 *  Crédits que coûterait ce dérush (estimation haute, sans réseau). `None` sans services de
+	 *  compte. `watch` ajoute le modèle vidéo pour les médias qui n'ont pas encore de dossier.
+	 */
+	estimateDerush: (media: string[], watch: boolean, factorMilli: number, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("estimate_derush", { media, watch, factorMilli }, options),
+	/**
+	 *  Dérushe les médias en tâche de fond : `DerushProgressEvent` à chaque étape, `AiTaskFinished`
+	 *  à la fin. Annulable (`cancel_derush`) avant le prochain appel au modèle de langage.
+	 */
+	runDerush: (request: DerushAsk, options?: InvokeOptions) => __TAURI_INVOKE<DerushResult_Serialize>("run_derush", { request }, options),
+	/**
+	 *  Annule le dérush en cours (pris en compte avant le prochain appel au modèle ; le résultat
+	 *  d'un dérush annulé est jeté).
+	 */
+	cancelDerush: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_derush", undefined, options),
+	/**
+	 *  La séquence « Sélection » des moments gardés de ces médias, avec un marqueur de plage par
+	 *  moment, construite sur le projet actuel (aucun modèle). `name` : nom de la séquence, traduit
+	 *  par l'UI.
+	 */
+	derushSelection: (media: string[], name: string, options?: InvokeOptions) => __TAURI_INVOKE<ValidProposal_Serialize>("derush_selection", { media, name }, options),
+	/**
+	 *  Crédits que coûterait cet effet (un appel au modèle, estimé sans réseau). `None` sans
+	 *  services de compte.
+	 */
+	estimateEffect: (request: EffectAsk, factorMilli: number, options?: InvokeOptions) => __TAURI_INVOKE<number | null>("estimate_effect", { request, factorMilli }, options),
+	/**
+	 *  Propose l'effet décrit sur les clips sélectionnés, en tâche de fond (`AiTaskFinished` à la
+	 *  fin). Annulable (`cancel_effect`).
+	 */
+	proposeEffect: (request: EffectAsk, options?: InvokeOptions) => __TAURI_INVOKE<EffectResult_Serialize>("propose_effect", { request }, options),
+	/**  Annule l'effet en cours de préparation. */
+	cancelEffect: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_effect", undefined, options),
+	/**
+	 *  Rejoue l'effet proposé `id` sur le projet ACTUEL (l'utilisateur a pu monter entre-temps) et
+	 *  rend la proposition à appliquer. `effect_outdated` si un clip visé a disparu ou bougé, ou si
+	 *  la séquence a changé.
+	 */
+	rebaseEffect: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<ValidProposal_Serialize>("rebase_effect", { id }, options),
+	/**  Dossiers de bibliothèque déclarés. */
+	getLibraryFolders: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("get_library_folders", undefined, options),
+	/**
+	 *  Remplace les dossiers de bibliothèque : chacun canonisé, local, dossier existant ; les autres
+	 *  sont écartés. Rend la liste gardée.
+	 */
+	setLibraryFolders: (folders: string[], options?: InvokeOptions) => __TAURI_INVOKE<string[]>("set_library_folders", { folders }, options),
+	/**  Les fichiers que l'habillage de la sélection peut utiliser (ceux que reçoit le modèle). */
+	listLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryEntry_Serialize[]>("list_library", undefined, options),
 	/**  Historique des conversations d'un projet (JSON géré par l'UI), s'il existe. */
 	loadConversations: (project: string, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("load_conversations", { project }, options),
 	saveConversations: (project: string, content: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_conversations", { project, content }, options),
@@ -597,8 +645,10 @@ export const events = {
 	agentProgressEvent: makeEvent<AgentProgressEvent, AgentProgressEvent>("agent-progress-event"),
 	agentWindowClosed: makeEvent<AgentWindowClosed, AgentWindowClosed>("agent-window-closed"),
 	aiStatusChanged: makeEvent<AiStatusChanged_Serialize, AiStatusChanged_Deserialize>("ai-status-changed"),
+	aiTaskFinished: makeEvent<AiTaskFinished_Serialize, AiTaskFinished_Deserialize>("ai-task-finished"),
 	backupWritten: makeEvent<BackupWritten, BackupWritten>("backup-written"),
 	browserPlacesChanged: makeEvent<BrowserPlacesChanged_Serialize, BrowserPlacesChanged_Deserialize>("browser-places-changed"),
+	derushProgressEvent: makeEvent<DerushProgressEvent, DerushProgressEvent>("derush-progress-event"),
 	exportQueueChanged: makeEvent<ExportQueueChanged_Serialize, ExportQueueChanged_Deserialize>("export-queue-changed"),
 	extensionCloud: makeEvent<ExtensionCloud_Serialize, ExtensionCloud_Deserialize>("extension-cloud"),
 	extensionNativeProgress: makeEvent<ExtensionNativeProgress, ExtensionNativeProgress>("extension-native-progress"),
@@ -1428,6 +1478,11 @@ export type AgentOutcome_Deserialize = {
 	 *  réponses en boutons et renvoie la demande complétée de celle choisie.
 	 */
 	questions?: AgentQuestion[],
+	/**
+	 *  Ce que Bob propose de faire ensuite pour améliorer la vidéo (sa dernière ligne « → … »,
+	 *  retirée de `message`) : l'UI l'affiche avec un bouton qui le lui demande (2026-12-03).
+	 */
+	suggestion?: string | null,
 };
 
 /**  Résultat d'une demande. */
@@ -1453,6 +1508,11 @@ export type AgentOutcome_Serialize = {
 	 *  réponses en boutons et renvoie la demande complétée de celle choisie.
 	 */
 	questions: AgentQuestion[],
+	/**
+	 *  Ce que Bob propose de faire ensuite pour améliorer la vidéo (sa dernière ligne « → … »,
+	 *  retirée de `message`) : l'UI l'affiche avec un bouton qui le lui demande (2026-12-03).
+	 */
+	suggestion: string | null,
 };
 
 /**
@@ -1559,6 +1619,11 @@ export type AiSettings_Deserialize = {
 	 *  par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
 	 */
 	skills?: string[],
+	/**
+	 *  Bibliothèques de l'utilisateur (E4, 2026-12-03) : dossiers d'effets et de sons où l'habillage
+	 *  de la sélection peut puiser (chemins canonisés, `ai_jobs::set_library_folders`).
+	 */
+	library_folders?: string[],
 };
 
 /**
@@ -1587,6 +1652,11 @@ export type AiSettings_Serialize = {
 	 *  par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
 	 */
 	skills: string[],
+	/**
+	 *  Bibliothèques de l'utilisateur (E4, 2026-12-03) : dossiers d'effets et de sons où l'habillage
+	 *  de la sélection peut puiser (chemins canonisés, `ai_jobs::set_library_folders`).
+	 */
+	library_folders: string[],
 };
 
 export type AiStatusChanged = AiStatusChanged_Serialize | AiStatusChanged_Deserialize;
@@ -1598,6 +1668,84 @@ export type AiStatusChanged_Deserialize = {
 export type AiStatusChanged_Serialize = {
 	statuses: AiMediaStatus_Serialize[],
 };
+
+/**  Catégorie d'échec d'une tâche de l'IA, traduite par l'UI (`aiTasks.errors.<code>`). */
+export type AiTaskErrorCode = 
+/**  Build avec comptes, sans session : se connecter. */
+"sign_in_required" | 
+/**  Build sans services de compte : pas d'IA. */
+"unavailable" | 
+/**  Une tâche du même genre tourne déjà. */
+"busy" | "cancelled" | 
+/**  402 du proxy : plus de crédits. */
+"credits_exhausted" | 
+/**  503 du proxy : panne de notre côté. */
+"service_down" | "network" | "provider" | 
+/**  Analyse vidéo demandée sans l'accord vidéo du compte (donné sur le site). */
+"video_not_allowed" | 
+/**  Analyse vidéo estimée au-delà de `DERUSH_VIDEO_CREDITS_PER_HOUR`. */
+"video_over_cap" | 
+/**  Aucun média vidéo ou son à dérusher (ou média inconnu, pas encore sondé). */
+"no_media" | 
+/**  Aucun moment trouvé dans ces médias. */
+"no_moment" | 
+/**  Aucun moment gardé dans ces médias : rien à mettre dans la sélection. */
+"no_kept_moment" | 
+/**  Aucun clip sélectionné pour l'effet. */
+"no_selection" | 
+/**  Effet inconnu ou trop ancien pour être rejoué (`rebase_effect`). */
+"effect_unknown" | 
+/**
+ *  L'effet ne tient plus sur le montage modifié (clip supprimé ou déplacé, séquence changée) :
+ *  `detail` le dit dans la langue de l'interface.
+ */
+"effect_outdated" | 
+/**
+ *  Autre échec : `detail` porte le message (celui des moteurs d'effet est déjà dans la langue
+ *  de l'interface).
+ */
+"failed";
+
+/**  Un échec : le code pour l'UI, le détail pour l'infobulle et les journaux. */
+export type AiTaskFailure = {
+	code: AiTaskErrorCode,
+	detail: string,
+};
+
+/**
+ *  Une tâche de fond est finie (réussie, échouée ou annulée) : la pastille discrète de l'UI.
+ *  Rien n'est appliqué : le résultat est celui rendu par la commande.
+ */
+export type AiTaskFinished = AiTaskFinished_Serialize | AiTaskFinished_Deserialize;
+
+/**
+ *  Une tâche de fond est finie (réussie, échouée ou annulée) : la pastille discrète de l'UI.
+ *  Rien n'est appliqué : le résultat est celui rendu par la commande.
+ */
+export type AiTaskFinished_Deserialize = {
+	kind: AiTaskKind,
+	ok: boolean,
+	/**  Code d'échec quand `ok` est faux. */
+	code?: AiTaskErrorCode | null,
+	/**  Id de l'effet proposé (`EffectResult.id`), pour `rebase_effect`. */
+	effect?: string | null,
+};
+
+/**
+ *  Une tâche de fond est finie (réussie, échouée ou annulée) : la pastille discrète de l'UI.
+ *  Rien n'est appliqué : le résultat est celui rendu par la commande.
+ */
+export type AiTaskFinished_Serialize = {
+	kind: AiTaskKind,
+	ok: boolean,
+	/**  Code d'échec quand `ok` est faux. */
+	code: AiTaskErrorCode | null,
+	/**  Id de l'effet proposé (`EffectResult.id`), pour `rebase_effect`. */
+	effect: string | null,
+};
+
+/**  Genre de tâche de fond. */
+export type AiTaskKind = "derush" | "effect";
 
 /**  A property value that is either constant or animated by keyframes. */
 export type Animatable<T> = Animatable_Serialize<T> | Animatable_Deserialize<T>;
@@ -3549,6 +3697,76 @@ export type DeleteSequence = {
 	sequence: SequenceId,
 };
 
+/**  Une demande de dérush. */
+export type DerushAsk = {
+	/**  Ids des médias, dans l'ordre voulu. */
+	media: string[],
+	/**  Intention facultative (« pub de 30 s »), vide sinon. */
+	intent: string,
+	/**  Le modèle vidéo regarde les médias sans dossier (payant, accord vidéo du compte requis). */
+	watch: boolean,
+	/**  Langue de l'interface (raisons et bilan). */
+	language: string,
+};
+
+/**  Avancement du dérush, émis au fil de l'eau. */
+export type DerushProgressEvent = {
+	stage: DerushStage,
+};
+
+/**
+ *  Le dérush fait. `proposal` pose les plages des médias (gardé, à voir, écarté) : l'UI
+ *  l'applique au clic, comme une proposition de Bob.
+ */
+export type DerushResult = DerushResult_Serialize | DerushResult_Deserialize;
+
+/**
+ *  Le dérush fait. `proposal` pose les plages des médias (gardé, à voir, écarté) : l'UI
+ *  l'applique au clic, comme une proposition de Bob.
+ */
+export type DerushResult_Deserialize = {
+	proposal: ValidProposal_Deserialize,
+	/**  Bilan en une phrase, dans la langue de l'interface. */
+	summary: string,
+	/**  Moments trouvés (variantes comprises), puis leur répartition. */
+	moments: number,
+	kept: number,
+	maybe: number,
+	rejected: number,
+	/**  Crédits de la tâche et solde après, d'après le proxy. */
+	credits?: number | null,
+	credits_remaining?: number | null,
+};
+
+/**
+ *  Le dérush fait. `proposal` pose les plages des médias (gardé, à voir, écarté) : l'UI
+ *  l'applique au clic, comme une proposition de Bob.
+ */
+export type DerushResult_Serialize = {
+	proposal: ValidProposal_Serialize,
+	/**  Bilan en une phrase, dans la langue de l'interface. */
+	summary: string,
+	/**  Moments trouvés (variantes comprises), puis leur répartition. */
+	moments: number,
+	kept: number,
+	maybe: number,
+	rejected: number,
+	/**  Crédits de la tâche et solde après, d'après le proxy. */
+	credits: number | null,
+	credits_remaining: number | null,
+};
+
+/**  Étape du dérush en cours. */
+export type DerushStage = 
+/**  Lecture des mesures locales (transcript, signaux, visages). */
+"measure" | 
+/**  Le modèle vidéo regarde un média sans dossier (seulement avec `watch`). */
+"watch" | 
+/**  Découpage en moments et variantes. */
+"moments" | 
+/**  Tri par le modèle de langage. */
+"sort";
+
 /**  Détecteur de parole : VAD Silero, ou seuil d'énergie (repli). */
 export type Detection = { type: "vad" } | { type: "rms"; threshold_db: number | null };
 
@@ -3730,6 +3948,22 @@ export type EditMode =
  */
 "insert";
 
+/**  Une demande d'effet sur la sélection. */
+export type EffectAsk = {
+	/**  Le style décrit par l'utilisateur. */
+	prompt: string,
+	/**  Les clips sélectionnés (ids). */
+	clips: string[],
+	/**  0 = première proposition ; 1, 2… = « Autre version ». */
+	variant: number,
+	/**  Option « soigné » : Opus au lieu de Sonnet, facturé au coût réel (plus cher). */
+	premium: boolean,
+	/**  Langue de l'interface (message, textes par défaut, noms des calques). */
+	language: string,
+	/**  Skills cochés (ids) ; Rust ne garde que ceux installés, activés et compatibles. */
+	skills: string[],
+};
+
 /**  Effect id (0.5): unique among the effects of one clip, generated by the caller. */
 export type EffectId = string;
 
@@ -3891,6 +4125,42 @@ export type EffectPresetInfo = {
 	/**  Every parameter of the effect with this preset (defaults included). */
 	values: { [key in string]: number | null },
 	options: { [key in string]: string },
+};
+
+/**
+ *  L'effet proposé. `proposal` est faite sur le projet du moment de la demande : avant de
+ *  l'appliquer, `rebase_effect(id)` la rejoue sur le projet actuel.
+ */
+export type EffectResult = EffectResult_Serialize | EffectResult_Deserialize;
+
+/**
+ *  L'effet proposé. `proposal` est faite sur le projet du moment de la demande : avant de
+ *  l'appliquer, `rebase_effect(id)` la rejoue sur le projet actuel.
+ */
+export type EffectResult_Deserialize = {
+	id: string,
+	proposal: ValidProposal_Deserialize,
+	/**  Une phrase du modèle, dans la langue de l'interface. */
+	message: string,
+	/**  Id du gabarit construit (`presets/effects/<id>.json`). */
+	template: string,
+	credits?: number | null,
+	credits_remaining?: number | null,
+};
+
+/**
+ *  L'effet proposé. `proposal` est faite sur le projet du moment de la demande : avant de
+ *  l'appliquer, `rebase_effect(id)` la rejoue sur le projet actuel.
+ */
+export type EffectResult_Serialize = {
+	id: string,
+	proposal: ValidProposal_Serialize,
+	/**  Une phrase du modèle, dans la langue de l'interface. */
+	message: string,
+	/**  Id du gabarit construit (`presets/effects/<id>.json`). */
+	template: string,
+	credits: number | null,
+	credits_remaining: number | null,
 };
 
 /**  Une planche de vignettes à rendre. */
@@ -4786,6 +5056,27 @@ export type LayoutOffset = {
 	y: number | null,
 };
 
+/**  Un fichier d'une bibliothèque, tel que l'UI le montre. */
+export type LibraryEntry = LibraryEntry_Serialize | LibraryEntry_Deserialize;
+
+/**  Un fichier d'une bibliothèque, tel que l'UI le montre. */
+export type LibraryEntry_Deserialize = {
+	path: string,
+	name: string,
+	/**  `video`, `audio` ou `image`. */
+	kind: string,
+	duration_s?: number | null,
+};
+
+/**  Un fichier d'une bibliothèque, tel que l'UI le montre. */
+export type LibraryEntry_Serialize = {
+	path: string,
+	name: string,
+	/**  `video`, `audio` ou `image`. */
+	kind: string,
+	duration_s: number | null,
+};
+
 /**
  *  Lift: remove the time range [start, end) from the given tracks and leave a gap (nothing
  *  moves). Clips crossing the range are trimmed or split; split right parts get ids
@@ -5239,7 +5530,9 @@ export type MediaRangeKind =
 /**  A take to ignore ("X"). */
 "rejected" | 
 /**  The in/out points set in the source monitor ("I" / "O"). At most one per media. */
-"marked";
+"marked" | 
+/**  To review: neither kept nor rejected yet (the AI's choice when in doubt). */
+"maybe";
 
 /**  A range of a media, in media time (not timeline time). */
 export type MediaRange_Deserialize = {
@@ -5250,8 +5543,18 @@ export type MediaRange_Deserialize = {
 	start: Flicks,
 	/**  End inside the media, after `start`, at most the media duration. */
 	end: Flicks,
-	/**  Optional note, e.g. "price question". */
+	/**  Optional note, e.g. "price question". For a range set by the AI: the reason of its choice. */
 	label?: string,
+	/**
+	 *  Variants of the same moment share a group (takes of one sentence, cameras of one instant):
+	 *  the chosen one is `favorite` or `maybe`, the others `rejected`. `None` = no variants.
+	 */
+	group?: string | null,
+	/**
+	 *  Set by the AI rushes logging (replaced by its next run); `false` = set by hand, never
+	 *  touched by the AI.
+	 */
+	by_ai?: boolean,
 };
 
 /**  A range of a media, in media time (not timeline time). */
@@ -5263,8 +5566,18 @@ export type MediaRange_Serialize = {
 	start: Flicks,
 	/**  End inside the media, after `start`, at most the media duration. */
 	end: Flicks,
-	/**  Optional note, e.g. "price question". */
+	/**  Optional note, e.g. "price question". For a range set by the AI: the reason of its choice. */
 	label: string,
+	/**
+	 *  Variants of the same moment share a group (takes of one sentence, cameras of one instant):
+	 *  the chosen one is `favorite` or `maybe`, the others `rejected`. `None` = no variants.
+	 */
+	group?: string,
+	/**
+	 *  Set by the AI rushes logging (replaced by its next run); `false` = set by hand, never
+	 *  touched by the AI.
+	 */
+	by_ai?: boolean,
 };
 
 /**
@@ -7350,6 +7663,10 @@ export type SetMediaRange_Deserialize = {
 	end: Flicks,
 	/**  Optional short note. */
 	label?: string | null,
+	/**  Variants of one moment share a group (see `MediaRange.group`). */
+	group?: string | null,
+	/**  Set by the AI rushes logging. */
+	by_ai?: boolean,
 };
 
 /**
@@ -7368,6 +7685,10 @@ export type SetMediaRange_Serialize = {
 	end: Flicks,
 	/**  Optional short note. */
 	label: string | null,
+	/**  Variants of one moment share a group (see `MediaRange.group`). */
+	group?: string,
+	/**  Set by the AI rushes logging. */
+	by_ai?: boolean,
 };
 
 /**  Mark a media as a vector image (SVG), once the app has read it (0.6). App only. */

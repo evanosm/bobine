@@ -1,0 +1,14 @@
+{
+  "id": "punch_in",
+  "name": {"fr": "Punch-in", "en": "Punch-in"},
+  "about": "Quick zoom on the picture held until the next cut, no flash: the classic TikTok jump on a word or a beat.",
+  "families": ["tiktok", "podcast"],
+  "cue": "word",
+  "subject": "none",
+  "params": {
+    "amount": {"type": "number", "min": 4, "max": 20, "default": 9, "about": "zoom in %"}
+  },
+  "recipe": [
+    {"brick": "punch_in", "amount": "$amount", "frames": 4, "release": 0}
+  ]
+}

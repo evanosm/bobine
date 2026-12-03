@@ -410,6 +410,8 @@ pub(crate) fn set_media_range(
         start: c.start,
         end: c.end,
         label: c.label.clone().unwrap_or_default(),
+        group: c.group.clone(),
+        by_ai: c.by_ai,
     });
     asset
         .ranges

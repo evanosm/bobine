@@ -412,6 +412,8 @@ fn to_command(p: &Project, op: &Op, step: usize) -> Option<Command> {
             start: f(*start),
             end: f(start + len),
             label: None,
+            group: None,
+            by_ai: false,
         }),
         Op::Retouch {
             kind,

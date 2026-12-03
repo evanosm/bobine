@@ -1,0 +1,19 @@
+{
+  "id": "punchy_title",
+  "name": {"fr": "Titre punchy", "en": "Punchy title"},
+  "about": "Big condensed uppercase title that slides up on a sentence and stays while it is said. Good for the key sentence of a talk or a TikTok.",
+  "families": ["tiktok", "motion"],
+  "cue": "sentence",
+  "subject": "none",
+  "params": {
+    "text": {"type": "text", "max": 48, "from_cue": true, "about": "2 to 6 words, the sentence's key idea (default: the cue's words)"},
+    "color": {"type": "color", "default": "#FFFFFF", "about": "text color"},
+    "punch": {"type": "bool", "default": false, "about": "small punch-in zoom on the picture at the same time"}
+  },
+  "recipe": [
+    {"brick": "text", "text": "$text", "place": "upper", "duration": "cue", "enter": "slide_up_in", "exit": "fade_out",
+      "look": {"font": "Anton", "weight": 400, "size": 0.12, "color": "$color", "uppercase": true,
+        "shadow": "#000000A0", "max_width": 0.8}},
+    {"brick": "punch_in", "if": "punch", "amount": 6, "frames": 4, "release": 0}
+  ]
+}

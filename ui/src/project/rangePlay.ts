@@ -79,6 +79,14 @@ export function playRange(): void {
   setPlaying(true);
 }
 
+/** Lit une plage donnée (un moment du dérush) et s'arrête à sa fin. */
+export function playSpan(range: PlayRange): void {
+  watch();
+  activeRange = range;
+  seekTo(range.start);
+  setPlaying(true);
+}
+
 export function toggleLoop(): void {
   watch();
   loopStore.set(!loopStore.get());

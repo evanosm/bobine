@@ -260,6 +260,21 @@ const Message = memo(function Message({
           <p className="selectable mt-1 break-words">{message.detail}</p>
         </details>
       )}
+      {message.suggestion && (
+        <div className="flex flex-col items-start gap-1.5">
+          <p className="text-sm text-fg-muted">{message.suggestion}</p>
+          {onAnswer && (
+            <Button
+              variant="secondary"
+              onClick={() =>
+                onAnswer(t("agentSidebar.suggestionAsk", { text: message.suggestion }))
+              }
+            >
+              {t("agentSidebar.suggestionDo")}
+            </Button>
+          )}
+        </div>
+      )}
       {message.questions && message.questions.length > 0 && asked !== undefined && (
         <BobQuestions
           questions={message.questions}
@@ -534,7 +549,7 @@ export function AgentPanel({
   };
   const allChips = [...view.chips];
   const hasContext = allChips.length > 0 || view.selection !== null;
-  const quick = (key: "explain" | "edit" | "animate") => {
+  const quick = (key: "explain" | "style" | "animate") => {
     const prompt = t(`agentSidebar.quick.${key}Text`);
     if (key === "explain") {
       send(prompt);
@@ -654,29 +669,31 @@ export function AgentPanel({
                 </span>
               )}
               <ol className="-mt-1 flex flex-col">
-                {(canAsk ? (["silences", "cut", "question"] as const) : []).map((key, i) => (
-                  <li key={key} className="border-t border-border first:border-t-0">
-                    <button
-                      type="button"
-                      disabled={view.running}
-                      onClick={() => {
-                        change(t(`agentSidebar.examples.${key}`));
-                        inputRef.current?.focus();
-                      }}
-                      className="press group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left text-sm text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover disabled:opacity-40"
-                    >
-                      <span className="edge-label tabular group-hover:text-accent">
-                        {String(i + 1).padStart(2, "0")}
-                      </span>
-                      <span className="flex-1">{t(`agentSidebar.examples.${key}`)}</span>
-                      <ChevronRightIcon
-                        size={14}
-                        className="text-fg-subtle transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:translate-x-0.5 group-hover:text-fg-muted"
-                        aria-hidden
-                      />
-                    </button>
-                  </li>
-                ))}
+                {(canAsk ? (["derush", "selection", "style", "question"] as const) : []).map(
+                  (key, i) => (
+                    <li key={key} className="border-t border-border first:border-t-0">
+                      <button
+                        type="button"
+                        disabled={view.running}
+                        onClick={() => {
+                          change(t(`agentSidebar.examples.${key}`));
+                          inputRef.current?.focus();
+                        }}
+                        className="press group -mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left text-sm text-fg transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover disabled:opacity-40"
+                      >
+                        <span className="edge-label tabular group-hover:text-accent">
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <span className="flex-1">{t(`agentSidebar.examples.${key}`)}</span>
+                        <ChevronRightIcon
+                          size={14}
+                          className="text-fg-subtle transition-transform duration-(--dur-fast) ease-(--ease-out) group-hover:translate-x-0.5 group-hover:text-fg-muted"
+                          aria-hidden
+                        />
+                      </button>
+                    </li>
+                  ),
+                )}
               </ol>
             </>
           ) : (
@@ -767,7 +784,7 @@ export function AgentPanel({
           )}
         {hasContext && (
           <div className="flex items-center gap-1">
-            {(["explain", "edit", "animate"] as const).map((key) => (
+            {(["explain", "style", "animate"] as const).map((key) => (
               <button
                 key={key}
                 type="button"

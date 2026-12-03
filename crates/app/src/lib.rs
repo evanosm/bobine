@@ -2,6 +2,7 @@
 
 mod account;
 mod agent;
+mod ai_jobs;
 mod ai_tasks;
 mod bench;
 pub mod bench_render;
@@ -197,6 +198,18 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             telemetry::set_telemetry_consent,
             telemetry::track_event,
             agent::cancel_agent,
+            // IA de la v1 : dérush et effets sur la sélection (docs/ia/derush-et-effets-v1.md).
+            ai_jobs::estimate_derush,
+            ai_jobs::run_derush,
+            ai_jobs::cancel_derush,
+            ai_jobs::derush_selection,
+            ai_jobs::estimate_effect,
+            ai_jobs::propose_effect,
+            ai_jobs::cancel_effect,
+            ai_jobs::rebase_effect,
+            ai_jobs::get_library_folders,
+            ai_jobs::set_library_folders,
+            ai_jobs::list_library,
             agent::load_conversations,
             agent::save_conversations,
             agent::detach_agent,
@@ -289,6 +302,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             mcp_server::McpRead,
             agent::AgentProgressEvent,
             agent::AgentWindowClosed,
+            ai_jobs::DerushProgressEvent,
+            ai_jobs::AiTaskFinished,
             viewer_window::ViewerWindowClosed,
             voice::VoiceLevel,
             updates::UpdateStatus,
@@ -370,6 +385,7 @@ pub fn run() {
         .manage(ai_tasks::AiState::default())
         .manage(agent::UiContextState::default())
         .manage(agent::AgentJob::default())
+        .manage(ai_jobs::AiJobs::default())
         .manage(voice::Voice::default())
         .manage(mcp_server::McpServer::default())
         .manage(telemetry::Telemetry::default())

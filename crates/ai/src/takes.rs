@@ -348,7 +348,8 @@ fn schema() -> Value {
                 "take": {"type": "integer"},
                 "why": {"type": "string"}
             },
-            "required": ["group", "take", "why"]
+            "required": ["group", "take", "why"],
+            "propertyOrdering": ["group", "take", "why"]
         }}},
         "required": ["choices"]
     })
@@ -568,6 +569,72 @@ pub fn with_best_takes(host: &dyn AgentHost, input: &Value) -> Option<(Value, St
     Some((
         out,
         format!("{replaced} sentence(s) swapped for a better take of the same words ({how})."),
+    ))
+}
+
+/// Les passages d'`assemble` sans les phrases que le dossier (déjà fait, rien de payé ici) marque
+/// ratées ou hors texte (essai 11 du 2026-12-03 : « Noooon ! », « Fuck ! » montés dans une promo).
+/// `None` : rien à retirer (pas de dossier, passages `exact` de `keep_lines`).
+pub fn without_failed_lines(host: &dyn AgentHost, input: &Value) -> Option<(Value, String)> {
+    if input.get("keep_failed").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let fps = host.project().active()?.fps;
+    let default_media = input.get("media").and_then(Value::as_str);
+    let list = input.get("passages")?.as_array()?;
+    let frame = |s: f64| flicks(s).to_frame_nearest(fps);
+    let mut passages: Vec<Value> = Vec::new();
+    let mut dropped: Vec<String> = Vec::new();
+    for item in list {
+        if item.get("exact").and_then(Value::as_bool) == Some(true) {
+            return None;
+        }
+        let (media, a, b) = match item {
+            Value::Array(pair) if pair.len() == 2 => (default_media?, &pair[0], &pair[1]),
+            Value::Object(o) => (
+                o.get("media").and_then(Value::as_str).or(default_media)?,
+                o.get("from")?,
+                o.get("to")?,
+            ),
+            _ => return None,
+        };
+        let from = crate::assemble::media_seconds(a, fps).ok()?;
+        let to = crate::assemble::media_seconds(b, fps).ok()?;
+        let mut failed: Vec<&crate::dossier::Line> = Vec::new();
+        let dossier = crate::dossier::saved(host, media);
+        if let Some(d) = &dossier {
+            failed = d
+                .lines
+                .iter()
+                .filter(|l| l.proven && matches!(l.take.as_str(), "failed" | "off_script"))
+                .filter(|l| l.end > from && l.start < to)
+                .collect();
+            failed.sort_by(|x, y| x.start.total_cmp(&y.start));
+        }
+        let mut start = from;
+        for line in failed {
+            if line.start - start >= 0.3 {
+                passages
+                    .push(json!({"media": media, "from": frame(start), "to": frame(line.start)}));
+            }
+            dropped.push(format!("«{}»", line.text));
+            start = start.max(line.end);
+        }
+        if to - start >= 0.3 {
+            passages.push(json!({"media": media, "from": frame(start), "to": frame(to)}));
+        }
+    }
+    if dropped.is_empty() || passages.is_empty() {
+        return None;
+    }
+    let mut out = input.clone();
+    out["passages"] = Value::Array(passages);
+    Some((
+        out,
+        format!(
+            "Left out what the dossier marks failed or off-script: {}.",
+            dropped.join(", ")
+        ),
     ))
 }
 

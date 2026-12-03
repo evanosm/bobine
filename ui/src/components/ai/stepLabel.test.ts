@@ -40,9 +40,7 @@ describe("libellé de l'étape en cours", () => {
     expect(label("find_media", { query: "paris rooftops", kind: "photo" })).toBe(
       "Bob cherche « paris rooftops » en ligne…",
     );
-    expect(label("use_media", { id: "pexels-photo-1", at_f: 10 })).toBe(
-      "Bob télécharge et pose le média…",
-    );
+    expect(label("use_media", { id: "pexels-photo-1", at_f: 10 })).toBe("Bob pose le média…");
   });
 
   it("regarde le montage sans média", () => {
@@ -50,7 +48,7 @@ describe("libellé de l'étape en cours", () => {
   });
 
   it("retombe sur le libellé de l'étape, sans jamais montrer le nom de l'outil", () => {
-    expect(label("get_outline", { media: "inconnu" })).toBe("Bob lit le sommaire du média…");
+    expect(label("get_outline", { media: "inconnu" })).toBe("Bob lit le sommaire…");
     expect(label("outil_nouveau", {})).toBe("Bob regarde le projet…");
     expect(runningLabel({ tool: "get_transcript", input: "pas du json" }, names)).toBe(
       "Bob lit la transcription…",

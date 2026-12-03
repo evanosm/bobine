@@ -1,0 +1,19 @@
+{
+  "id": "impact_zoom",
+  "name": {"fr": "Zoom impact", "en": "Impact zoom"},
+  "about": "Fast punch-in held on a strong moment (kill, punchline, hit), with a white flash and an impact sound on the same frame. Cue: a hit or a loud peak.",
+  "families": ["gaming", "tiktok"],
+  "cue": "hit",
+  "subject": "none",
+  "params": {
+    "amount": {"type": "number", "min": 6, "max": 30, "default": 14, "about": "zoom in %"},
+    "flash": {"type": "bool", "default": true, "about": "white flash on the frame"},
+    "sound": {"type": "choice", "choices": ["none", "impact", "boom", "whoosh"], "default": "impact", "about": "sound on the frame"}
+  },
+  "recipe": [
+    {"brick": "punch_in", "amount": "$amount", "frames": 3, "release": 0},
+    {"brick": "effect", "if": "flash", "kind": "flash", "preset": "white", "on": "cue_clip", "at_cue": true,
+      "params": {"frames": 5, "strength": 0.8}},
+    {"brick": "sound", "if": "sound", "sound": "$sound"}
+  ]
+}

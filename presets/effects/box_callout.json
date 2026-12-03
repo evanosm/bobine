@@ -1,0 +1,17 @@
+{
+  "id": "box_callout",
+  "name": {"fr": "Encadré dessiné", "en": "Drawn box"},
+  "about": "A rounded box that draws itself around a subject or a region (a detail, a product, a player), then fades. Follows a person when tracked.",
+  "families": ["motion", "tiktok", "gaming"],
+  "cue": "clip",
+  "subject": "required",
+  "params": {
+    "color": {"type": "color", "default": "#FFE14D", "about": "line color"},
+    "duration_s": {"type": "number", "min": 1, "max": 8, "default": 2.5, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "outline", "geometry": "rectangle", "color": "$color", "width": 0.007, "padding": 1.4,
+      "duration": "$duration_s", "draw_in": true, "exit": "fade_out"},
+    {"brick": "follow"}
+  ]
+}

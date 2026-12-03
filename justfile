@@ -113,6 +113,25 @@ native-demo:
 bench-bob-live:
     cargo test -p editor-ai --test live_requests main_path_requests -- --ignored --nocapture
 
+# Banc en duel Bob v2 contre Atelier, noté par le juge vidéo (payant : bench/duel/README.md).
+# `just bench-duel` (tout) ou `just bench-duel wesur-pub,gaming-clip`
+bench-duel only="": target-cap
+    DUEL_ONLY="{{only}}" cargo test --release -p bobine --test duel duel_bench -- --ignored --nocapture
+
+# Banc du dérush sur trois genres, mesuré contre les moments marqués (payant : bench/derush/README.md).
+# `just bench-derush` ou `just bench-derush gaming,podcast` ; variables DERUSH_*
+bench-derush only="": target-cap
+    DERUSH_ONLY="{{only}}" cargo test --release -p bobine --test derush derush_bench -- --ignored --nocapture
+
+# Marques humaines depuis un projet Bobine (gratuit) : `DERUSH_MARKS_PROJECT=~/montage.bobine just bench-derush-marks`
+bench-derush-marks:
+    cargo test -p bobine --test derush derush_marks_from_project -- --ignored --nocapture
+
+# Banc des effets sur la sélection (payant : bench/effects/README.md).
+# `just bench-effects` ou `just bench-effects gaming-glitch` ; variables EFFECTS_*
+bench-effects only="": target-cap
+    EFFECTS_ONLY="{{only}}" cargo test --release -p bobine --test effects effects_bench -- --ignored --nocapture
+
 # T2 : un geste (transaction + projet sérialisé) sous 16 ms sur 1 h et 500 clips, en release (CI)
 bench-dispatch:
     cargo test --release -p editor-core --test dispatch_budget -- --nocapture

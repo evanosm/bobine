@@ -51,7 +51,20 @@ fn probe_in_child(info: &EncoderInfo) -> bool {
         // CREATE_NO_WINDOW : pas de console qui clignote pendant le test.
         command.creation_flags(0x0800_0000);
     }
-    let Ok(mut child) = command.spawn() else {
+    // Le binaire peut être en train d'être remplacé (mise à jour installée pendant que l'app
+    // tourne, recompilation en dev) : un lancement raté n'est pas un encodeur absent. Sans ces
+    // essais, tous les encodeurs passaient « indisponibles » pour toute la session (2026-12-03).
+    let mut child = None;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        if let Ok(spawned) = command.spawn() {
+            child = Some(spawned);
+            break;
+        }
+    }
+    let Some(mut child) = child else {
         return false;
     };
     let started = Instant::now();

@@ -23,8 +23,8 @@ const MAX_SHIFT_S: f64 = 4.0;
 const FAR_SHIFT_S: f64 = 10.0;
 /// Respiration gardée avant le premier mot et après le dernier (secondes), sans mordre sur le
 /// mot voisin.
-const LEAD_S: f64 = 0.08;
-const TAIL_S: f64 = 0.12;
+pub(crate) const LEAD_S: f64 = 0.08;
+pub(crate) const TAIL_S: f64 = 0.12;
 /// Silence gardé après la dernière phrase d'un montage (secondes) : la vidéo ne s'arrête pas
 /// sur le dernier mot.
 const END_HOLD_S: f64 = 0.4;
@@ -33,6 +33,21 @@ const END_HOLD_S: f64 = 0.4;
 const THOUGHT_GAP_S: f64 = 0.6;
 /// Un passage raccourci pour tenir la durée demandée garde au moins ça (secondes).
 const MIN_PASSAGE_S: f64 = 3.0;
+/// En dessous, la fin transcrite d'un mot est invraisemblable (fin DTW trop tôt) (secondes).
+const PLAUSIBLE_WORD_S: f64 = 0.15;
+
+/// Fin d'un mot pour couper : sa fin transcrite, recalée sur la voix par la VAD ; la durée
+/// plancher de `silences::spoken_end` seulement pour un mot trop court pour être vrai. Le plancher
+/// partout laissait 0,4 s de silence à chaque fin de phrase (essai 10 du 2026-12-03, mesuré sur
+/// le son exporté : la voix s'arrête à la fin transcrite).
+pub(crate) fn said_end(words: &[Word], i: usize) -> f64 {
+    let word = &words[i];
+    if word.end - word.start >= PLAUSIBLE_WORD_S {
+        word.end
+    } else {
+        crate::silences::spoken_end(words, i)
+    }
+}
 
 pub fn tool_definition() -> ToolDef {
     let range = json!({
@@ -55,6 +70,7 @@ pub fn tool_definition() -> ToolDef {
                 "place": {"type": "string", "enum": ["start", "new_sequence", "sequences"]},
                 "captions": {"description": "true or {look, style} as in add_captions."},
                 "max_s": {"type": "number", "description": "Asked length (\"45 s max\"): Bobine trims to fit."},
+                "keep_failed": {"type": "boolean", "description": "Bloopers or making-of: keep the takes the dossier marks failed or off-script (left out by default)."},
                 "commands": {"type": "array", "items": {"type": "object"},
                     "description": "Extra commands, same format as in propose_transaction."}
             },
@@ -153,7 +169,7 @@ pub fn sentence_bounds(words: &[Word], start: f64, end: f64) -> (f64, f64) {
             .max(previous_end)
             .min(words[from].start)
             .max(0.0),
-        (crate::silences::spoken_end(words, to) + TAIL_S)
+        (said_end(words, to) + TAIL_S)
             .min(next_start)
             .max(words[to].end),
     )
@@ -235,11 +251,40 @@ pub fn without_stutters(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)
     }
     out
 }
+
+/// Un passage ne finit jamais sur le début d'une phrase suivante laissée en plan (« … bon
+/// choix. Et oui, c' », « … partenaires. Et si tu as une », essai 9 du 2026-12-03) : au plus
+/// `DANGLING_WORDS` mots après la dernière
+/// fin de phrase, et aucun ne finit la phrase, sont retirés. Sans fin de phrase, rien ne bouge.
+const DANGLING_WORDS: usize = 6;
+
+pub fn without_dangling_tail(words: &[Word], from: f64, to: f64) -> f64 {
+    let inside: Vec<usize> = (0..words.len())
+        .filter(|&i| words[i].start >= from - 1e-6 && words[i].end <= to + 1e-6)
+        .collect();
+    let Some(&last) = inside.last() else {
+        return to;
+    };
+    if ends_sentence(&words[last].text) {
+        return to;
+    }
+    let Some(close) = inside
+        .iter()
+        .rev()
+        .find(|&&i| ends_sentence(&words[i].text))
+    else {
+        return to;
+    };
+    if last - close > DANGLING_WORDS {
+        return to;
+    }
+    (said_end(words, *close) + TAIL_S).min(words[close + 1].start)
+}
 /// Un blanc plus long entre deux mots d'un passage est retiré (secondes).
-const BLANK_S: f64 = 0.35;
+const BLANK_S: f64 = 0.25;
 /// Gardé après le mot qui précède un blanc retiré, et avant celui qui le suit (secondes).
-const BLANK_TAIL_S: f64 = 0.1;
-const BLANK_LEAD_S: f64 = 0.06;
+const BLANK_TAIL_S: f64 = 0.08;
+const BLANK_LEAD_S: f64 = 0.05;
 
 /// Mots d'hésitation retirés des passages (essai 7 du 2026-12-03 : un « euh… » gardé en clip).
 const FILLERS: [&str; 8] = ["euh", "heu", "hum", "bah", "ben", "uh", "um", "erm"];
@@ -282,11 +327,11 @@ pub fn without_blanks(words: &[Word], bounds: &[(f64, f64)]) -> Vec<(f64, f64)> 
         let end = if all[all.len() - 1] == last {
             to
         } else {
-            (crate::silences::spoken_end(words, last) + BLANK_TAIL_S).min(words[last + 1].start)
+            (said_end(words, last) + BLANK_TAIL_S).min(words[last + 1].start)
         };
         for pair in inside.windows(2) {
             let (a, b) = (pair[0], pair[1]);
-            let said = crate::silences::spoken_end(words, a);
+            let said = said_end(words, a);
             if words[b].start - said > BLANK_S {
                 // Jamais jusqu'au mot voisin du média (une hésitation retirée).
                 out.push((start, (said + BLANK_TAIL_S).min(words[a + 1].start)));
@@ -315,11 +360,11 @@ pub fn fit_to(words: &[Word], bounds: &mut [(f64, f64)], max: f64) -> Result<(),
             .filter(|(i, w)| {
                 ends_sentence(&w.text)
                     && w.end > from + MIN_PASSAGE_S
-                    && crate::silences::spoken_end(words, *i) + TAIL_S <= to - over
+                    && said_end(words, *i) + TAIL_S <= to - over
             })
             .map(|(i, _)| {
                 let next = words.get(i + 1).map_or(f64::MAX, |n| n.start);
-                (crate::silences::spoken_end(words, i) + TAIL_S).min(next)
+                (said_end(words, i) + TAIL_S).min(next)
             })
             .next_back();
         if let Some(end) = cut {
@@ -413,6 +458,21 @@ pub fn build(
     id_prefix: &str,
     words: &dyn Fn(&str) -> Option<Vec<Word>>,
 ) -> Result<(String, Vec<Value>, String), String> {
+    build_voiced(sequence, input, id_prefix, words, &|_| None)
+}
+
+/// Le volume de la voix d'un média, quand l'hôte sait le mesurer.
+pub type VoiceOf<'a> = dyn Fn(&str) -> Option<std::sync::Arc<crate::voice::Loudness>> + 'a;
+
+/// `build`, avec les coupes calées sur la voix réelle (`voice`) : chaque morceau ne garde que la
+/// parole, sans les pauses (méthode du dérush validé par l'utilisateur le 2026-12-03).
+pub fn build_voiced(
+    sequence: &Sequence,
+    input: &Value,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<Word>>,
+    voice: &VoiceOf<'_>,
+) -> Result<(String, Vec<Value>, String), String> {
     let fps = sequence.fps;
     let label = input
         .get("label")
@@ -505,13 +565,50 @@ pub fn build(
     // Les blancs DANS chaque passage sont retirés (vidéos courtes : presque aucun blanc ; banc du
     // 2026-12-01 : « longue phase de silence non coupée »).
     let mut passages: Vec<(String, Flicks, i64)> = Vec::new();
-    for (media, from, to) in &bounds {
+    let mut placed: Vec<(String, f64, f64)> = Vec::new();
+    for (n, (media, from, to)) in bounds.iter().enumerate() {
+        // Le passage suivant reprend juste après dans le même média : la phrase continue.
+        let continued = bounds
+            .get(n + 1)
+            .is_some_and(|(m, next, _)| m == media && (next - to).abs() < 0.5);
+        let to = &if continued {
+            *to
+        } else {
+            without_dangling_tail(&spoken_of[media], *from, *to)
+        };
         let unstuttered = without_stutters(&spoken_of[media], &[(*from, *to)]);
-        for (f, t) in without_blanks(&spoken_of[media], &unstuttered) {
+        // Sur la voix réelle quand on la mesure : seuil pris sur tout le passage (stable), puis
+        // chaque morceau ne garde que la parole.
+        let loudness = voice(media);
+        let threshold = loudness.as_ref().and_then(|l| l.threshold(*from, *to));
+        // Avec la voix mesurée, SEULEMENT elle : les « blancs » du transcript sont faux (mots de
+        // 0,05 s) et coupaient les phrases en morceaux (essai 15 du 2026-12-03 : « mal coupé »,
+        // le dérush validé ne coupait que sur le son).
+        let pieces: Vec<(f64, f64)> = match (&loudness, threshold) {
+            (Some(l), Some(th)) => unstuttered
+                .iter()
+                .flat_map(|&(f, t)| l.speech_parts(f, t, th))
+                .collect(),
+            _ => without_blanks(&spoken_of[media], &unstuttered),
+        };
+        for (f, t) in pieces {
             // Un morceau de moins de 0,3 s (« ? » seul) passerait en un éclair : écarté.
             if t - f < 0.3 {
                 continue;
             }
+            // Un morceau déjà posé pour plus de sa moitié (passages qui se chevauchent, phrase
+            // remplacée par la même prise) n'est jamais dit deux fois (essai 8 du 2026-12-03).
+            let shared = |(m, a, b): &(String, f64, f64)| {
+                if m == media {
+                    (t.min(*b) - f.max(*a)).max(0.0)
+                } else {
+                    0.0
+                }
+            };
+            if placed.iter().map(shared).sum::<f64>() > (t - f) / 2.0 {
+                continue;
+            }
+            placed.push((media.clone(), f, t));
             let first = Flicks((f * FLICKS_PER_SECOND as f64).round() as i64);
             let frames = ((t - f) * fps.num as f64 / fps.den as f64).round().max(1.0) as i64;
             passages.push((media.clone(), first, frames));
@@ -752,6 +849,22 @@ mod tests {
     }
 
     #[test]
+    fn a_passage_never_ends_on_the_start_of_a_next_sentence_left_hanging() {
+        let words = vec![
+            w("Choisis", 0.0),
+            w("bien.", 0.45),
+            w("Et", 1.5),
+            w("oui,", 1.95),
+            w("c'", 2.4),
+        ];
+        let to = without_dangling_tail(&words, 0.0, 2.8);
+        assert!(to < 1.5 && to > 0.85, "{to}");
+        // Une phrase finie, ou un passage sans fin de phrase, ne bouge pas.
+        assert_eq!(without_dangling_tail(&words, 0.0, 0.9), 0.9);
+        assert_eq!(without_dangling_tail(&words[2..], 1.5, 2.8), 2.8);
+    }
+
+    #[test]
     fn hesitations_inside_a_passage_are_removed() {
         let words = vec![
             w("Euh", 0.0),
@@ -880,7 +993,7 @@ mod tests {
         assert_eq!(parts.len(), 2, "{parts:?}");
         assert_eq!(parts[0].0, 0.0);
         assert!(
-            (parts[1].0 - 2.44).abs() < 1e-9 && parts[1].1 == 3.0,
+            (parts[1].0 - 2.45).abs() < 1e-9 && parts[1].1 == 3.0,
             "{parts:?}"
         );
         // Un blanc court reste.

@@ -66,6 +66,15 @@ export function BandProposal({
         {summarizeCommands(activeCommands(proposal)) || t("proposal.count", { count })}
         {gain > 0 && <span className="text-fg-muted"> · {formatDuration(gain)}</span>}
       </span>
+      {proposal.another && (
+        <button
+          type="button"
+          onClick={proposal.another}
+          className="press flex h-6 items-center rounded-full px-2 text-fg-muted transition-colors duration-(--dur-fast) ease-(--ease-out) hover:bg-hover hover:text-fg"
+        >
+          {t("proposal.another")}
+        </button>
+      )}
       <Tooltip label={t("actions.ai.applyProposal")} actionId="ai.applyProposal">
         <button
           type="button"

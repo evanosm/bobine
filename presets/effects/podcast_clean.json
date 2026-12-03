@@ -1,0 +1,16 @@
+{
+  "id": "podcast_clean",
+  "name": {"fr": "Look podcast propre", "en": "Clean podcast look"},
+  "about": "Soft color correction, light sharpening and a subtle vignette on the selected clips: a clean, warm filmed podcast or interview.",
+  "families": ["podcast", "sober"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "vignette": {"type": "bool", "default": true, "about": "subtle vignette"}
+  },
+  "recipe": [
+    {"brick": "effect", "kind": "color", "preset": "auto_soft", "on": "selection"},
+    {"brick": "effect", "kind": "sharpen", "preset": "light", "on": "selection"},
+    {"brick": "effect", "if": "vignette", "kind": "vignette", "preset": "subtle", "on": "selection"}
+  ]
+}

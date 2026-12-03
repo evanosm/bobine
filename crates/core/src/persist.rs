@@ -686,6 +686,11 @@ fn migrate(project: &mut Project, from: u32) {
     if from < 10 {
         project.format_version = 10;
     }
+    // 10 → 11 (dérush par l'IA) : plages « à voir », groupes de variantes, origine IA ; absents
+    // d'un projet 10 (plages faites à la main), rien à transformer.
+    if from < 11 {
+        project.format_version = 11;
+    }
 }
 
 /// Une action de l'utilisateur ou de l'IA, telle qu'enregistrée dans le journal.

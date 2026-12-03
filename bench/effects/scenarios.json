@@ -1,0 +1,211 @@
+{
+  "scenarios": [
+    {
+      "id": "wesur-titre-accroche",
+      "genre": "rushes parlés",
+      "prompt": "Mets un titre d'accroche punchy sur la première phrase.",
+      "vertical": true,
+      "skills": ["genez.tiktok"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-2", "in_s": 38, "dur_s": 20}]}
+    },
+    {
+      "id": "wesur-titre-texte",
+      "genre": "rushes parlés",
+      "prompt": "Ajoute le titre « Comparer 30 assureurs en 2 minutes » en haut.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-ad"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 4, "dur_s": 20}]}
+    },
+    {
+      "id": "wesur-mot-emphase",
+      "genre": "rushes parlés",
+      "prompt": "Mets en valeur le mot le plus important de la phrase, en gros, au moment où je le dis.",
+      "vertical": true,
+      "skills": ["genez.tiktok"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-2", "in_s": 61, "dur_s": 12}]}
+    },
+    {
+      "id": "wesur-nom-fonction",
+      "genre": "rushes parlés",
+      "prompt": "Ajoute mon nom et ma fonction en bas à gauche : Camille Roux, conseillère chez WeSur.",
+      "vertical": false,
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 30, "dur_s": 14}]}
+    },
+    {
+      "id": "wesur-nom-suivi",
+      "genre": "rushes parlés",
+      "prompt": "Une étiquette avec mon prénom qui me suit quand je bouge : Camille.",
+      "vertical": false,
+      "target": "any",
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-2", "in_s": 104, "dur_s": 20}]}
+    },
+    {
+      "id": "wesur-bandeau",
+      "genre": "rushes parlés",
+      "prompt": "Un bandeau en bas avec « WeSur, l'assurance sans prise de tête ».",
+      "vertical": false,
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 111, "dur_s": 15}]}
+    },
+    {
+      "id": "wesur-compteur",
+      "genre": "rushes parlés",
+      "prompt": "Un compteur qui monte jusqu'à 30 assureurs comparés, avec un petit bruitage.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-ad"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 312, "dur_s": 20}]}
+    },
+    {
+      "id": "wesur-zoom-lent",
+      "genre": "rushes parlés",
+      "prompt": "Un zoom lent sur mon visage pour donner de l'intensité.",
+      "vertical": true,
+      "skills": ["genez.tiktok"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-2", "in_s": 128, "dur_s": 15}]}
+    },
+    {
+      "id": "wesur-punch-in",
+      "genre": "rushes parlés",
+      "prompt": "Un petit punch-in quand j'insiste sur le chiffre.",
+      "vertical": true,
+      "skills": ["genez.tiktok"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 345, "dur_s": 15}]}
+    },
+    {
+      "id": "wesur-lueur-suivie",
+      "genre": "rushes parlés",
+      "prompt": "Une lueur douce autour de moi, qui me suit.",
+      "vertical": false,
+      "target": "any",
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-1", "in_s": 79, "dur_s": 22}]}
+    },
+    {
+      "id": "wesur-fleche",
+      "genre": "rushes parlés",
+      "prompt": "Dessine une flèche qui pointe vers le bas, vers le lien, quand je le mentionne.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-ad"],
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-2", "in_s": 170, "dur_s": 15}]}
+    },
+    {
+      "id": "wesur-encadre",
+      "genre": "rushes parlés",
+      "prompt": "Entoure ce que je dis d'un encadré animé qui attire l'oeil.",
+      "vertical": false,
+      "rushes": "a person speaking to a fixed wide camera in an office, raw take",
+      "project": {"timeline": [{"media": "assur-3", "in_s": 373, "dur_s": 15}]}
+    },
+    {
+      "id": "podcast-look-propre",
+      "genre": "podcast filmé",
+      "prompt": "Un style podcast propre et sobre sur cet extrait.",
+      "vertical": false,
+      "skills": ["genez.podcast"],
+      "rushes": "an already edited filmed podcast (several cameras, its own cuts), a 20 s extract",
+      "project": {"timeline": [{"media": "podcast", "in_s": 440, "dur_s": 20}]}
+    },
+    {
+      "id": "podcast-nom-gauche",
+      "genre": "podcast filmé",
+      "prompt": "Une étiquette de nom qui suit la personne de gauche : Julien, cofondateur.",
+      "vertical": false,
+      "target": "left",
+      "skills": ["genez.podcast"],
+      "rushes": "an already edited filmed podcast (two people in the frame), a 18 s extract",
+      "project": {"timeline": [{"media": "podcast", "in_s": 2440, "dur_s": 18}]}
+    },
+    {
+      "id": "podcast-nom-qui-parle",
+      "genre": "podcast filmé",
+      "prompt": "Le nom de la personne qui parle sous son visage : Inès, invitée.",
+      "vertical": false,
+      "target": "speaker",
+      "skills": ["genez.podcast"],
+      "rushes": "an already edited filmed podcast (two people in the frame), a 20 s extract",
+      "project": {"timeline": [{"media": "podcast", "in_s": 2680, "dur_s": 20}]}
+    },
+    {
+      "id": "podcast-titre-extrait",
+      "genre": "podcast filmé",
+      "prompt": "Un titre d'accroche pour sortir cet extrait en TikTok.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-podcast"],
+      "rushes": "an already edited filmed podcast (several cameras, its own cuts), a 20 s extract",
+      "project": {"timeline": [{"media": "podcast", "in_s": 650, "dur_s": 20}]}
+    },
+    {
+      "id": "podcast-bandeau-sujet",
+      "genre": "podcast filmé",
+      "prompt": "Un bandeau titre avec le sujet : « Entreprendre à 25 ans ».",
+      "vertical": false,
+      "skills": ["genez.podcast"],
+      "rushes": "an already edited filmed podcast (several cameras, its own cuts), a 20 s extract",
+      "project": {"timeline": [{"media": "podcast", "in_s": 900, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-zoom-impact-flash",
+      "genre": "live gaming",
+      "prompt": "Un zoom impact avec un flash blanc sur le gros bruit, au moment du kill.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 395, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-zoom-bruitage",
+      "genre": "live gaming",
+      "prompt": "Ça explose : zoom impact, flash et un bruitage qui claque.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 1395, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-look",
+      "genre": "live gaming",
+      "prompt": "Un look gaming nerveux : contours, couleurs vives, énergie.",
+      "vertical": false,
+      "skills": ["genez.gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 595, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-glitch",
+      "genre": "live gaming",
+      "prompt": "Un glitch sur le moment où le joueur crie.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 770, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-lueur-facecam",
+      "genre": "live gaming",
+      "prompt": "Une lueur autour de ma facecam qui la suit.",
+      "vertical": false,
+      "target": "any",
+      "skills": ["genez.gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 80, "dur_s": 20}]}
+    },
+    {
+      "id": "gaming-compteur",
+      "genre": "live gaming",
+      "prompt": "Un compteur de morts qui monte jusqu'à 7, avec un bruitage à chaque fois.",
+      "vertical": true,
+      "skills": ["genez.tiktok", "genez.tiktok-gaming"],
+      "rushes": "a raw stream VOD: a French streamer plays a multiplayer party game, game capture with a facecam at the bottom left, a 20 s extract",
+      "project": {"timeline": [{"media": "gaming", "in_s": 1570, "dur_s": 20}]}
+    }
+  ]
+}

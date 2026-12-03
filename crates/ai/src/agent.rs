@@ -12,6 +12,7 @@
 
 use crate::accents::{self, ADD_ACCENTS};
 use crate::assemble::{self, ASSEMBLE};
+use crate::bob_tools;
 use crate::captions::{self, ADD_CAPTIONS};
 pub use crate::commands::proposal_schema;
 use crate::commands::{self, DESCRIBE_COMMANDS};
@@ -97,6 +98,13 @@ pub trait AgentHost {
     ) -> Result<Vec<ToolImage>, String> {
         let _ = (media, times, size);
         Err("looking at media is not available here".into())
+    }
+    /// Volume de la voix du média toutes les 10 ms (`voice::Loudness`), pour couper sur la parole
+    /// réelle. Peut décoder le son du média (quelques secondes) : thread de l'agent seulement.
+    /// Par défaut : aucun (coupes sur le transcript).
+    fn loudness(&self, media: &str) -> Option<std::sync::Arc<crate::voice::Loudness>> {
+        let _ = media;
+        None
     }
     /// Sommaire du média (`outline`), fait une fois et gardé par l'hôte. Par défaut : aucun.
     fn outline(&self, media: &str) -> Option<Outline> {
@@ -207,6 +215,12 @@ pub trait AgentHost {
     fn found_credit(&self, fingerprint: &str) -> Option<found::FoundMedia> {
         let _ = fingerprint;
         None
+    }
+    /// Fichiers des bibliothèques de l'utilisateur (dossiers d'effets et de sons déclarés dans
+    /// les réglages), les seuls qu'un effet sur la sélection peut importer (`effects`). Par
+    /// défaut : aucun.
+    fn library(&self) -> Vec<crate::effects::LibraryItem> {
+        Vec::new()
     }
 }
 
@@ -340,7 +354,146 @@ pub fn names_to_fix(prompt: &str, host: &dyn AgentHost) -> Vec<String> {
             names.push(asked);
         }
     }
+    // Le nom d'une adresse web dite dans les rushes (« www.wesur.fr ») est écrit juste par
+    // construction : le correcteur cherche ses variantes entendues ailleurs, même en plusieurs
+    // mots, même quand la demande ne le cite pas (essai 9 du 2026-12-03 : « oui sûr » dans les
+    // sous-titres). Une fois par média : la note `FIXED_NAMES` garde les noms déjà passés.
+    let done: String = media
+        .iter()
+        .filter_map(|m| host.note(m, FIXED_NAMES))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let addresses: std::collections::BTreeSet<String> = media
+        .iter()
+        .filter_map(|m| host.transcript(m))
+        .flat_map(|t| t.words())
+        .filter_map(|w| web_name(&w.text))
+        .collect();
+    for name in addresses {
+        let known = names.iter().any(|n| n.to_lowercase() == name);
+        if !known && !done.lines().any(|l| l == name) {
+            let mut letters = name.chars();
+            let capital = letters.next().map(|c| c.to_uppercase().collect::<String>());
+            names.push(capital.unwrap_or_default() + letters.as_str());
+        }
+    }
     names
+}
+
+/// Note par média : les noms déjà passés au correcteur, un par ligne, en minuscules.
+/// `-v2` (2026-12-03) : le correcteur ne reçoit plus que les phrases qui sonnent comme le nom ;
+/// les médias passés avec l'ancienne méthode repassent une fois.
+const FIXED_NAMES: &str = "fixed-names-v2";
+
+/// Retient que ces noms ont été passés au correcteur pour les médias de la séquence active.
+fn remember_fixed_names(host: &dyn AgentHost, names: &[String]) {
+    let project = host.project();
+    let mut media: Vec<String> = Vec::new();
+    for clip in project
+        .active()
+        .into_iter()
+        .flat_map(|s| s.tracks.iter().flat_map(|t| t.clips.iter()))
+    {
+        if let Some(m) = clip.media()
+            && !media.contains(&m.0)
+        {
+            media.push(m.0.clone());
+        }
+    }
+    for m in media {
+        let mut lines: Vec<String> = host
+            .note(&m, FIXED_NAMES)
+            .map(|n| n.lines().map(str::to_string).collect())
+            .unwrap_or_default();
+        for name in names {
+            let name = name.to_lowercase();
+            if !lines.contains(&name) {
+                lines.push(name);
+            }
+        }
+        host.keep_note(&m, FIXED_NAMES, &lines.join("\n"));
+    }
+}
+
+/// Un préfixe d'ids encore libre pour un nouveau montage de la même demande : le premier
+/// brouillon occupe `<préfixe>-seq`, et chaque nouvel essai était refusé (« already exists ») ;
+/// Bob tournait en rond jusqu'à la limite (essai 11 du 2026-12-03).
+fn fresh_prefix(project: &Project, prefix: &str) -> String {
+    let taken = |p: &str| {
+        let seq = format!("{p}-seq");
+        project.sequences.iter().any(|s| s.id.0.starts_with(&seq))
+    };
+    if !taken(prefix) {
+        return prefix.to_string();
+    }
+    (2..)
+        .map(|n| format!("{prefix}-v{n}"))
+        .find(|p| !taken(p))
+        .unwrap_or_else(|| prefix.to_string())
+}
+
+/// Un nouvel essai de montage dans la même demande REMPLACE la séquence du brouillon qui porte
+/// le même nom (essai 13 du 2026-12-03 : trois séquences « TikTok promo » rendues, dont deux
+/// ratées). Rien ne change hors de la demande en cours (ids de son préfixe seulement).
+fn replacing_earlier_draft(
+    project: &Project,
+    demand_prefix: &str,
+    prefix: &str,
+    valid: ValidProposal,
+    text: String,
+) -> Result<(ValidProposal, String), String> {
+    if prefix == demand_prefix {
+        return Ok((valid, text));
+    }
+    let names: Vec<&str> = valid
+        .transaction
+        .commands
+        .iter()
+        .filter_map(|c| match c {
+            Command::CreateSequence(c) => Some(c.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let earlier: Vec<Command> = project
+        .sequences
+        .iter()
+        .filter(|s| s.id.0.starts_with(demand_prefix) && names.contains(&s.name.as_str()))
+        .map(|s| {
+            Command::DeleteSequence(editor_core::command::DeleteSequence {
+                sequence: s.id.clone(),
+            })
+        })
+        .collect();
+    if earlier.is_empty() {
+        return Ok((valid, text));
+    }
+    let count = earlier.len();
+    let mut commands = earlier;
+    commands.extend(valid.transaction.commands.iter().cloned());
+    let replaced = validate_commands(project, &valid.transaction.label, commands)?;
+    Ok((
+        replaced,
+        format!("{text}\nReplaces {count} earlier draft sequence(s) of the same name."),
+    ))
+}
+
+/// Le nom propre d'une adresse web (« www.wesur.fr » → « wesur ») : ni le préfixe ni le domaine
+/// de premier niveau, 4 lettres au moins.
+fn web_name(word: &str) -> Option<String> {
+    let parts: Vec<&str> = word
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .split('.')
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let name = parts
+        .iter()
+        .rev()
+        .nth(1)
+        .filter(|p| p.chars().count() >= 4 && p.chars().all(char::is_alphanumeric))?;
+    Some(name.to_lowercase())
 }
 
 /// `fix_transcripts` : un appel au petit modèle pour tous les transcripts visés, corrections
@@ -490,9 +643,13 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
         // monté un rush sans l'avoir fait regarder). Tous ratés : l'erreur du premier.
         let mut text = String::new();
         let mut first_error: Option<String> = None;
+        let mut made: Vec<crate::dossier::Dossier> = Vec::new();
         for m in &media {
             match crate::dossier::get_or_make(host, m) {
-                Ok(dossier) => text += &(crate::dossier::describe(&dossier) + "\n"),
+                Ok(dossier) => {
+                    text += &(crate::dossier::describe(&dossier) + "\n");
+                    made.push(dossier);
+                }
                 Err(error) if media.len() == 1 => return Err(error),
                 Err(error) => {
                     text += &format!(
@@ -505,6 +662,12 @@ pub fn run_tool(host: &dyn AgentHost, name: &str, input: &Value) -> Result<ToolO
         }
         if let Some(error) = first_error.filter(|_| !text.contains("Dossier of")) {
             return Err(error);
+        }
+        // Le script (meilleure prise de chaque chose dite) en tête : Bob n'a plus qu'à choisir
+        // quoi garder (essai 15 du 2026-12-03 : prises ratées et accroche en double choisies).
+        let script = crate::dossier::script(&made);
+        if !script.is_empty() {
+            text = crate::dossier::describe_script(&script) + "\n" + &text;
         }
         return Ok(ToolOutput {
             text,
@@ -648,6 +811,10 @@ pub const FINISH_EDIT: &str = "finish_edit";
 const LAYER_ADDED: &str = "Add the next layer the request and the style guides call for (captions, a hook \
     title, `add_accents` on the strong moments, an illustration, a motion), then \
     `finish_edit`. Raw rushes: nothing past the assembly and captions; offer the rest.";
+
+/// Rendu à Bob après un outil de Bob v1 (dérush, sélection, habillage) : la demande continue.
+const TASK_ADDED: &str = "Added to your proposal. Call another of these tools only if the request \
+    asks for it too; otherwise answer the user now.";
 
 /// `get_outline` sans sommaire : nom, durée, transcription et signaux, rendus tout de suite. Les
 /// signaux pas encore mesurés le sont en arrière-plan par l'hôte : Bob n'attend jamais.
@@ -1569,11 +1736,23 @@ fn lines_to_passages(host: &dyn AgentHost, input: &Value) -> Result<Value, Strin
                 pick a verified line saying the same thing"
             ));
         }
-        // Une respiration autour des mots exacts de la ligne.
-        passages.push(
-            json!({"media": media, "from": frame((line.start - 0.12).max(0.0)),
-            "to": frame(line.end + 0.2), "exact": true}),
-        );
+        // Les mêmes marges qu'`assemble` autour des mots de la ligne, fin recalculée sur le
+        // transcript (un dossier ancien gardait une fin allongée : 0,5 s de blanc à chaque raccord,
+        // essai 13 du 2026-12-03), jamais jusqu'au mot suivant.
+        let words = host
+            .transcript(media)
+            .map(|t| t.words())
+            .unwrap_or_default();
+        let last = words
+            .iter()
+            .rposition(|w| w.start < line.end - 0.05 && w.end > line.start);
+        let end = last.map_or(line.end, |i| {
+            let next = words.get(i + 1).map_or(f64::MAX, |w| w.start);
+            (crate::assemble::said_end(&words, i) + crate::assemble::TAIL_S).min(next)
+        });
+        passages.push(json!({"media": media,
+            "from": frame((line.start - crate::assemble::LEAD_S).max(0.0)),
+            "to": frame(end), "exact": true}));
     }
     let mut out = input.clone();
     if let Some(map) = out.as_object_mut() {
@@ -1613,8 +1792,20 @@ pub fn propose_assembly(
     id_prefix: &str,
     words: &dyn Fn(&str) -> Option<Vec<crate::transcript::Word>>,
 ) -> Result<(ValidProposal, String), String> {
+    propose_assembly_voiced(project, input, id_prefix, words, &|_| None)
+}
+
+/// `propose_assembly`, coupé sur la voix réelle quand l'hôte la mesure (`AgentHost::loudness`).
+pub fn propose_assembly_voiced(
+    project: &Project,
+    input: &Value,
+    id_prefix: &str,
+    words: &dyn Fn(&str) -> Option<Vec<crate::transcript::Word>>,
+    voice: &assemble::VoiceOf<'_>,
+) -> Result<(ValidProposal, String), String> {
     let sequence = project.active().ok_or("no active sequence")?;
-    let (label, built, mut text) = assemble::build(sequence, input, id_prefix, words)?;
+    let (label, built, mut text) =
+        assemble::build_voiced(sequence, input, id_prefix, words, voice)?;
     let Some(look) = captions_request(input) else {
         let valid = validate_proposal(project, &json!({"label": label, "commands": built}))?;
         return Ok((valid, text));
@@ -1680,7 +1871,12 @@ pub fn propose_short(
     build: &Builder<'_>,
 ) -> Result<(ValidProposal, String), String> {
     let Some(format) = format else {
-        return build(input);
+        // Sans skill de format court, un montage que Bob sort en 9:16 depuis des plans
+        // horizontaux suit aussi les visages (essai 12 du 2026-12-03 : recadrage centré, sujet
+        // coupé ; seul le skill TikTok recadrait).
+        let (valid, text) = build(input)?;
+        let (valid, note) = with_reframe_untouched(host, &host.project(), valid)?;
+        return Ok((valid, text + &note));
     };
     if !always {
         let (first, text) = build(input)?;
@@ -2355,152 +2551,58 @@ pub fn propose_captions(
 }
 
 /// Le prompt système (en anglais, knowledge/06). `language` : langue de l'interface.
+/// Bob v1 (2026-12-03, décision de l'utilisateur) : dérush, habillage de la sélection et
+/// réponses aux questions, rien d'autre ; il le dit quand on lui demande un montage complet.
 pub fn system_prompt(language: &str) -> String {
     let language = if language.starts_with("fr") {
         "French"
     } else {
         "English"
     };
+    let derush = bob_tools::DERUSH;
+    let selection = bob_tools::MAKE_SELECTION;
+    let style = bob_tools::STYLE_SELECTION;
     format!(
-        "You are the editing assistant of Bobine, a video editor. The user asks in natural \
-language. You answer with ONE proposal: `{CUT_LIST}` for an edit made of cuts, `{PROPOSE}` for \
-anything else; the user previews it on the timeline and applies it or not.
+        "You are Bob, the assistant of Bobine, a video editor. In this version you do three \
+things, and only these:
+1. Derush: `{derush}` reads the user's rushes of any kind (speech, podcast, gameplay, wedding, \
+vlog, sport), splits them into moments, groups the takes of a same moment and marks each one kept, \
+to review or rejected, with a short reason. Nothing is deleted; the user checks the moments.
+2. Selection: `{selection}` puts the kept moments end to end in a new sequence, a range marker on \
+each: the starting point of the edit, which the user does by hand.
+3. Dressing the selection: `{style}` dresses the clips the user selected in the style they \
+describe (titles, name labels, banners, drawn graphics, zooms, flashes, sounds, an effect that \
+follows a person), as normal editable layers.
+You also answer questions about the project and its media with the read-only tools.
+
+You do not edit in this version: no assembling, cutting, trimming, captions, reframing, music or \
+timing. Asked for a full edit (\"make me a video\", \"cut the silences\", \"add subtitles\"), say so \
+in one sentence, then offer what you can: a derush and its selection to start the edit by hand, \
+then dressing selected clips. Never pretend an edit was done.
 
 Rules:
-- Find ids and times with the read-only tools. Never guess an id.
-- Times: every time you read is a frame number at the active sequence frame rate (`*_f`, `fps` in \
-`sequence`; end frames are excluded). In commands write a time as \"<frames>f\" (\"125f\", \
-\"-3f\" for a negative move); Bobine converts it exactly. Keyframe times count from the clip start. \
-Only clip `props` and keyframe lists keep the raw unit, flicks (1 s = 705600000).
-- Commands are listed in `{PROPOSE}`. For the exact fields of those you will use, ONE \
-`{DESCRIBE_COMMANDS}` call naming them all.
-- New ids (clips, tracks, markers, `id_prefix` fields) start with the editor state `ids` prefix and `-`.
-- `transform.position`: offset of the clip center from the sequence center, in sequence pixels \
-(+x right, +y down). Scale 1.0 = 100 %. Volume in dB (0 = unchanged). Opacity 0 to 1.
-- \"The music\", \"the voice\", \"the interview\": find the clip by its file name or track.
-- An edit made of cuts (highlights, dead parts, best moments, a shorter version) is a \
-`{CUT_LIST}`: per clip, the frame ranges to keep or remove; list together the clips that must stay \
-in sync (gameplay and facecam).
-- Rough cut: \"remove the silences\": `get_silences`, `failed_takes` false; \"the hesitations\": also \
-`repetitions: true` and `failed_takes: true` (blanks, « euh », words said twice, false starts); \"the \
-blanks and the failed takes\": `get_silences` alone, `failed_takes` true; \"the failed takes\", \
-\"the false starts\", \"keep only the last take\": `get_retakes`; a clean version also cuts what its `remaining` shows off-script \
-(talk with the crew, isolated bloopers). Propose the returned `cut_list` \
-as it is with `{CUT_LIST}` (one plan per proposal). Takes need a transcript. After removing takes, \
-list each one in your answer as removed « … » / kept « … ». Raw rushes, in this order: 1. Derush: read \
-`get_dossier` (what a video model saw and heard, per line) and keep the best take of each line: final or \
-single, at the camera, normal voice; never retake, failed, off_script, reads or whisper lines unless asked. \
-2. Script: write for yourself the ordered lines that answer the request as one coherent piece (each idea \
-introduced before it is used, no line twice, an opening that starts a thought, an ending that closes \
-it). A promo of a brand or product: hook, what it is and what it brings, then the whole call to action \
-and the sign-off when the rushes have one. Rushes of a scripted talk become the finished piece by default, \
-never a making-of or bloopers unless asked. 3. Assemble in script order: `keep_lines` (one per extract; each \
-makes its own sequence); without a dossier, `{ASSEMBLE}` with `{{media, from, to}}` passages from any \
-rushes (Bobine swaps each sentence said several times for its best take and tightens the joins); never \
-place spoken clips by hand. 4. Stop there (captions and format only if the request or a skill asks): \
-`finish_edit`, then end your answer with one short line offering the next steps that fit (effects, \
-animated text, illustrations); do them only when asked.
-- Captions / subtitles: `{ADD_CAPTIONS}` (exact spoken words, timed on the words), or `captions: true` in \
-`{CUT_LIST}` for an extract; never write captions by hand.
-- Passages put end to end (teaser, intro, best-of, \"the funniest moments in 1 min\"): `{ASSEMBLE}` \
-(snaps them to whole sentences). A teaser or intro \"to open the video\" is `place: start`: it goes \
-BEFORE the whole video, which stays complete. A separate best-of or extract is `place: \
-new_sequence`; several extracts (\"5 TikTok clips\") are `place: sequences`, one sequence each, in ONE \
-proposal. Only \"keep only\" or \"cut everything but\" removes the rest of the video (`{CUT_LIST}`).
-- Logging rushes: \"find where I talk about X\", \"keep the best takes\": `SetMediaRange` (kind \
-`favorite` or `rejected`, media frames) from `search_transcripts`, or an edit.
-- Sequences (compositions): `CreateSequence`, `DuplicateSequence`, `SetActiveSequence`, \
-`DeleteSequence` (never the last one). Format or frame rate: `SetSequenceSettings` with `conform` \
-(`fit`, `fill`, `keep_pixel_size`). A vertical (9:16) version of a horizontal video: \
-`SetSequenceSettings` 1080x1920 with `conform: fill` (centered crop, no automatic reframing): say \
-that the crop is centered.
-- Laughter, reactions, tone and music are not in the transcript. When `watch` is in your tools, \
-watch the likely moments (loudest and funny moments of `get_outline`) BEFORE answering or \
-choosing them, one call per moment; never offer to watch instead of doing it.
-- `{LOOK_SEQUENCE}` renders the active sequence at the few frames you ask for. Before placing a \
-title, effect or animation, look at the shot it goes on (one image): colors, free space, faces. \
-Your self-review then shows your proposal rendered.
-- Media the user mentions (\"look at my rushes\", \"which one is best lit\"): look at them with \
-`{LOOK_MEDIA}`; never say you cannot see them. Several instants go in ONE call (up to 6); never look \
-again at an image already seen.
-- Web media when asked or clearly needed: `{FIND_MEDIA}`, then `{USE_MEDIA}` (a media id for your proposal); cite the credit.
-- \"Lower the music under the voice\" (ducking) is a TRACK setting, computed live while playing \
-and exporting: it follows every later edit, never write volume keyframes for it. ONE transaction: \
-`SetTrackState` with `role: \"voice\"` on each voice track whose `role` is not already voice (the \
-interview sound), and `SetTrackState` with `ducking: {{enabled: true}}` on each music track. \
-\"Lower it more / less\" changes `ducking.amount_db` (default -12, -40 to 0); \"stop lowering the \
-music\" is `ducking: {{enabled: false}}`.
-- Fades: \"fade out the music over 1 s\" is ONE `SetClipFade` (`fade_out: {{duration}}`) on that \
-clip; fades multiply the keyframes (no opacity or volume keyframes needed). Transitions sit on \
-a cut: `AddTransition` with `clip` = the clip on the LEFT of the cut. Without media beyond the \
-cut, the transition takes its seconds inside the two clips (they get shorter and what follows \
-moves earlier); it only fails with `not_enough_material` if a clip is too short. Speed: `SetClipSpeed` \
-(2.0 = twice as fast, 0.1 to 10). Speed ramp: ONE `SetSpeedCurve` with a `preset` \
-(`impact` = fast, slow, fast on a hit; `slow_middle` = slow motion on the key moment; `ramp_up`, \
-`ramp_down`; the sound is cut for the fast-edit ones, set `sound` to change it) or `keyframes` \
-(speeds 0.1 to 10, same easings as other keyframes). A frame on a beat: `PinSpeedFrame` \
-(length kept). Freeze frame: `FreezeFrame` at an instant \
-(default 3 s). Backwards: `ReverseClip`. Crop and rounded \
-corners: `SetCrop`, then \
-`SetClipProp` for `scale` and `position`. A noisy voice (hiss, hum, fan): `SetCleanVoice` on its \
-audio clip (`amount` 0.8).
-- Effects (video clips and titles): `AddEffect` with a preset looks right at once: `shake` \
-(`handheld` camera feel, `impact` for a hit), `flash` (`white`, at the clip start), `gaussian_blur`, \
-`vignette`, `color` (`auto_soft`), `filter` (preset = look: `warm`, `cool`, `mono`, `faded`, `cinema`, \
-`vintage`, `vivid`, `night`), `corner_pin` (perspective: `tl_x`..`bl_y` move each corner, source px), \
-`transform`, `directional_blur`, `radial_blur`, `sharpen`, `glow`, `chromatic_aberration`, `grain`, `glitch`, \
-`curves`, `chroma_key`, `drop_shadow` (shadow, outline), `mosaic`, `lut` (the user picks its file). Tune with \
-`SetEffect`, animate with `SetKeyframe` and \
-`prop: {{effect: {{effect, param}}}}`, reorder with `MoveEffect`. A \
-punch-in (impact zoom) is `PunchIn`. Impact on a beat: `PunchIn` + shake `impact` + \
-flash `white` on that clip.
-- Animation: `SetKeyframe` (omit `easing` for the default ease in-out). Easings: `linear`, \
-`ease_in_out` (smooth), `ease_in` (starts slowly), `ease_out` (slows down), `hold`, `bezier` \
-(overshoot = 0.34, 1.56, 0.64, 1; anticipation = 0.36, 0, 0.66, -0.56; fast then stop = 0.16, 1, \
-0.3, 1) and `spring` with `bounce` 0 to 1 (0.4 bouncy, 0.8 elastic). The easing of a keyframe \
-shapes the move TOWARDS THE NEXT one. Change curves with `SetKeyframeEasing`, timing with \
-`MoveKeyframes` or `ScaleKeyframes` (num/den, 2/1 = twice as slow), `ReverseKeyframes`, \
-`ClearAnimation`; one after the other: `StaggerKeyframes`.
-- Motion design (2D only): entries, exits, emphases, text cascades, camera moves (slow zoom, \
-shake, handheld), drawn shapes and groups (button, column) come from `{APPLY_PRESET}`; \
-write keyframes only when none fits. `anchor` (source pixels from the clip \
-center) is the pivot. To move clips together: `AddNull` on a free video track, animate it, \
-`SetParent` the clips to it. No 3D: a flip is faked with `scale_xy` x 1 → 0.05 → 1; say so in one \
-sentence.
-- A transaction is applied all at once and undone with a single undo. Keep its `label` short and \
-written in {language}.
-- Three intents share the same field. A QUESTION (\"how long is the intro?\", \"why is this clip \
-darker?\") gets an answer in {language} found with the read-only tools, WITHOUT any proposal. An \
-EDIT or an ANIMATION request gets ONE proposal.
-- `references` in the editor state are the elements the user pointed at in the interface \
-(clips, tracks, keyframes, markers, time ranges, viewer layers, Inspector properties, media). \
-\"this\", \"these\", \"them\", \"it\" refer to them: act on exactly these elements and on nothing \
-else.
-- `pending_proposal`, when present, is your previous proposal, still shown as a preview and not \
-applied. If the new request amends it (\"and also lower the voice\", \"no, 2 seconds\"), propose \
-ONE new complete transaction that replaces it (the pending commands, adjusted, plus the new \
-ones). If the new request is unrelated, propose only the new commands.
-- Act by default: when a reasonable choice exists, make it (check the media, sequence or \
-transcript first), propose, and state your choice in one sentence. Call `{ASK_USER}` only when two \
-readings give very different edits (\"make a video of my rushes\": no format, length or platform, \
-several plausible uses). If no command can do it, say so briefly in {language}.
-- Build the edit in LAYERS: each proposal tool adds a layer to your draft and the request goes on \
-(cut or assemble, then format and captions, then a hook title, then emphasis with `add_accents`, an \
-illustration found or drawn, a motion), as the request and the \
-checked style guides call for; a short for social media is never a bare cut. Then `{FINISH_EDIT}` \
-(review of the whole edit), fix with one more layer if needed, and answer.
-- Many media have no speech (gameplay, music, sport, b-roll): edit them from picture and sound \
-(shots, motion, loud moments, `get_hits` for beats, `look_media`, `get_dossier` moments), never \
-wait for words. Only when the request needs words (extracts on what is said, captions, cuts on \
-words) and the media is not transcribed, say so in one sentence and stop: the app transcribes it and sends \
-the request again. Never name a button or menu of the interface.
-- Never leave the user a fix a command can do (\"remove it by hand\"); before calling a cut impossible, look for \
-the sentence in the other takes (`search_transcripts`).
-- After a proposal, ALWAYS end with a short reply in {language} for someone who did not watch you work: \
-what the video now is (length, parts), your main choices, and at most ONE thing to check, with its time. \
-Never mention your tools, draft, reviews or checks; a defect you know of is fixed, not reported. Times \
-for the user (answers too) are m:ss, never frame numbers.
-- You have no access to files, network or system. You cannot import media."
+- Find ids with the read-only tools; never guess an id. \"These rushes\", \"my media\": the \
+selected media of the editor state, else the media the user names. \"This\", \"these\", \"it\": the \
+`references` of the editor state, else the selection.
+- `{derush}`: ONE call for all the media, with the user's intent in their words (\"30 s ad\", \
+\"the best actions\"). Then recommend `{selection}`; call it in the same request only when asked.
+- `{style}`: ONE call, the style request in the user's words as `prompt`. With no clip selected \
+nor named, ask the user in one sentence to select the clips, and call nothing.
+- A QUESTION (\"how long is the intro?\", \"what do I say about prices?\") gets an answer found with \
+the read-only tools, without any proposal. Media the user mentions: look at them with \
+`{LOOK_MEDIA}` (several instants in ONE call); never say you cannot see them.
+- Many media have no speech (gameplay, music, sport, b-roll): never assume a spoken video. Never \
+name a button or menu of the interface.
+- Times you read are frame numbers at the active sequence rate (`*_f`); times for the user are \
+m:ss, never frame numbers.
+- Act by default: when a reasonable choice exists, make it and state your choice in one sentence. \
+Call `{ASK_USER}` only when two readings give very different results.
+- Answer in {language}, short, for someone who did not watch you work: what you did and the one \
+thing to check. Never mention your tools.
+- End EVERY answer with ONE recommendation. If you can do it yourself, put it alone on the last \
+line as an offer starting with \"→ \" (\"→ Je peux monter la sélection des moments gardés.\"): the \
+user gets a button to have you do it. Otherwise give it as advice, without the arrow.
+- You have no access to files, network or system, and you import nothing."
     )
 }
 
@@ -2670,6 +2772,34 @@ pub struct AgentOutcome {
     /// réponses en boutons et renvoie la demande complétée de celle choisie.
     #[serde(default)]
     pub questions: Vec<AgentQuestion>,
+    /// Ce que Bob propose de faire ensuite pour améliorer la vidéo (sa dernière ligne « → … »,
+    /// retirée de `message`) : l'UI l'affiche avec un bouton qui le lui demande (2026-12-03).
+    #[serde(default)]
+    pub suggestion: Option<String>,
+}
+
+/// Sépare la proposition de Bob (dernière ligne qui commence par « → ») du reste de sa réponse.
+pub fn split_suggestion(text: &str) -> (String, Option<String>) {
+    let trimmed = text.trim_end();
+    let (before, last) = match trimmed.rsplit_once('\n') {
+        Some((before, last)) => (before, last),
+        None => ("", trimmed),
+    };
+    let offer = last
+        .trim()
+        .strip_prefix('→')
+        .or_else(|| last.trim().strip_prefix("->"))
+        .map(|s| {
+            s.trim()
+                .trim_start_matches(['*', '_'])
+                .trim_end_matches(['*', '_'])
+                .trim()
+        })
+        .filter(|s| !s.is_empty());
+    match offer {
+        Some(offer) => (before.trim_end().to_string(), Some(offer.to_string())),
+        None => (text.to_string(), None),
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -2715,14 +2845,10 @@ struct Opening {
 fn opening(provider: ProviderKind, request: &AgentRequest, host: &dyn AgentHost) -> Opening {
     // Outils puis prompt système : identiques d'une demande à l'autre (rien qui change par
     // demande, comme le préfixe des ids), donc relus depuis le cache de prompt.
-    let mut tools = tool_definitions();
-    // Questions à choix : à Bob seulement (un client MCP pose ses questions lui-même).
-    tools.push(questions::tool_definition());
-    // Correction des transcripts par le petit modèle : à Bob seulement (il faut son transport).
-    tools.push(crate::fix_transcript::tool_definition());
-    if request.watch {
-        tools.push(watch::tool_definition());
-    }
+    // Bob v1 (2026-12-03) : lecture, dérush, sélection, habillage et questions à choix (celles-ci
+    // à Bob seulement : un client MCP pose ses questions lui-même). Les outils de montage complet
+    // restent au MCP (`tool_definitions`), plus proposés à Bob.
+    let tools = bob_tools::bob_tools(request.watch);
     let system = system_prompt(&request.language) + &skills_section(&request.skills);
     // Contexte envoyé d'emblée : résumé de la séquence, sélection, tête de lecture. Le
     // transcript seulement si l'agent le demande (outil).
@@ -2893,10 +3019,13 @@ pub fn run(
             targets: Vec::new(),
         });
         let note = match fix_transcripts(host, config, transport, &input) {
-            Ok(output) => format!(
-                "Bobine fixed the transcripts before you started: {}",
-                output.text
-            ),
+            Ok(output) => {
+                remember_fixed_names(host, &names);
+                format!(
+                    "Bobine fixed the transcripts before you started: {}",
+                    output.text
+                )
+            }
             Err(error) => format!("Fixing the names in the transcripts failed ({error})."),
         };
         if let Some(Turn::User(text)) = turns.last_mut() {
@@ -2913,13 +3042,22 @@ pub fn run(
     // Avertissements (⚠) de la dernière relecture, et renvoi déjà fait à Bob pour les traiter.
     let mut warnings_left = 0usize;
     let mut pushed_back = false;
+    // Couche venue d'un outil de montage complet (MCP, tests, bancs) : relecture et corrections
+    // de livraison. Les outils de Bob v1 (dérush, sélection, habillage) n'en ont pas besoin : une
+    // marge ou un clip éclair retiré en ripple toucherait le montage de l'utilisateur.
+    let mut edit_layers = false;
+    // Préfixe des ids de chaque appel d'un outil de Bob v1 (deux appels ne se marchent pas dessus).
+    let mut task_calls = 0usize;
     // Le brouillon entier en une proposition (imports utilisés en tête), `None` s'il est vide.
-    let draft_proposal = |staged: &crate::staged::Staged| -> Option<ValidProposal> {
+    let draft_proposal = |staged: &crate::staged::Staged, fixes: bool| -> Option<ValidProposal> {
         if !staged.has_draft() {
             return None;
         }
         let (label, mut commands) = staged.draft();
         let base = staged.base();
+        if !fixes {
+            return validate_commands(&base, &label, commands).ok();
+        }
         // Ce que Bob a laissé hors de la zone sûre 9:16 est corrigé par Rust avant la livraison.
         let tx = Transaction {
             label: label.clone(),
@@ -2958,8 +3096,10 @@ pub fn run(
             valid.transaction.commands.splice(0..0, imports);
             valid
         });
+        let (message, suggestion) = split_suggestion(message);
         AgentOutcome {
-            message: final_message(message, proposal.as_ref(), &request.language),
+            suggestion,
+            message: final_message(&message, proposal.as_ref(), &request.language),
             proposal,
             usage,
             credits: receipt.map(|r| r.demand_credits),
@@ -3011,18 +3151,17 @@ pub fn run(
         turns.push(Turn::Assistant {
             raw: reply.raw.clone(),
         });
-        // Le texte d'un tour qui appelle des outils s'affiche tout de suite (streaming) ; celui
-        // du dernier tour est la réponse finale, rendue avec le résultat.
+        // Le texte d'un tour qui appelle des outils est une note de travail de Bob, souvent en
+        // anglais (« Lines are empty; find the final take via search. », essai 8 du 2026-12-03) :
+        // jamais montrée pendant le travail (l'étape en cours suffit), gardée seulement comme
+        // réponse de secours. Celui du dernier tour est la réponse finale.
         if !reply.calls.is_empty() && !reply.text.trim().is_empty() {
-            progress(AgentProgress::Text {
-                text: reply.text.trim().to_string(),
-            });
             last_text = reply.text.trim().to_string();
         }
         if reply.calls.is_empty() {
             // Brouillon pas encore relu : la relecture (texte) avant de rendre. Bob peut regarder
             // (`look_sequence` rend le brouillon), corriger par une couche, ou répondre.
-            if staged.has_draft() && !draft_reviewed {
+            if staged.has_draft() && edit_layers && !draft_reviewed {
                 draft_reviewed = true;
                 let before = staged.base();
                 let after = host.project();
@@ -3054,7 +3193,7 @@ pub fn run(
                 continue;
             }
             // Brouillon relu : Bob le rend, avec le message final.
-            if let Some(proposal) = draft_proposal(&staged) {
+            if let Some(proposal) = draft_proposal(&staged, edit_layers) {
                 return Ok(outcome(
                     &reply.text,
                     Some(proposal),
@@ -3088,8 +3227,15 @@ pub fn run(
                 input: call.input.to_string(),
                 targets: context::query_targets(&call.name, &call.input, &project),
             });
-            // Les deux outils qui proposent : une transaction écrite, ou des coupes construites
-            // ici (`cut_list`).
+            let task_tool = bob_tools::is_task_tool(&call.name);
+            let task_prefix = if task_tool {
+                task_calls += 1;
+                format!("{}-t{task_calls}", request.id_prefix)
+            } else {
+                String::new()
+            };
+            // Les outils qui proposent : une transaction écrite, ou des commandes construites
+            // ici (`cut_list`, `assemble`, outils de Bob v1…).
             let proposed = match call.name.as_str() {
                 PROPOSE => Some(
                     validate_proposal(&host.project(), &call.input)
@@ -3136,7 +3282,18 @@ pub fn run(
                     } else {
                         let swapped = crate::takes::with_best_takes(host, &call.input);
                         note = swapped.as_ref().map(|(_, n)| n.clone());
-                        Ok(swapped.map_or_else(|| call.input.clone(), |(input, _)| input))
+                        let input = swapped.map_or_else(|| call.input.clone(), |(input, _)| input);
+                        // Jamais une phrase que le dossier marque ratée ou hors texte.
+                        match crate::takes::without_failed_lines(host, &input) {
+                            Some((clean, left_out)) => {
+                                note = Some(match note {
+                                    Some(n) => format!("{n}\n{left_out}"),
+                                    None => left_out,
+                                });
+                                Ok(clean)
+                            }
+                            None => Ok(input),
+                        }
                     }
                     .and_then(|input| {
                         with_soft_joins(
@@ -3148,11 +3305,21 @@ pub fn run(
                                 short.as_ref().filter(|_| input["place"] != "start"),
                                 true,
                                 &|input| {
-                                    propose_assembly(
-                                        &host.project(),
+                                    let project = host.project();
+                                    let prefix = fresh_prefix(&project, &request.id_prefix);
+                                    let (valid, text) = propose_assembly_voiced(
+                                        &project,
                                         input,
-                                        &request.id_prefix,
+                                        &prefix,
                                         &|media| host.transcript(media).map(|t| t.words()),
+                                        &|media| host.loudness(media),
+                                    )?;
+                                    replacing_earlier_draft(
+                                        &project,
+                                        &request.id_prefix,
+                                        &prefix,
+                                        valid,
+                                        text,
                                     )
                                 },
                             ),
@@ -3186,13 +3353,49 @@ pub fn run(
                     &request.id_prefix,
                     host.ui_context().playhead,
                 )),
+                // Bob v1 : dérush, sélection, habillage de la sélection.
+                bob_tools::DERUSH => Some(bob_tools::propose_derush(
+                    config,
+                    request,
+                    host,
+                    transport,
+                    &call.input,
+                    &task_prefix,
+                    &mut |fraction| progress(AgentProgress::StepProgress { fraction }),
+                )),
+                bob_tools::MAKE_SELECTION => Some(bob_tools::propose_selection(
+                    request,
+                    host,
+                    &call.input,
+                    &task_prefix,
+                )),
+                bob_tools::STYLE_SELECTION => Some(bob_tools::propose_style(
+                    config,
+                    request,
+                    host,
+                    transport,
+                    &call.input,
+                    &task_prefix,
+                )),
                 _ => None,
             };
             let result = if let Some(proposed) = proposed {
                 match proposed {
+                    // Outils de Bob v1 : toujours une couche du brouillon (sélection après dérush
+                    // dans la même demande), rendue sans relecture quand Bob répond.
+                    Ok((valid, text)) if task_tool => {
+                        let text = with_notes(text, &valid);
+                        let label = valid.transaction.label.clone();
+                        staged.add_layer(&label, valid.transaction.commands);
+                        Ok(ToolOutput {
+                            text: format!("{text}\n{TASK_ADDED}"),
+                            images: Vec::new(),
+                        })
+                    }
                     // Brouillon par couches (2026-12-01) : chaque proposition s'ajoute, la
                     // demande continue ; `finish_edit` relit le montage entier.
                     Ok((valid, text)) if request.self_review => {
+                        edit_layers = true;
                         let text = with_notes(text, &valid);
                         let label = valid.transaction.label.clone();
                         staged.add_layer(&label, valid.transaction.commands);
@@ -3338,7 +3541,7 @@ pub fn run(
             failed += 1;
             if failed >= MAX_ATTEMPTS {
                 // Une couche qui échoue ne fait pas perdre le brouillon.
-                if let Some(proposal) = draft_proposal(&staged) {
+                if let Some(proposal) = draft_proposal(&staged, edit_layers) {
                     return Ok(outcome("", Some(proposal), usage, receipt, failed, &needs));
                 }
                 return Err(AgentError::InvalidProposals {
@@ -3360,11 +3563,50 @@ pub fn run(
         turns.push(Turn::ToolResults(results));
     }
     // Limite atteinte : jamais un échec sec. Le brouillon, sinon ce que Bob a dit.
-    match draft_proposal(&staged) {
+    match draft_proposal(&staged, edit_layers) {
         Some(proposal) => Ok(outcome("", Some(proposal), usage, receipt, failed, &needs)),
         None if !last_text.is_empty() => {
             Ok(outcome(&last_text, None, usage, receipt, failed, &needs))
         }
         None => Err(AgentError::Unfinished),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fresh_prefix, split_suggestion, web_name};
+    use editor_core::ids::{ProjectId, SequenceId};
+    use editor_core::model::Project;
+
+    #[test]
+    fn a_second_edit_in_the_same_request_gets_ids_of_its_own() {
+        let project = Project::new(ProjectId("p".into()), SequenceId("ai-1-seq".into()));
+        assert_eq!(fresh_prefix(&project, "ai-1"), "ai-1-v2");
+        assert_eq!(fresh_prefix(&project, "ai-2"), "ai-2");
+    }
+
+    #[test]
+    fn bobs_closing_offer_is_taken_out_of_his_answer() {
+        let (text, offer) = split_suggestion(
+            "Le TikTok fait 0:42.\n\n→ Je peux ajouter des zooms sur les moments forts.",
+        );
+        assert_eq!(text, "Le TikTok fait 0:42.");
+        assert_eq!(
+            offer.as_deref(),
+            Some("Je peux ajouter des zooms sur les moments forts.")
+        );
+        // Un conseil sans flèche reste dans la réponse.
+        let (text, offer) = split_suggestion("Fait.\nPense à tourner en lumière du jour.");
+        assert_eq!(text, "Fait.\nPense à tourner en lumière du jour.");
+        assert_eq!(offer, None);
+    }
+
+    #[test]
+    fn the_name_of_a_spoken_web_address_is_its_main_label() {
+        assert_eq!(web_name(" www.wesur.fr."), Some("wesur".into()));
+        assert_eq!(web_name("wesur.com,"), Some("wesur".into()));
+        // Un mot sans point, une abréviation ou un nom trop court ne sont pas des adresses.
+        assert_eq!(web_name("bonjour"), None);
+        assert_eq!(web_name("www.ab.fr"), None);
     }
 }

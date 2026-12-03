@@ -153,6 +153,25 @@ pub fn request(
     })
 }
 
+/// L'inverse de `request` pour une zone de l'IMAGE DU MÉDIA (fractions, centre et taille) :
+/// où elle est à l'écran à l'instant `at` de la séquence. Rend `[x, y, largeur, hauteur]`, centre
+/// en pixels de séquence depuis le centre du cadre (effets sur la sélection : un visage détecté).
+pub fn region_on_screen(
+    project: &Project,
+    sequence: &Sequence,
+    clip: &Clip,
+    at: Flicks,
+    region: Region,
+) -> Option<[f64; 4]> {
+    let local = at - clip.timeline_start;
+    let place = Placement::of(project, sequence, clip, local)?;
+    let (x, y) = place.on_screen(region.x, region.y);
+    let parent = f64::from(place.parent.scale).abs();
+    let w = place.width_on_screen(region.w);
+    let h = (region.h * place.media.1 * place.k.1 * parent).abs();
+    Some([x, y, w, h])
+}
+
 /// Ce que le suivi a donné, pour Bob et l'UI.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {

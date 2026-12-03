@@ -19,7 +19,7 @@ import { commandTarget } from "../ai/commandTargets";
 import { summarizeCommands } from "../ai/summary";
 import { formatDuration } from "../export/exportStore";
 import { Button } from "../ui/Button";
-import { AdjustIcon, BobIcon, CheckIcon, CloseIcon, ListIcon } from "../ui/icons";
+import { AdjustIcon, BobIcon, CheckIcon, CloseIcon, ListIcon, RefreshIcon } from "../ui/icons";
 import { Segmented } from "../ui/Segmented";
 import { Tooltip } from "../ui/Tooltip";
 import { removedSeconds } from "./proposalPreview";
@@ -121,7 +121,12 @@ export function ProposalFloat({ fps }: { fps: Rational }) {
               {t("proposal.cancel")}
             </Button>
           </Tooltip>
-          {proposal.commands.length > 1 && (
+          {proposal.another && (
+            <Button variant="secondary" icon={RefreshIcon} onClick={proposal.another}>
+              {t("proposal.another")}
+            </Button>
+          )}
+          {proposal.commands.length > 1 && !proposal.another && (
             <Button variant="secondary" icon={ListIcon} onClick={() => show(0)}>
               {t("proposal.oneByOne")}
             </Button>

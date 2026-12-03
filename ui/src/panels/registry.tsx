@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { browserStore } from "../browser/store";
 import { FilesPanel } from "../components/browser/FilesPanel";
 import { quickAccessPanel } from "../components/browser/QuickAccessPanel";
+import { DerushPanel } from "../components/derush/DerushPanel";
 import { EffectsPanel } from "../components/effects/EffectsPanel";
 import { HistoryPanel } from "../components/history/HistoryPanel";
 import { InspectorPanel } from "../components/inspector/InspectorPanel";
@@ -21,6 +22,7 @@ import {
   HistoryIcon,
   type Icon,
   KeyframeIcon,
+  ReelIcon,
   SearchIcon,
   ShapesIcon,
   StatsIcon,
@@ -100,6 +102,8 @@ export const PANELS: PanelDef[] = [
   { id: "curve", titleKey: "panels.curve", icon: KeyframeIcon, component: CurvePanel },
   // 0.3 : dossiers, clés USB et disques externes (bibliothèque, ou ancré dans le layout).
   { id: "files", titleKey: "panels.files", icon: FolderIcon, component: FilesPanel },
+  // Dérush (lot D3, 2026-12-03) : moments des rushes, ancré dans la colonne latérale (l'image reste visible).
+  { id: "derush", titleKey: "panels.derush", icon: ReelIcon, component: DerushPanel },
   // Marketplace et extensions installées, dans la bibliothèque (2026-11-26).
   { id: "extensions", titleKey: "panels.extensions", icon: StoreIcon, component: ExtensionsPanel },
 ];

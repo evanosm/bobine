@@ -1710,12 +1710,11 @@ fn a_one_second_fade_at_the_end_of_the_music_is_a_single_command() {
     let proposal = outcome.proposal.unwrap();
     assert_eq!(proposal.transaction.commands.len(), 1);
     assert_eq!(proposal.diff.modified, vec![ClipId("m1".into())]);
-    // Le modèle sait que ça existe : le prompt système et le schéma décrivent `SetClipFade`.
-    let requests = transport.requests.borrow();
-    let body = requests[0].body.to_string();
+    // Un client MCP sait que ça existe : le catalogue des commandes décrit `SetClipFade` (Bob v1,
+    // lui, ne monte plus : 2026-12-03).
     assert!(
-        body.contains("SetClipFade"),
-        "SetClipFade absent du premier appel"
+        agent::command_catalog().contains("SetClipFade"),
+        "SetClipFade absent du catalogue"
     );
 }
 
@@ -1811,7 +1810,7 @@ fn active_skills_are_given_to_bob_after_the_rules() {
     )
     .unwrap();
     let body = transport.requests.borrow()[0].body.to_string();
-    let rules = body.find("You are the editing assistant").unwrap();
+    let rules = body.find("You are Bob, the assistant of Bobine").unwrap();
     let skill = body.find("### Skill: Podcast").unwrap();
     assert!(
         skill > rules,
@@ -1824,7 +1823,7 @@ fn active_skills_are_given_to_bob_after_the_rules() {
 fn the_prompt_makes_bob_act_by_default_and_ask_only_a_real_ambiguity() {
     let prompt = agent::system_prompt("fr");
     assert!(prompt.contains("Act by default"));
-    assert!(prompt.contains("Call `ask_user` only when two readings give very different edits"));
+    assert!(prompt.contains("Call `ask_user` only when two readings give very different results"));
     assert!(prompt.contains("state your choice in one sentence"));
     assert!(prompt.contains("`look_media`"));
     assert!(!prompt.contains("ask what is missing"));

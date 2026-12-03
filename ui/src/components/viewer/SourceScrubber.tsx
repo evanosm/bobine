@@ -152,7 +152,9 @@ export function SourceScrubber({
             ? "top-1/2 h-1 -translate-y-1/2 bg-accent"
             : range.kind === "favorite"
               ? "top-0.5 h-1.5 rounded-sm bg-ok"
-              : "bottom-0.5 h-1.5 rounded-sm bg-warning";
+              : range.kind === "maybe"
+                ? "top-0.5 h-1.5 rounded-sm bg-warning"
+                : "bottom-0.5 h-1.5 rounded-sm bg-warning";
         const isSelected = selected === range.id;
         return (
           // Zone de clic sur toute la hauteur ; la barre visible est à l'intérieur. La clé de la

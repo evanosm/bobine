@@ -18,6 +18,10 @@ ui/dist/
 # Sorties de bench brutes (RESULTS.md, lui, est versionné)
 /bench/out/
 /bench/bob/out/
+/bench/duel/out/
+/bench/duel/media/
+/bench/derush/out/
+/bench/effects/out/
 /bench/brut/
 
 # Tauri

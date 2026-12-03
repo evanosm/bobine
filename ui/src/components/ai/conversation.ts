@@ -102,6 +102,8 @@ export type ChatMessage =
       needsTranscript?: string[] | undefined;
       /** Questions à choix de Bob (`ask_user`) : réponses en boutons sous le message. */
       questions?: AgentQuestion[] | undefined;
+      /** Ce que Bob propose de faire ensuite (bouton qui le lui demande). */
+      suggestion?: string | undefined;
     };
 
 type AgentMessage = Extract<ChatMessage, { role: "agent" }>;
@@ -393,6 +395,7 @@ export async function sendToAgent(prompt: string): Promise<boolean> {
               ? { needsTranscript: outcome.needs_transcript }
               : {}),
             ...(outcome.questions.length > 0 ? { questions: outcome.questions } : {}),
+            ...(outcome.suggestion ? { suggestion: outcome.suggestion } : {}),
             proposal: proposal
               ? {
                   label: proposal.transaction.label || text,

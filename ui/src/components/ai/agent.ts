@@ -84,6 +84,8 @@ export function showProposal(options: {
   onResolved?: (applied: boolean) => void;
   /** Qui propose : l'agent (défaut) ou un plugin (historique, icône). */
   origin?: Origin;
+  /** « Autre version » dans la barre de la proposition. */
+  another?: () => void;
 }): void {
   const before = flicksToSeconds(options.diff.duration_before);
   const after = flicksToSeconds(options.diff.duration_after);
@@ -100,6 +102,7 @@ export function showProposal(options: {
     unchecked: [],
     error: null,
     ...(options.onResolved ? { onResolved: options.onResolved } : {}),
+    ...(options.another ? { another: options.another } : {}),
   });
 }
 

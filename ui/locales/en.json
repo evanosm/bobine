@@ -212,7 +212,8 @@
     "files": "Files",
     "extensions": "Extensions",
     "effects": "Effects",
-    "shapes": "Shapes"
+    "shapes": "Shapes",
+    "derush": "Logging"
   },
   "window": {
     "toggle": "{{panel}} panel",
@@ -251,7 +252,8 @@
     "range": {
       "marked": "In and out points",
       "favorite": "Favorite",
-      "rejected": "Rejected"
+      "rejected": "Rejected",
+      "maybe": "To review"
     },
     "rotate": "Rotate (Shift: 15° steps)",
     "safeZones": {
@@ -434,7 +436,8 @@
       "clear": "Clear filters",
       "orientation": "Orientation",
       "active_one": "Filters, {{count}} active",
-      "active_other": "Filters, {{count}} active"
+      "active_other": "Filters, {{count}} active",
+      "maybe": "With moments to review"
     },
     "folder": {
       "scanning": "Looking for media in the folder…",
@@ -451,7 +454,8 @@
       "failed_one": "{{count}} file could not be imported.",
       "failed_other": "{{count}} files could not be imported."
     },
-    "display": "Sort and view"
+    "display": "Sort and view",
+    "derush": "Log rushes"
   },
   "timeline": {
     "a11yLabel": "Timeline",
@@ -626,14 +630,10 @@
       "thinking": "Bob is preparing a proposal…",
       "signInHint": "Sign in to send.",
       "suggestions": {
-        "cleanVoice": "Clean up the voice",
         "slowZoom": "Slow zoom",
-        "removeZoom": "Remove the zoom",
-        "louder": "Make it a bit louder",
-        "fadeInOut": "Fade at the start and end",
-        "entrance": "Animate the entrance",
-        "readable": "Make it easier to read",
-        "lowerThird": "Move to the bottom of the frame"
+        "impactZoom": "Impact zoom on the peak",
+        "hookTitle": "Add a hook title",
+        "nameTag": "Add a name tag"
       }
     },
     "stack": {
@@ -885,7 +885,7 @@
     "placeholder": "Search for an action, a panel, a setting…",
     "noResult": "No matching action.",
     "active": "Active",
-    "aiPlaceholder": "Describe the edit to make…",
+    "aiPlaceholder": "Logging, styling or a question for Bob…",
     "aiHint": "Enter to ask Bob",
     "aiRunning": "Bob is preparing a proposal…",
     "askAi": "Ask Bob: “{{query}}”",
@@ -1058,7 +1058,8 @@
       "rejectProposal": "Reject the proposal",
       "askSelection": "Ask Bob about the selection",
       "reframe": "Reframe on the face",
-      "trackRegion": "Track a region"
+      "trackRegion": "Track a region",
+      "derush": "Log the rushes"
     },
     "composition": {
       "settings": "Composition settings…",
@@ -1395,7 +1396,8 @@
     "after": "After",
     "doneRegion": "Bob's change",
     "undone": "Change undone",
-    "undo": "Undo"
+    "undo": "Undo",
+    "another": "Another version"
   },
   "silences": {
     "title": "Remove silences",
@@ -1587,7 +1589,8 @@
     "SetMediaRange": {
       "favorite": "Favorite on {{media}}, from {{start}} to {{end}}",
       "rejected": "Reject on {{media}}, from {{start}} to {{end}}",
-      "marked": "In and out points on {{media}}, from {{start}} to {{end}}"
+      "marked": "In and out points on {{media}}, from {{start}} to {{end}}",
+      "maybe": "To review on {{media}}, from {{start}} to {{end}}"
     },
     "RemoveMediaRange": "Remove a range from {{media}}",
     "fadeIn": "{{duration}} fade in",
@@ -1727,7 +1730,21 @@
     "videoHint": "This choice belongs to your account, in the dashboard on the website",
     "videoOn": "Yes: Google (Gemini) analyses the clips Bob needs to understand",
     "videoOff": "No: Bob works locally, from the text and a few frames",
-    "videoManage": "Change in the dashboard"
+    "videoManage": "Change in the dashboard",
+    "library": "My effects and sounds",
+    "libraryHint": "Folders the selection styling can draw from",
+    "libraryEmpty": "No folder yet.",
+    "libraryRemove": "Remove this folder",
+    "libraryReading": "Reading the folders…",
+    "libraryAdd": "Add a folder",
+    "libraryCount": {
+      "video_one": "{{count}} video",
+      "video_other": "{{count}} videos",
+      "audio_one": "{{count}} sound",
+      "audio_other": "{{count}} sounds",
+      "image_one": "{{count}} image",
+      "image_other": "{{count}} images"
+    }
   },
   "updates": {
     "title": "Bobine {{version}} is available",
@@ -1761,15 +1778,15 @@
     "collapse": "Put the conversation away",
     "expand": "Talk to Bob",
     "pill": "Bob",
-    "greeting": "What should we change?",
+    "greeting": "I sort your rushes and style your clips.",
     "examplesTitle": "To get started",
     "privacyNotice": "Your requests, the project context and up to 6 still images from the timeline go to Bobine's AI service, in the United States. Never your original files or the sound.",
     "privacyLink": "Privacy policy",
     "privacyOk": "Got it",
     "examples": {
-      "silences": "Remove silences longer than one second",
-      "cut": "Split the selected clip at the playhead",
-      "trim": "Shorten the video to 30 seconds",
+      "derush": "Keep the good moments of my rushes",
+      "selection": "Put the kept moments in a sequence",
+      "style": "Add a punchy title on the selected clip",
       "question": "How long is the edit?"
     },
     "hint": "Enter to send, Shift+Enter for a new line",
@@ -1793,7 +1810,7 @@
     "attach": "Attach Bob to this window",
     "removeChip": "Remove {{chip}}",
     "mentions": "Elements to mention",
-    "placeholder": "Remove the silences, tighten the intro…",
+    "placeholder": "Keep the good moments, style the selection…",
     "unavailable": "Bob is not available in this version of Bobine.",
     "proposalStatus": {
       "pending": "to review",
@@ -1803,10 +1820,10 @@
     },
     "quick": {
       "explain": "Explain",
-      "edit": "Edit",
+      "style": "Style",
       "animate": "Animate",
       "explainText": "Explain these elements to me.",
-      "editText": "Change them: ",
+      "styleText": "Style them: ",
       "animateText": "Animate them: "
     },
     "animate": {
@@ -1823,6 +1840,8 @@
     "videoHint": "Bob would pick your takes and key moments better if he could watch your videos.",
     "videoHintAction": "See video consent",
     "questionAnswer": "{{prompt}} (answer: {{answer}})",
+    "suggestionDo": "Do it",
+    "suggestionAsk": "Yes, do it: {{text}}",
     "questionAnswers": "{{prompt}} (answers: {{answers}})",
     "questionPair": "{{question}} {{answer}}",
     "questionOther": "Other",
@@ -2049,7 +2068,10 @@
     "draw": "draws an illustration",
     "find_media": "searches media",
     "use_media": "places the media",
-    "ask_user": "asks you a question"
+    "ask_user": "asks you a question",
+    "derush": "logs the rushes",
+    "make_selection": "builds the selection",
+    "style_selection": "dresses the selection"
   },
   "agentRunning": {
     "analyze": "{{agent}} is analyzing {{name}}…",
@@ -3735,5 +3757,115 @@
       "lost_at_once": "The region could not be tracked.",
       "analysis_failed": "Tracking failed on this media."
     }
+  },
+  "aiTasks": {
+    "errors": {
+      "sign_in_required": "Sign in to use the AI.",
+      "unavailable": "The AI isn't available in this version.",
+      "busy": "A task of the same kind is already running. Wait for it to finish.",
+      "cancelled": "Task stopped.",
+      "credits_exhausted": "No credits left. Buy some to continue.",
+      "service_down": "The AI service is down. Try again later.",
+      "network": "No connection. Try again.",
+      "provider": "The model ran into a problem. Try again in a moment.",
+      "video_not_allowed": "The video model needs your consent, in the site dashboard.",
+      "video_over_cap": "Too many rushes to watch at once. Run without the video model or pick fewer media.",
+      "no_media": "No video or sound media to log.",
+      "no_moment": "No moment found in these media.",
+      "no_kept_moment": "No kept moment. Keep at least one.",
+      "no_selection": "Select at least one clip.",
+      "effect_unknown": "This effect is no longer available. Ask for it again.",
+      "effect_outdated": "The edit changed since the request. Ask for the effect again.",
+      "failed": "That didn't work. Try again."
+    }
+  },
+  "styleSelection": {
+    "open": "Style the selection",
+    "working": "Styling…",
+    "ready": "Effect ready",
+    "previewing": "Preview on the timeline",
+    "failed": "Styling failed",
+    "cancel": "Stop",
+    "clips_one": "{{count}} clip",
+    "clips_other": "{{count}} clips",
+    "prompt": "The style you want",
+    "placeholder": "Punchy title on the first sentence, impact zoom with a flash…",
+    "premium": "Polished",
+    "premiumHint": "A finer model, about twice the price",
+    "estimate_one": "About {{n}} credit",
+    "estimate_other": "About {{n}} credits",
+    "close": "Close",
+    "send": "Style",
+    "historyLabel": "Style the selection"
+  },
+  "derush": {
+    "ready": "Logging ready",
+    "show": "Show",
+    "historyLabel": "Log the rushes",
+    "selectionName": "Selection",
+    "again": "Log again",
+    "noMedia": "Import videos or sounds to log them.",
+    "signIn": "Sign in to log with the AI.",
+    "scope": "Media to log",
+    "scopeSelection_one": "Selection ({{count}})",
+    "scopeSelection_other": "Selection ({{count}})",
+    "scopeSelectionHint": "Pick media in the Media panel",
+    "scopeAll_one": "All ({{count}})",
+    "scopeAll_other": "All ({{count}})",
+    "intent": "Intent",
+    "intentPlaceholder": "30 s ad, wedding film, the best plays…",
+    "watch": "Watch the rushes with the video model",
+    "watchOff": "The video model watches your rushes only with your consent.",
+    "estimate_one": "About {{n}} credit",
+    "estimate_other": "About {{n}} credits",
+    "close": "Close",
+    "run": "Log",
+    "running": "Logging",
+    "stages": {
+      "measure": "Reading the measures",
+      "watch": "The video model watches the rushes",
+      "moments": "Splitting into moments",
+      "sort": "Sorting the moments"
+    },
+    "cancel": "Stop",
+    "cancelling": "Stopping…",
+    "proposal": "Logging proposal",
+    "split": "Kept: {{kept}} · To review: {{maybe}} · Discarded: {{rejected}}",
+    "filters": {
+      "state": "Moment state",
+      "all": "All",
+      "favorite": "Kept",
+      "maybe": "To review",
+      "rejected": "Discarded",
+      "origin": "Origin",
+      "origins": {
+        "all": "All",
+        "ai": "By the AI",
+        "manual": "By hand"
+      }
+    },
+    "search": "Search a moment",
+    "moments": "Moments",
+    "noResult": "No moment for these filters.",
+    "history": {
+      "favorite": "Keep a moment",
+      "maybe": "Mark a moment to review",
+      "rejected": "Discard a moment",
+      "variant": "Pick another variant"
+    },
+    "states": {
+      "favorite": "Keep (G)",
+      "maybe": "To review (V)",
+      "rejected": "Discard (X)"
+    },
+    "state": "Moment state",
+    "noReason": "Moment",
+    "manual": "by hand",
+    "variants_one": "{{count}} other variant",
+    "variants_other": "{{count}} other variants",
+    "choose": "Pick",
+    "kept_one": "{{count}} kept moment, {{duration}}",
+    "kept_other": "{{count}} kept moments, {{duration}}",
+    "createSelection": "Create the selection"
   }
 }

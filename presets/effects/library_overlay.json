@@ -1,0 +1,15 @@
+{
+  "id": "library_overlay",
+  "name": {"fr": "Incrustation de ta bibliothèque", "en": "Overlay from your library"},
+  "about": "One of the user's own visual effects (light leak, film burn, particles: video or image items of the library) laid over the picture in screen mode from the cue.",
+  "families": ["tiktok", "motion"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "item": {"type": "library", "kind": "visual", "about": "L-number of a video or image item of the library"},
+    "duration_s": {"type": "number", "min": 0.5, "max": 10, "default": 2, "about": "seconds at most"}
+  },
+  "recipe": [
+    {"brick": "library", "item": "$item", "duration": "$duration_s", "blend": "screen"}
+  ]
+}

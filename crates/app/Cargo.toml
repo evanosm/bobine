@@ -59,6 +59,8 @@ objc2.workspace = true
 tauri = { workspace = true, features = ["test"] }
 # Paquets d'extension forgés dans les tests de la marketplace.
 zip.workspace = true
+# Banc en duel (`tests/duel`) : Atelier, l'agent à étages comparé à Bob v2. Jamais dans l'app.
+editor-atelier.workspace = true
 
 [features]
 # `just profile` : spans des chemins chauds envoyés à Tracy (désactivé par défaut, aucun coût).

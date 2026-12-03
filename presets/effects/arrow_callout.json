@@ -1,0 +1,17 @@
+{
+  "id": "arrow_callout",
+  "name": {"fr": "Flèche dessinée", "en": "Drawn arrow"},
+  "about": "A hand-drawn arrow that draws itself above a subject and points down at it. Without a subject it points at the center.",
+  "families": ["motion", "tiktok"],
+  "cue": "clip",
+  "subject": "optional",
+  "params": {
+    "color": {"type": "color", "default": "#FFFFFF", "about": "arrow color"},
+    "duration_s": {"type": "number", "min": 1, "max": 6, "default": 2.5, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "draw", "place": "above_subject", "width": 0.12, "duration": "$duration_s", "animate": "draw",
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 160'><path d='M30 10 C 90 30, 95 80, 62 140' fill='none' stroke='{color}' stroke-width='9' stroke-linecap='round'/><path d='M38 118 L 62 142 L 84 114' fill='none' stroke='{color}' stroke-width='9' stroke-linecap='round' stroke-linejoin='round'/></svg>"},
+    {"brick": "follow"}
+  ]
+}

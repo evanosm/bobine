@@ -54,6 +54,9 @@ pub struct AiSettings {
     /// Skills choisis dans la conversation de Bob (ids), gardés d'un lancement à l'autre. Aucun
     /// par défaut : Bob monte à sa façon tant que l'utilisateur n'a pas choisi de style.
     pub skills: Vec<String>,
+    /// Bibliothèques de l'utilisateur (E4, 2026-12-03) : dossiers d'effets et de sons où l'habillage
+    /// de la sélection peut puiser (chemins canonisés, `ai_jobs::set_library_folders`).
+    pub library_folders: Vec<String>,
 }
 
 impl Default for AiSettings {
@@ -67,6 +70,7 @@ impl Default for AiSettings {
             voice_auto_send: false,
             voice_detect_language: false,
             skills: Vec::new(),
+            library_folders: Vec::new(),
         }
     }
 }
@@ -89,15 +93,20 @@ pub fn get_ai_settings(app: AppHandle) -> AiSettings {
     load_settings(&app)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub async fn save_ai_settings(settings: AiSettings, app: AppHandle) -> Result<AiSettings, String> {
-    let path = settings_path(&app)?;
+/// Écrit les réglages de l'IA (sans toucher au serveur MCP).
+pub fn write_settings(app: &AppHandle, settings: &AiSettings) -> Result<(), String> {
+    let path = settings_path(app)?;
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let text = serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?;
-    fs::write(&path, text).map_err(|e| e.to_string())?;
+    let text = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
+    fs::write(&path, text).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn save_ai_settings(settings: AiSettings, app: AppHandle) -> Result<AiSettings, String> {
+    write_settings(&app, &settings)?;
     // Le serveur MCP suit le réglage : démarré, arrêté ou redémarré sur le nouveau port.
     // Hors du thread principal : l'arrêt attend la fin de la requête MCP en cours.
     let applied = settings.clone();
@@ -127,7 +136,21 @@ pub struct AppHost {
     /// Petit modèle qui fait le sommaire d'un média la première fois (`bobine-light`, même demande
     /// que Bob) ; `None` : sommaires du cache seulement (MCP, estimation).
     pub outline_llm: Option<LlmConfig>,
+    /// Demande à laquelle le modèle vidéo rattache ses crédits quand `outline_llm` n'en donne pas
+    /// (dérush de l'app : vidéo permise, mais aucun sommaire payé en plus de l'estimation).
+    pub video_demand: Option<String>,
+    /// Tâche de fond (dérush, effets) : son annulation, et rien n'est montré comme une étape de
+    /// Bob. `None` : Bob ou MCP.
+    pub task_cancel: Option<Arc<AtomicBool>>,
     pub app: AppHandle,
+}
+
+impl AppHost {
+    fn task_cancelled(&self) -> bool {
+        self.task_cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
+    }
 }
 
 impl AgentHost for AppHost {
@@ -169,6 +192,10 @@ impl AgentHost for AppHost {
         )
     }
 
+    fn loudness(&self, media: &str) -> Option<std::sync::Arc<editor_ai::voice::Loudness>> {
+        ai_tasks::loudness_of(&self.app, &MediaId(media.to_string()))
+    }
+
     fn signals(&self, media: &str) -> Option<editor_ai::signals::Signals> {
         ai_tasks::signals_now(&self.app, &MediaId(media.to_string()))
     }
@@ -182,7 +209,13 @@ impl AgentHost for AppHost {
         media: &str,
         range: (Flicks, Flicks),
     ) -> Result<editor_ai::faces::Faces, String> {
+        if self.task_cancelled() {
+            return Err("cancelled".into());
+        }
         let mut report = |fraction: f32| {
+            if self.task_cancel.is_some() {
+                return;
+            }
             // L'étape en cours de Bob montre l'avancement (« cherche les visages… 40 % »).
             let progress = AgentProgress::StepProgress { fraction };
             if let Err(e) = (AgentProgressEvent { progress }).emit(&self.app) {
@@ -300,9 +333,21 @@ impl AgentHost for AppHost {
         &self,
         ask: &editor_ai::video::VideoAsk,
     ) -> Result<editor_ai::video::VideoAnswer, String> {
+        // Un appel déjà parti va au bout (requête bloquante), mais aucun ne part après l'annulation.
+        if self.task_cancelled() {
+            return Err("cancelled".into());
+        }
         // Même demande que Bob : les crédits de Gemini rejoignent ceux de la demande.
-        let demand_id = self.outline_llm.as_ref().and_then(|c| c.demand_id.clone());
+        let demand_id = self
+            .outline_llm
+            .as_ref()
+            .and_then(|c| c.demand_id.clone())
+            .or_else(|| self.video_demand.clone());
         crate::video_model::ask(&self.app, &self.project(), ask, demand_id.as_deref())
+    }
+
+    fn library(&self) -> Vec<editor_ai::effects::LibraryItem> {
+        crate::ai_jobs::library_items(&self.app)
     }
 }
 
@@ -433,7 +478,7 @@ const CREDITS_MODEL: &str = "bobine-agent";
 const OUTLINE_MODEL: &str = "bobine-agent";
 
 /// Une session Bobine : l'API et un jeton d'accès à jour.
-struct Session {
+pub(crate) struct Session {
     api_url: String,
     token: String,
 }
@@ -479,7 +524,7 @@ impl editor_ai::llm::Transport for FreshTokenTransport {
 }
 
 /// Peut renouveler la session sur le réseau : à appeler hors du runtime async.
-fn read_session() -> Option<Session> {
+pub(crate) fn read_session() -> Option<Session> {
     // `?` sur une Option : renvoie None dès qu'une des deux valeurs manque.
     let api_url = crate::account::config()?.api_url;
     let token = crate::account::fresh_session()?.access_token;
@@ -489,7 +534,7 @@ fn read_session() -> Option<Session> {
 /// Le proxy de crédits (V8, knowledge/13 §8) parle l'API Messages : le jeton de session remplace
 /// la clé du fournisseur. C'est le seul chemin vers un modèle. `demand_id` relie les appels d'une
 /// même demande (le serveur arrondit les crédits une fois par demande).
-fn credits_config(session: Session, demand_id: Option<String>) -> LlmConfig {
+pub(crate) fn credits_config(session: Session, demand_id: Option<String>) -> LlmConfig {
     LlmConfig {
         provider: ProviderKind::Anthropic,
         model: CREDITS_MODEL.to_string(),
@@ -564,6 +609,8 @@ pub async fn ask_agent(
                 model: OUTLINE_MODEL.to_string(),
                 ..config.clone()
             }),
+            video_demand: None,
+            task_cancel: None,
         };
         // Un modèle de pointe peut réfléchir plusieurs dizaines de secondes par appel.
         let transport = FreshTokenTransport::new(Duration::from_secs(300), config.api_key.clone());
@@ -630,6 +677,8 @@ pub async fn estimate_agent_credits(
         let host = AppHost {
             app: app.clone(),
             outline_llm: None,
+            video_demand: None,
+            task_cancel: None,
         };
         // Ni jeton ni adresse : rien ne part, seuls le modèle et le barème comptent.
         let config = credits_config(

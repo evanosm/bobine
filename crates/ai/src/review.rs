@@ -631,18 +631,25 @@ pub fn video_review_schema() -> serde_json::Value {
         .iter()
         .map(|(k, _)| (k.to_string(), serde_json::json!({"type": "integer"})))
         .collect();
+    // Champs obligatoires dans un ordre fixe, données avant le texte libre, liste bornée : un
+    // schéma lâche faisait boucler le modèle vidéo jusqu'à la limite de tokens (dossiers du
+    // 2026-12-03, et réponses illisibles de cette relecture à l'essai 12).
+    let keys: Vec<&str> = ACTIONS.iter().map(|(k, _)| *k).collect();
+    let fields = ["at_s", "action", "problem", "fix"];
     serde_json::json!({
         "type": "object",
         "properties": {
-            "scores": {"type": "object", "properties": scores},
-            "problems": {"type": "array", "items": {"type": "object", "properties": {
+            "scores": {"type": "object", "properties": scores, "required": keys,
+                "propertyOrdering": keys},
+            "problems": {"type": "array", "maxItems": 6, "items": {"type": "object", "properties": {
                 "at_s": {"type": "number"},
-                "action": {"type": "string"},
+                "action": {"type": "string", "enum": keys},
                 "problem": {"type": "string"},
                 "fix": {"type": "string"}
-            }}}
+            }, "required": fields, "propertyOrdering": fields}}
         },
-        "required": ["scores", "problems"]
+        "required": ["scores", "problems"],
+        "propertyOrdering": ["scores", "problems"]
     })
 }
 

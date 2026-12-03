@@ -91,6 +91,8 @@ export type MediaFilters = {
   /** Seulement les médias qui ne sont posés dans aucune séquence. */
   unused: boolean;
   favorites: boolean;
+  /** Médias qui ont des moments « à voir » (dérush). */
+  maybe: boolean;
   hideRejected: boolean;
 };
 
@@ -99,11 +101,19 @@ export const NO_FILTERS: MediaFilters = {
   orientation: null,
   unused: false,
   favorites: false,
+  maybe: false,
   hideRejected: false,
 };
 
 export function hasFilters(f: MediaFilters): boolean {
-  return f.kind !== "all" || f.orientation !== null || f.unused || f.favorites || f.hideRejected;
+  return (
+    f.kind !== "all" ||
+    f.orientation !== null ||
+    f.unused ||
+    f.favorites ||
+    f.maybe ||
+    f.hideRejected
+  );
 }
 
 /** Orientation de l'image (2 % d'écart compte encore pour carré) ; `null` pour un son. */
@@ -153,6 +163,7 @@ export function filterMedia(
     if (filters.orientation && orientationOf(m) !== filters.orientation) return false;
     if (filters.unused && used.has(m.id)) return false;
     if (filters.favorites && !rangesOf(m).some((r) => r.kind === "favorite")) return false;
+    if (filters.maybe && !rangesOf(m).some((r) => r.kind === "maybe")) return false;
     if (filters.hideRejected && fullyRejected(m)) return false;
     return true;
   });
@@ -257,7 +268,8 @@ function compareSegments(a: readonly string[], b: readonly string[]): number {
 
 /** Filtres rangés dans le menu « Filtres » (le type a son propre segmenté) : leur nombre. */
 export function menuFilterCount(f: MediaFilters): number {
-  return [f.orientation !== null, f.unused, f.favorites, f.hideRejected].filter(Boolean).length;
+  return [f.orientation !== null, f.unused, f.favorites, f.maybe, f.hideRejected].filter(Boolean)
+    .length;
 }
 
 // --- Sélection -----------------------------------------------------------------------------

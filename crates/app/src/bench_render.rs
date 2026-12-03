@@ -1,14 +1,19 @@
 //! Export réduit d'une plage de la séquence active, par le MÊME chemin que l'export de l'app
 //! (compositing hors écran d'`editor-render`, mixeur et encodeur) : proxy de visionnage du modèle
-//! vidéo de Bob (`video_model`). Rien de neuf ici : une porte vers `export`.
+//! vidéo de Bob (`video_model`) et aperçus du banc en duel (`tests/duel`, Bob v2 contre Atelier),
+//! avec les images de `look_sequence`. Rien de neuf ici : des portes vers `look` et `export`.
 
 use crate::export::{self, ExportRange};
 use crate::export_settings::builtin_presets;
+use editor_core::Flicks;
 use editor_core::model::Project;
+use editor_core::time::FLICKS_PER_SECOND;
 use editor_media::EncoderInfo;
 use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
+
+pub use crate::look::{render_media, render_sequence};
 
 /// Encodeurs de la machine, testés une fois par processus (environ une seconde).
 fn encoders() -> &'static [EncoderInfo] {
@@ -42,6 +47,41 @@ pub const VIDEO_PROXY: SmallExport = SmallExport {
     audio_kbps: 48,
     channels: 1,
 };
+
+/// Aperçu jugé par le banc : ~90 s tiennent sous 10 Mo (le juge envoie la vidéo en ligne), son
+/// stéréo, 30 i/s au plus (une séquence à 60 i/s sort à 30).
+const PREVIEW: SmallExport = SmallExport {
+    height: 540,
+    max_fps: 30,
+    video_kbps: 700,
+    audio_kbps: 128,
+    channels: 2,
+};
+
+/// Exporte les `max_seconds` premières secondes de la séquence active de `project` dans `path`
+/// (MP4 H.264 + AAC), `height` pixels de haut : le préréglage YouTube 1080p de l'app (son
+/// normalisé à -14 LUFS compris), réduit en taille, en cadence et en débit. Bloquant.
+pub fn export_small(
+    project: &Project,
+    path: &Path,
+    height: u32,
+    max_seconds: f64,
+) -> Result<(), String> {
+    let sequence = project.active().ok_or("no active sequence")?;
+    let end = sequence
+        .duration()
+        .min(Flicks((max_seconds * FLICKS_PER_SECOND as f64) as i64));
+    let look = SmallExport { height, ..PREVIEW };
+    export_range(
+        project,
+        path,
+        ExportRange {
+            start: Flicks::ZERO,
+            end,
+        },
+        &look,
+    )
+}
 
 /// Exporte la plage `range` de la séquence active de `project` dans `path` par l'export de l'app
 /// (préréglage YouTube 1080p réduit selon `look`). Bloquant : jamais dans le thread de l'UI.

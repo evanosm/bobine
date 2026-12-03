@@ -1,0 +1,17 @@
+{
+  "id": "name_tag",
+  "name": {"fr": "Étiquette de nom", "en": "Name tag"},
+  "about": "Clean name tag in the lower left: name in bold, role below. Fixed on screen.",
+  "families": ["podcast", "sober"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "name": {"type": "text", "max": 40, "about": "the person's name"},
+    "role": {"type": "text", "max": 50, "optional": true, "about": "role or title, can be empty"},
+    "duration_s": {"type": "number", "min": 2, "max": 8, "default": 4, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "group", "preset": "nameTag", "lines": ["$name", "$role"], "place": "lower_left",
+      "duration": "$duration_s", "enter": "slide_up_in", "exit": "fade_out"}
+  ]
+}

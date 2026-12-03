@@ -1,0 +1,17 @@
+{
+  "id": "gaming_look",
+  "name": {"fr": "Look gaming", "en": "Gaming look"},
+  "about": "Punchy colors, crisp details, light chromatic aberration on the edges and a vignette on the selected clips: gameplay that pops.",
+  "families": ["gaming"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "aberration": {"type": "bool", "default": true, "about": "light color fringes on the edges"}
+  },
+  "recipe": [
+    {"brick": "effect", "kind": "color", "preset": "punchy", "on": "selection"},
+    {"brick": "effect", "kind": "sharpen", "preset": "crisp", "on": "selection"},
+    {"brick": "effect", "if": "aberration", "kind": "chromatic_aberration", "preset": "light", "on": "selection"},
+    {"brick": "effect", "kind": "vignette", "preset": "subtle", "on": "selection"}
+  ]
+}

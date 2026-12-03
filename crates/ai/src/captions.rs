@@ -186,7 +186,9 @@ fn group(
             let too_long = length + w.text.chars().count() > max_chars;
             let pause = seconds(w.start - last.end) > PAUSE_S;
             let shown = seconds(w.end - first.start) > MAX_SHOWN_S;
-            let other_media = w.media != first.media;
+            // Un sous-titre ne passe jamais une coupe qui revient en arrière dans le média : sa
+            // plage source s'inverserait et toute la pose serait refusée (essai 8 du 2026-12-03).
+            let other_media = w.media != first.media || w.source_start < last.source_end;
             let full = max_words.is_some_and(|n| current.len() >= n);
             if ends_sentence(&last.text) || too_long || pause || shown || other_media || full {
                 flush(&mut current, &mut out);
@@ -483,6 +485,24 @@ mod tests {
         // Lignes courtes (format vertical) : coupé avant de dépasser.
         let short = texts(group(&words[3..5], 8, 4, None));
         assert_eq!(short, vec!["On", "commence"]);
+    }
+
+    #[test]
+    fn a_caption_never_spans_a_cut_back_to_an_earlier_moment_of_the_media() {
+        // Deux clips bout à bout : le second montre un moment PLUS TÔT du même rush.
+        let mut later = placed("quoi", 0.0, 0.3);
+        later.source_start = flicks(20.0);
+        later.source_end = flicks(20.3);
+        let mut earlier = placed("Ce", 0.35, 0.5);
+        earlier.source_start = flicks(5.0);
+        earlier.source_end = flicks(5.15);
+        let groups = group(&[later, earlier], 72, 36, None);
+        assert_eq!(texts(groups.clone()), vec!["quoi", "Ce"]);
+        assert!(
+            groups
+                .iter()
+                .all(|g| g.words[0].source_start <= g.words[g.words.len() - 1].source_end)
+        );
     }
 
     #[test]

@@ -1,0 +1,22 @@
+{
+  "scenarios": [
+    {
+      "id": "wesur-rushes",
+      "genre": "rushes parlés (Wesur)",
+      "intent": "Monter la vidéo de présentation de WeSur : garder la meilleure prise de chaque phrase, écarter les ratés et les prises ratées.",
+      "media": ["assur-1", "assur-2", "assur-3"]
+    },
+    {
+      "id": "podcast",
+      "genre": "podcast filmé",
+      "intent": "Les meilleurs moments à sortir en extraits courts.",
+      "media": ["podcast"]
+    },
+    {
+      "id": "gaming",
+      "genre": "live gaming",
+      "intent": "Les moments forts et drôles du stream, à garder pour faire un clip.",
+      "media": ["gaming"]
+    }
+  ]
+}

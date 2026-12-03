@@ -1,0 +1,19 @@
+{
+  "id": "name_tag_tracked",
+  "name": {"fr": "Étiquette de nom suivie", "en": "Tracked name tag"},
+  "about": "Name tag with a soft glow, placed under a person's face and following them as they move. Needs a subject (a person).",
+  "families": ["tiktok", "motion"],
+  "cue": "clip",
+  "subject": "required",
+  "params": {
+    "name": {"type": "text", "max": 40, "about": "the person's name"},
+    "role": {"type": "text", "max": 50, "optional": true, "about": "role or title, can be empty"},
+    "glow": {"type": "color", "default": "#7CF7FF", "about": "glow color"},
+    "duration_s": {"type": "number", "min": 2, "max": 8, "default": 4, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "group", "preset": "lowerThird", "lines": ["$name", "$role"], "place": "near_subject",
+      "duration": "$duration_s", "enter": "fade_in", "exit": "fade_out", "glow": "$glow"},
+    {"brick": "follow"}
+  ]
+}

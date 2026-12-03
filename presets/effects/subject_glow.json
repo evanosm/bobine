@@ -1,0 +1,19 @@
+{
+  "id": "subject_glow",
+  "name": {"fr": "Contour lumineux suivi", "en": "Tracked glow outline"},
+  "about": "Glowing outline (circle or box) around a subject, drawn in, that follows it. Needs a subject.",
+  "families": ["gaming", "motion"],
+  "cue": "clip",
+  "subject": "required",
+  "params": {
+    "shape": {"type": "choice", "choices": ["ellipse", "rectangle"], "default": "ellipse", "about": "outline shape"},
+    "color": {"type": "color", "default": "#FFFFFF", "about": "outline and glow color"},
+    "duration_s": {"type": "number", "min": 1, "max": 8, "default": 3, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "outline", "geometry": "$shape", "color": "$color", "width": 0.006, "padding": 1.7,
+      "duration": "$duration_s", "enter": "fade_in", "exit": "fade_out"},
+    {"brick": "effect", "kind": "glow", "preset": "neon", "on": "layers", "options": {"color": "$color"}},
+    {"brick": "follow"}
+  ]
+}

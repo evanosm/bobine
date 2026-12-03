@@ -39,7 +39,10 @@ use specta::Type;
 /// fusion (`ClipProps.blend_mode`), fonds de texte par ligne et par mot : une app 0.7 refuse le
 /// projet au lieu d'échouer sur une valeur inconnue. Rien à transformer. Le masque qui suit un nul
 /// (`Mask.parent`, suivi d'une zone, 2026-11-30) y entre en `serde(default)`.
-pub const FORMAT_VERSION: u32 = 10;
+/// 11 (dérush par l'IA, 2026-12-03) : plages « à voir » (`MediaRangeKind::Maybe`), groupes de
+/// variantes et origine IA des plages (`MediaRange.group`, `by_ai`) : une app 0.8 refuse le projet
+/// au lieu d'échouer sur un état inconnu. Rien à transformer.
+pub const FORMAT_VERSION: u32 = 11;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.
@@ -116,6 +119,8 @@ pub enum MediaRangeKind {
     Rejected,
     /// The in/out points set in the source monitor ("I" / "O"). At most one per media.
     Marked,
+    /// To review: neither kept nor rejected yet (the AI's choice when in doubt).
+    Maybe,
 }
 
 /// A range of a media, in media time (not timeline time).
@@ -128,9 +133,17 @@ pub struct MediaRange {
     pub start: Flicks,
     /// End inside the media, after `start`, at most the media duration.
     pub end: Flicks,
-    /// Optional note, e.g. "price question".
+    /// Optional note, e.g. "price question". For a range set by the AI: the reason of its choice.
     #[serde(default)]
     pub label: String,
+    /// Variants of the same moment share a group (takes of one sentence, cameras of one instant):
+    /// the chosen one is `favorite` or `maybe`, the others `rejected`. `None` = no variants.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Set by the AI rushes logging (replaced by its next run); `false` = set by hand, never
+    /// touched by the AI.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_ai: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, Type)]

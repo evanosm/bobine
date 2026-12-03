@@ -1,0 +1,17 @@
+{
+  "id": "lower_third",
+  "name": {"fr": "Bandeau", "en": "Lower third"},
+  "about": "Dark lower-third banner: a title and a subtitle (topic, place, source). Fixed in the lower left.",
+  "families": ["podcast", "sober"],
+  "cue": "sentence",
+  "subject": "none",
+  "params": {
+    "title": {"type": "text", "max": 50, "about": "main line"},
+    "subtitle": {"type": "text", "max": 60, "optional": true, "about": "second line, can be empty"},
+    "duration_s": {"type": "number", "min": 2, "max": 10, "default": 5, "about": "seconds on screen"}
+  },
+  "recipe": [
+    {"brick": "group", "preset": "lowerThird", "lines": ["$title", "$subtitle"], "place": "lower_left",
+      "duration": "$duration_s", "enter": "slide_up_in", "exit": "fade_out"}
+  ]
+}

@@ -184,11 +184,65 @@ pub fn prompt(
         out += &format!("Earlier guesses (may be wrong): {}\n", guessed.join("; "));
     }
     for (name, t) in transcripts {
-        let text: String = t.words().iter().map(|w| w.text.as_str()).collect();
+        let words = t.words();
+        // Avec des noms : seulement les phrases où un groupe de 1 à 3 mots sonne comme l'un
+        // d'eux. Tout un rush (45 000 signes) noyait « oui sûr » : le modèle répondait « rien à
+        // corriger » (essai 13 du 2026-12-03). La correction rendue s'applique ensuite partout.
+        let focused = if names.is_empty() {
+            None
+        } else {
+            let picked: Vec<String> = crate::transcript::sentences(&words)
+                .into_iter()
+                .filter(|s| names.iter().any(|n| sounds_in(s, n)))
+                .map(|s| s.iter().map(|w| w.text.as_str()).collect::<String>())
+                .collect();
+            (!picked.is_empty()).then(|| picked.join("\n"))
+        };
+        let text = focused.unwrap_or_else(|| words.iter().map(|w| w.text.as_str()).collect());
         let text: String = text.chars().take(MAX_CHARS_PER_MEDIA).collect();
         out += &format!("\n[{name}]\n{}\n", text.trim());
     }
     out
+}
+
+/// Les consonnes d'un texte, sans accents ni lettres répétées (« oui sûr » → « sr »).
+fn consonants(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.to_lowercase().chars().filter(|c| c.is_alphabetic()) {
+        let c = match c {
+            'ç' => 'c',
+            c if "aeiouyàâäéèêëîïôöùûüÿ".contains(c) => continue,
+            c => c,
+        };
+        if !out.ends_with(c) {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Un groupe de 1 à 3 mots consécutifs de la phrase a les consonnes du nom, la première mise à
+/// part (une voyelle entendue à sa place : « Wesur » → « oui sûr »).
+fn sounds_in(sentence: &[Word], name: &str) -> bool {
+    let target = consonants(name);
+    let tail: String = target.chars().skip(1).collect();
+    if tail.chars().count() < 2 {
+        return false;
+    }
+    let alike = sentence.iter().any(|w| {
+        let bare: String = w.text.chars().filter(|c| c.is_alphanumeric()).collect();
+        bare.chars().count() >= 4 && crate::review::sounds_like(name, &bare)
+    });
+    alike
+        || (0..sentence.len()).any(|i| {
+            (1..=3).any(|n| {
+                sentence.get(i..i + n).is_some_and(|group| {
+                    let heard =
+                        consonants(&group.iter().map(|w| w.text.as_str()).collect::<String>());
+                    heard == target || heard == tail
+                })
+            })
+        })
 }
 
 /// Demande les corrections au modèle (un appel, sans outil).
@@ -300,5 +354,15 @@ mod tests {
             text.contains("[C0007.MP4]\nAlors Wichur c'est quoi ?"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn with_names_only_the_sentences_that_sound_like_them_are_sent() {
+        let t = transcript(
+            "Bonjour à tous. Il fait beau aujourd'hui. Alors oui sûr, qu'est-ce que c'est ?",
+        );
+        let text = prompt(&["Wesur".into()], &[], &[("C0008.MP4".into(), &t)]);
+        assert!(text.contains("oui sûr"), "{text}");
+        assert!(!text.contains("Il fait beau"), "{text}");
     }
 }

@@ -1,0 +1,15 @@
+{
+  "id": "library_sound",
+  "name": {"fr": "Son de ta bibliothèque", "en": "Sound from your library"},
+  "about": "One of the user's own sounds (library, audio items only) placed on the cue.",
+  "families": ["tiktok", "gaming", "podcast"],
+  "cue": "hit",
+  "subject": "none",
+  "params": {
+    "item": {"type": "library", "kind": "audio", "about": "L-number of an audio item of the library"},
+    "gain_db": {"type": "number", "min": -24, "max": 6, "default": 0, "about": "volume change in dB"}
+  },
+  "recipe": [
+    {"brick": "library", "item": "$item", "gain_db": "$gain_db"}
+  ]
+}

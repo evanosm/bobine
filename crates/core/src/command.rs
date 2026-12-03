@@ -675,6 +675,12 @@ pub struct SetMediaRange {
     /// Optional short note.
     #[serde(default)]
     pub label: Option<String>,
+    /// Variants of one moment share a group (see `MediaRange.group`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// Set by the AI rushes logging.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_ai: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, Type)]

@@ -770,6 +770,41 @@ fn expected_signals_time(info: Option<&editor_core::model::MediaInfo>) -> std::t
 /// Les signaux du média s'ils sont déjà mesurés ; sinon `None`, et la mesure (en local, sans
 /// modèle) est lancée en arrière-plan, une seule fois par média, puis gardée. Ne bloque JAMAIS :
 /// Bob, le sommaire et la fin d'une transcription passent tous par ici.
+/// Volumes de la voix déjà mesurés, par empreinte de média (mémoire du processus : quelques
+/// centaines de Ko par heure de son, refaits en ~2 s pour 10 min au lancement suivant).
+static LOUDNESS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<editor_ai::voice::Loudness>>>,
+> = std::sync::OnceLock::new();
+
+/// Le volume de la voix d'un média toutes les 10 ms (coupes de Bob calées sur la parole réelle).
+/// Décode le son la première fois (bloquant : thread de l'agent). `None` : pas de son lisible.
+pub fn loudness_of(
+    app: &AppHandle,
+    media: &MediaId,
+) -> Option<std::sync::Arc<editor_ai::voice::Loudness>> {
+    let project = project::current_project(app);
+    let asset = project.asset(media)?.clone();
+    let cache = LOUDNESS.get_or_init(Default::default);
+    // `lock` ne rend une erreur que si un autre thread a paniqué en le tenant : on repart du cache.
+    if let Some(found) = cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&asset.fingerprint)
+    {
+        return Some(found.clone());
+    }
+    let samples = decode_speech_audio(Path::new(&asset.path), 0)
+        .map_err(|e| tracing::warn!(error = %e, "volume de la voix non mesuré"))
+        .ok()
+        .filter(|s| !s.is_empty())?;
+    let measured = std::sync::Arc::new(editor_ai::voice::Loudness::measure(&samples, SAMPLE_RATE));
+    cache
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(asset.fingerprint.clone(), measured.clone());
+    Some(measured)
+}
+
 pub fn signals_now(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signals::Signals> {
     let project = project::current_project(app);
     let asset = project.asset(media)?.clone();

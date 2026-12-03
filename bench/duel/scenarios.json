@@ -1,0 +1,63 @@
+{
+  "media": {
+    "assur-1": {
+      "path": "duel/media/C0006.MP4",
+      "transcript": "duel/media/C0006.json",
+      "outline": "duel/media/C0006.outline.json"
+    },
+    "assur-2": {
+      "path": "duel/media/C0007.MP4",
+      "transcript": "duel/media/C0007.json",
+      "outline": "duel/media/C0007.outline.json"
+    },
+    "assur-3": {
+      "path": "duel/media/C0008.MP4",
+      "transcript": "duel/media/C0008.json",
+      "outline": "duel/media/C0008.outline.json"
+    },
+    "podcast": {
+      "path": "duel/media/podcast-live.mp4",
+      "transcript": "duel/media/podcast-live.json",
+      "outline": "duel/media/podcast-live.outline.json"
+    },
+    "gaming": {
+      "path": "duel/media/gaming-vod.mp4",
+      "transcript": "duel/media/gaming-vod.json",
+      "outline": "duel/media/gaming-vod.outline.json"
+    }
+  },
+  "scenarios": [
+    {
+      "id": "wesur-pub",
+      "prompt": "Fais une pub TikTok de 30 s pour WeSur à partir de ces rushes.",
+      "skills": ["genez.tiktok", "genez.tiktok-ad"],
+      "project": {"timeline": [{"media": "assur-1"}, {"media": "assur-2"}, {"media": "assur-3"}]},
+      "rushes": "three raw unedited takes of one person speaking to a fixed wide camera in an office (16:9), each sentence said several times with failed takes; the brand is WeSur",
+      "expect": {"proposal": true, "requested_s": 30, "vertical": true, "captions": true}
+    },
+    {
+      "id": "wesur-presentation",
+      "prompt": "Monte la vidéo de présentation : garde la meilleure prise de chaque phrase et enlève les ratés.",
+      "skills": [],
+      "project": {"timeline": [{"media": "assur-1"}, {"media": "assur-2"}, {"media": "assur-3"}]},
+      "rushes": "three raw unedited takes of one person speaking to a fixed wide camera in an office, each sentence said several times with failed takes and swearing",
+      "expect": {"proposal": true, "duration_s": [40, 240]}
+    },
+    {
+      "id": "podcast-extrait",
+      "prompt": "Fais un extrait de 45 s sur le meilleur moment.",
+      "skills": ["genez.tiktok", "genez.tiktok-podcast"],
+      "project": {"timeline": [{"media": "podcast"}]},
+      "rushes": "an already edited filmed podcast (several cameras, its own cuts and on-screen graphics)",
+      "expect": {"proposal": true, "requested_s": 45, "vertical": true, "captions": true}
+    },
+    {
+      "id": "gaming-clip",
+      "prompt": "Fais un clip TikTok de 30 à 45 s du moment le plus drôle du stream.",
+      "skills": ["genez.tiktok", "genez.tiktok-stream"],
+      "project": {"timeline": [{"media": "gaming"}]},
+      "rushes": "the first 30 minutes of a raw stream VOD: a French streamer plays a multiplayer party game with friends on voice chat, game capture with the streamer's facecam at the bottom left",
+      "expect": {"proposal": true, "duration_s": [25, 50], "vertical": true, "captions": true}
+    }
+  ]
+}

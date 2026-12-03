@@ -17,6 +17,10 @@
 //! - `cut_list` : transaction de coupes construite à partir de plages en images (PE-1) ;
 //! - `layering` : ordre des pistes des clips graphiques que Bob ajoute (jamais cachés sous une vidéo) ;
 //! - `agent` : la boucle demande → réponse ou transaction proposée, validée en dry-run ;
+//! - `bob_tools` : outils de Bob v1 (dérush, sélection, habillage de la sélection) et sa liste
+//!   d'outils (les outils de montage complet restent au MCP) ;
+//! - `derush` : dérush par l'IA (moments, variantes, notes mesurées, tri en un appel) ;
+//! - `effects` : effets sur la sélection, un gabarit choisi et réglé en UN appel, construit en Rust ;
 //! - `dictation` : dictée à l'agent (transcription d'une phrase au relâchement, V2) ;
 //! - `context` : références typées des éléments pointés dans l'interface (puces, V2) ;
 //! - `mcp` : les mêmes outils exposés en JSON-RPC à un client MCP externe.
@@ -24,15 +28,18 @@
 pub mod accents;
 pub mod agent;
 pub mod assemble;
+pub mod bob_tools;
 pub mod brand;
 pub mod caption_looks;
 pub mod captions;
 pub mod commands;
 pub mod context;
 pub mod cut_list;
+pub mod derush;
 pub mod dictation;
 pub mod dossier;
 pub mod draw;
+pub mod effects;
 pub mod faces;
 pub mod fix_transcript;
 pub mod found;
@@ -65,6 +72,7 @@ pub mod track_null;
 pub mod transcript;
 pub mod vad;
 pub mod video;
+pub mod voice;
 pub mod watch;
 
 /// Envoie les messages de whisper.cpp dans les logs de l'app (`tracing`) au lieu de la

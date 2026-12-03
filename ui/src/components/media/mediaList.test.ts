@@ -137,6 +137,16 @@ describe("filtres des médias", () => {
     ]);
   });
 
+  it("garde les médias qui ont des moments à voir (dérush)", () => {
+    const toReview = {
+      ...library[0],
+      ranges: [{ id: "v", kind: "maybe", start: 0, end: 1, label: "" }],
+    } as unknown as MediaAsset;
+    const list = [toReview, library[3] as MediaAsset];
+    expect(ids(filterMedia(list, { ...NO_FILTERS, maybe: true }, new Set()))).toEqual(["large"]);
+    expect(menuFilterCount({ ...NO_FILTERS, maybe: true })).toBe(1);
+  });
+
   it("trouve les médias posés dans toutes les séquences, pas les textes", () => {
     const project = {
       sequences: [

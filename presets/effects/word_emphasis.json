@@ -1,0 +1,19 @@
+{
+  "id": "word_emphasis",
+  "name": {"fr": "Mot en emphase", "en": "Word emphasis"},
+  "about": "One word (or two) said on the cue pops up big with a black outline, with an optional small punch-in. Cue: the word itself.",
+  "families": ["tiktok", "gaming"],
+  "cue": "word",
+  "subject": "none",
+  "params": {
+    "text": {"type": "text", "max": 24, "from_cue": true, "about": "the word as said (default: the cue's word)"},
+    "color": {"type": "color", "default": "#FFE14D", "about": "word color"},
+    "punch": {"type": "bool", "default": true, "about": "punch-in on the picture on the word"}
+  },
+  "recipe": [
+    {"brick": "text", "text": "$text", "place": "lower", "duration": 1.0, "enter": "zoom_in", "exit": "fade_out",
+      "look": {"font": "Archivo Black", "weight": 400, "size": 0.13, "color": "$color", "uppercase": true,
+        "stroke": "#000000", "stroke_width": 0.008, "max_width": 0.85}},
+    {"brick": "punch_in", "if": "punch", "amount": 6, "frames": 3, "release": 10}
+  ]
+}

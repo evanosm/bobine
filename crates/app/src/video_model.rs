@@ -704,6 +704,14 @@ mod tests {
         let sequence = project.active().unwrap();
         assert_eq!((sequence.width, sequence.height), (1080, 1920));
         assert_eq!(sequence.duration(), Flicks::from_seconds(15));
+        // Le son part avec l'image : sans lui, le modèle ne relève aucune phrase.
+        let audio = sequence
+            .tracks
+            .iter()
+            .filter(|t| t.kind == editor_core::model::TrackKind::Audio)
+            .map(|t| t.clips.len())
+            .sum::<usize>();
+        assert_eq!(audio, 1, "{:?}", sequence.tracks);
         // Une plage à l'envers ou au-delà de 30 min est refusée avant tout encodage.
         assert!(media_project(&asset, Flicks::from_seconds(25), Flicks::from_seconds(10)).is_err());
     }

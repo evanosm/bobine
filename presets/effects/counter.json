@@ -1,0 +1,19 @@
+{
+  "id": "counter",
+  "name": {"fr": "Compteur", "en": "Counter"},
+  "about": "A figure that is said (price, count, score, rating) rolls up from 0 to its value in big type, then holds.",
+  "families": ["motion", "tiktok"],
+  "cue": "word",
+  "subject": "none",
+  "params": {
+    "value": {"type": "text", "max": 16, "about": "the figure as written: 2 400 €, 30, 4,8/5"},
+    "color": {"type": "color", "default": "#FFFFFF", "about": "figure color"},
+    "duration_s": {"type": "number", "min": 1.5, "max": 6, "default": 2.5, "about": "seconds on screen"},
+    "sound": {"type": "choice", "choices": ["none", "cash", "ding", "coin"], "default": "none", "about": "sound when it starts"}
+  },
+  "recipe": [
+    {"brick": "draw", "place": "upper", "width": 0.4, "duration": "$duration_s", "animate": "fade_in", "count_up": true,
+      "svg": "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 120'><text x='200' y='95' text-anchor='middle' font-family='Archivo Black' font-size='96' fill='{color}'>{value}</text></svg>"},
+    {"brick": "sound", "if": "sound", "sound": "$sound"}
+  ]
+}

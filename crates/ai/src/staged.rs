@@ -155,6 +155,9 @@ impl AgentHost for Staged<'_> {
     fn outline(&self, media: &str) -> Option<Outline> {
         self.inner.outline(media)
     }
+    fn loudness(&self, media: &str) -> Option<std::sync::Arc<crate::voice::Loudness>> {
+        self.inner.loudness(media)
+    }
     fn signals(&self, media: &str) -> Option<Signals> {
         self.inner.signals(media)
     }
@@ -217,5 +220,8 @@ impl AgentHost for Staged<'_> {
     }
     fn found_credit(&self, fingerprint: &str) -> Option<found::FoundMedia> {
         self.inner.found_credit(fingerprint)
+    }
+    fn library(&self) -> Vec<crate::effects::LibraryItem> {
+        self.inner.library()
     }
 }

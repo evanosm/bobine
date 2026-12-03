@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import defaults from "../../actions/default-shortcuts.json";
 import { useActions } from "../../actions/registry";
-import { layoutStore, setAgentCollapsed } from "../../layout/store";
+import { layoutStore, openPanel, setAgentCollapsed, setLibraryOpen } from "../../layout/store";
 import { activeCommands, proposalStore } from "../../project/proposal";
 import { selectionStore } from "../../state/selection";
 import { focusAgentInput } from "./AgentSidebar";
@@ -135,6 +135,13 @@ export function useAgentActions(): void {
       enabled: () =>
         selectionStore.get().clips.length > 0 && agentViewStore.get().access !== "none",
     },
+    // Dérush (lot D3) : le panneau des moments, dans la colonne latérale.
+    {
+      id: "ai.derush",
+      labelKey: "actions.ai.derush",
+      group: "ai",
+      run: openDerush,
+    },
     {
       id: "ai.applyProposal",
       labelKey: "actions.ai.applyProposal",
@@ -155,6 +162,12 @@ export function useAgentActions(): void {
       enabled: () => proposalStore.get() !== null,
     },
   ]);
+}
+
+/** Ouvre le panneau Dérush ; le tiroir de la bibliothèque se range pour laisser voir l'image. */
+export function openDerush(): void {
+  setLibraryOpen(false);
+  openPanel("derush");
 }
 
 /** Ouvre Bob sur la sélection : sa puce de contexte revient, le champ prend le focus. */

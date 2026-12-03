@@ -1,0 +1,14 @@
+{
+  "id": "hook_title",
+  "name": {"fr": "Titre d'accroche", "en": "Hook title"},
+  "about": "THE hook title of a short video: a large boxed card, readable at once, placed below the faces, held long enough to read. Starts on the cue (usually the selection start).",
+  "families": ["tiktok", "sober"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "text": {"type": "text", "max": 60, "about": "3 to 8 punchy words in the user's language"}
+  },
+  "recipe": [
+    {"brick": "preset", "preset": "title.hook", "layout": {"text": "$text"}}
+  ]
+}

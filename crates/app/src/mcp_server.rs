@@ -386,6 +386,8 @@ fn serve(app: &AppHandle, token: &str, mut request: tiny_http::Request) {
     let host = AppHost {
         app: app.clone(),
         outline_llm: None,
+        video_demand: None,
+        task_cancel: None,
     };
     let sink = AppSink { app: app.clone() };
     if message.get("method").and_then(Value::as_str) == Some("tools/call") {

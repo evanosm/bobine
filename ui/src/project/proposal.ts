@@ -31,6 +31,8 @@ export type Proposal = {
   summary: string[];
   /** « Ajuster » : rouvre les réglages et recalcule sans refaire l'analyse. */
   adjust: (() => void) | null;
+  /** « Autre version » (habillage de la sélection) : redemande une variante en tâche de fond. */
+  another?: () => void;
   /** Tokens et coût estimé de la demande (agent), affichés dans la barre. */
   cost?: string;
   /** Les trous se referment avec un ressort une fois appliquée (suppression des silences, V0). */

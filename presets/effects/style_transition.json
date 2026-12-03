@@ -1,0 +1,17 @@
+{
+  "id": "style_transition",
+  "name": {"fr": "Transition de style", "en": "Style transition"},
+  "about": "A styled transition on every cut between the selected clips (zoom, push, wipe, blur, white dip), with a whoosh on the cue. Needs at least two clips that follow each other.",
+  "families": ["tiktok", "gaming", "motion"],
+  "cue": "clip",
+  "subject": "none",
+  "params": {
+    "kind": {"type": "choice", "choices": ["zoom", "push", "wipe", "blur", "dip_to_white", "crossfade"], "default": "zoom", "about": "transition"},
+    "duration_s": {"type": "number", "min": 0.2, "max": 1.2, "default": 0.4, "about": "seconds"},
+    "sound": {"type": "choice", "choices": ["none", "whoosh"], "default": "whoosh", "about": "sound on the cue"}
+  },
+  "recipe": [
+    {"brick": "transition", "kind": "$kind", "duration_s": "$duration_s"},
+    {"brick": "sound", "if": "sound", "sound": "$sound"}
+  ]
+}

@@ -20,7 +20,7 @@
 | `graphics.rs` | `TextSource`, `TextStyle` (+ patch), couleurs `#RRGGBB[AA]`, validation, `unit_progress` (révélation mot par mot) |
 | `command.rs` | Les commandes (keyframes : `SetKeyframeEasing`, `MoveKeyframes`, `ScaleKeyframes`, `PasteKeyframes`, `ReverseKeyframes`, `ClearAnimation` ; fondus, transitions, vitesse, recadrage : `SetClipFade`, `AddTransition`, `RemoveTransition`, `SetTransitionParams`, `SetClipSpeed`, `SetCrop` ; son : `SetCleanVoice`, ducking de piste dans `SetTrackState` ; plugins : `ReplaceClipMedia` ; texte : `AddTextClip`, `SetTextContent`, `SetTextStyle`, `ImportFonts`), `Transaction`, `Origin`, `EditMode`, `ConformStrategy`. Doc comments **en anglais** (lus par le LLM) |
 | `apply.rs` | `apply_transaction` : fonction pure, une fonction par commande |
-| `sequences.rs` | réglages de séquence à tout moment (`ConformStrategy`, réalignement sur la nouvelle cadence, `moved_cuts`), plusieurs séquences (créer, renommer, dupliquer, activer, supprimer sauf la dernière : `last_sequence`), plages des médias (favori, rejet, points I/O) |
+| `sequences.rs` | réglages de séquence à tout moment (`ConformStrategy`, réalignement sur la nouvelle cadence, `moved_cuts`), plusieurs séquences (créer, renommer, dupliquer, activer, supprimer sauf la dernière : `last_sequence`), plages des médias (favori, rejet, à voir, points I/O ; `group` relie les variantes d'un moment, `by_ai` marque les plages du dérush par l'IA, format 11) |
 | `invariants.rs` | Règles vérifiées après chaque transaction |
 | `animation.rs` | Interpolation des keyframes et easing (réutilisé par le rendu) ; ressort (`spring`), easing inversé, validation des easings |
 | `editor.rs` | `Editor` : snapshots, undo/redo, `go_to`, `preview` → `PreviewDiff` |

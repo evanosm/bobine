@@ -12,6 +12,7 @@ import { NumberField } from "../ui/NumberField";
 import { Toggle } from "../ui/Toggle";
 import { Tooltip } from "../ui/Tooltip";
 import { Applied, useApplied } from "./Applied";
+import { LibrarySettings } from "./LibrarySettings";
 
 /** Copie un texte dans le presse-papiers, avec un retour visuel. */
 function CopyButton({ text }: { text: string }) {
@@ -56,7 +57,14 @@ export function BobSettings() {
 
   const change = async (patch: Partial<AiSettings>) => {
     // Les skills se choisissent dans la conversation : garder le choix le plus récent.
-    const next = { ...draft, ...patch, skills: aiSettingsStore.get()?.skills ?? draft.skills };
+    // Pareil pour les bibliothèques, réglées par leur propre section (`LibrarySettings`).
+    const latest = aiSettingsStore.get();
+    const next = {
+      ...draft,
+      ...patch,
+      skills: latest?.skills ?? draft.skills,
+      library_folders: latest?.library_folders ?? draft.library_folders,
+    };
     setDraft(next);
     try {
       aiSettingsStore.set(await commands.saveAiSettings(next));
@@ -135,6 +143,8 @@ export function BobSettings() {
           </Button>
         </section>
       )}
+
+      <LibrarySettings />
 
       {/* Serveur MCP réservé aux comptes dont le jeton porte le droit `mcp` (case `accounts.mcp_access`
         dans Supabase) : caché aux autres. */}
