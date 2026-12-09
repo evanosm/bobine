@@ -232,6 +232,7 @@ mod tests {
             }),
             ranges: Vec::new(),
             vector: None,
+            composition: None,
         }
     }
 

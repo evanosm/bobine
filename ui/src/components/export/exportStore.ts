@@ -25,8 +25,10 @@ export type QueueSummary = {
 
 export function isExporting(
   status: ExportStatus | null,
-): status is Extract<ExportStatus, { state: "measuring" | "encoding" }> {
-  return status?.state === "measuring" || status?.state === "encoding";
+): status is Extract<ExportStatus, { state: "preparing" | "measuring" | "encoding" }> {
+  return (
+    status?.state === "preparing" || status?.state === "measuring" || status?.state === "encoding"
+  );
 }
 
 /** Ce que montre l'indicateur de la barre du haut : tâche en cours, avancement, nombre en attente. */

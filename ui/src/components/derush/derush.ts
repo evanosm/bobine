@@ -4,6 +4,8 @@ import {
   type DerushResult_Serialize as DerushResult,
   type DerushStage,
   events,
+  type MediaAsset,
+  type TaskState,
 } from "../../bindings";
 import i18n from "../../i18n";
 import { isPanelOpen, openPanel } from "../../layout/store";
@@ -16,6 +18,7 @@ import { closeSource } from "../../project/source";
 import { projectStore } from "../../project/useProject";
 import { loadUsage } from "../account/account";
 import { isTaskFailure, taskFailureText } from "../ai/aiTasks";
+import { aiStatusesStore, transcribeAndWait } from "../ai/models";
 import { mediaOfProject } from "../media/mediaList";
 import { onCurrentMedia } from "./moments";
 
@@ -24,16 +27,49 @@ import { onCurrentMedia } from "./moments";
  * appliqué côté Rust. La proposition arrive en APERÇU dans le panneau (les plages telles qu'elles
  * seraient), puis « Appliquer » la pose en UNE transaction (une étape d'annulation).
  */
+/** Les étapes de Rust, précédées de la transcription faite par l'UI. */
+export type DerushStep = "transcribe" | DerushStage;
+
 export type DerushState =
   | { phase: "idle"; error: string | null }
-  | { phase: "running"; stage: DerushStage | null; watch: boolean; cancelling: boolean }
+  | {
+      phase: "running";
+      stage: DerushStep | null;
+      watch: boolean;
+      /** Des rushes sont transcrits avant le dérush. */
+      transcribe: boolean;
+      cancelling: boolean;
+    }
   | { phase: "preview"; result: DerushResult };
 
 export const derushStore = createStore<DerushState>({ phase: "idle", error: null });
 
-/** Étapes montrées pendant le dérush, dans l'ordre (`watch` seulement avec le modèle vidéo). */
-export function derushStages(watch: boolean): DerushStage[] {
-  return watch ? ["measure", "watch", "moments", "sort"] : ["measure", "moments", "sort"];
+/**
+ * Étapes montrées pendant le dérush, dans l'ordre (`transcribe` seulement si des rushes n'ont pas
+ * de transcript, `watch` seulement avec le modèle vidéo).
+ */
+export function derushStages(watch: boolean, transcribe = false): DerushStep[] {
+  const steps: DerushStep[] = watch
+    ? ["measure", "watch", "moments", "sort"]
+    : ["measure", "moments", "sort"];
+  return transcribe ? ["transcribe", ...steps] : steps;
+}
+
+/**
+ * Les rushes à transcrire avant le dérush : du son, et ni transcript ni transcription finie. Sans
+ * les mots, une vidéo parlée n'est qu'un long plan coupé en tranches égales (1 h 20 en tranches
+ * de 30 s, 2026-12-04) ; une vidéo sans parole donne un transcript vide, sans dommage.
+ */
+export function needsTranscript(
+  media: readonly MediaAsset[],
+  ids: readonly string[],
+  statuses: Readonly<Record<string, TaskState>>,
+): string[] {
+  return ids.filter((id) => {
+    const info = media.find((m) => m.id === id)?.info;
+    if (!info || info.kind === "image" || info.audio_streams === 0) return false;
+    return statuses[id]?.state !== "ready";
+  });
 }
 
 export async function startDerush(options: {
@@ -42,7 +78,28 @@ export async function startDerush(options: {
   watch: boolean;
 }): Promise<void> {
   if (derushStore.get().phase === "running") return;
-  derushStore.set({ phase: "running", stage: null, watch: options.watch, cancelling: false });
+  const missing = needsTranscript(
+    mediaOfProject(projectStore.get().project),
+    options.media,
+    aiStatusesStore.get(),
+  );
+  derushStore.set({
+    phase: "running",
+    stage: missing.length > 0 ? "transcribe" : null,
+    watch: options.watch,
+    transcribe: missing.length > 0,
+    cancelling: false,
+  });
+  // Une à une : une seule transcription tourne à la fois. Une transcription ratée ou refusée
+  // n'arrête pas le dérush (l'image et le son restent mesurés).
+  for (const media of missing) {
+    if (isCancelling()) break;
+    await transcribeAndWait(media);
+  }
+  if (isCancelling()) {
+    derushStore.set({ phase: "idle", error: null });
+    return;
+  }
   const stop = await events.derushProgressEvent
     .listen((e) => {
       const state = derushStore.get();
@@ -78,7 +135,13 @@ export function cancelDerush(): void {
   const state = derushStore.get();
   if (state.phase !== "running" || state.cancelling) return;
   derushStore.set({ ...state, cancelling: true });
-  void commands.cancelDerush().catch(reportIpcError);
+  if (state.stage === "transcribe") void commands.cancelTranscription().catch(reportIpcError);
+  else void commands.cancelDerush().catch(reportIpcError);
+}
+
+function isCancelling(): boolean {
+  const state = derushStore.get();
+  return state.phase === "running" && state.cancelling;
 }
 
 /** Commandes de la proposition en aperçu (le même type que celles de Bob). */

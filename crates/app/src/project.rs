@@ -401,24 +401,15 @@ fn run_effects(app: &AppHandle, project: &Project, effects: &[SideEffect]) {
                 }
                 let (app, media, path) = (app.clone(), media.clone(), path.clone());
                 std::thread::spawn(move || {
-                    // SVG (0.6-D) : son descriptif part avec son sondage.
+                    // Même sonde que l'import : un SVG ou une page HyperFrames garde ses faits.
                     let path = std::path::Path::new(&path);
-                    let probed = if editor_media::is_svg(path) {
-                        editor_media::probe_svg(path).map(|(info, vector)| (info, Some(vector)))
-                    } else {
-                        editor_media::probe(path).map(|info| (info, None))
-                    };
-                    match probed {
-                        Ok((info, vector)) => {
+                    match crate::library::probe_for_import(path) {
+                        Ok((info, facts)) => {
                             let mut commands = vec![Command::SetMediaInfo(SetMediaInfo {
                                 media: media.clone(),
                                 info: info.to_media_info(),
                             })];
-                            if let Some(vector) = vector {
-                                commands.push(Command::SetMediaVector(
-                                    editor_core::svg::SetMediaVector { media, vector },
-                                ));
-                            }
+                            commands.extend(facts.commands(&media));
                             let tx = Transaction {
                                 label: "history.analyzeMedia".into(),
                                 origin: Origin::User,

@@ -837,6 +837,34 @@ pub fn signals_now(app: &AppHandle, media: &MediaId) -> Option<editor_ai::signal
     None
 }
 
+/// Les signaux du média, en ATTENDANT la fin de leur mesure : pour une tâche de fond (le dérush),
+/// jamais pour Bob. Sans eux, un long média sans mots n'a ni plans ni pics (le dérush d'1 h 20 du
+/// 2026-12-04 n'avait rendu que des tranches de 30 s). `None` : mesure impossible ou `cancel` levé.
+pub fn signals_waiting(
+    app: &AppHandle,
+    media: &MediaId,
+    cancel: &AtomicBool,
+) -> Option<editor_ai::signals::Signals> {
+    if let Some(found) = signals_now(app, media) {
+        return Some(found);
+    }
+    let fingerprint = project::current_project(app)
+        .asset(media)?
+        .fingerprint
+        .clone();
+    let measures = &app.state::<AiState>().measures;
+    while measures.remaining(&fingerprint).is_some() {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    // Lu dans le cache, pas par `signals_now` : une mesure en échec n'est pas relancée en boucle.
+    let saved: Option<editor_ai::signals::Signals> =
+        read_json(&signals_path(app, &fingerprint).ok()?);
+    saved.filter(|s| s.version == editor_ai::signals::VERSION)
+}
+
 /// Secondes qu'il reste à la mesure des signaux du média en arrière-plan ; `None` : aucune en cours.
 pub fn signals_eta(app: &AppHandle, media: &MediaId) -> Option<u32> {
     let project = project::current_project(app);

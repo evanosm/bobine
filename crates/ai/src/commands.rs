@@ -24,15 +24,17 @@ pub const DESCRIBE_COMMANDS: &str = "describe_commands";
 /// (`place_sound`, `use_media`, kit de marque).
 /// `SetMediaVector` (0.6) : le descriptif d'un SVG vient de la lecture du fichier par l'app.
 /// `SetSvgLayer` (0.6-D) : posé par « Décomposer en calques », depuis ce même descriptif.
+/// `SetMediaComposition` (0.9) : les réglages déclarés viennent de la lecture de la page par l'app.
 /// `SetEffectLut` (FX-3) : chemin d'un fichier `.cube` ; une LUT de l'utilisateur se reprend par
 /// `PasteAttributes` (pile d'effets).
 /// `RelinkMedia` : pointe un média vers un chemin local ; un agent qui le devine ferait lire un fichier privé (audit du 2026-11-29).
-pub const FORBIDDEN: [&str; 7] = [
+pub const FORBIDDEN: [&str; 8] = [
     "ImportMedia",
     "SetMediaInfo",
     "ImportFonts",
     "SetMediaVector",
     "SetSvgLayer",
+    "SetMediaComposition",
     "SetEffectLut",
     "RelinkMedia",
 ];

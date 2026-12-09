@@ -17,6 +17,7 @@ import {
 import { leaveHome } from "../project/files";
 import { importPaths } from "../project/importFiles";
 import { sequenceEnd } from "../project/placement";
+import { seekTo } from "../project/playhead";
 import type { SafeZone } from "../project/textPresets";
 import { activeSequence, projectStore } from "../project/useProject";
 import { mediaDragStore } from "../state/mediaDrag";
@@ -130,6 +131,11 @@ export async function captureOpen(open: string): Promise<void> {
     runAction(open.slice(4));
   }
   if (open.startsWith("drawer:")) openPanel(open.slice(7));
+  // `seek:<secondes>` : tête de lecture posée là (aperçu des compositions HyperFrames, 0.9).
+  if (open.startsWith("seek:")) {
+    await nextFrames(30);
+    seekTo(Number(open.slice(5)));
+  }
   // `speed:ramp` : courbe « Impact » sur le premier clip choisi, puis la courbe sur le clip (UX-2).
   if (open === "speed:ramp") {
     const { setSpeedPreset } = await import("../project/retouch");
@@ -346,6 +352,8 @@ export async function captureOpen(open: string): Promise<void> {
     if (open === "voice:hold") holdRawVoice(true);
   }
   // Viewer détaché (0.3.3) : sa fenêtre s'ouvre sur l'autre écran s'il y en a un.
+  // `play` : lecture dans la fenêtre principale (essai 0.9, sonde HF).
+  if (open === "play") runAction("playback.toggle");
   if (open.startsWith("viewer")) await detachViewer();
   // `viewer:play` : lance aussi la lecture (images présentées dans la fenêtre détachée) ;
   // `viewer:back` : puis rattache au bout de 3 s, en pleine lecture.
@@ -1250,7 +1258,13 @@ async function captureDerush(open: string): Promise<void> {
     await run("derush.history.favorite", list);
   }
   if (open === "derush:running") {
-    derushStore.set({ phase: "running", stage: "moments", watch: false, cancelling: false });
+    derushStore.set({
+      phase: "running",
+      stage: "moments",
+      watch: false,
+      transcribe: false,
+      cancelling: false,
+    });
   }
   if (open.startsWith("derush")) {
     const { openDerush } = await import("../components/ai/useAgentActions");

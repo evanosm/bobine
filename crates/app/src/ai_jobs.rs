@@ -454,6 +454,11 @@ pub async fn run_derush(
             }
         };
         let started = std::time::Instant::now();
+        // Plans, pics et mouvement mesurés AVANT le découpage : `derush::run` ne les attend pas.
+        progress("measure");
+        for id in &derush_request.media {
+            crate::ai_tasks::signals_waiting(&worker, &MediaId(id.clone()), &cancel);
+        }
         let result = derush::run(&config, &derush_request, &host, &transport, &mut progress);
         let result = match result {
             // Annulé pendant le travail : le résultat est jeté.

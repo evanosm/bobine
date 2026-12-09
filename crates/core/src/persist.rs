@@ -691,6 +691,11 @@ fn migrate(project: &mut Project, from: u32) {
     if from < 11 {
         project.format_version = 11;
     }
+    // 11 → 12 (0.9) : compositions HyperFrames (média et réglages par clip), absentes d'un projet 11 ;
+    // une app 0.8 refuse un projet 12 au lieu de perdre ses compositions.
+    if from < 12 {
+        project.format_version = 12;
+    }
 }
 
 /// Une action de l'utilisateur ou de l'IA, telle qu'enregistrée dans le journal.

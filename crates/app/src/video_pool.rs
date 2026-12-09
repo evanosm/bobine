@@ -287,7 +287,8 @@ impl VideoPool {
                 continue;
             };
             // SVG (0.6-D) : dessiné à l'échelle d'affichage par `graphics_layers`, pas décodé.
-            if source.vector {
+            // Composition HyperFrames (0.9) : pas de décodeur FFmpeg (rendu au lot 2c).
+            if source.vector || source.composition {
                 continue;
             }
             // Lecture inverse (E1) : le proxy (toutes images clés) s'il existe, même si les

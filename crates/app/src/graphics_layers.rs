@@ -51,6 +51,13 @@ enum Sent {
         width: u32,
         height: u32,
     },
+    /// Composition HyperFrames (0.9) : une image de son rendu en cache, ou de son aperçu en
+    /// direct (`live`) tant que ce rendu manque.
+    Composition {
+        file: PathBuf,
+        frame: i64,
+        live: bool,
+    },
 }
 
 /// Mesures de l'autolayout (0.6-G) : texte par le moteur de ce `GraphicLayers`, médias par la
@@ -112,6 +119,10 @@ pub struct GraphicLayers {
     /// Masques (0.6) : moteur créé au premier masque, et ce qui a été envoyé par calque.
     masks: Option<MaskRenderer>,
     sent_masks: HashMap<String, SentMask>,
+    /// Rendus de compositions (0.9) ouverts, par fichier du cache.
+    videos: HashMap<PathBuf, editor_media::RgbaVideo>,
+    /// Lecteur (`live`) : les rendus manquants se font en arrière-plan, jamais attendus.
+    live: bool,
 }
 
 /// Masques envoyés pour un calque : redessinés seulement s'ils changent.
@@ -139,6 +150,8 @@ impl GraphicLayers {
             svgs: SvgLayers::default(),
             masks: None,
             sent_masks: HashMap::new(),
+            videos: HashMap::new(),
+            live: false,
         }
     }
 
@@ -147,6 +160,7 @@ impl GraphicLayers {
     pub fn live() -> GraphicLayers {
         GraphicLayers {
             svgs: SvgLayers::in_background(),
+            live: true,
             ..GraphicLayers::new()
         }
     }
@@ -172,7 +186,9 @@ impl GraphicLayers {
     pub fn handles(layer: &VideoLayer, timeline: &Timeline) -> bool {
         match &layer.content {
             LayerContent::Text { .. } | LayerContent::Shape(_) => true,
-            LayerContent::Media { media, .. } => timeline.source(media).is_some_and(|s| s.vector),
+            LayerContent::Media { media, .. } => timeline
+                .source(media)
+                .is_some_and(|s| s.vector || s.composition),
             LayerContent::Adjustment => false,
         }
     }
@@ -236,6 +252,9 @@ impl GraphicLayers {
             self.register_fonts(timeline);
         }
         let key = layer.clip.0.as_str();
+        if let Some(size) = self.prepare_composition(layer, timeline, upload) {
+            return size;
+        }
         if matches!(layer.content, LayerContent::Media { .. }) {
             let (wanted, size) = self.vector_wanted(layer, timeline)?;
             if self.sent.get(key) != Some(&wanted) || !upload.has(key) {
@@ -303,6 +322,89 @@ impl GraphicLayers {
         self.sent.retain(|key, _| keep(key));
         self.sizes.retain(|key, _| keep(key));
         self.sent_masks.retain(|key, _| keep(key));
+        // Un rendu de composition reste ouvert tant qu'un calque à l'image le montre.
+        let sent = &self.sent;
+        self.videos.retain(|file, _| {
+            sent.values()
+                .any(|s| matches!(s, Sent::Composition { file: f, .. } if f == file))
+        });
+    }
+
+    /// Composition HyperFrames (0.9) : l'image de son rendu en cache à l'instant du calque,
+    /// ajustée au cadre comme un média. Au lecteur, tant que ce rendu manque, l'image de l'aperçu
+    /// en direct (`hf_live`, demi-résolution, même placement). `None` si `layer` n'en est pas
+    /// une ; `Some(None)` si aucune image n'est encore prête (rien n'est dessiné).
+    fn prepare_composition(
+        &mut self,
+        layer: &VideoLayer,
+        timeline: &Timeline,
+        upload: &mut dyn Upload,
+    ) -> Option<Option<LayerSize>> {
+        let LayerContent::Media {
+            media, source_time, ..
+        } = &layer.content
+        else {
+            return None;
+        };
+        let source = timeline.source(media).filter(|s| s.composition)?;
+        let key = layer.clip.0.as_str();
+        let values = crate::compositions::clip_values(timeline, &layer.clip);
+        let Some(file) = crate::compositions::cache_file(&source.path, values) else {
+            return Some(None);
+        };
+        let frame = crate::compositions::frame_at(*source_time, source.info.fps);
+        let size = LayerSize::Source(source.info.width, source.info.height);
+        let cached = self.videos.contains_key(&file) || file.is_file();
+        if !cached && self.live {
+            // Rendu demandé en arrière-plan ; en attendant, l'aperçu en direct.
+            crate::compositions::request(&source.path, values, &file);
+            let Some((image, shown)) = crate::hf_live::frame(&file, &source.path, frame) else {
+                return Some(None);
+            };
+            let wanted = Sent::Composition {
+                file,
+                frame: shown,
+                live: true,
+            };
+            if self.sent.get(key) != Some(&wanted) || !upload.has(key) {
+                upload.premultiplied(key, image.width, image.height, &image.pixels);
+                self.sent.insert(key.to_owned(), wanted);
+            }
+            self.sizes.insert(key.to_owned(), size);
+            return Some(Some(size));
+        }
+        let wanted = Sent::Composition {
+            file: file.clone(),
+            frame,
+            live: false,
+        };
+        if self.sent.get(key) != Some(&wanted) || !upload.has(key) {
+            if !self.videos.contains_key(&file) {
+                // Export : rendu attendu.
+                if !file.is_file() && !crate::compositions::ensure(&source.path, values, &file) {
+                    return Some(None);
+                }
+                match editor_media::RgbaVideo::open(&file) {
+                    Ok(video) => self.videos.insert(file.clone(), video),
+                    Err(e) => {
+                        tracing::warn!(error = %e, "rendu de composition illisible");
+                        return Some(None);
+                    }
+                };
+            }
+            let image = match self.videos.get_mut(&file).map(|v| v.frame(frame)) {
+                Some(Ok(image)) => image,
+                Some(Err(e)) => {
+                    tracing::warn!(error = %e, "image de composition non décodée");
+                    return Some(None);
+                }
+                None => return Some(None),
+            };
+            upload.premultiplied(key, image.width, image.height, &image.pixels);
+            self.sent.insert(key.to_owned(), wanted);
+        }
+        self.sizes.insert(key.to_owned(), size);
+        Some(Some(size))
     }
 
     /// Masques (0.6) des calques à composer : dessinés s'ils ont changé, envoyés à `upload`, puis
@@ -463,8 +565,8 @@ impl GraphicLayers {
                 upload.premultiplied(key, raster.width, raster.height, &raster.pixels);
                 Some(LayerSize::Pixels([raster.size.0, raster.size.1]))
             }
-            // Préparé à part (`prepare`) : jamais ici.
-            Sent::Vector { .. } => None,
+            // Préparés à part (`prepare`) : jamais ici.
+            Sent::Vector { .. } | Sent::Composition { .. } => None,
         }
     }
 }
@@ -1084,5 +1186,163 @@ mod tests {
         assert!(last == exported, "les pixels diffèrent");
         let lit = exported.chunks(4).filter(|p| p[0] > 200).count();
         assert!(lit > 1000, "{lit}");
+    }
+
+    /// Envoi factice : garde la dernière image de chaque calque.
+    #[derive(Default)]
+    struct Kept(HashMap<String, (u32, u32, Vec<u8>)>);
+
+    impl Upload for Kept {
+        fn premultiplied(&mut self, key: &str, width: u32, height: u32, pixels: &[u8]) {
+            self.0.insert(key.into(), (width, height, pixels.to_vec()));
+        }
+        fn has(&self, key: &str) -> bool {
+            self.0.contains_key(key)
+        }
+        fn mask(&mut self, _: &str, _: u32, _: u32, _: &[u8]) {}
+        fn has_mask(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn a_composition_clip_shows_its_cached_render_and_nothing_until_it_exists() {
+        use editor_core::command::{AddClip, ImportMedia, ImportedAsset, SetMediaInfo};
+        use editor_core::composition::{CompositionValue, CompositionValues, SetCompositionValues};
+        use editor_core::ids::MediaId;
+
+        let dir = std::env::temp_dir().join("bobine-composition-layer-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let page = dir.join("titre.html");
+        std::fs::write(
+            &page,
+            r#"<div id="root" data-composition-id="t" data-duration="0.3333" data-width="64" data-height="32"
+              data-composition-variables='[{"id":"title","label":"Titre","type":"string","default":"A"}]'></div>"#,
+        )
+        .unwrap();
+        crate::compositions::set_cache_dir(dir.join("cache"));
+        let (info, composition) = editor_media::probe_composition(&page).unwrap();
+
+        let mut editor = Editor::new(Project::new(ProjectId::new("p"), SequenceId::new("s")));
+        let media = MediaId::new("m");
+        editor
+            .dispatch(&Transaction {
+                label: "test".into(),
+                origin: Origin::User,
+                commands: vec![
+                    Command::ImportMedia(ImportMedia {
+                        assets: vec![ImportedAsset {
+                            id: media.clone(),
+                            path: page.display().to_string(),
+                            fingerprint: "fp".into(),
+                        }],
+                    }),
+                    Command::SetMediaInfo(SetMediaInfo {
+                        media: media.clone(),
+                        info: info.to_media_info(),
+                    }),
+                    Command::SetMediaComposition(editor_core::composition::SetMediaComposition {
+                        media: media.clone(),
+                        composition,
+                    }),
+                    Command::AddClip(AddClip {
+                        id: ClipId::new("c"),
+                        media,
+                        track: TrackId::new("s.v1"),
+                        at: Flicks::ZERO,
+                        source_in: None,
+                        duration: None,
+                        mode: None,
+                    }),
+                ],
+            })
+            .unwrap();
+        let timeline = Timeline::from_project(editor.project(), &HashMap::new()).unwrap();
+        let layer = |frame| {
+            let time = Flicks::from_frame(frame, timeline.sequence.fps);
+            video_layers_at(&timeline.sequence, time).remove(0)
+        };
+        assert!(GraphicLayers::handles(&layer(0), &timeline));
+
+        // Pas encore rendue : rien n'est dessiné.
+        let mut graphics = GraphicLayers::new();
+        let mut kept = Kept::default();
+        let file = crate::compositions::cache_file(&page, None).unwrap();
+        let _ = std::fs::remove_file(&file);
+        assert_eq!(graphics.prepare(&layer(2), &timeline, &mut kept), None);
+
+        // Rendue (ProRes 4444, le rouge suit l'index de l'image) : l'image de l'instant du clip.
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("color=c=black@0:s=64x32:r=30:d=0.3333,format=rgba,geq=r='N*20':g=0:b=0:a=255")
+            .args([
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "4444",
+                "-pix_fmt",
+                "yuva444p10le",
+            ])
+            .arg(&file)
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            eprintln!("ffmpeg absent : fin du test sautée");
+            return;
+        }
+        let size = graphics.prepare(&layer(2), &timeline, &mut kept);
+        assert_eq!(size, Some(LayerSize::Source(64, 32)));
+        let (w, h, pixels) = &kept.0["c"];
+        assert_eq!((*w, *h), (64, 32));
+        assert!((i32::from(pixels[0]) - 40).abs() <= 3, "{}", pixels[0]);
+
+        // Un autre réglage du clip : un autre rendu, absent, donc plus rien.
+        let mut values = CompositionValues::new();
+        values.insert("title".into(), CompositionValue::Text("B".into()));
+        editor
+            .dispatch(&Transaction {
+                label: "test".into(),
+                origin: Origin::User,
+                commands: vec![Command::SetCompositionValues(SetCompositionValues {
+                    clip: ClipId::new("c"),
+                    values,
+                })],
+            })
+            .unwrap();
+        let timeline = Timeline::from_project(editor.project(), &HashMap::new()).unwrap();
+        let time = Flicks::from_frame(2, timeline.sequence.fps);
+        let layer = video_layers_at(&timeline.sequence, time).remove(0);
+        assert_eq!(
+            graphics.prepare(&layer, &timeline, &mut Kept::default()),
+            None
+        );
+    }
+
+    /// Essai réel (0.9, lot 2d) : `BOBINE_HF_PAGE=<page.html>` rendue par `BOBINE_HF_RENDER`
+    /// (`scripts/hf-render.sh`), puis une image lue comme calque : de la transparence et des
+    /// pixels dessinés.
+    #[test]
+    #[ignore = "lance HyperFrames et Chromium"]
+    fn a_real_hyperframes_page_renders_to_a_transparent_layer() {
+        let page = PathBuf::from(std::env::var("BOBINE_HF_PAGE").unwrap());
+        crate::compositions::set_cache_dir(std::env::temp_dir().join("bobine-hf-real"));
+        let (info, _) = editor_media::probe_composition(&page).unwrap();
+        let file = crate::compositions::cache_file(&page, None).unwrap();
+        let started = std::time::Instant::now();
+        assert!(crate::compositions::ensure(&page, None, &file));
+        eprintln!("rendu : {:.1} s", started.elapsed().as_secs_f64());
+        let mut video = editor_media::RgbaVideo::open(&file).unwrap();
+        let info = info.to_media_info();
+        assert_eq!((video.width, video.height), (info.width, info.height));
+        // Une image par seconde : la bande ne dessine pas tout le temps.
+        let seen = (0..30).find_map(|s| {
+            let frame = video.frame(s * 30).unwrap();
+            let drawn = frame.pixels.chunks(4).filter(|p| p[3] > 0).count();
+            let clear = frame.pixels.len() / 4 - drawn;
+            (drawn > 0 && clear > 0).then_some((s, drawn, clear))
+        });
+        eprintln!("première image dessinée et transparente (s, dessinés, transparents) : {seen:?}");
+        assert!(seen.is_some());
     }
 }

@@ -15,6 +15,7 @@ pub mod captions;
 mod clip_commands;
 pub mod clip_effects;
 pub mod command;
+pub mod composition;
 pub mod crop;
 pub mod ducking;
 pub mod editor;

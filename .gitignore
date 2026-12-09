@@ -50,3 +50,4 @@ Thumbs.db
 
 # Références de style (vidéos de tiers, analyses) : jamais versionnées ni publiées
 /bench/refs/
+ui/public/hf-probe/

@@ -32,6 +32,13 @@ pub enum MediaError {
         path: PathBuf,
         reason: crate::vector::SvgRefusal,
     },
+
+    /// Page HyperFrames refusée (0.9) : trop grosse, pas une composition, réglages hors bornes.
+    #[error("composition refused ({reason}): {path:?}")]
+    CompositionRefused {
+        path: PathBuf,
+        reason: crate::composition::CompositionRefusal,
+    },
 }
 
 impl MediaError {

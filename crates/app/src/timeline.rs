@@ -20,6 +20,8 @@ pub struct MediaSource {
     pub proxy: Option<ProxySource>,
     /// Image vectorielle (SVG, 0.6-D) : dessinée par `graphics_layers`, jamais décodée.
     pub vector: bool,
+    /// Composition HyperFrames (0.9) : rendue par HyperFrames (lot 2c), jamais décodée par FFmpeg.
+    pub composition: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +52,7 @@ impl Timeline {
                         info,
                         proxy: proxies.get(&asset.id).cloned(),
                         vector: asset.vector.is_some(),
+                        composition: asset.composition.is_some(),
                     },
                 ))
             })

@@ -44,32 +44,71 @@ pub struct ImportReport {
 /// Ce que l'import fait d'un chemin : média déjà connu, à créer, ou fichier illisible.
 enum Probed {
     Known(MediaId),
-    /// Chemin, sondage, empreinte et, pour un SVG (0.6-D), son descriptif.
-    New(
-        String,
-        editor_media::ProbeInfo,
-        String,
-        Option<editor_core::svg::VectorInfo>,
-    ),
+    /// Chemin, sondage, empreinte et faits lus dans le fichier (SVG, page HyperFrames).
+    New(String, editor_media::ProbeInfo, String, MediaFacts),
     Failed(String, MediaError),
 }
 
-/// Sonde un fichier à importer : un SVG (0.6-D) est lu et vérifié en entier, son descriptif
-/// part avec l'import (`SetMediaVector`). Le même chemin pour tous les imports.
+/// Ce que l'app lit dans un fichier en plus de la sonde : descriptif d'un SVG (0.6-D), réglages
+/// d'une page HyperFrames (0.9). Envoyés dans la transaction de l'import, jamais par Bob.
+#[derive(Debug, Clone, Default)]
+pub struct MediaFacts {
+    pub vector: Option<editor_core::svg::VectorInfo>,
+    pub composition: Option<editor_core::composition::CompositionInfo>,
+}
+
+impl MediaFacts {
+    /// Commandes qui posent ces faits sur le média importé.
+    pub fn commands(self, media: &MediaId) -> Vec<Command> {
+        let mut out = Vec::new();
+        if let Some(vector) = self.vector {
+            out.push(Command::SetMediaVector(editor_core::svg::SetMediaVector {
+                media: media.clone(),
+                vector,
+            }));
+        }
+        if let Some(composition) = self.composition {
+            out.push(Command::SetMediaComposition(
+                editor_core::composition::SetMediaComposition {
+                    media: media.clone(),
+                    composition,
+                },
+            ));
+        }
+        out
+    }
+}
+
+/// Sonde un fichier à importer : un SVG (0.6-D) ou une page HyperFrames (0.9) est lu et vérifié
+/// en entier, ses faits partent avec l'import. Le même chemin pour tous les imports.
 pub fn probe_for_import(
     file: &std::path::Path,
-) -> Result<
-    (
-        editor_media::ProbeInfo,
-        Option<editor_core::svg::VectorInfo>,
-    ),
-    MediaError,
-> {
+) -> Result<(editor_media::ProbeInfo, MediaFacts), MediaError> {
     if editor_media::is_svg(file) {
-        editor_media::probe_svg(file).map(|(info, vector)| (info, Some(vector)))
-    } else {
-        editor_media::probe(file).map(|info| (info, None))
+        let (info, vector) = editor_media::probe_svg(file)?;
+        let facts = MediaFacts {
+            vector: Some(vector),
+            ..Default::default()
+        };
+        return Ok((info, facts));
     }
+    if editor_media::is_composition(file) {
+        // Sans programme de rendu (release avant le lot 2f), une composition ne pourrait ni
+        // s'afficher ni s'exporter : refusée à l'import plutôt que cassée dans le projet.
+        if !crate::compositions::available() {
+            return Err(MediaError::UnsupportedCodec {
+                path: file.to_path_buf(),
+                codec: "html".into(),
+            });
+        }
+        let (info, composition) = editor_media::probe_composition(file)?;
+        let facts = MediaFacts {
+            composition: Some(composition),
+            ..Default::default()
+        };
+        return Ok((info, facts));
+    }
+    editor_media::probe(file).map(|info| (info, MediaFacts::default()))
 }
 
 /// Importe des fichiers dans le projet. `label` est le libellé de l'historique, traduit par
@@ -128,9 +167,9 @@ pub async fn import_files(
                 continue;
             }
             match probe_for_import(&file) {
-                Ok((info, vector)) => {
+                Ok((info, facts)) => {
                     seen.push(fingerprint.clone());
-                    out.push(Probed::New(path, info, fingerprint, vector));
+                    out.push(Probed::New(path, info, fingerprint, facts));
                 }
                 Err(error) => out.push(Probed::Failed(path, error)),
             }
@@ -156,7 +195,7 @@ pub async fn import_files(
                 }
                 report.ordered.push(id);
             }
-            Probed::New(path, info, fingerprint, vector) => {
+            Probed::New(path, info, fingerprint, facts) => {
                 let id = MediaId::new(new_id());
                 assets.push(ImportedAsset {
                     id: id.clone(),
@@ -167,12 +206,7 @@ pub async fn import_files(
                     media: id.clone(),
                     info: info.to_media_info(),
                 }));
-                if let Some(vector) = vector {
-                    infos.push(Command::SetMediaVector(editor_core::svg::SetMediaVector {
-                        media: id.clone(),
-                        vector,
-                    }));
-                }
+                infos.extend(facts.commands(&id));
                 report.imported.push(id.clone());
                 report.ordered.push(id);
             }
@@ -364,6 +398,31 @@ async fn decode_thumbnail(
     } else {
         Flicks((time.0 / (FLICKS_PER_SECOND / 10)) * (FLICKS_PER_SECOND / 10))
     };
+    // Composition HyperFrames (0.9) : image de son rendu aux réglages par défaut. shortcut: pas
+    // encore rendu = pas de vignette (rendu demandé), elle vient à la demande suivante.
+    if asset.composition.is_some() {
+        let page = PathBuf::from(&asset.path);
+        let Some(file) = crate::compositions::cache_file(&page, None) else {
+            return Ok(None);
+        };
+        if !file.is_file() {
+            crate::compositions::request(&page, None, &file);
+            return Ok(None);
+        }
+        let index = time.to_frame_floor(info.fps);
+        let image = tauri::async_runtime::spawn_blocking(move || {
+            editor_media::rgba_video_thumbnail(&file, index, height)
+        })
+        .await
+        .map_err(|e| MediaError::Decode {
+            message: e.to_string(),
+        })??;
+        return Ok(Some(Thumbnail {
+            width: image.width,
+            height: image.height,
+            rgba_base64: base64(&image.data),
+        }));
+    }
     let key = format!("{}:{}:{height}", media.0, time.0);
     let cache = app.state::<ThumbnailCache>();
     if !exact && let Some(found) = cache.get(&key) {

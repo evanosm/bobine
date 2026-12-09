@@ -19,6 +19,7 @@ import {
   rateLabel,
   sourceTimeAt,
 } from "../../project/clipTiming";
+import { compositionCacheStore } from "../../project/compositionCache";
 import { ease, type KeyShape, keyShape } from "../../project/easings";
 import { thumbnail, waveform } from "../../project/mediaAssets";
 import { flicksToSeconds, formatTimecode, frameSeconds, secondsToFlicks } from "../../time";
@@ -1093,6 +1094,9 @@ function drawClip(
     }
   }
 
+  if (mediaId)
+    drawCompositionCache(ctx, scene, clip, x, y + h, w, sourceIn, visibleStart, visibleEnd);
+
   // Badges monochromes en bas à droite (vitesse, effets) ; sur une piste basse, ils partagent
   // la rangée du nom, qui leur laisse la place.
   const badgesWidth = w > 40 ? drawBadges(ctx, p, clip, x, y, w, h, visibleEnd) : 0;
@@ -1191,6 +1195,41 @@ function drawClip(
 }
 
 /**
+ * Composition HyperFrames (0.9) : trait en bas du clip. Plein = rendu en cache ; par morceaux = images
+ * de l'aperçu en direct prêtes (une sur huit d'abord, puis il se remplit). Rien sans composition.
+ */
+function drawCompositionCache(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  clip: Clip,
+  x: number,
+  bottom: number,
+  w: number,
+  sourceIn: number,
+  visibleStart: number,
+  visibleEnd: number,
+): void {
+  const cache = compositionCacheStore.get().get(clip.id);
+  if (!cache) return;
+  const { view, palette: p } = scene;
+  const y = bottom - CACHE_LINE - 2;
+  const base = ctx.globalAlpha;
+  ctx.save();
+  ctx.fillStyle = p.fg;
+  ctx.globalAlpha = base * (cache.rendered ? 0.7 : 0.15);
+  ctx.fillRect(visibleStart, y, visibleEnd - visibleStart, CACHE_LINE);
+  if (!cache.rendered) {
+    ctx.globalAlpha = base * 0.55;
+    for (const [from, to] of cache.ready) {
+      const a = Math.max(x + ((from ?? 0) - sourceIn) * view.pxPerSecond, visibleStart);
+      const b = Math.min(x + ((to ?? 0) - sourceIn) * view.pxPerSecond, visibleEnd, x + w);
+      if (b > a) ctx.fillRect(a, y, Math.max(1, b - a), CACHE_LINE);
+    }
+  }
+  ctx.restore();
+}
+
+/**
  * Squelette (V0, moment n° 4) : un bloc plat et discret à la place d'une vignette ou d'une
  * waveform pas encore prête. Immobile : la timeline ne s'anime jamais (moment n° 6).
  */
@@ -1225,6 +1264,8 @@ export function speedPill(clip: Clip, locale: string): string | null {
 /** Rayon des clips (ambiance aérée : angles plus doux). */
 export const CLIP_RADIUS = 7;
 const LABEL_FONT = "600 12px Satoshi, sans-serif";
+/** Épaisseur du trait des images prêtes d'une composition HyperFrames. */
+const CACHE_LINE = 2;
 const LABEL_PAD = 8;
 /** Hauteur du dégradé sombre sous le nom, en haut du clip. */
 const LABEL_GRADIENT_HEIGHT = 22;

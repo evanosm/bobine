@@ -10,6 +10,7 @@ mod brand_kits;
 mod browser;
 mod cloud_render;
 mod commands;
+mod compositions;
 mod crash;
 mod disk_space;
 mod display;
@@ -26,6 +27,9 @@ mod folder_import;
 pub mod found_media;
 mod frame_cache;
 mod graphics_layers;
+mod hf_live;
+mod hf_montage;
+mod hf_vendor;
 mod import;
 mod library;
 mod logging;
@@ -84,6 +88,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
         .commands(tauri_specta::collect_commands![
             commands::ui_ready,
             commands::open_media,
+            hf_montage::import_hf_montage,
             commands::sort_by_recording,
             commands::relink_media,
             project::reveal_media,
@@ -294,6 +299,8 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             recovery::BackupWritten,
             quit::QuitBlocked,
             media_tasks::MediaStatusChanged,
+            compositions::CompositionRenders,
+            hf_live::CompositionCache,
             export_queue::ExportQueueChanged,
             ai_tasks::AiStatusChanged,
             ai_tasks::ModelDownload,
@@ -435,6 +442,14 @@ pub fn run() {
             app.manage(player);
 
             // Tâches de fond par média (proxy, waveform, loudness), cache sur disque.
+            // Rendus des compositions HyperFrames (0.9), à côté des proxys.
+            compositions::set_cache_dir(app.path().app_cache_dir()?.join("compositions"));
+            let handle = app.handle().clone();
+            compositions::set_listener(Box::new(move |renders| {
+                if let Err(e) = tauri_specta::Event::emit(&renders, &handle) {
+                    tracing::warn!(error = %e, "événement CompositionRenders non émis");
+                }
+            }));
             let cache_dir = app.path().app_cache_dir()?.join("media");
             let handle = app.handle().clone();
             let notify: media_tasks::Notify = Arc::new(move |statuses, proxy_ready| {
@@ -457,6 +472,26 @@ pub fn run() {
             updates::start_background(app.handle().clone());
             // Mesure : seulement si l'utilisateur l'a acceptée (V8).
             telemetry::start_background(app.handle().clone());
+            // Aperçu en direct des compositions HyperFrames pas encore rendues (0.9, lot 2e).
+            hf_vendor::set_dir(
+                paths::data_dir(app.handle())
+                    .map_err(anyhow::Error::msg)?
+                    .join("hf-vendor"),
+            );
+            let handle = app.handle().clone();
+            let events = app.handle().clone();
+            hf_live::start(
+                Box::new(move || {
+                    if let Some(player) = handle.try_state::<Player>() {
+                        player.redraw();
+                    }
+                }),
+                Box::new(move |cache| {
+                    if let Err(e) = tauri_specta::Event::emit(&cache, &events) {
+                        tracing::warn!(error = %e, "événement CompositionCache non émis");
+                    }
+                }),
+            );
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -42,7 +42,9 @@ use specta::Type;
 /// 11 (dérush par l'IA, 2026-12-03) : plages « à voir » (`MediaRangeKind::Maybe`), groupes de
 /// variantes et origine IA des plages (`MediaRange.group`, `by_ai`) : une app 0.8 refuse le projet
 /// au lieu d'échouer sur un état inconnu. Rien à transformer.
-pub const FORMAT_VERSION: u32 = 11;
+/// 12 (0.9, compositions HyperFrames) : `MediaAsset.composition`, `ClipProps.composition_values` ;
+/// une app 0.8 refuse le projet au lieu de perdre ses compositions. Rien à transformer.
+pub const FORMAT_VERSION: u32 = 12;
 
 /// Plus grand côté d'une séquence, en pixels (16K). Au-delà, les calques de texte et les
 /// images de rendu ne tiendraient plus en mémoire.
@@ -107,6 +109,10 @@ pub struct MediaAsset {
     /// Vector image (SVG, 0.6): what the app read in the file. `null` for any other media.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vector: Option<crate::svg::VectorInfo>,
+    /// HyperFrames composition (0.9): the settings its page declares. `null` for any other media.
+    // `Box` : rare, garde `MediaAsset` petit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition: Option<Box<crate::composition::CompositionInfo>>,
 }
 
 /// What a media range means.
@@ -466,6 +472,10 @@ pub struct ClipProps {
     /// at its own size, centered on the clip position. `null` = the whole picture. App only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub svg_layer: Option<u32>,
+    /// Settings chosen on a composition clip (0.9, see `SetCompositionValues`); a setting left
+    /// out keeps the default of the composition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub composition_values: Option<Box<crate::composition::CompositionValues>>,
     /// Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
     /// where its effects apply), combined in order. See `AddMask`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -513,6 +523,7 @@ impl Default for ClipProps {
             camera: Default::default(),
             layout_item: None,
             svg_layer: None,
+            composition_values: None,
             masks: Vec::new(),
             blend_mode: BlendMode::Normal,
         }

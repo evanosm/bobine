@@ -7,6 +7,7 @@
 pub use crate::behaviors::{AddBehavior, RemoveBehavior, SetBehavior};
 pub use crate::camera::{AddCamera, SetCameraLink};
 use crate::clip_effects::EffectKind;
+pub use crate::composition::{SetCompositionValues, SetMediaComposition};
 use crate::crop::CropPatch;
 use crate::fades::FadeCurve;
 use crate::graphics::TextStylePatch;
@@ -169,6 +170,9 @@ pub enum Command {
     ReorderLayoutItem(ReorderLayoutItem),
     Ungroup(Ungroup),
     SetSvgLayer(SetSvgLayer),
+    // 0.9 : compositions HyperFrames (`composition.rs`) ; `SetMediaComposition` réservée à l'app.
+    SetMediaComposition(SetMediaComposition),
+    SetCompositionValues(SetCompositionValues),
     // Masques (0.6, `masks.rs`) : réservés à l'app comme `SetSvgLayer`.
     AddMask(AddMask),
     RemoveMask(RemoveMask),

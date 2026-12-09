@@ -2,9 +2,11 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { runAction } from "../../actions/registry";
 import type { PlaybackQuality, Rational } from "../../bindings";
+import { HfProbe } from "../../dev/hfProbe/HfProbe";
 import { tk } from "../../i18n";
 import { useStore } from "../../lib/store";
 import { rateLabel } from "../../project/clipTiming";
+import { compositionRendersStore } from "../../project/compositionRenders";
 import { graphicSizesStore } from "../../project/graphicSizes";
 import { importWithDialog } from "../../project/importFiles";
 import { maskOutlinesStore } from "../../project/maskTools";
@@ -204,7 +206,11 @@ export function ViewerPanel() {
           <div ref={holeRef} data-viewer-drop className="relative h-full overflow-hidden">
             {onWebview && !detached && <WebviewCanvas container={holeRef} />}
             {hasContent && canvas && !detached && <FrameDecor hole={holeRef} canvas={canvas} />}
+            {import.meta.env.DEV && HF_PROBE && hasContent && canvas && !detached && (
+              <HfProbeLayer hole={holeRef} canvas={canvas} />
+            )}
             {hasContent && !detached && <ReducedQualityBadge />}
+            {hasContent && !detached && <CompositionRendersBadge />}
             {/* Poignées, édition directe et zones sûres (V3) : jamais sur un rush. */}
             {hasContent && !sourceAsset && !detached && !exporting && (
               <ViewerOverlay hole={holeRef} />
@@ -437,6 +443,25 @@ function ReducedQualityBadge() {
   );
 }
 
+/**
+ * Compositions HyperFrames en cours de rendu (0.9) : elles n'apparaissent sur l'image qu'une fois
+ * rendues, la pastille dit pourquoi elles manquent et quand elles arrivent.
+ */
+function CompositionRendersBadge() {
+  const { t } = useTranslation();
+  const { pending, progress } = useStore(compositionRendersStore);
+  if (pending === 0) return null;
+  const percent = Math.round((progress ?? 0) * 100);
+  return (
+    <span
+      role="status"
+      className="tabular pointer-events-none absolute top-2 left-2 rounded-sm glass px-1.5 text-2xs font-medium text-fg-muted"
+    >
+      {t("viewer.compositionRenders", { percent })}
+    </span>
+  );
+}
+
 /** Actions du registre de la séquence reprises dans « … » (raccourcis affichés). */
 /** Lecture de la plage I/O, boucle et plein écran : sur la séquence comme sur un rush. */
 const PLAYBACK_ACTIONS = ["playback.playRange", "playback.loop", "view.viewerFullscreen"];
@@ -577,4 +602,17 @@ function FrameDecor({ hole, canvas }: { hole: RefObject<HTMLDivElement | null>; 
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
     />
   );
+}
+
+/** Essai 0.9 (lot 1), développement seulement : `VITE_HF_PROBE=<page>` (voir `dev/hfProbe/HfProbe.tsx`). */
+const HF_PROBE: string = import.meta.env.VITE_HF_PROBE ?? "";
+function HfProbeLayer({
+  hole,
+  canvas,
+}: {
+  hole: RefObject<HTMLDivElement | null>;
+  canvas: Canvas;
+}) {
+  const size = useAreaSize(hole);
+  return <HfProbe page={HF_PROBE} size={size} canvas={canvas} />;
 }

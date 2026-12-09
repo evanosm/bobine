@@ -81,7 +81,11 @@ import {
   parentGroup,
   ungroupCommands,
 } from "../project/groups";
-import { importFolderWithDialog, importWithDialog } from "../project/importFiles";
+import {
+  importFolderWithDialog,
+  importMontageWithDialog,
+  importWithDialog,
+} from "../project/importFiles";
 import * as keyframes from "../project/keyframes";
 import { applyLayout, canApplyLayout, LAYOUTS } from "../project/layouts";
 import { maskTarget } from "../project/masks";
@@ -403,6 +407,12 @@ export function useAppActions(): void {
       labelKey: "actions.file.importFolder",
       group: "file",
       run: () => void importFolderWithDialog(),
+    },
+    {
+      id: "file.importMontage",
+      labelKey: "actions.file.importMontage",
+      group: "file",
+      run: () => void importMontageWithDialog(),
     },
     {
       id: "file.open",

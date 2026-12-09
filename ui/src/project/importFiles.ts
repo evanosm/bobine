@@ -53,6 +53,9 @@ export const MEDIA_EXTENSIONS = [
   // Images vectorielles (0.6-D) : dessinées nettes à toute taille, décomposables en calques.
   "svg",
   "svgz",
+  // Compositions HyperFrames (0.9) : une page `.html` choisie à la main (jamais dans un dossier importé).
+  "html",
+  "htm",
 ];
 
 /** Au-delà, la recherche des médias d'un dossier se signale par un message (pas de spinner). */
@@ -165,4 +168,19 @@ export async function pickMediaPaths(): Promise<string[]> {
   });
   if (!picked) return [];
   return Array.isArray(picked) ? picked : [picked];
+}
+
+/** Montage du réalisateur HyperFrames (0.9) : choisir un `montage.json`, posé en une étape d'annulation. */
+export async function importMontageWithDialog(): Promise<void> {
+  const picked = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: i18n.t("dialogs.montageFile"), extensions: ["json"] }],
+  });
+  if (typeof picked !== "string") return;
+  try {
+    await commands.importHfMontage(picked);
+  } catch (e) {
+    notify("error", i18n.t("dialogs.montageFailed", { reason: String(e) }));
+  }
 }

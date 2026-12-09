@@ -95,6 +95,10 @@ pub fn probe_with_audio(
     if crate::vector::is_svg(path) {
         return probe_svg(path).map(|(info, _)| (info, None));
     }
+    // Page HyperFrames (0.9) : sa durée et sa taille viennent de la page, sans FFmpeg.
+    if crate::composition::is_composition(path) {
+        return crate::composition::probe_composition(path).map(|(info, _)| (info, None));
+    }
     crate::init()?;
     let input = crate::input::open_input(path)?;
 

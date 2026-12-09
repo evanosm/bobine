@@ -60,6 +60,8 @@ import { startNativeWindow } from "./lib/nativeWindow";
 import { listenSafe } from "./lib/tauriEvent";
 import { PANEL_IDS } from "./panels/registry";
 import { startAutosave } from "./project/autosave";
+import { startCompositionCacheSync } from "./project/compositionCache";
+import { startCompositionRendersSync } from "./project/compositionRenders";
 import { homeStore, leaveHome, startFromFiles } from "./project/files";
 import { startGraphicSizes } from "./project/graphicSizes";
 import { importPaths } from "./project/importFiles";
@@ -95,6 +97,8 @@ export function App() {
     startProjectSync();
     startPlayheadSync();
     startMediaAssetsSync();
+    startCompositionRendersSync();
+    startCompositionCacheSync();
     startExportSync();
     startAiSync();
     startAgentSync();

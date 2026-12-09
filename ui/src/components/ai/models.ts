@@ -183,12 +183,64 @@ export function transcribe(media: string): Promise<void> {
  * dernier essai. Aucun modèle installé : la fenêtre s'ouvre (téléchargement à accepter).
  */
 export async function transcribeForBob(media: string): Promise<void> {
+  const model = await installedModel();
+  if (!model) return transcribe(media);
+  await startTranscription(media, model, readPreferredLanguage());
+}
+
+/** Le modèle retenu s'il est installé, sinon le plus précis installé ; `null` : aucun. */
+async function installedModel(): Promise<ModelId | null> {
   const models = await commands.getAiModels().catch(() => [] as ModelInfo[]);
   const installed = (id: ModelId) => models.some((m) => m.id === id && m.installed);
   const saved = preferredModel.get();
-  const model = saved && installed(saved) ? saved : [...WHISPER_MODELS].reverse().find(installed);
-  if (!model) return transcribe(media);
-  await startTranscription(media, model, readPreferredLanguage());
+  if (saved && installed(saved)) return saved;
+  return [...WHISPER_MODELS].reverse().find(installed) ?? null;
+}
+
+/** Délai laissé au statut « en cours » pour arriver après la fermeture de la fenêtre. */
+const PROMPT_GRACE_MS = 1500;
+
+/**
+ * Transcrit `media` comme pour Bob puis ATTEND la fin (dérush : sans les mots, une vidéo parlée
+ * n'est qu'un long plan). `false` : échec, arrêt, ou fenêtre « Transcrire » fermée sans lancer.
+ */
+export async function transcribeAndWait(media: string): Promise<boolean> {
+  const before = aiStatusesStore.get()[media];
+  const model = await installedModel();
+  if (model) {
+    try {
+      await commands.transcribeMedia(media, model, readPreferredLanguage());
+    } catch {
+      return false;
+    }
+  } else {
+    void transcribe(media);
+  }
+  return new Promise((resolve) => {
+    let grace: ReturnType<typeof setTimeout> | null = null;
+    const stops: (() => void)[] = [];
+    const done = (ok: boolean) => {
+      for (const stop of stops) stop();
+      if (grace) clearTimeout(grace);
+      resolve(ok);
+    };
+    const check = () => {
+      const now = aiStatusesStore.get()[media];
+      // Un nouveau statut : la transcription est partie (ou finie, ou arrêtée).
+      if (now && now !== before) {
+        if (grace) clearTimeout(grace);
+        grace = null;
+        if (now.state === "ready") done(true);
+        else if (now.state !== "pending" && now.state !== "running") done(false);
+        return;
+      }
+      if (!model && !transcribePrompt.get() && !grace) {
+        grace = setTimeout(() => done(false), PROMPT_GRACE_MS);
+      }
+    };
+    stops.push(aiStatusesStore.subscribe(check), transcribePrompt.subscribe(check));
+    check();
+  });
 }
 
 export async function startTranscription(

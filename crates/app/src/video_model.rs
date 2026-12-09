@@ -698,6 +698,7 @@ mod tests {
             info: Some(info),
             ranges: Vec::new(),
             vector: None,
+            composition: None,
         };
         let project =
             media_project(&asset, Flicks::from_seconds(10), Flicks::from_seconds(25)).unwrap();

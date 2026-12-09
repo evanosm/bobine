@@ -56,6 +56,9 @@ export function translateMediaError(error: unknown): string {
   }
   // SVG refusé (0.6-D) : une phrase qui dit pourquoi et quoi faire.
   if (e.code === "svg_refused") return tk(`errors.media.svg_refused.${e.reason}`);
+  if (e.code === "composition_refused") {
+    return tk(`errors.media.composition_refused.${e.reason}`);
+  }
   return tk(`errors.media.${e.code}`);
 }
 

@@ -24,7 +24,9 @@ function TaskState({ task }: { task: ExportTask }) {
       <span className="tabular text-2xs text-fg-muted">
         {status.state === "measuring"
           ? t("export.measuring")
-          : t("export.progress", { percent: Math.round((status.progress ?? 0) * 100) })}
+          : t(status.state === "preparing" ? "export.preparing" : "export.progress", {
+              percent: Math.round((status.progress ?? 0) * 100),
+            })}
       </span>
     );
   }

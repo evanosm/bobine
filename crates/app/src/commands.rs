@@ -84,14 +84,14 @@ pub async fn sort_by_recording(paths: Vec<String>) -> Vec<String> {
 pub async fn open_media(path: String, app: AppHandle) -> Result<ProbeInfo, MediaError> {
     // Le probe et l'empreinte lisent le disque : hors du thread principal.
     let probe_path = PathBuf::from(&path);
-    let (info, vector, fingerprint) = tauri::async_runtime::spawn_blocking(move || {
+    let (info, facts, fingerprint) = tauri::async_runtime::spawn_blocking(move || {
         // Même sonde que l'import du panneau Médias (un SVG garde son descriptif).
-        let (info, vector) = crate::library::probe_for_import(&probe_path)?;
+        let (info, facts) = crate::library::probe_for_import(&probe_path)?;
         let fingerprint = editor_media::fingerprint(&probe_path).map_err(|e| MediaError::Open {
             path: probe_path.clone(),
             message: e.to_string(),
         })?;
-        Ok::<_, MediaError>((info, vector, fingerprint))
+        Ok::<_, MediaError>((info, facts, fingerprint))
     })
     .await
     .map_err(|e| MediaError::Decode {
@@ -106,7 +106,7 @@ pub async fn open_media(path: String, app: AppHandle) -> Result<ProbeInfo, Media
             &path,
             &fingerprint,
             info.to_media_info(),
-            vector,
+            facts,
         )
     };
     project::apply(&app, &transaction).map_err(|e| MediaError::Decode {

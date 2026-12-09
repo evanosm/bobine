@@ -817,6 +817,12 @@ pub fn run(
         (resolved.width, resolved.height),
         scale_mode,
     );
+    // Compositions HyperFrames (0.9) : rendues avant la première image.
+    if video_config.is_some() {
+        crate::compositions::ensure_all(&timeline, &cancelled, &mut |progress| {
+            report(ExportStatus::Preparing { progress });
+        })?;
+    }
     let mut frames = ExportFrames::new(keep_10bit);
     let started = Instant::now();
     let mut last_emit = Instant::now();

@@ -1383,6 +1383,16 @@
           "format": "float",
           "default": 0.0
         },
+        "composition_values": {
+          "description": "Settings chosen on a composition clip (0.9, see `SetCompositionValues`); a setting left\nout keeps the default of the composition.",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/CompositionValue"
+          }
+        },
         "crop": {
           "description": "Crop and rounded corners (V4), as fractions of the image.",
           "$ref": "#/$defs/Crop",
@@ -2993,6 +3003,32 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "SetMediaComposition"
+            }
+          },
+          "$ref": "#/$defs/SetMediaComposition",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "SetCompositionValues"
+            }
+          },
+          "$ref": "#/$defs/SetCompositionValues",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "AddMask"
             }
           },
@@ -3066,6 +3102,175 @@
             "type"
           ]
         }
+      ]
+    },
+    "CompositionInfo": {
+      "description": "What the app read in a composition page (0.9). Set by the app, never by the assistant.",
+      "type": "object",
+      "properties": {
+        "variables": {
+          "description": "Settings declared by the page, in its order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CompositionVariable"
+          }
+        }
+      },
+      "required": [
+        "variables"
+      ]
+    },
+    "CompositionValue": {
+      "description": "Value of a setting: text (string, color, enum, font, image), number or switch.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number",
+          "format": "double"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "CompositionVariable": {
+      "description": "One setting of a composition, as HyperFrames declares it.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/CompositionValue"
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "string"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "min": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "step": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "number"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "boolean"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "A CSS color (`#0f53fa`, `rgb(...)`).",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "color"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "One of `options` (their `value`).",
+          "type": "object",
+          "properties": {
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/EnumOption"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "enum"
+            }
+          },
+          "required": [
+            "type",
+            "options"
+          ]
+        },
+        {
+          "description": "A font family name.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "font"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "An image path or URL, read by the page.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "image"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ],
+      "required": [
+        "id",
+        "label",
+        "default"
       ]
     },
     "ConformStrategy": {
@@ -3651,6 +3856,21 @@
           "type": "string",
           "const": "mosaic"
         }
+      ]
+    },
+    "EnumOption": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "label"
       ]
     },
     "Fade": {
@@ -5873,6 +6093,25 @@
         "ripple"
       ]
     },
+    "SetCompositionValues": {
+      "description": "Choose the settings of a composition clip (0.9). `values` replaces all the chosen values;\na setting left out keeps the default of the composition, `{}` resets them all.",
+      "type": "object",
+      "properties": {
+        "clip": {
+          "$ref": "#/$defs/ClipId"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CompositionValue"
+          }
+        }
+      },
+      "required": [
+        "clip",
+        "values"
+      ]
+    },
     "SetCrop": {
       "description": "Crop clips: fractions of the image removed on each side (0 to 1) and rounded corners\n(`radius`, 0 = square, 1 = fully round). Omitted fields are left unchanged.\nExample, crop 10 % on the left and right with soft corners:\n`{clips: [\"c1\"], crop: {left: 0.1, right: 0.1, radius: 0.2}}`.",
       "type": "object",
@@ -6228,6 +6467,22 @@
         "clip",
         "mask",
         "path"
+      ]
+    },
+    "SetMediaComposition": {
+      "description": "Mark a media as a HyperFrames composition, once the app has read its page (0.9). App only.",
+      "type": "object",
+      "properties": {
+        "composition": {
+          "$ref": "#/$defs/CompositionInfo"
+        },
+        "media": {
+          "$ref": "#/$defs/MediaId"
+        }
+      },
+      "required": [
+        "media",
+        "composition"
       ]
     },
     "SetMediaInfo": {

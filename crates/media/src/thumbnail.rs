@@ -128,7 +128,7 @@ fn yuv_to_rgb(luma: f32, cb: f32, cr: f32, matrix: ColorMatrix, full_range: bool
 }
 
 /// Réduit une image RGBA à `height` pixels de haut (plus proche voisin).
-fn shrink_rgba(image: &RgbaImage, height: u32) -> RgbaImage {
+pub(crate) fn shrink_rgba(image: &RgbaImage, height: u32) -> RgbaImage {
     let out_h = height.clamp(1, image.height.max(1));
     let out_w = ((image.width as u64 * out_h as u64) / image.height.max(1) as u64).max(1) as u32;
     scale_rgba(image, out_w, out_h)

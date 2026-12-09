@@ -32,6 +32,7 @@ import {
 import { BehaviorsBlock } from "./BehaviorsBlock";
 import { BobSuggestionCard } from "./BobSuggestionCard";
 import { ClipHeader } from "./ClipHeader";
+import { CompositionBlock } from "./CompositionBlock";
 import { EffectsBlock } from "./EffectsBlock";
 import { BlockTitle, FrameBlock, SoundBlock } from "./FrameBlock";
 import { GroupSection, LayoutItemSection } from "./GroupSection";
@@ -207,6 +208,8 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
   const masks = single && takesMasks(single.clip) && (
     <MasksBlock target={single} context={context} keyframes={groups.single} />
   );
+  // Composition HyperFrames (0.9) : ses réglages déclarés, en tête du Cadre.
+  const composed = single && media.find((a) => a.id === mediaOf(single.clip))?.composition;
   const sound = groups.audios.length > 0;
   // Un son seul a l'onglet Effets : la voix y est. Une vidéo et son son : la voix reste dans Son.
   const voiceInEffects = kind === "audio";
@@ -268,6 +271,9 @@ function ClipInspector({ selected, sequence }: { selected: Selected[]; sequence:
         )}
         {on("frame") && (
           <>
+            {single && composed && (
+              <CompositionBlock clip={single.clip} variables={composed.variables} />
+            )}
             {main && layoutParent(sequence, main.clip) && (
               <section data-section="inspector.layoutItem" className="flex flex-col pb-4">
                 <BlockTitle>{t("group.item")}</BlockTitle>

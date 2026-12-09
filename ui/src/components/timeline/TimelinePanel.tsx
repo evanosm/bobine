@@ -5,6 +5,7 @@ import type { ContextRef, MediaKind } from "../../bindings";
 import { captureOverlayStore } from "../../dev/captureOverlay";
 import { layoutStore } from "../../layout/store";
 import { newId, useStore } from "../../lib/store";
+import { compositionCacheStore } from "../../project/compositionCache";
 import { run } from "../../project/dispatch";
 import { importToTimeline } from "../../project/files";
 import { refKey, selectKeyframes, useKeyframeSelection } from "../../project/keyframes";
@@ -308,6 +309,8 @@ function TracksView() {
 
   // Un changement des préférences d'affichage redessine la timeline.
   useEffect(() => prefsStore.subscribe(requestDraw), [requestDraw]);
+  // Images prêtes des compositions HyperFrames : le trait sous leurs clips.
+  useEffect(() => compositionCacheStore.subscribe(requestDraw), [requestDraw]);
 
   // Contour des clips posés : une image par frame pendant `LANDED_MS`, puis plus rien.
   useEffect(

@@ -26,8 +26,9 @@ editor-extensions.workspace = true
 semver.workspace = true
 form_urlencoded.workspace = true
 tiny_http.workspace = true
+tungstenite.workspace = true
 ureq.workspace = true
-tauri = { workspace = true, features = ["macos-private-api"] }
+tauri = { workspace = true, features = ["macos-private-api", "unstable"] }
 tauri-plugin-dialog.workspace = true
 tauri-plugin-notification.workspace = true
 tauri-plugin-updater.workspace = true

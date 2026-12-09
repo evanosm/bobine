@@ -1145,6 +1145,8 @@ impl RenderLoop {
         }
         // Image de SVG demandée au fil des SVG (0.6) : on repasse dans quelques ms pour la montrer.
         self.waiting |= self.graphics.pending();
+        // Compositions HyperFrames pas encore rendues (0.9) : la tête de lecture guide leur aperçu en direct.
+        crate::hf_live::publish(&timeline, &layers, now, self.clock.is_running());
 
         let mut stats = lock(&self.stats);
         if !self.waiting

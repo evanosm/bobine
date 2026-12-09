@@ -37,21 +37,25 @@ export function RenderProgress({ width, place }: { width: number; place?: Render
   const { t } = useTranslation();
   const { view } = useStore(timelineStore);
   const { running, progress: raw, waiting } = queueSummary(useStore(exportQueueStore));
-  const [progress = 0] = useSmoothed([raw], 250);
+  // Compositions en cours de rendu : aucune image de la plage n'est encore faite.
+  const preparing = running?.status.state === "preparing";
+  const [progress = 0] = useSmoothed([preparing ? 0 : raw], 250);
   if (!running || width <= 0) return null;
   const toX = place?.x ?? ((seconds: number) => timeToX(seconds, view));
+  const status = running.status;
   const start = flicksToSeconds(running.range.start);
   const end = flicksToSeconds(running.range.end);
   const done = start + (end - start) * progress;
   const x0 = Math.max(0, toX(done));
   const x1 = Math.min(place?.right ?? width, toX(end));
-  const status = running.status;
   const eta = status.state === "encoding" ? status.eta_seconds : null;
   const text =
     status.state === "measuring"
       ? t("export.measuring")
       : [
-          t("export.rendering", { percent: Math.round(raw * 100) }),
+          t(preparing ? "export.preparing" : "export.rendering", {
+            percent: Math.round(raw * 100),
+          }),
           eta != null && eta > 0 ? formatDuration(eta) : null,
           waiting > 0 ? t("export.queue.indicatorWaiting", { count: waiting }) : null,
         ]

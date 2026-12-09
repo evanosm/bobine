@@ -17,6 +17,7 @@ specta.workspace = true
 ebur128.workspace = true
 resvg.workspace = true
 flate2.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Zéro-copie (0.3) : les images VideoToolbox restent sur le GPU (`macos_surface`).

@@ -24,6 +24,10 @@ use tauri_specta::Event;
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum ExportStatus {
     Waiting,
+    /// Rendu des compositions HyperFrames qui manquent au cache, avant la première image.
+    Preparing {
+        progress: f32,
+    },
     /// Première passe audio (mesure de loudness).
     Measuring {
         progress: f32,
@@ -47,7 +51,10 @@ pub enum ExportStatus {
 
 impl ExportStatus {
     fn is_running(&self) -> bool {
-        matches!(self, Self::Measuring { .. } | Self::Encoding { .. })
+        matches!(
+            self,
+            Self::Preparing { .. } | Self::Measuring { .. } | Self::Encoding { .. }
+        )
     }
 
     fn is_finished(&self) -> bool {

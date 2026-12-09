@@ -13,6 +13,11 @@ export const commands = {
 	/**  Raccourci en attendant le panneau Médias et la timeline (M3), voir `import.rs`. */
 	openMedia: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ProbeInfo_Serialize>("open_media", { path }, options),
 	/**
+	 *  Lit `montage.json` (choisi par l'utilisateur), importe ses médias et pose le montage dans la
+	 *  séquence active en UNE étape d'annulation. Renvoie le nombre de commandes appliquées.
+	 */
+	importHfMontage: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("import_hf_montage", { path }, options),
+	/**
 	 *  Ouvre un média : l'importe et le place à la fin de la séquence (une étape d'annulation).
 	 *  Fichiers triés dans l'ordre du tournage (US-2.2), date de prise de vue des métadonnées ou,
 	 *  à défaut, date de modification ; ordre gardé à égalité et pour un fichier illisible (en fin).
@@ -648,6 +653,8 @@ export const events = {
 	aiTaskFinished: makeEvent<AiTaskFinished_Serialize, AiTaskFinished_Deserialize>("ai-task-finished"),
 	backupWritten: makeEvent<BackupWritten, BackupWritten>("backup-written"),
 	browserPlacesChanged: makeEvent<BrowserPlacesChanged_Serialize, BrowserPlacesChanged_Deserialize>("browser-places-changed"),
+	compositionCache: makeEvent<CompositionCache, CompositionCache>("composition-cache"),
+	compositionRenders: makeEvent<CompositionRenders, CompositionRenders>("composition-renders"),
 	derushProgressEvent: makeEvent<DerushProgressEvent, DerushProgressEvent>("derush-progress-event"),
 	exportQueueChanged: makeEvent<ExportQueueChanged_Serialize, ExportQueueChanged_Deserialize>("export-queue-changed"),
 	extensionCloud: makeEvent<ExtensionCloud_Serialize, ExtensionCloud_Deserialize>("extension-cloud"),
@@ -2537,6 +2544,13 @@ export type ClearParent = {
 
 export type Clip = Clip_Serialize | Clip_Deserialize;
 
+export type ClipCache = {
+	clip: ClipId,
+	/**  Plages prêtes `[début, fin[` en secondes de la composition. */
+	ready: ([(number | null), (number | null)])[],
+	rendered: boolean,
+};
+
 /**
  *  An effect in the stack of a clip. Effects are applied in list order, after the clip is
  *  decoded and before it is placed in the frame.
@@ -2646,6 +2660,11 @@ export type ClipProps_Deserialize = {
 	 */
 	svg_layer?: number | null,
 	/**
+	 *  Settings chosen on a composition clip (0.9, see `SetCompositionValues`); a setting left
+	 *  out keeps the default of the composition.
+	 */
+	composition_values?: { [key in string]: CompositionValue } | null,
+	/**
 	 *  Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
 	 *  where its effects apply), combined in order. See `AddMask`.
 	 */
@@ -2715,6 +2734,11 @@ export type ClipProps_Serialize = {
 	 *  at its own size, centered on the clip position. `null` = the whole picture. App only.
 	 */
 	svg_layer?: number,
+	/**
+	 *  Settings chosen on a composition clip (0.9, see `SetCompositionValues`); a setting left
+	 *  out keeps the default of the composition.
+	 */
+	composition_values?: { [key in string]: CompositionValue },
 	/**
 	 *  Masks (0.6): closed paths that limit what is visible of the layer (on an effect layer:
 	 *  where its effects apply), combined in order. See `AddMask`.
@@ -3206,6 +3230,10 @@ export type Command_Deserialize = {
 } & Ungroup_Deserialize | {
 	type: "SetSvgLayer",
 } & SetSvgLayer_Deserialize | {
+	type: "SetMediaComposition",
+} & SetMediaComposition_Deserialize | {
+	type: "SetCompositionValues",
+} & SetCompositionValues | {
 	type: "AddMask",
 } & AddMask_Deserialize | {
 	type: "RemoveMask",
@@ -3429,6 +3457,10 @@ export type Command_Serialize = {
 } & Ungroup_Serialize | {
 	type: "SetSvgLayer",
 } & SetSvgLayer_Serialize | {
+	type: "SetMediaComposition",
+} & SetMediaComposition_Serialize | {
+	type: "SetCompositionValues",
+} & SetCompositionValues | {
 	type: "AddMask",
 } & AddMask_Serialize | {
 	type: "RemoveMask",
@@ -3441,6 +3473,66 @@ export type Command_Serialize = {
 } & SetMaskParent_Serialize | {
 	type: "PasteAttributes",
 } & PasteAttributes;
+
+/**
+ *  Ce que la timeline montre des compositions : images prêtes (secondes de la composition) et
+ *  rendus en cache, par clip.
+ */
+export type CompositionCache = {
+	clips: ClipCache[],
+};
+
+/**  What the app read in a composition page (0.9). Set by the app, never by the assistant. */
+export type CompositionInfo = CompositionInfo_Serialize | CompositionInfo_Deserialize;
+
+/**  What the app read in a composition page (0.9). Set by the app, never by the assistant. */
+export type CompositionInfo_Deserialize = {
+	/**  Settings declared by the page, in its order. */
+	variables: CompositionVariable_Deserialize[],
+};
+
+/**  What the app read in a composition page (0.9). Set by the app, never by the assistant. */
+export type CompositionInfo_Serialize = {
+	/**  Settings declared by the page, in its order. */
+	variables: CompositionVariable_Serialize[],
+};
+
+/**  Pourquoi une page est refusée : un code stable, traduit par l'UI (`errors.media.composition_refused.*`). */
+export type CompositionRefusal = 
+/**  Page de plus de 16 Mo. */
+"too_big" | 
+/**  Pas de racine HyperFrames, ou durée ou taille absente ou hors bornes. */
+"not_a_composition" | 
+/**  Réglages déclarés hors bornes (trop nombreux, textes trop longs, ids en double). */
+"bad_settings";
+
+/**  Avancement des rendus de la session, pour l'UI (pastille du lecteur). */
+export type CompositionRenders = {
+	/**  Rendus pas encore finis (en file compris) ; 0 = rien en cours. */
+	pending: number,
+	/**  Avancement moyen de ces rendus, de 0 à 1. */
+	progress: number | null,
+};
+
+/**  Value of a setting: text (string, color, enum, font, image), number or switch. */
+export type CompositionValue = boolean | number | null | string;
+
+/**  One setting of a composition, as HyperFrames declares it. */
+export type CompositionVariable = CompositionVariable_Serialize | CompositionVariable_Deserialize;
+
+/**  One setting of a composition, as HyperFrames declares it. */
+export type CompositionVariable_Deserialize = {
+	id: string,
+	label: string,
+	default: CompositionValue,
+} & VariableKind_Deserialize;
+
+/**  One setting of a composition, as HyperFrames declares it. */
+export type CompositionVariable_Serialize = {
+	id: string,
+	label: string,
+	default: CompositionValue,
+} & VariableKind_Serialize;
 
 /**  How existing clips adapt when the sequence size or ratio changes. */
 export type ConformStrategy = 
@@ -4247,6 +4339,11 @@ export type EndCard = {
 	duration_ms: number,
 };
 
+export type EnumOption = {
+	value: string,
+	label: string,
+};
+
 /**  Événements autorisés. Une liste fermée : impossible d'envoyer un nom libre depuis l'UI. */
 export type EventName = "app_started" | "project_created" | "media_imported" | "export_done" | "ai_request" | "ai_edit_done" | "proposal_applied" | "proposal_undone" | "quota_reached" | "paywall_shown" | "checkout_started" | "signed_in" | "signed_out" | "app_crashed";
 
@@ -4348,6 +4445,8 @@ export type ExportStatus = ExportStatus_Serialize | ExportStatus_Deserialize;
 
 /**  État d'une tâche, envoyé à l'UI (au plus quelques fois par seconde pour la progression). */
 export type ExportStatus_Deserialize = { state: "waiting" } | 
+/**  Rendu des compositions HyperFrames qui manquent au cache, avant la première image. */
+{ state: "preparing"; progress: number | null } | 
 /**  Première passe audio (mesure de loudness). */
 { state: "measuring"; progress: number | null } | { state: "encoding"; progress: number | null; 
 /**  Temps restant estimé, en secondes. */
@@ -4357,6 +4456,8 @@ fps: number | null } | { state: "done"; path: string; seconds: number | null } |
 
 /**  État d'une tâche, envoyé à l'UI (au plus quelques fois par seconde pour la progression). */
 export type ExportStatus_Serialize = { state: "waiting" } | 
+/**  Rendu des compositions HyperFrames qui manquent au cache, avant la première image. */
+{ state: "preparing"; progress: number | null } | 
 /**  Première passe audio (mesure de loudness). */
 { state: "measuring"; progress: number | null } | { state: "encoding"; progress: number | null; 
 /**  Temps restant estimé, en secondes. */
@@ -5456,6 +5557,8 @@ export type MediaAsset_Deserialize = {
 	ranges?: MediaRange_Deserialize[],
 	/**  Vector image (SVG, 0.6): what the app read in the file. `null` for any other media. */
 	vector?: VectorInfo | null,
+	/**  HyperFrames composition (0.9): the settings its page declares. `null` for any other media. */
+	composition?: CompositionInfo_Deserialize | null,
 };
 
 /**
@@ -5478,6 +5581,8 @@ export type MediaAsset_Serialize = {
 	ranges: MediaRange_Serialize[],
 	/**  Vector image (SVG, 0.6): what the app read in the file. `null` for any other media. */
 	vector?: VectorInfo,
+	/**  HyperFrames composition (0.9): the settings its page declares. `null` for any other media. */
+	composition?: CompositionInfo_Serialize,
 };
 
 /**
@@ -5486,7 +5591,9 @@ export type MediaAsset_Serialize = {
  */
 export type MediaError = { code: "init"; message: string } | { code: "open"; path: string; message: string } | { code: "no_video_stream"; path: string } | { code: "no_audio_stream"; path: string } | { code: "unsupported_codec"; path: string; codec: string } | { code: "decode"; message: string } | 
 /**  SVG refusé (0.6-D) : trop gros, trop complexe, trop imbriqué ou illisible. */
-{ code: "svg_refused"; path: string; reason: SvgRefusal };
+{ code: "svg_refused"; path: string; reason: SvgRefusal } | 
+/**  Page HyperFrames refusée (0.9) : trop grosse, pas une composition, réglages hors bornes. */
+{ code: "composition_refused"; path: string; reason: CompositionRefusal };
 
 /**  Date d'un fichier de média : création (tournage, copie), sinon modification. */
 export type MediaFileDate = {
@@ -7318,6 +7425,15 @@ export type SetClipSpeed = {
 };
 
 /**
+ *  Choose the settings of a composition clip (0.9). `values` replaces all the chosen values;
+ *  a setting left out keeps the default of the composition, `{}` resets them all.
+ */
+export type SetCompositionValues = {
+	clip: ClipId,
+	values: { [key in string]: CompositionValue },
+};
+
+/**
  *  Crop clips: fractions of the image removed on each side (0 to 1) and rounded corners
  *  (`radius`, 0 = square, 1 = fully round). Omitted fields are left unchanged.
  *  Example, crop 10 % on the left and right with soft corners:
@@ -7630,6 +7746,21 @@ export type SetMask_Serialize = {
 	locked: boolean | null,
 	/**  New place in the list (0 = first). */
 	index: number | null,
+};
+
+/**  Mark a media as a HyperFrames composition, once the app has read its page (0.9). App only. */
+export type SetMediaComposition = SetMediaComposition_Serialize | SetMediaComposition_Deserialize;
+
+/**  Mark a media as a HyperFrames composition, once the app has read its page (0.9). App only. */
+export type SetMediaComposition_Deserialize = {
+	media: MediaId,
+	composition: CompositionInfo_Deserialize,
+};
+
+/**  Mark a media as a HyperFrames composition, once the app has read its page (0.9). App only. */
+export type SetMediaComposition_Serialize = {
+	media: MediaId,
+	composition: CompositionInfo_Serialize,
 };
 
 /**  Store the probe result of a media (sent by the app once the background probe ends). */
@@ -9669,6 +9800,31 @@ export type ValidProposal_Serialize = {
 	transaction: Transaction_Serialize,
 	diff: PreviewDiff,
 };
+
+/**  Type of a setting, with its bounds or choices. */
+export type VariableKind = VariableKind_Serialize | VariableKind_Deserialize;
+
+/**  Type of a setting, with its bounds or choices. */
+export type VariableKind_Deserialize = { type: "string" } | { type: "number"; min?: number | null; max?: number | null; step?: number | null } | { type: "boolean" } | 
+/**  A CSS color (`#0f53fa`, `rgb(...)`). */
+{ type: "color" } | 
+/**  One of `options` (their `value`). */
+{ type: "enum"; options: EnumOption[] } | 
+/**  A font family name. */
+{ type: "font" } | 
+/**  An image path or URL, read by the page. */
+{ type: "image" };
+
+/**  Type of a setting, with its bounds or choices. */
+export type VariableKind_Serialize = { type: "string" } | { type: "number"; min?: number | null; max?: number | null; step?: number | null } | { type: "boolean" } | 
+/**  A CSS color (`#0f53fa`, `rgb(...)`). */
+{ type: "color" } | 
+/**  One of `options` (their `value`). */
+{ type: "enum"; options: EnumOption[] } | 
+/**  A font family name. */
+{ type: "font" } | 
+/**  An image path or URL, read by the page. */
+{ type: "image" };
 
 export type Vec2 = {
 	x: number | null,

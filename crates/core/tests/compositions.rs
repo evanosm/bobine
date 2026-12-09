@@ -500,9 +500,9 @@ fn an_ai_range_keeps_its_group_and_origin() {
     assert!(list[0].by_ai);
 }
 
-/// Un projet 10 (plages faites à la main, sans `group` ni `by_ai`) s'ouvre au format 11 sans perte.
+/// Un projet 10 (plages faites à la main, sans `group` ni `by_ai`) s'ouvre au format courant sans perte.
 #[test]
-fn a_format_10_project_with_hand_ranges_opens_at_format_11() {
+fn a_format_10_project_with_hand_ranges_opens_at_the_current_format() {
     let mut e = editor();
     e.dispatch(&tx(vec![range("f1", MediaRangeKind::Favorite, s(1), s(3))]))
         .unwrap();
@@ -518,7 +518,7 @@ fn a_format_10_project_with_hand_ranges_opens_at_format_11() {
     let path = dir.join("p.json");
     std::fs::write(&path, value.to_string()).unwrap();
     let loaded = editor_core::persist::load_project(&path).unwrap();
-    assert_eq!(loaded.format_version, 11);
+    assert_eq!(loaded.format_version, editor_core::model::FORMAT_VERSION);
     assert_eq!(&loaded, e.project());
     let range = &loaded.asset(&MediaId::new(INTERVIEW)).unwrap().ranges[0];
     assert_eq!((range.group.clone(), range.by_ai), (None, false));

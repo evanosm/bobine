@@ -3,6 +3,7 @@
 mod analysis;
 mod audio;
 mod color;
+mod composition;
 mod decode;
 mod encode;
 mod error;
@@ -14,6 +15,7 @@ mod macos_surface;
 mod probe;
 mod proxy;
 mod remux;
+mod rgba_video;
 mod still;
 mod tempo;
 mod thumbnail;
@@ -25,6 +27,9 @@ pub use analysis::{
 };
 pub use audio::{AudioChunk, AudioDecoder};
 pub use color::{ColorInfo, ColorMatrix, Transfer};
+pub use composition::{
+    CompositionRefusal, MAX_PAGE_BYTES, is_composition, probe_composition, read_page,
+};
 pub use decode::{
     DecoderOptions, GpuSurface, PixelLayout, VideoDecoder, VideoFrame, live_gpu_frames,
 };
@@ -45,6 +50,7 @@ pub use proxy::{
     DEFAULT_PROXY_HEIGHT, ProxyCodec, ProxyPolicy, generate_proxy, proxy_size, proxy_wanted,
 };
 pub use remux::{CopiedRange, copy_video_range};
+pub use rgba_video::{RgbaFrame, RgbaVideo, rgba_video_thumbnail};
 pub use still::{RgbaImage, decode_still_rgba};
 pub use tempo::Tempo;
 pub use thumbnail::{displayed_size, frame_to_rgba, nv12_to_thumbnail, scale_rgba, thumbnail};

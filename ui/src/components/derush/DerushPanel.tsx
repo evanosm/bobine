@@ -264,7 +264,7 @@ function Progress() {
   const { t } = useTranslation();
   const state = useStore(derushStore);
   if (state.phase !== "running") return null;
-  const stages = derushStages(state.watch);
+  const stages = derushStages(state.watch, state.transcribe);
   const at = state.stage ? stages.indexOf(state.stage) : -1;
   return (
     <section

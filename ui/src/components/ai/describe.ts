@@ -365,6 +365,8 @@ export function describeCommands(
         });
       case "SetRetime":
         return tk("agentSummary.SetRetime", { clips: clipList(c.clips) });
+      case "SetCompositionValues":
+        return tk("agentSummary.SetCompositionValues", { clip: clip(c.clip) });
       case "SetSvgLayer":
         return tk("agentSummary.SetSvgLayer", { clip: clip(c.clip) });
       case "ImportMedia":
@@ -373,6 +375,7 @@ export function describeCommands(
       case "RelinkMedia":
       case "SetMediaInfo":
       case "SetMediaVector":
+      case "SetMediaComposition":
         return tk("agentSummary.media");
       default:
         return tk("agentSummary.other");

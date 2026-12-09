@@ -80,6 +80,12 @@ pub fn proxy_wanted(info: &ProbeInfo, policy: ProxyPolicy) -> bool {
     if info.to_media_info().kind == editor_core::model::MediaKind::Image {
         return false; // une image fixe est déjà instantanée
     }
+    if video.codec == "hyperframes" {
+        return false; // une page HyperFrames n'est pas lue par FFmpeg (0.9)
+    }
+    if video.codec == "hyperframes" {
+        return false; // une page HyperFrames n'est pas lue par FFmpeg (0.9)
+    }
     match policy {
         ProxyPolicy::Never => false,
         ProxyPolicy::Always => true,

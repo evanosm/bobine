@@ -23,6 +23,9 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
         if let Some(problem) = crate::svg::media_problem(media) {
             return Err(invariant(problem));
         }
+        if let Some(problem) = crate::composition::media_problem(media) {
+            return Err(invariant(problem));
+        }
     }
     for seq in after.sequences.iter() {
         for track in seq.tracks.iter() {
@@ -69,6 +72,10 @@ pub fn check(before: &Project, after: &Project) -> Result<(), CommandError> {
                 }
                 // Calque d'un SVG (0.6-D) : sur un média vectoriel, dans ses calques.
                 if let Some(problem) = crate::svg::clip_layer_problem(after, clip) {
+                    return Err(invariant(problem));
+                }
+                // Réglages d'une composition (0.9) : sur une composition, valides.
+                if let Some(problem) = crate::composition::clip_values_problem(after, clip) {
                     return Err(invariant(problem));
                 }
             }

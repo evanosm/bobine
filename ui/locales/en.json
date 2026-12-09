@@ -281,6 +281,7 @@
     "markedIn": "In point set at {{time}}",
     "markedOut": "Out point set at {{time}}",
     "shuttle": "Playback speed: {{rate}}",
+    "compositionRenders": "Rendering compositions {{percent}}%",
     "detached": {
       "title": "The viewer is in another window",
       "attach": "Reattach",
@@ -340,6 +341,8 @@
   },
   "dialogs": {
     "mediaFiles": "Media",
+    "montageFile": "HyperFrames montage",
+    "montageFailed": "Montage not imported: {{reason}}",
     "cancel": "Cancel",
     "save": "Save",
     "close": "Close"
@@ -721,6 +724,8 @@
     "blendMode": "Blend mode",
     "initial": "Project opened",
     "analyzeMedia": "Analyze media",
+    "importMontage": "Import montage",
+    "compositionValues": "Composition settings",
     "relinkMedia": "Relink media",
     "importAndPlace": "Import and place",
     "originUser": "Your action",
@@ -943,6 +948,7 @@
       "new": "New project…",
       "betaUpdates": "Get beta versions",
       "importFolder": "Import a folder…",
+      "importMontage": "Import a HyperFrames montage…",
       "share": "Share an export…"
     },
     "edit": {
@@ -1176,6 +1182,11 @@
         "too_complex": "SVG refused: more than 10,000 elements. Merge its paths in your drawing app, then try again.",
         "too_deep": "SVG refused: its groups are nested too deeply. Ungroup them in your drawing app, then try again.",
         "unreadable": "This SVG cannot be read: the file is damaged or not an SVG. Export it again."
+      },
+      "composition_refused": {
+        "too_big": "Page refused: it is larger than 16 MB. Move images and videos out of the page, then try again.",
+        "not_a_composition": "This page is not a HyperFrames composition: its duration or size is missing.",
+        "bad_settings": "Composition refused: too many or too long settings (64 at most)."
       }
     },
     "command": {
@@ -1237,6 +1248,7 @@
     "shareHint": "Exports the video, uploads it online and creates a link to share",
     "cancel": "Cancel export",
     "measuring": "Measuring audio…",
+    "preparing": "Rendering compositions {{percent}}%",
     "progress": "Exporting {{percent}}%",
     "done": "Export finished: {{name}} ({{seconds}} s)",
     "reveal": "Show in folder",
@@ -1676,6 +1688,7 @@
     "SetMaskPath": "Redraw the mask of {{clip}}",
     "SetMaskParent": "Link a mask of {{clip}}",
     "SetSvgLayer": "Pick the layer shown for {{clip}}",
+    "SetCompositionValues": "Adjust {{clip}}",
     "SetRetime": "Set the slow motion smoothness of {{clips}}",
     "PasteAttributes": "Paste the attributes of {{clip}} onto {{clips}}",
     "SetKeyframeTangents": "Smooth some keyframes",
@@ -1895,6 +1908,7 @@
     "editing": "Editing"
   },
   "composition": {
+    "settings": "Settings",
     "defaultName": "Composition 1",
     "base": "Composition",
     "copyName": "{{name}} (copy)",
@@ -3822,6 +3836,7 @@
     "run": "Log",
     "running": "Logging",
     "stages": {
+      "transcribe": "Transcribing the rushes",
       "measure": "Reading the measures",
       "watch": "The video model watches the rushes",
       "moments": "Splitting into moments",

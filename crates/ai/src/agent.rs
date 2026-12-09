@@ -1543,6 +1543,7 @@ pub fn validate_proposal(project: &Project, input: &Value) -> Result<ValidPropos
                 | Command::ImportFonts(_)
                 | Command::SetMediaVector(_)
                 | Command::SetSvgLayer(_)
+                | Command::SetMediaComposition(_)
                 | Command::SetEffectLut(_)
                 | Command::RelinkMedia(_)
         )

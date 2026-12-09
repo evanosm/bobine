@@ -20,7 +20,7 @@ use std::cell::RefCell;
 fn project() -> Project {
     let p = Project::new(ProjectId("p".into()), SequenceId("s".into()));
     let mut commands = Vec::new();
-    for id in ["rush", "game"] {
+    for id in ["rush", "game", "blind"] {
         commands.push(Command::ImportMedia(ImportMedia {
             assets: vec![ImportedAsset {
                 id: MediaId(id.into()),
@@ -434,4 +434,32 @@ fn the_estimate_adds_the_video_model_only_when_allowed_to_watch() {
         without < 0.05,
         "une minute de rushes coûte quelques centimes"
     );
+}
+
+#[test]
+fn a_media_with_nothing_measured_is_never_cut_into_blind_slices() {
+    let host = Host { project: project() };
+    // Ni mots, ni signaux, ni dossier : aucun appel au modèle, aucune tranche à l'aveugle.
+    let transport = recorded(vec![]);
+    let alone = derush::run(
+        &config(),
+        &request(&["blind"]),
+        &host,
+        &transport,
+        &mut |_| {},
+    );
+    assert!(alone.unwrap_err().starts_with("no moment found"));
+    assert!(transport.requests.borrow().is_empty());
+
+    let transport = recorded(vec![submit(json!([]))]);
+    let out = derush::run(
+        &config(),
+        &request(&["game", "blind"]),
+        &host,
+        &transport,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert!(ranges_after(&host.project, &out, "blind").is_empty());
+    assert!(!ranges_after(&host.project, &out, "game").is_empty());
 }

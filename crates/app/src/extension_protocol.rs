@@ -153,7 +153,7 @@ fn refused(status: StatusCode) -> Response<Vec<u8>> {
     response
 }
 
-fn percent_encode(segment: &str) -> String {
+pub(crate) fn percent_encode(segment: &str) -> String {
     segment
         .bytes()
         .map(|b| match b {
@@ -166,7 +166,7 @@ fn percent_encode(segment: &str) -> String {
 }
 
 /// Décode `%XX` ; `None` si l'encodage est faux ou donne autre chose que de l'UTF-8.
-fn percent_decode(text: &str) -> Option<String> {
+pub(crate) fn percent_decode(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;

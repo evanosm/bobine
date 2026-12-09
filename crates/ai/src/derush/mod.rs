@@ -147,6 +147,7 @@ pub fn run(
     let mut facts: Vec<MediaFacts> = Vec::new();
     let mut cards = String::new();
     let mut video_usd = 0.0;
+    let mut unmeasured = 0;
     for id in &request.media {
         let asset = project
             .asset(&MediaId(id.clone()))
@@ -183,6 +184,13 @@ pub fn run(
         let name = std::path::Path::new(&asset.path)
             .file_name()
             .map_or(id.clone(), |n| n.to_string_lossy().to_string());
+        let signals = host.signals(id);
+        // Ni mots, ni plans et pics mesurés, ni dossier : il n'y aurait que des tranches égales
+        // triées à l'aveugle (1 h 20 en tranches de 30 s, 2026-12-04). Le média est laissé.
+        if words.is_empty() && signals.is_none() && dossier.is_none() {
+            unmeasured += 1;
+            continue;
+        }
         let outline = host.outline(id);
         let summary = dossier
             .as_ref()
@@ -212,11 +220,14 @@ pub fn run(
             retakes: crate::retakes::find_all(&words, &fillers),
             words,
             fillers,
-            signals: host.signals(id),
+            signals,
             outline,
             dossier,
             faces,
         });
+    }
+    if facts.is_empty() && unmeasured > 0 {
+        return Err("no moment found: nothing could be measured in these media".into());
     }
     if facts.is_empty() {
         return Err("no video or audio media to log".into());

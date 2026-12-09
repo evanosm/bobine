@@ -179,6 +179,8 @@ fn apply_command(
         Command::ReorderLayoutItem(c) => crate::groups::reorder_layout_item(project, c),
         Command::Ungroup(c) => crate::groups::ungroup(project, c),
         Command::SetSvgLayer(c) => crate::svg::set_svg_layer(project, c),
+        Command::SetMediaComposition(c) => crate::composition::set_media_composition(project, c),
+        Command::SetCompositionValues(c) => crate::composition::set_composition_values(project, c),
         Command::AddMask(c) => crate::masks::add_mask(project, c),
         Command::RemoveMask(c) => crate::masks::remove_mask(project, c),
         Command::SetMask(c) => crate::masks::set_mask(project, c),
@@ -221,6 +223,7 @@ fn import_media(
             info: None,
             ranges: Vec::new(),
             vector: None,
+            composition: None,
         });
         effects.push(SideEffect::ProbeMedia {
             media: asset.id.clone(),
