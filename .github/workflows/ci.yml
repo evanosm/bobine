@@ -99,9 +99,9 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev libasound2-dev libva-dev clang libclang-dev cmake xz-utils \
             mesa-vulkan-drivers fonts-dejavu-core
-          build="autobuild-2026-11-22-12-36"
-          name="ffmpeg-n9.0.2-61-gd59078794d-linux64-lgpl-shared-9.0"
-          sha256="85a7a201639cd80a2948dd83d3fd7477ad321a4fca5fbf35b52eafab9806baca"
+          build="autobuild-2026-10-31-12-59"
+          name="ffmpeg-n9.0.2-39-g7adfbe40dc-linux64-lgpl-shared-9.0"
+          sha256="5a58e2dffad4835ee3418939f2676d6898489f8e047299f5f62ee0da3f8dd5dc"
           curl -fsSL "https://github.com/BtbN/FFmpeg-Builds/releases/download/$build/$name.tar.xz" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
           echo "$sha256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz"

@@ -72,10 +72,10 @@ Pop-Location
 $ffmpegDir = Join-Path $root ".deps\ffmpeg"
 $marker = Join-Path $ffmpegDir "VERSION"
 $installed = if (Test-Path $marker) { (Get-Content $marker -Raw).Trim() } else { "" }
-# Version de FFmpeg + build BtbN daté (jamais « latest » : ce qu'on exécute est celui dont on a vérifié l'empreinte).
-$ffmpegBuild = "autobuild-2026-11-22-12-36"
-$ffmpegBuildName = "ffmpeg-n9.0.2-61-gd59078794d-win64-lgpl-shared-9.0"
-$ffmpegSha256 = "54f91e995868b0ebe28673ab93bab7299ccd15ef07135ca69446b5972f32d8d1"
+# Version de FFmpeg + build BtbN daté (jamais « latest » : ce qu'on exécute est celui dont on a vérifié l'empreinte). Build de fin de mois : BtbN efface les autres au bout de deux semaines.
+$ffmpegBuild = "autobuild-2026-10-31-12-59"
+$ffmpegBuildName = "ffmpeg-n9.0.2-39-g7adfbe40dc-win64-lgpl-shared-9.0"
+$ffmpegSha256 = "e907b01fa4783913151237e37df2a10fa97d99a1598a021bf59d4ae62ffed4c0"
 $ffmpegStamp = "$FfmpegVersion-$ffmpegBuild"
 if ($installed -ne $ffmpegStamp) {
     $zipName = $ffmpegBuildName
